@@ -1,0 +1,179 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { useEffect, useState } from "react";
+import sucLogo from "../../../../prime-branch-design/assets/suc-logo.png";
+import type { Locale } from "@/i18n/config";
+import { ADMIN_PAGE_KEYS, getAdminPagePath, getLocalizedPath, type AdminPageKey } from "@/i18n/config";
+import type { Messages } from "@/i18n/types";
+import type { DashboardKey } from "@/lib/roles";
+import { signOut } from "@/features/auth/actions";
+import { accessibleDashboards } from "@/features/auth/permissions";
+import { getRoleHomePath } from "@/features/auth/routes";
+import type { CurrentUser } from "@/features/auth/session";
+import { AuthSessionListener } from "@/components/auth/auth-session-listener";
+
+type AppShellProps = Readonly<{
+  children: ReactNode;
+  locale: Locale;
+  messages: Messages;
+  activeRole?: DashboardKey;
+  activeAdminPage?: AdminPageKey;
+  /** Server-verified user. Navigation only mirrors server permissions; it does not enforce them. */
+  user: CurrentUser;
+}>;
+
+function AdminNavigationIcon({ page }: Readonly<{ page: AdminPageKey }>) {
+  switch (page) {
+    case "dashboard":
+      return <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>;
+    case "branches":
+      return <><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></>;
+    case "notifications":
+      return <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>;
+    case "reports":
+      return <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /><rect x="2.5" y="10" width="3" height="10" rx=".5" /><rect x="8.5" y="4" width="3" height="16" rx=".5" /><rect x="14.5" y="13" width="3" height="7" rx=".5" /></>;
+    case "trips":
+      return <><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Z" /><path d="M9 3v15M15 6v15" /></>;
+    case "saved":
+      return <path d="M6 3h12v18l-6-4-6 4V3Z" />;
+    case "communications":
+      return <><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.8 8.8 0 0 1-3.5-.7L4 20l1.2-3.5A7.2 7.2 0 0 1 4 12a7.5 7.5 0 0 1 8-7.5 7.5 7.5 0 0 1 8 7Z" /><path d="M8 12h.01M12 12h.01M16 12h.01" /></>;
+    case "support":
+      return <><path d="M4 13v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="12" width="4" height="7" rx="2" /><rect x="17" y="12" width="4" height="7" rx="2" /><path d="M17 19a5 3 0 0 1-5 3h-2" /></>;
+  }
+  return null;
+}
+
+export function AppShell({ children, locale, messages, activeRole = "followup", activeAdminPage = "dashboard", user }: AppShellProps) {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [desktopClosed, setDesktopClosed] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(max-width: 760px)");
+    const updateViewport = () => setIsMobileViewport(mediaQuery.matches);
+
+    updateViewport();
+    mediaQuery.addEventListener("change", updateViewport);
+    return () => mediaQuery.removeEventListener("change", updateViewport);
+  }, []);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [mobileOpen]);
+
+  const isExpanded = isMobileViewport ? mobileOpen : !desktopClosed;
+  const shellClassName = [
+    "suc-ds",
+    `locale-${locale}`,
+    mobileOpen && "mobile-sidebar-open",
+    desktopClosed && "sidebar-closed",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  function toggleSidebar() {
+    if (isMobileViewport) {
+      setMobileOpen((open) => !open);
+    } else {
+      setDesktopClosed((closed) => !closed);
+    }
+  }
+
+  return (
+    <div className={shellClassName}>
+      <AuthSessionListener locale={locale} />
+      <aside className="sidebar" id="app-sidebar">
+        <Link className="brand" href={user.role ? getRoleHomePath(locale, user.role) : getLocalizedPath(locale, "dashboard")} aria-label={`${messages.appName} — ${messages.navigation.dashboard}`}>
+          <span className="brand-mark">
+            <Image src={sucLogo} alt="SUC Services" priority />
+          </span>
+          <span className="brand-copy">
+            <strong>SUC Services</strong>
+            <span>{messages.navigation.roles[activeRole]}</span>
+          </span>
+        </Link>
+
+        <nav className="nav" aria-label={messages.navigation.label}>
+          {user.role === "admin" ? ADMIN_PAGE_KEYS.map((page) => (
+            <Link
+              className={activeAdminPage === page ? "active" : ""}
+              href={getAdminPagePath(locale, page)}
+              aria-current={activeAdminPage === page ? "page" : undefined}
+              key={page}
+              onClick={() => setMobileOpen(false)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page={page} /></svg>
+              {messages.navigation.adminPages[page]}
+            </Link>
+          )) : accessibleDashboards(user.role).map((role) => {
+            const isActive = role === activeRole;
+            const href = getRoleHomePath(locale, role);
+            return (
+              <Link
+                className={isActive ? "active" : ""}
+                href={href}
+                aria-current={isActive ? "page" : undefined}
+                key={role}
+                onClick={() => setMobileOpen(false)}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page="dashboard" /></svg>
+                {messages.navigation.roles[role]}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="profile sidebar-profile" role="group" aria-label={user.name ?? messages.navigation.roles[user.role ?? activeRole]}>
+          <Link
+            className="sidebar-profile-link"
+            href={getLocalizedPath(locale, "account-profile")}
+            aria-label={messages.onboarding.profileViewTitle}
+            onClick={() => setMobileOpen(false)}
+          >
+            <span className="avatar" aria-hidden="true">{(user.name ?? user.email ?? "?").charAt(0).toUpperCase()}</span>
+            <span>
+              <strong>{user.name ?? messages.navigation.roles[user.role ?? activeRole]}</strong>
+              <small>{user.role ? messages.navigation.roles[user.role] : null}</small>
+            </span>
+          </Link>
+          <form className="sidebar-signout" action={signOut}>
+            <input type="hidden" name="locale" value={locale} />
+            <button className="icon-btn sm" type="submit" aria-label={messages.auth.signOut} title={messages.auth.signOut}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4" />
+              </svg>
+            </button>
+          </form>
+        </div>
+      </aside>
+
+      <button
+        className="sidebar-toggle"
+        type="button"
+        aria-controls="app-sidebar"
+        aria-expanded={isExpanded}
+        aria-label={isExpanded ? messages.navigation.hideSidebar : messages.navigation.showSidebar}
+        onClick={toggleSidebar}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </button>
+
+      <div className="workspace">
+        <main>{children}</main>
+      </div>
+    </div>
+  );
+}

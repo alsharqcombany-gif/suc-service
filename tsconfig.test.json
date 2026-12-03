@@ -1,0 +1,28 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": ".test-build",
+    "rootDir": "src",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "target": "ES2022",
+    "lib": ["es2022", "dom"],
+    "incremental": false,
+    "allowJs": false,
+    "plugins": []
+  },
+  "include": [
+    "src/features/audit/**/*.ts",
+    "src/lib/roles.ts",
+    "src/features/auth/auth.test.ts",
+    "src/features/auth/permissions.ts",
+    "src/features/auth/accounts.ts",
+    "src/features/auth/accounts.test.ts",
+    "src/features/auth/routes.ts",
+    "src/features/auth/errors.ts",
+    "src/lib/supabase/env.ts",
+    "src/lib/supabase/cookie-policy.ts"
+  ],
+  "exclude": ["src/features/audit/server.ts"]
+}

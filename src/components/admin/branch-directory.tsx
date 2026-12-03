@@ -1,0 +1,165 @@
+"use client";
+
+import { useMemo, useState, type ChangeEvent, type CSSProperties } from "react";
+import type { BranchDirectoryRow } from "@/data/branch-directory";
+import type { Locale } from "@/i18n/config";
+import type { Messages } from "@/i18n/types";
+import { useBranchDirectory } from "./branch-directory-workspace";
+
+type Props = Readonly<{ locale: Locale; messages: Messages }>;
+
+export function BranchDirectory({ locale, messages }: Props) {
+  const [query, setQuery] = useState("");
+  const copy = messages.branchDirectory;
+  const { rows: branchRows, openBranchPage } = useBranchDirectory();
+  const emptyColumnLabels = [copy.columns.name, copy.columns.region, copy.columns.supervisor, copy.columns.workers, copy.columns.vehicles, copy.columns.operationalVehicles, copy.columns.inMaintenanceVehicles, copy.columns.delayedVehicles, copy.columns.openCards, copy.columns.workshop, copy.columns.completion, copy.columns.totalCost, copy.columns.paid, copy.columns.remaining, copy.columns.status, copy.columns.actions];
+  const numberFormat = new Intl.NumberFormat(locale);
+  const percentFormat = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
+  const currencyFormat = new Intl.NumberFormat(locale, { style: "currency", currency: "SAR", maximumFractionDigits: 0 });
+  const hasBranches = branchRows.length > 0;
+
+  const summaryCards = [
+    { label: copy.cards.branches, value: hasBranches ? numberFormat.format(branchRows.length) : "—", note: copy.cards.branchesNote },
+    { label: copy.cards.vehicles, value: hasBranches ? numberFormat.format(branchRows.reduce((total, branch) => total + branch.vehicles, 0)) : "—", note: copy.cards.vehiclesNote },
+    { label: copy.cards.openCards, value: hasBranches ? numberFormat.format(branchRows.reduce((total, branch) => total + branch.openCards, 0)) : "—", note: copy.cards.openCardsNote },
+    { label: copy.cards.attentionBranches, value: hasBranches ? numberFormat.format(branchRows.filter((branch) => branch.status === "attention").length) : "—", note: copy.cards.attentionBranchesNote },
+  ];
+  const rows = useMemo(() => {
+    const normalizedQuery = query.trim().toLocaleLowerCase(locale);
+    if (!normalizedQuery) return branchRows;
+
+    return branchRows.filter((branch) => {
+      const searchable = [
+        branch.name,
+        branch.supervisor,
+        branch.workshop,
+        copy.regions[branch.region],
+        copy.states[branch.status],
+      ].join(" ").toLocaleLowerCase(locale);
+
+      return searchable.includes(normalizedQuery);
+    });
+  }, [branchRows, copy.regions, copy.states, locale, query]);
+
+  function handleSearch(event: ChangeEvent<HTMLInputElement>) {
+    setQuery(event.currentTarget.value);
+  }
+
+  return (
+    <>
+      <section className="stat-grid branch-summary-grid" aria-label={copy.summaryLabel}>
+        {summaryCards.map((card) => (
+          <article className="stat-card" key={card.label}>
+            <span className="stat-label">{card.label}</span>
+            <strong className="stat-value">{card.value}</strong>
+            <span className="stat-note">{card.note}</span>
+          </article>
+        ))}
+      </section>
+      <article className="panel span-all branch-directory-panel">
+        <header className="panel-head branch-directory-head">
+          <div className="panel-title">
+            <h2>{copy.listTitle}</h2>
+            <p>{copy.listDescription}</p>
+            <small className="branch-result-count">
+              {hasBranches ? `${numberFormat.format(rows.length)} ${copy.resultCount}` : "—"}
+            </small>
+          </div>
+          <label className="search-control branch-directory-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m16 16 4 4" /></svg>
+            <span className="sr-only">{copy.searchLabel}</span>
+            <input type="search" value={query} onChange={handleSearch} placeholder={copy.searchPlaceholder} aria-label={copy.searchLabel} />
+          </label>
+        </header>
+        {rows.length === 0 && hasBranches ? (
+          <div className="empty-state centered branch-empty-state">
+            <strong>{copy.emptyTitle}</strong>
+            <p>{copy.emptyDescription}</p>
+          </div>
+        ) : (
+          <div className="table-scroll">
+            <table className="branch-directory-table" style={{ "--table-min-width": "0px", "--table-min-width-mobile": "0px" } as CSSProperties}>
+              <colgroup>
+                {["7%", "5%", "9%", "4%", "4%", "5%", "5%", "4%", "6%", "7%", "5%", "7%", "6%", "6%", "8%", "12%"].map((width, index) => <col key={index} style={{ width }} />)}
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">{copy.columns.name}</th>
+                  <th scope="col">{copy.columns.region}</th>
+                  <th scope="col">{copy.columns.supervisor}</th>
+                  <th scope="col">{copy.columns.workers}</th>
+                  <th scope="col">{copy.columns.vehicles}</th>
+                  <th scope="col">{copy.columns.operationalVehicles}</th>
+                  <th scope="col">{copy.columns.inMaintenanceVehicles}</th>
+                  <th scope="col">{copy.columns.delayedVehicles}</th>
+                  <th scope="col">{copy.columns.openCards}</th>
+                  <th scope="col">{copy.columns.workshop}</th>
+                  <th scope="col">{copy.columns.completion}</th>
+                  <th scope="col">{copy.columns.totalCost}</th>
+                  <th scope="col">{copy.columns.paid}</th>
+                  <th scope="col">{copy.columns.remaining}</th>
+                  <th scope="col">{copy.columns.status}</th>
+                  <th scope="col">{copy.columns.actions}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.length === 0 ? (
+                  <tr aria-label={copy.emptyTitle}>
+                    {emptyColumnLabels.map((label) => <td key={label} data-label={label}>—</td>)}
+                  </tr>
+                ) : rows.map((branch) => (
+                  <tr
+                    key={branch.name}
+                    className="branch-clickable-row"
+                    onClick={(event) => {
+                      if (event.target instanceof Element && event.target.closest("button, a, input, select")) return;
+                      openBranchPage(branch);
+                    }}
+                  >
+                    <td className="cell-primary" data-label={copy.columns.name}>
+                      <button type="button" className="branch-name-link" onClick={() => openBranchPage(branch)}>{branch.name}</button>
+                    </td>
+                    <td data-label={copy.columns.region}>{copy.regions[branch.region]}</td>
+                    <td data-label={copy.columns.supervisor}>{branch.supervisor}</td>
+                    <td className="num" data-label={copy.columns.workers}>{numberFormat.format(branch.workers)}</td>
+                    <td className="num" data-label={copy.columns.vehicles}>{numberFormat.format(branch.vehicles)}</td>
+                    <td className="num" data-label={copy.columns.operationalVehicles}>{branch.operationalVehicles == null ? "—" : numberFormat.format(branch.operationalVehicles)}</td>
+                    <td className="num" data-label={copy.columns.inMaintenanceVehicles}>{branch.inMaintenanceVehicles == null ? "—" : numberFormat.format(branch.inMaintenanceVehicles)}</td>
+                    <td className="num" data-label={copy.columns.delayedVehicles}>{branch.delayedVehicles == null ? "—" : numberFormat.format(branch.delayedVehicles)}</td>
+                    <td className="num" data-label={copy.columns.openCards}>{numberFormat.format(branch.openCards)}</td>
+                    <td data-label={copy.columns.workshop}>{branch.workshop}</td>
+                    <td className="num" data-label={copy.columns.completion}>{percentFormat.format(branch.completion / 100)}</td>
+                    <td className="num" data-label={copy.columns.totalCost}>{branch.totalCost == null ? "—" : currencyFormat.format(branch.totalCost)}</td>
+                    <td className="num" data-label={copy.columns.paid}>{branch.paid == null ? "—" : currencyFormat.format(branch.paid)}</td>
+                    <td className="num" data-label={copy.columns.remaining}>{branch.remaining == null ? "—" : currencyFormat.format(branch.remaining)}</td>
+                    <td data-label={copy.columns.status}><span className={`status ${branch.status === "active" ? "tone-success" : "tone-warning"}`}>{copy.states[branch.status]}</span></td>
+                    <td className="branch-row-actions" data-label={copy.columns.actions}>
+                      <span className="sr-only">{copy.columns.actions}</span>
+                      <BranchRowActions branch={branch} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </article>
+    </>
+  );
+}
+
+function BranchRowActions({ branch }: Readonly<{ branch: BranchDirectoryRow }>) {
+  const { messages, openEditDialog, deleteBranch } = useBranchDirectory();
+  const copy = messages.branchDirectory;
+
+  return (
+    <div className="branch-row-action-buttons">
+      <button className="btn compact" type="button" aria-label={`${copy.editBranch}: ${branch.name}`} onClick={() => openEditDialog(branch)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4.2-.8L19 8.4a2.1 2.1 0 0 0-3-3L5.2 16.2 4 20Z" /></svg>{copy.editAction}
+      </button>
+      <button className="btn compact danger" type="button" aria-label={`${copy.deleteBranch}: ${branch.name}`} onClick={() => deleteBranch(branch)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 14h12l1-14M9 7V4h6v3" /></svg>{copy.deleteAction}
+      </button>
+    </div>
+  );
+}

@@ -1,0 +1,51 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { defaultLocale, isLocale } from "@/i18n/config";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getRoleHomePath } from "./routes";
+import { authorize } from "./session";
+import { parseAccountProfile, type ProfileError } from "./profile";
+
+export type ProfileFormState = Readonly<{ error?: ProfileError }> | undefined;
+
+function read(formData: FormData, name: string): string {
+  const value = formData.get(name);
+  return typeof value === "string" ? value : "";
+}
+
+export async function saveAccountProfile(_state: ProfileFormState, formData: FormData): Promise<ProfileFormState> {
+  const auth = await authorize();
+  if (!auth.ok) return { error: "forbidden" };
+
+  const localeValue = read(formData, "locale");
+  const locale = isLocale(localeValue) ? localeValue : defaultLocale;
+
+  // Profile details are collected once. A direct or repeated action cannot overwrite them.
+  if (auth.user.profile) redirect(getRoleHomePath(locale, auth.user.role));
+
+  const parsed = parseAccountProfile({
+    age: read(formData, "age"),
+    branch: read(formData, "branch"),
+    shift: read(formData, "shift"),
+  });
+  if ("error" in parsed) return { error: parsed.error };
+
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data, error: getUserError } = await supabase.auth.getUser();
+    if (getUserError || !data.user) return { error: "forbidden" };
+
+    const existingMetadata = data.user.user_metadata && typeof data.user.user_metadata === "object"
+      ? data.user.user_metadata
+      : {};
+    const { error } = await supabase.auth.updateUser({
+      data: { ...existingMetadata, profile: parsed.profile },
+    });
+    if (error) return { error: "failed" };
+  } catch {
+    return { error: "failed" };
+  }
+
+  redirect(getRoleHomePath(locale, auth.user.role));
+}

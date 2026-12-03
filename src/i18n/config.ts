@@ -1,0 +1,55 @@
+export const locales = ["ar", "en", "hi", "ur"] as const;
+
+export type Locale = (typeof locales)[number];
+export type Direction = "ltr" | "rtl";
+export const ADMIN_PAGE_KEYS = ["dashboard", "branches", "notifications", "reports", "trips", "saved", "communications", "support"] as const;
+export type AdminPageKey = (typeof ADMIN_PAGE_KEYS)[number];
+export const ADMIN_SECTION_KEYS = ["branches", "reports", "trips", "saved", "communications", "support"] as const;
+export type AdminSectionKey = (typeof ADMIN_SECTION_KEYS)[number];
+export type AppPath =
+  | "dashboard"
+  | "start"
+  | "login"
+  | "register"
+  | "register-pending"
+  | "account-profile"
+  | "notifications"
+  | "forgot-password"
+  | "reset-password";
+
+export const defaultLocale: Locale = "ar";
+
+export const localeLabels: Record<Locale, string> = {
+  ar: "العربية",
+  en: "English",
+  hi: "हिन्दी",
+  ur: "اردو",
+};
+
+export function isLocale(value: string): value is Locale {
+  return locales.some((locale) => locale === value);
+}
+
+export function getDirection(locale: Locale): Direction {
+  return locale === "ar" || locale === "ur" ? "rtl" : "ltr";
+}
+
+export function getLocalizedPath(locale: Locale, path: AppPath): string {
+  if (path === "dashboard") return `/${locale}`;
+  const routeAliases: Partial<Record<AppPath, string>> = {
+    "register-pending": "register/pending",
+    "account-profile": "account/profile",
+  };
+  const routePath = routeAliases[path] ?? path;
+  return `/${locale}/${routePath}`;
+}
+
+export function getAdminPagePath(locale: Locale, page: AdminPageKey): string {
+  if (page === "dashboard") return `/${locale}/roles/admin`;
+  if (page === "notifications") return getLocalizedPath(locale, "notifications");
+  return `/${locale}/admin/${page}`;
+}
+
+export function isAdminSectionKey(value: string): value is AdminSectionKey {
+  return ADMIN_SECTION_KEYS.some((page) => page === value);
+}
