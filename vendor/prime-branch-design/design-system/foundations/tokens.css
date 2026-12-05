@@ -1,0 +1,373 @@
+/*
+ * SUC Services design tokens: the single source of truth for design values.
+ *
+ * Section A (--suc-color-*, --suc-text-*, --suc-radius-*, ...) is the canonical
+ * layer extracted from the rendered Follow-up reference (desktop >= 761px values,
+ * mobile <= 760px values as the reference renders them). New work uses section A.
+ *
+ * Section B keeps the legacy variables consumed by dashboard-theme.css. Their
+ * values are intentionally unchanged so pages that already load the theme render
+ * exactly as before. Where a legacy value equals a canonical value it is aliased;
+ * where it differs it stays literal until that page is migrated.
+ *
+ * Breakpoints cannot be custom properties; the canonical ones are documented in
+ * breakpoints.js and colors.md/typography.md: 1600px, 1100px, 761px/760px, 390px.
+ */
+
+/* ---------------------------------------------------------------- A. Canonical */
+:root {
+  /* Brand */
+  --suc-color-brand: #253d93;
+  --suc-color-brand-hover: #2d489f;
+  --suc-color-brand-deep: #1d2f6c;
+  --suc-color-brand-2: #294a9c;
+  --suc-color-brand-2-hover: #203e89;
+
+  /* Accent: one blue for links, icons, focus and selection (replaces #3154ad, #3655c4, #3659bd, #405ac5, #3156be, #4388ee) */
+  --suc-color-accent: #3459c3;
+  --suc-color-accent-hover: #1d3e9c;
+  --suc-color-accent-soft: #eef2ff;
+  --suc-color-accent-soft-hover: #f1f5ff;
+  --suc-color-accent-wash: #f5f8ff;
+  --suc-color-icon: #526797;
+
+  /* Text (secondary/tertiary raised to WCAG AA on white; replaces ~12 near-identical greys) */
+  --suc-color-text: #182235;
+  --suc-color-text-emphasis: #202b3e;
+  --suc-color-text-secondary: #61708a; /* 5.0:1 on white, 4.6:1 on canvas */
+  --suc-color-text-tertiary: #66748a;  /* 4.7:1 on white */
+  --suc-color-text-placeholder: #687791; /* 4.5:1 on white */
+  --suc-color-text-on-brand: #fff;
+  --suc-color-text-on-brand-muted: #ffffffbf;
+  --suc-color-text-on-brand-subtle: #d2d9f1;
+
+  /* Surfaces */
+  --suc-color-surface: #fff;
+  --suc-color-canvas: #f5f6f8;
+  --suc-color-surface-subtle: #fafbfe;
+  --suc-color-surface-sunken: #f3f5f8;
+  --suc-color-surface-hover: #f9fafc;
+  --suc-color-surface-note: #f6f8fc;
+  --suc-color-surface-chat: #fafbfc;
+
+  /* Borders */
+  --suc-color-border: #dce2ec;
+  --suc-color-border-subtle: #e8ecf2;
+  --suc-color-border-faint: #edf0f5;
+  --suc-color-border-strong: #bdc8dc;
+  --suc-color-border-accent: #c4d0ed;
+  --suc-color-border-accent-hover: #aebee5;
+  --suc-color-border-timeline: #d8dfec;
+  --suc-color-on-brand-line: #ffffff38;
+  --suc-color-on-brand-fill: #ffffff12;
+  --suc-color-on-brand-fill-strong: #ffffff20;
+
+  /* Semantic base colours (non-text uses: dots, routes, icons) */
+  --suc-color-danger: #d83e55;
+  --suc-color-warning: #ad6a15;
+  --suc-color-success: #16835f;
+  --suc-color-info: #2680c2;
+  --suc-color-counter: #e83e52;
+  --suc-color-rating: #f5b52e;
+  --suc-color-live: #20a779;
+
+  /* Tones: border / background / text. Text values meet AA on their background except warning (4.1:1, kept by decision). */
+  --suc-tone-danger-border: #ffc4cd;  --suc-tone-danger-bg: #fff4f5;  --suc-tone-danger-text: #d52f48;
+  --suc-tone-warning-border: #f5d99d; --suc-tone-warning-bg: #fff8e9; --suc-tone-warning-text: #ad6a15;
+  --suc-tone-success-border: #b9ead7; --suc-tone-success-bg: #effbf6; --suc-tone-success-text: #16815d;
+  --suc-tone-info-border: #b6ddff;    --suc-tone-info-bg: #eff8ff;    --suc-tone-info-text: #2376b3;
+  --suc-tone-brand-border: #cbd9fb;   --suc-tone-brand-bg: #f3f6ff;   --suc-tone-brand-text: #3659bd;
+  --suc-tone-neutral-border: #d8dfea; --suc-tone-neutral-bg: #f6f8fb; --suc-tone-neutral-text: #61708a;
+  --suc-tone-violet-border: #e4d4f7;  --suc-tone-violet-bg: #f3eaff;  --suc-tone-violet-text: #9052c8;
+
+  /* Strong tones (trip-detail live chips) */
+  --suc-tone-danger-strong-border: #eeb0b8;  --suc-tone-danger-strong-bg: #fff0f1;  --suc-tone-danger-strong-text: #a72836;
+  --suc-tone-warning-strong-border: #e9ce97; --suc-tone-warning-strong-bg: #fff8e9; --suc-tone-warning-strong-text: #8a5b13;
+  --suc-tone-success-strong-border: #a7dfc7; --suc-tone-success-strong-bg: #effbf6; --suc-tone-success-strong-text: #126b50;
+  --suc-tone-info-strong-border: #b6d4fa;    --suc-tone-info-strong-bg: #eff6ff;    --suc-tone-info-strong-text: #245da0;
+  --suc-tone-brand-strong-border: #cbd9fb;   --suc-tone-brand-strong-bg: #eef2ff;   --suc-tone-brand-strong-text: #253d93;
+  --suc-tone-neutral-strong-border: #d6dde7; --suc-tone-neutral-strong-bg: #f3f5f8; --suc-tone-neutral-strong-text: #536176;
+  --suc-tone-violet-strong-border: #d9c2f2;  --suc-tone-violet-strong-bg: #f3eaff;  --suc-tone-violet-strong-text: #6f3aa3;
+
+  /* Critical (solid) */
+  --suc-color-critical: #b71c1c;
+  --suc-color-critical-border: #8e0000;
+  --suc-color-critical-action: #c92d3c;
+  --suc-color-critical-action-hover: #b42336;
+
+  /* Danger button */
+  --suc-button-danger-border: #f0c9cc;
+  --suc-button-danger-bg: #fff5f5;
+  --suc-button-danger-text: #b4313c;
+  --suc-button-danger-hover-border: #eeb0b8;
+  --suc-button-danger-hover-bg: #fff0f1;
+
+  /* Overlays */
+  --suc-color-toast: #1d2940;
+  --suc-color-backdrop: #101d31a8;
+  --suc-color-drawer-backdrop: #17243b70;
+
+  /* Focus and disabled */
+  --suc-color-focus: #3459c3;
+  --suc-color-focus-on-brand: #fff;
+  --suc-color-focus-border: #3459c3; /* reference #8296d5 is 2.9:1; raised for a visible field focus */
+  --suc-focus-outline: 2px solid var(--suc-color-focus);
+  --suc-focus-outline-offset: 2px;
+  --suc-focus-ring: 0 0 0 3px #3459c31f;
+  --suc-opacity-disabled: .5;
+
+  /* Typography */
+  --suc-font-body: 'IBM Plex Sans Arabic', Tahoma, sans-serif;
+  --suc-font-display: Cairo, 'IBM Plex Sans Arabic', sans-serif;
+  --suc-weight-regular: 400;
+  --suc-weight-medium: 500;
+  --suc-weight-semibold: 600;
+  --suc-weight-bold: 700;
+  --suc-weight-extrabold: 800;
+  --suc-weight-black: 900;
+  --suc-leading-tight: 1.25;
+  --suc-leading-title: 1.6;
+  --suc-leading-body: 1.7;
+  --suc-leading-relaxed: 1.8;
+  --suc-tracking-display: -.5px;
+  --suc-tracking-metric: -.6px;
+
+  /* Type scale: desktop (>= 761px) values; mobile overrides below */
+  --suc-text-display: 38px;
+  --suc-text-intro: 15px;
+  --suc-text-eyebrow: 14px;
+  --suc-text-page-title: 32px;
+  --suc-text-page-subtitle: 14px;
+  --suc-text-panel-title: 21px;
+  --suc-text-panel-subtitle: 14px;
+  --suc-text-card-title: 17px;
+  --suc-text-toolbar-title: 18px;
+  --suc-text-link: 14px;
+  --suc-text-body: 13px;
+  --suc-text-button: 14px;
+  --suc-text-button-compact: 11px;
+  --suc-text-th: 13px;
+  --suc-text-td: 15px;
+  --suc-text-cell-primary: 16px;
+  --suc-text-cell-secondary: 13px;
+  --suc-text-badge: 13px;
+  --suc-text-badge-sm: 11px;
+  --suc-text-badge-xs: 10px;
+  --suc-text-row-title: 15px;
+  --suc-text-row-meta: 13px;
+  --suc-text-row-overline: 11px;
+  --suc-text-metric-label: 14px;
+  --suc-text-metric-value: 29px;
+  --suc-text-metric-unit: 14px;
+  --suc-text-metric-note: 12px;
+  --suc-text-metric-note-strong: 13px;
+  --suc-text-stat-label: 12px;
+  --suc-text-stat-value: 24px;
+  --suc-text-stat-value-lg: 28px;
+  --suc-text-form-label: 13px;
+  --suc-text-label: 11px;
+  --suc-text-control: 12px;
+  --suc-text-control-lg: 13px;
+  --suc-text-caption: 10px;
+  --suc-text-micro: 9px;
+
+  /* Radii */
+  --suc-radius-kbd: 6px;
+  --suc-radius-xs: 7px;
+  --suc-radius-icon: 8px;
+  --suc-radius-sm: 9px;
+  --suc-radius-input: 10px;
+  --suc-radius-control: 11px;
+  --suc-radius-md: 12px;
+  --suc-radius-tile: 13px;
+  --suc-radius-info: 14px;
+  --suc-radius-toolbar: 15px;
+  --suc-radius-lg: 16px;
+  --suc-radius-panel: 17px;
+  --suc-radius-pill: 20px;
+  --suc-radius-hero: 22px;
+  --suc-radius-round: 50%;
+
+  /* Shadows */
+  --suc-shadow-panel: 0 1px 3px #2636560a, 0 2px 6px #2636560a;
+  --suc-shadow-raised: 0 8px 22px #23365412;
+  --suc-shadow-control: 0 4px 14px #253f8310;
+  --suc-shadow-toolbar: 0 5px 16px #253f8314;
+  --suc-shadow-tile: 0 2px 7px #1b2c4509;
+  --suc-shadow-tile-hover: 0 4px 12px #1b2c4510;
+  --suc-shadow-segmented: 0 1px 4px #26365610;
+  --suc-shadow-bubble: 0 1px 3px #1c2b4510;
+  --suc-shadow-toggle: 0 2px 8px #17243b24;
+  --suc-shadow-toast: 0 8px 25px #14213b2a;
+  --suc-shadow-modal: 0 16px 50px #14213b38;
+  --suc-shadow-alert: 0 12px 34px #8d1c2b30;
+  --suc-shadow-drawer: -10px 0 30px #17243b24;
+
+  /* Motion */
+  --suc-duration-fast: .15s;
+  --suc-duration-base: .18s;
+  --suc-duration-slow: .25s;
+
+  /* Layers */
+  --suc-z-sidebar: 12;
+  --suc-z-sidebar-toggle: 14;
+  --suc-z-toast: 20;
+  --suc-z-modal: 1200;
+
+  /* Control sizes */
+  --suc-control-height: 40px;
+  --suc-control-height-lg: 42px;
+  --suc-control-height-compact: 34px;
+  --suc-control-height-sm: 32px;
+
+  /* Layout (Follow-up renders full width at >= 761px; the 1520px cap in its base CSS is overridden) */
+  --suc-layout-sidebar: 272px;
+  --suc-layout-sidebar-compact: 76px;
+  --suc-layout-drawer: min(86vw, 320px);
+  --suc-layout-main-padding: 0 16px 28px;
+  --suc-layout-header-min-height: 184px;
+  --suc-layout-grid-gap: 12px;
+  --suc-layout-section-gap: 14px;
+  --suc-layout-stack-gap: 16px;
+
+  /* Component geometry (responsive values switch below) */
+  --suc-panel-head-padding: 15px 17px 12px;
+  --suc-panel-head-min-height: 80px;
+  --suc-metric-min-height: 135px;
+  --suc-metric-padding: 16px 19px;
+  --suc-th-height: 44px;
+  --suc-td-height: 67px;
+  --suc-row-list-padding: 0 17px;
+  --suc-row-min-height: 74px;
+  --suc-row-padding: 10px 0;
+  --suc-row-tall-min-height: 85px;
+  --suc-row-tall-padding: 11px 0;
+  --suc-timeline-padding: 4px 18px 12px;
+  --suc-event-padding-block: 14px;
+  --suc-event-padding-inline-start: 14px;
+}
+
+@media (max-width: 1100px) {
+  :root {
+    --suc-text-display: 30px;
+    --suc-layout-main-padding: 0 18px 28px;
+  }
+}
+
+@media (max-width: 760px) {
+  :root {
+    --suc-text-display: 27px;
+    --suc-text-intro: 13px;
+    --suc-text-eyebrow: 12px;
+    --suc-text-page-title: 27px;
+    --suc-text-panel-title: 15px;
+    --suc-text-panel-subtitle: 11px;
+    --suc-text-link: 11px;
+    --suc-text-button: 12px;
+    --suc-text-th: 10px;
+    --suc-text-td: 11px;
+    --suc-text-cell-primary: 12px;
+    --suc-text-cell-secondary: 10px;
+    --suc-text-badge: 10px;
+    --suc-text-badge-sm: 9px;
+    --suc-text-row-title: 11px;
+    --suc-text-row-meta: 10px;
+    --suc-text-row-overline: 9px;
+    --suc-text-metric-label: 12px;
+    --suc-text-metric-value: 25px;
+    --suc-text-metric-unit: 12px;
+    --suc-text-metric-note: 10px;
+    --suc-text-metric-note-strong: 11px;
+
+    --suc-layout-main-padding: 0 12px 24px;
+    --suc-layout-header-min-height: 190px;
+    --suc-panel-head-padding: 14px;
+    --suc-panel-head-min-height: 78px;
+    --suc-metric-min-height: 119px;
+    --suc-metric-padding: 13px;
+    --suc-th-height: 40px;
+    --suc-td-height: 63px;
+    --suc-row-list-padding: 0 19px;
+    --suc-row-min-height: 70px;
+    --suc-row-padding: 12px 0;
+    --suc-row-tall-min-height: 82px;
+    --suc-row-tall-padding: 12px 0;
+    --suc-timeline-padding: 5px 20px 13px;
+    --suc-event-padding-block: 12px;
+    --suc-event-padding-inline-start: 16px;
+  }
+}
+
+@media (max-width: 390px) {
+  :root {
+    --suc-metric-padding: 11px;
+    --suc-text-metric-label: 10px;
+    --suc-text-metric-note: 9px;
+  }
+}
+
+/* ------------------------------------------------------------- B. Legacy layer */
+/* Consumed by dashboard-theme.css. Do not change values here as part of a component
+   change; migrate the consuming page to section A instead. */
+:root {
+  /* Operations baseline (aliased where identical to the canonical layer) */
+  --suc-operations-brand: var(--suc-color-brand);
+  --suc-operations-brand-secondary: var(--suc-color-brand-2);
+  --suc-operations-ink: var(--suc-color-text);
+  --suc-operations-muted: #75829a;
+  --suc-operations-line: var(--suc-color-border);
+  --suc-operations-canvas: var(--suc-color-canvas);
+  --suc-operations-error: var(--suc-color-danger);
+  --suc-operations-warning: #b76c26;
+  --suc-operations-success: var(--suc-color-success);
+
+  /* Worker effective values after its later root overrides */
+  --suc-worker-brand: #293f91;
+  --suc-worker-brand-secondary: #3659b6;
+  --suc-worker-ink: #1d293d;
+  --suc-worker-muted: #748198;
+  --suc-worker-line: #e0e5ed;
+  --suc-worker-canvas: #f5f7fa;
+  --suc-worker-shadow: 0 2px 8px #2636560b;
+
+  /* Driver effective values */
+  --suc-driver-brand: #293f91;
+  --suc-driver-brand-secondary: #3659b6;
+  --suc-driver-ink: #202c42;
+  --suc-driver-muted: #758198;
+  --suc-driver-line: #e1e6ef;
+  --suc-driver-canvas: #f5f7fb;
+  --suc-driver-shadow: 0 5px 18px #2636560c;
+
+  /* Shared Driver/Worker shell refinements */
+  --suc-content-max-width: none;
+  --suc-sidebar-width: var(--suc-layout-sidebar);
+  --suc-logo-max-width: 180px;
+  --suc-logo-scale: .88;
+  --suc-driver-logo-width: 180px;
+  --suc-worker-logo-width: 180px;
+  --suc-shared-logo-width: 180px;
+  --suc-driver-header-height: 190px;
+  --suc-worker-header-height: 190px;
+  --suc-shared-header-height: 190px;
+  --suc-header-image: url('../../assets/Untitled20.png');
+
+  /* Follow-up reference geometry as consumed by dashboard-theme.css (base values, not
+     the rendered desktop values; see reference-audit.md before reusing these) */
+  --suc-reference-main-max-width: 1520px;
+  --suc-reference-main-padding: 20px 24px 32px;
+  --suc-reference-sidebar-padding: 20px 12px;
+  --suc-reference-sidebar-brand-height: 108px;
+  --suc-reference-nav-gap: 10px;
+  --suc-reference-nav-height: 40px;
+  --suc-reference-nav-radius: var(--suc-radius-control);
+  --suc-reference-nav-font-size: 14px;
+  --suc-reference-header-height: 190px;
+  --suc-reference-card-radius: var(--suc-radius-panel);
+  --suc-reference-card-shadow: var(--suc-shadow-panel);
+  --suc-reference-card-padding: 18px 19px 16px;
+  --suc-reference-panel-head-padding: 17px 19px 14px;
+  --suc-reference-panel-head-min-height: 78px;
+  --suc-reference-button-height: var(--suc-control-height);
+  --suc-reference-button-radius: var(--suc-radius-md);
+}

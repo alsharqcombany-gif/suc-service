@@ -1,0 +1,22 @@
+/*
+ * SUC Services shared components: opt-in entry point.
+ *
+ * Link this file and add the class "suc-ds" to <body> (or to any container) to use
+ * the shared components. Every rule is scoped with :where(.suc-ds), which adds no
+ * specificity, so page-specific rules keep winning where a page needs a deliberate
+ * variation. Pages that have not opted in are unaffected.
+ *
+ * dashboard-theme.css is separate and still themes the existing role pages; it is
+ * not imported here so the two layers cannot override each other before migration.
+ */
+@import url('./foundations/tokens.css');
+@import url('./components/base.css');
+@import url('./components/shell.css');
+@import url('./components/headers.css');
+@import url('./components/buttons.css');
+@import url('./components/cards.css');
+@import url('./components/badges.css');
+@import url('./components/tables.css');
+@import url('./components/forms.css');
+@import url('./components/lists.css');
+@import url('./components/feedback.css');

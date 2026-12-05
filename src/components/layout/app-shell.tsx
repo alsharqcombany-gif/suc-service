@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
-import sucLogo from "../../../../prime-branch-design/assets/suc-logo.png";
+import sucLogo from "../../../vendor/prime-branch-design/assets/suc-logo.png";
 import type { Locale } from "@/i18n/config";
 import { ADMIN_PAGE_KEYS, FOLLOWUP_PAGE_KEYS, getAdminPagePath, getFollowupPagePath, getLocalizedPath, type AdminPageKey, type FollowupPageKey } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";

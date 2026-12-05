@@ -1,0 +1,71 @@
+/* Data tables. Markup: <div class="table-scroll"><table>...</table></div>.
+   Per-table minimum width: style="--table-min-width: 1320px" on the table.
+   At <= 760px the reference caps every table's minimum at 620px; override with --table-min-width-mobile. */
+
+:where(.suc-ds) .table-scroll { overflow: auto; }
+
+:where(.suc-ds) .table-scroll > table {
+  width: 100%;
+  min-width: var(--table-min-width, 620px);
+  border-collapse: collapse;
+  text-align: right;
+}
+
+:where(.suc-ds) .table-scroll > table th {
+  height: var(--suc-th-height);
+  padding: 0 12px;
+  border-bottom: 1px solid var(--suc-color-border);
+  background: var(--suc-color-surface);
+  color: var(--suc-color-text-tertiary);
+  font-size: var(--suc-text-th);
+  font-weight: var(--suc-weight-semibold);
+  text-align: start;
+  white-space: nowrap;
+}
+
+:where(.suc-ds) .table-scroll > table td {
+  height: var(--suc-td-height);
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--suc-color-border-subtle);
+  font-size: var(--suc-text-td);
+  font-weight: var(--suc-weight-medium);
+  white-space: nowrap;
+}
+
+:where(.suc-ds) .table-scroll > table :is(th + th, td + td) { border-inline-start: 1px solid var(--suc-color-border-subtle); }
+:where(.suc-ds) .table-scroll > table tbody tr:last-child td { border-bottom: 0; }
+:where(.suc-ds) .table-scroll > table tbody tr:hover { background: var(--suc-color-surface-subtle); }
+
+/* Wrapping cells (opt-in per column) */
+:where(.suc-ds) .table-scroll > table :is(th, td).wrap { white-space: normal; }
+:where(.suc-ds) .table-scroll > table :is(th, td).num { font-variant-numeric: tabular-nums; }
+
+/* Clickable rows: keep a real link or button inside the row for keyboard access. */
+:where(.suc-ds) .table-scroll > table tbody tr.is-clickable { cursor: pointer; }
+:where(.suc-ds) .table-scroll > table tbody tr.is-clickable:hover { background: var(--suc-color-accent-wash); }
+
+/* Primary cell: identifier plus secondary line */
+:where(.suc-ds) .cell-primary strong { display: block; color: var(--suc-color-text-emphasis); font-size: var(--suc-text-cell-primary); font-weight: var(--suc-weight-bold); }
+:where(.suc-ds) .cell-primary small { display: block; margin-top: 2px; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-cell-secondary); }
+:where(.suc-ds) .cell-primary a { color: inherit; }
+:where(.suc-ds) .cell-primary a:hover { color: var(--suc-color-brand); text-decoration: underline; }
+
+:where(.suc-ds) .cell-muted { color: var(--suc-color-text-tertiary); }
+:where(.suc-ds) .cell-overdue { color: var(--suc-tone-danger-text); font-weight: var(--suc-weight-bold); }
+
+/* Row requiring urgent action: pulse, static colour under reduced motion. */
+@keyframes suc-row-alert-pulse {
+  0%, 100% { background-color: #fff; }
+  50% { background-color: #f07b85; }
+}
+
+:where(.suc-ds) .table-scroll > table tbody tr.is-alerting { animation: suc-row-alert-pulse 1.5s ease-in-out infinite; }
+:where(.suc-ds) .table-scroll > table tbody tr.is-alerting td { color: #541018; }
+
+@media (prefers-reduced-motion: reduce) {
+  :where(.suc-ds) .table-scroll > table tbody tr.is-alerting { animation: none; background: #f7c2c7; }
+}
+
+@media (max-width: 760px) {
+  :where(.suc-ds) .table-scroll > table { min-width: var(--table-min-width-mobile, 620px); }
+}

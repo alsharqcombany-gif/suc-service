@@ -1,0 +1,90 @@
+/* Base layer for opted-in scopes: typography, focus-visible, disabled, tones, utilities. */
+
+/* Matches the reference's *{box-sizing:border-box}; pseudo-elements stay content-box as there. */
+:where(.suc-ds),
+:where(.suc-ds) * {
+  box-sizing: border-box;
+}
+
+:where(body.suc-ds) {
+  margin: 0;
+  background: var(--suc-color-canvas);
+}
+
+:where(.suc-ds) {
+  color: var(--suc-color-text);
+  font-family: var(--suc-font-body);
+  font-size: var(--suc-text-body);
+}
+
+:where(.suc-ds) [hidden] { display: none !important; }
+
+:where(.suc-ds) :is(button, a) { font: inherit; }
+:where(.suc-ds) button { color: inherit; }
+:where(.suc-ds) a { color: inherit; text-decoration: none; }
+
+/* Focus: one visible keyboard indicator for every interactive element.
+   Text inputs, selects and textareas use the field focus treatment in forms.css. */
+:where(.suc-ds) :is(a, button, summary, [role="button"], [role="tab"], [tabindex]):focus-visible {
+  outline: var(--suc-focus-outline);
+  outline-offset: var(--suc-focus-outline-offset);
+}
+
+:where(.suc-ds) :is(a, button, summary, [role="button"], [role="tab"], [tabindex]):focus:not(:focus-visible) {
+  outline: 0;
+}
+
+/* Disabled: one treatment; hover styles in components are written with :not(:disabled). */
+:where(.suc-ds) :is(button, input, select, textarea, fieldset):disabled,
+:where(.suc-ds) [aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: var(--suc-opacity-disabled);
+}
+
+/* Tones: set the tone variables consumed by badges, icon tiles and notices. */
+:where(.suc-ds) .tone-danger  { --tone-border: var(--suc-tone-danger-border);  --tone-bg: var(--suc-tone-danger-bg);  --tone-text: var(--suc-tone-danger-text);  --tone-strong-border: var(--suc-tone-danger-strong-border);  --tone-strong-bg: var(--suc-tone-danger-strong-bg);  --tone-strong-text: var(--suc-tone-danger-strong-text); }
+:where(.suc-ds) .tone-warning { --tone-border: var(--suc-tone-warning-border); --tone-bg: var(--suc-tone-warning-bg); --tone-text: var(--suc-tone-warning-text); --tone-strong-border: var(--suc-tone-warning-strong-border); --tone-strong-bg: var(--suc-tone-warning-strong-bg); --tone-strong-text: var(--suc-tone-warning-strong-text); }
+:where(.suc-ds) .tone-success { --tone-border: var(--suc-tone-success-border); --tone-bg: var(--suc-tone-success-bg); --tone-text: var(--suc-tone-success-text); --tone-strong-border: var(--suc-tone-success-strong-border); --tone-strong-bg: var(--suc-tone-success-strong-bg); --tone-strong-text: var(--suc-tone-success-strong-text); }
+:where(.suc-ds) .tone-info    { --tone-border: var(--suc-tone-info-border);    --tone-bg: var(--suc-tone-info-bg);    --tone-text: var(--suc-tone-info-text);    --tone-strong-border: var(--suc-tone-info-strong-border);    --tone-strong-bg: var(--suc-tone-info-strong-bg);    --tone-strong-text: var(--suc-tone-info-strong-text); }
+:where(.suc-ds) .tone-brand   { --tone-border: var(--suc-tone-brand-border);   --tone-bg: var(--suc-tone-brand-bg);   --tone-text: var(--suc-tone-brand-text);   --tone-strong-border: var(--suc-tone-brand-strong-border);   --tone-strong-bg: var(--suc-tone-brand-strong-bg);   --tone-strong-text: var(--suc-tone-brand-strong-text); }
+:where(.suc-ds) .tone-neutral { --tone-border: var(--suc-tone-neutral-border); --tone-bg: var(--suc-tone-neutral-bg); --tone-text: var(--suc-tone-neutral-text); --tone-strong-border: var(--suc-tone-neutral-strong-border); --tone-strong-bg: var(--suc-tone-neutral-strong-bg); --tone-strong-text: var(--suc-tone-neutral-strong-text); }
+:where(.suc-ds) .tone-violet  { --tone-border: var(--suc-tone-violet-border);  --tone-bg: var(--suc-tone-violet-bg);  --tone-text: var(--suc-tone-violet-text);  --tone-strong-border: var(--suc-tone-violet-strong-border);  --tone-strong-bg: var(--suc-tone-violet-strong-bg);  --tone-strong-text: var(--suc-tone-violet-strong-text); }
+
+/* Text styles usable on any element */
+:where(.suc-ds) .text-display { margin: 0; font: var(--suc-weight-black) var(--suc-text-display)/var(--suc-leading-tight) var(--suc-font-display); letter-spacing: var(--suc-tracking-display); }
+:where(.suc-ds) .text-page-title { margin: 0; font: var(--suc-weight-black) var(--suc-text-page-title)/var(--suc-leading-tight) var(--suc-font-display); }
+:where(.suc-ds) .text-panel-title { margin: 0; font: var(--suc-weight-extrabold) var(--suc-text-panel-title)/var(--suc-leading-title) var(--suc-font-display); }
+:where(.suc-ds) .text-card-title { margin: 0; font: var(--suc-weight-extrabold) var(--suc-text-card-title)/var(--suc-leading-title) var(--suc-font-display); }
+:where(.suc-ds) .text-eyebrow { color: var(--suc-color-accent); font-size: var(--suc-text-eyebrow); font-weight: var(--suc-weight-bold); }
+:where(.suc-ds) .text-secondary { color: var(--suc-color-text-secondary); }
+:where(.suc-ds) .text-tertiary { color: var(--suc-color-text-tertiary); }
+:where(.suc-ds) .text-caption { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-caption); }
+:where(.suc-ds) .text-label { color: var(--suc-color-text-secondary); font-size: var(--suc-text-label); font-weight: var(--suc-weight-semibold); }
+
+:where(.suc-ds) .sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+:where(.suc-ds) kbd,
+:where(.suc-ds) .kbd {
+  flex: none;
+  padding: 3px 5px;
+  border: 1px solid #d8e0ef;
+  border-radius: var(--suc-radius-kbd);
+  background: #f7f9fd;
+  color: var(--suc-color-text-tertiary);
+  font: var(--suc-text-micro) var(--suc-font-body);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(.suc-ds) *,
+  :where(.suc-ds) *::before,
+  :where(.suc-ds) *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

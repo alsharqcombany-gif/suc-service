@@ -1,0 +1,81 @@
+/* Status badges, counters and live indicators.
+   .status defaults to the danger tone (as in the reference); add .tone-* for others. */
+
+:where(.suc-ds) .status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid var(--tone-border, var(--suc-tone-danger-border));
+  border-radius: var(--suc-radius-pill);
+  background: var(--tone-bg, var(--suc-tone-danger-bg));
+  color: var(--tone-text, var(--suc-tone-danger-text));
+  font-family: var(--suc-font-body);
+  font-size: var(--suc-text-badge);
+  font-style: normal;
+  font-weight: var(--suc-weight-bold);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+:where(.suc-ds) .status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+:where(.suc-ds) .status.no-dot::before { display: none; }
+
+/* Emphasis */
+:where(.suc-ds) .status.strong {
+  border-color: var(--tone-strong-border, var(--suc-tone-danger-strong-border));
+  background: var(--tone-strong-bg, var(--suc-tone-danger-strong-bg));
+  color: var(--tone-strong-text, var(--suc-tone-danger-strong-text));
+}
+
+:where(.suc-ds) .status.critical { border-color: var(--suc-color-critical-border); background: var(--suc-color-critical); color: #fff; }
+
+/* Sizes: default follows the table/list context (13px desktop, 10px mobile);
+   .sm is the in-row secondary badge (11px / 9px); .xs is fixed 10px (category tags). */
+:where(.suc-ds) .status.sm { padding: 4px 8px; font-size: var(--suc-text-badge-sm); }
+:where(.suc-ds) .status.xs { padding: 5px 9px; font-size: var(--suc-text-badge-xs); }
+:where(.suc-ds) .status.lg { gap: 8px; padding: 10px 14px; border-radius: 24px; font-size: 12px; }
+:where(.suc-ds) .status.lg::before { width: 8px; height: 8px; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 13%, transparent); }
+
+/* Counters */
+:where(.suc-ds) :is(.count-dot, .intro-icon-group > * > i) {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  padding: 0 4px;
+  border: 1px solid #fff;
+  border-radius: 9px;
+  background: var(--suc-color-counter);
+  color: #fff;
+  font: var(--suc-weight-bold) 9px var(--suc-font-body);
+  font-style: normal;
+}
+
+:where(.suc-ds) .count-bubble {
+  min-width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: #edf2ff;
+  color: var(--suc-color-accent);
+  font-size: 10px;
+  font-weight: var(--suc-weight-bold);
+}
+
+/* Live indicator: dot with halo and short label */
+:where(.suc-ds) .live-indicator { display: inline-flex; align-items: center; gap: 7px; color: var(--suc-color-text-secondary); font-size: 11px; white-space: nowrap; }
+:where(.suc-ds) .live-indicator::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--suc-color-live); box-shadow: 0 0 0 4px #20a77920; }

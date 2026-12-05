@@ -1,0 +1,125 @@
+/* Fields, inputs, selects, textareas and search controls. */
+
+/* Field: a <label> wrapping its text and control. .compact is the filter-label context. */
+:where(.suc-ds) .field {
+  display: grid;
+  gap: 7px;
+  color: var(--suc-color-text);
+  font-size: var(--suc-text-form-label);
+  font-weight: var(--suc-weight-bold);
+}
+
+:where(.suc-ds) .field.compact { gap: 5px; color: var(--suc-color-text-secondary); font-size: var(--suc-text-label); font-weight: var(--suc-weight-semibold); }
+:where(.suc-ds) .field .field-label { display: flex; align-items: baseline; gap: 4px; }
+:where(.suc-ds) .field .hint { color: var(--suc-color-text-tertiary); font-size: 11px; font-weight: var(--suc-weight-medium); }
+:where(.suc-ds) .field .required { color: var(--suc-tone-danger-text); }
+
+/* Text input and textarea */
+:where(.suc-ds) :is(.input, .textarea),
+:where(.suc-ds) .field :is(input:not([type="checkbox"]):not([type="radio"]), textarea) {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--suc-color-border);
+  border-radius: var(--suc-radius-input);
+  outline: none;
+  background: var(--suc-color-surface);
+  color: var(--suc-color-text);
+  font: var(--suc-weight-medium) var(--suc-text-control-lg) var(--suc-font-body);
+}
+
+:where(.suc-ds) .textarea,
+:where(.suc-ds) .field textarea { resize: vertical; line-height: var(--suc-leading-body); }
+
+/* Select */
+:where(.suc-ds) .select,
+:where(.suc-ds) .field select {
+  width: 100%;
+  height: var(--suc-control-height);
+  padding: 0 12px;
+  border: 1px solid var(--suc-color-border);
+  border-radius: var(--suc-radius-control);
+  outline: none;
+  background-color: var(--suc-color-surface);
+  color: var(--suc-color-text);
+  font: var(--suc-weight-medium) var(--suc-text-control) var(--suc-font-body);
+  transition: color var(--suc-duration-fast), border-color var(--suc-duration-fast);
+}
+
+:where(.suc-ds) .select.lg { height: var(--suc-control-height-lg); min-width: 160px; width: auto; }
+:where(.suc-ds) .select.compact { width: 112px; min-width: 112px; height: var(--suc-control-height-compact); flex: 0 0 112px; padding: 0 9px; border-radius: var(--suc-radius-sm); font-size: 11px; }
+:where(.suc-ds) .select.is-placeholder { color: var(--suc-color-text-placeholder); }
+
+:where(.suc-ds) :is(.input, .textarea, .select)::placeholder,
+:where(.suc-ds) .field :is(input, textarea)::placeholder { color: var(--suc-color-text-placeholder); }
+
+/* Focus and invalid states shared by every field control */
+:where(.suc-ds) :is(.input, .textarea, .select):focus,
+:where(.suc-ds) .field :is(input, textarea, select):focus {
+  border-color: var(--suc-color-focus-border);
+  box-shadow: var(--suc-focus-ring);
+}
+
+:where(.suc-ds) :is(.input, .textarea, .select)[aria-invalid="true"],
+:where(.suc-ds) .field :is(input, textarea, select)[aria-invalid="true"] { border-color: var(--suc-tone-danger-border); background: var(--suc-tone-danger-bg); }
+
+/* Search control: icon + input + optional kbd / action button */
+:where(.suc-ds) .search-control {
+  height: var(--suc-control-height);
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--suc-color-border);
+  border-radius: var(--suc-radius-control);
+  background: var(--suc-color-surface);
+  color: var(--suc-color-text-tertiary);
+  transition: border-color var(--suc-duration-fast), box-shadow var(--suc-duration-fast);
+}
+
+:where(.suc-ds) .search-control:focus-within { border-color: var(--suc-color-focus-border); box-shadow: var(--suc-focus-ring); }
+
+:where(.suc-ds) .search-control > svg { width: 17px; height: 17px; flex: none; fill: none; stroke: var(--suc-color-icon); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+:where(.suc-ds) .search-control input {
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--suc-color-text);
+  font: var(--suc-weight-medium) var(--suc-text-control) var(--suc-font-body);
+}
+
+:where(.suc-ds) .search-control input::placeholder { color: var(--suc-color-text-placeholder); }
+:where(.suc-ds) .search-control input::-webkit-search-cancel-button,
+:where(.suc-ds) .search-control input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
+
+:where(.suc-ds) .search-control .search-action { width: 25px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--suc-radius-xs); background: transparent; color: var(--suc-color-brand-2); cursor: pointer; }
+:where(.suc-ds) .search-control .search-action:hover { background: var(--suc-color-accent-soft); }
+:where(.suc-ds) .search-control .search-action svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+:where(.suc-ds) .search-control.lg { height: var(--suc-control-height-lg); max-width: 420px; }
+:where(.suc-ds) .page-tools > .search-control { flex: 1; }
+:where(.suc-ds) .search-control.compact { width: 190px; max-width: 190px; height: var(--suc-control-height-compact); flex: 0 1 190px; gap: 5px; padding: 0 9px; border-radius: var(--suc-radius-sm); }
+:where(.suc-ds) .search-control.compact > svg { width: 15px; height: 15px; }
+:where(.suc-ds) .search-control.compact input { font-size: 11px; }
+:where(.suc-ds) .search-control.compact kbd { padding: 2px 4px; font-size: 8px; }
+
+/* Layout helpers */
+:where(.suc-ds) .form-stack { display: grid; gap: 16px; padding: 20px; }
+:where(.suc-ds) .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+:where(.suc-ds) .form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+:where(.suc-ds) .page-tools { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+
+@media (max-width: 760px) {
+  :where(.suc-ds) .form-stack { padding: 14px; }
+  :where(.suc-ds) .form-row { grid-template-columns: 1fr; gap: 14px; }
+  :where(.suc-ds) .page-tools { flex-direction: column; align-items: stretch; }
+  :where(.suc-ds) .page-tools > *,
+  :where(.suc-ds) .page-tools > .search-control { width: 100%; max-width: none; flex: none; }
+}

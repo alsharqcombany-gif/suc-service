@@ -1,0 +1,99 @@
+/* Page-level headings, detail headings, panel heads and filter toolbars. */
+
+/* Page heading: one component for every sub-page title (32px desktop, 27px mobile). */
+:where(.suc-ds) .page-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 4px 0 20px;
+}
+
+:where(.suc-ds) .page-heading h1 { margin: 0; font: var(--suc-weight-black) var(--suc-text-page-title)/var(--suc-leading-tight) var(--suc-font-display); }
+:where(.suc-ds) .page-heading .eyebrow { display: block; margin-bottom: 4px; color: var(--suc-color-accent); font-size: 12px; font-weight: var(--suc-weight-bold); }
+:where(.suc-ds) .page-heading p { margin: 4px 0 0; color: var(--suc-color-text-secondary); font-size: var(--suc-text-page-subtitle); }
+:where(.suc-ds) .page-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Detail heading: back link, title with inline status, subtitle and actions. */
+:where(.suc-ds) .detail-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin: 8px 0 24px;
+}
+
+:where(.suc-ds) .detail-heading h1 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0 2px;
+  font: var(--suc-weight-black) var(--suc-text-page-title)/var(--suc-leading-tight) var(--suc-font-display);
+}
+
+:where(.suc-ds) .detail-heading p { margin: 0; color: var(--suc-color-text-secondary); font-size: var(--suc-text-body); }
+
+/* Panel head */
+:where(.suc-ds) .panel-head {
+  min-height: var(--suc-panel-head-min-height);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: var(--suc-panel-head-padding);
+  border-bottom: 1px solid var(--suc-color-border);
+}
+
+:where(.suc-ds) .panel-head.compact { min-height: 66px; }
+:where(.suc-ds) .panel-head.with-filters { align-items: center; flex-wrap: wrap; gap: 16px; }
+:where(.suc-ds) .panel-head.with-filters .panel-title { flex: none; }
+
+:where(.suc-ds) .panel-title h2 { margin: 0; font: var(--suc-weight-extrabold) var(--suc-text-panel-title)/var(--suc-leading-title) var(--suc-font-display); }
+:where(.suc-ds) .panel-title p { margin: 2px 0 0; color: var(--suc-color-text-secondary); font-size: var(--suc-text-panel-subtitle); line-height: var(--suc-leading-body); }
+
+/* Filter toolbar: a titled bar of compact controls above a list or grid */
+:where(.suc-ds) .filter-toolbar {
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+  margin-bottom: 14px;
+  padding: 11px 16px;
+  border: 1px solid var(--suc-color-border);
+  border-radius: var(--suc-radius-toolbar);
+  background: var(--suc-color-surface);
+  box-shadow: var(--suc-shadow-panel);
+}
+
+:where(.suc-ds) .filter-toolbar-title { flex: none; min-width: 140px; }
+:where(.suc-ds) .filter-toolbar-title h2 { margin: 0; color: var(--suc-color-text); font: var(--suc-weight-extrabold) var(--suc-text-toolbar-title) var(--suc-font-display); }
+:where(.suc-ds) .filter-toolbar-title small { display: block; margin-top: 2px; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-caption); }
+
+:where(.suc-ds) .filter-controls { min-width: 0; display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+
+@media (max-width: 1050px) {
+  :where(.suc-ds) .filter-toolbar { align-items: flex-start; flex-wrap: wrap; gap: 10px; }
+  :where(.suc-ds) .filter-toolbar-title,
+  :where(.suc-ds) .panel-head.with-filters .panel-title { width: 100%; }
+  :where(.suc-ds) .filter-controls { width: 100%; flex-wrap: wrap; margin: 0; }
+  :where(.suc-ds) .filter-controls .search-control.compact { flex: 1 1 190px; max-width: none; }
+  :where(.suc-ds) .filter-controls .select.compact { flex: 1 1 112px; }
+}
+
+@media (max-width: 760px) {
+  :where(.suc-ds) .page-heading,
+  :where(.suc-ds) .detail-heading { flex-direction: column; align-items: flex-start; margin-top: 8px; }
+  :where(.suc-ds) .detail-heading .page-heading-actions { width: 100%; }
+  :where(.suc-ds) .detail-heading .page-heading-actions .btn { flex: 1; }
+}
+
+@media (max-width: 600px) {
+  :where(.suc-ds) .filter-toolbar { gap: 8px; padding: 12px; }
+  :where(.suc-ds) .filter-toolbar-title h2 { font-size: 16px; }
+  :where(.suc-ds) .filter-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  :where(.suc-ds) .filter-controls .search-control,
+  :where(.suc-ds) .filter-controls .btn { grid-column: 1 / -1; width: 100%; max-width: none; }
+  :where(.suc-ds) .filter-controls .select.compact { width: 100%; min-width: 0; }
+}

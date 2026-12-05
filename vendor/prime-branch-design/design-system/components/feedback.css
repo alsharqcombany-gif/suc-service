@@ -1,0 +1,123 @@
+/* Feedback: toast, alert banner, modal, empty states, inline notice. */
+
+/* Toast: transient confirmation. Use role="status" aria-live="polite". */
+:where(.suc-ds) .toast {
+  position: fixed;
+  z-index: var(--suc-z-toast);
+  left: 22px;
+  bottom: 22px;
+  padding: 11px 16px;
+  border-radius: var(--suc-radius-md);
+  background: var(--suc-color-toast);
+  color: #fff;
+  box-shadow: var(--suc-shadow-toast);
+  font-size: 12px;
+  opacity: 0;
+  transform: translateY(12px);
+  pointer-events: none;
+  transition: .2s;
+}
+
+:where(.suc-ds) .toast.show { opacity: 1; transform: translateY(0); }
+
+/* Alert banner: urgent, persistent until acted on or dismissed. Use role="alert". */
+@keyframes suc-alert-enter { from { opacity: 0; transform: translate(50%, -10px); } to { opacity: 1; transform: translate(50%, 0); } }
+@keyframes suc-alert-leave { to { opacity: 0; transform: translate(50%, -12px); } }
+
+:where(.suc-ds) .alert-banner {
+  position: fixed;
+  z-index: var(--suc-z-modal);
+  top: 16px;
+  right: 50%;
+  width: min(600px, calc(100vw - 28px));
+  min-height: 104px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 22px 42px 22px 18px;
+  border: 1px solid #f0a0a5;
+  border-radius: var(--suc-radius-info);
+  background: #fff0f1;
+  box-shadow: var(--suc-shadow-alert);
+  transform: translateX(50%);
+  animation: suc-alert-enter .28s ease-out;
+}
+
+:where(.suc-ds) .alert-banner[hidden] { display: none; }
+:where(.suc-ds) .alert-banner.is-leaving { animation: suc-alert-leave .32s ease-in forwards; }
+:where(.suc-ds) .alert-banner-icon { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 50%; background: #ffdfe2; color: #c42332; font-size: 19px; font-weight: var(--suc-weight-black); }
+:where(.suc-ds) .alert-banner-copy { min-width: 0; flex: 1; }
+:where(.suc-ds) .alert-banner-copy strong { display: block; color: #a91f2d; font-size: 13px; }
+:where(.suc-ds) .alert-banner-copy small { display: block; margin-top: 4px; color: #8b4952; font-size: 11px; }
+:where(.suc-ds) .alert-banner .btn { height: 34px; padding: 0 15px; }
+:where(.suc-ds) .alert-banner-close { position: absolute; top: 7px; right: 8px; width: 25px; height: 25px; padding: 0; border: 0; border-radius: var(--suc-radius-xs); background: transparent; color: #9c3d47; font-size: 19px; line-height: 1; cursor: pointer; }
+:where(.suc-ds) .alert-banner-close:hover { background: #ffdfe2; }
+
+/* Modal: prefer native <dialog class="modal-card"> where possible. */
+:where(.suc-ds) .modal-backdrop {
+  position: fixed;
+  z-index: var(--suc-z-modal);
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--suc-color-backdrop);
+}
+
+:where(.suc-ds) .modal-backdrop[hidden] { display: none; }
+
+:where(.suc-ds) .modal-card {
+  position: relative;
+  width: min(380px, 100%);
+  margin: 0;
+  padding: 22px;
+  border: 0;
+  border-radius: var(--suc-radius-lg);
+  background: var(--suc-color-surface);
+  color: var(--suc-color-text);
+  box-shadow: var(--suc-shadow-modal);
+}
+
+:where(.suc-ds) dialog.modal-card { margin: auto; }
+:where(.suc-ds) dialog.modal-card::backdrop { background: var(--suc-color-backdrop); }
+:where(.suc-ds) .modal-card h2 { margin: 0 0 4px; color: var(--suc-color-text); font: var(--suc-weight-extrabold) 18px var(--suc-font-display); }
+:where(.suc-ds) .modal-card p { margin: 0 0 14px; color: var(--suc-color-text-tertiary); font-size: 11px; }
+:where(.suc-ds) .modal-card .modal-close { position: absolute; top: 12px; left: 14px; }
+:where(.suc-ds) .modal-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 14px; }
+
+:where(.suc-ds) .modal-card.confirm { width: min(390px, 100%); text-align: center; }
+:where(.suc-ds) .modal-card.confirm h2 { margin-bottom: 8px; font-size: 17px; }
+:where(.suc-ds) .modal-card.confirm p { margin-bottom: 18px; color: var(--suc-color-text-secondary); font-size: 12px; }
+:where(.suc-ds) .modal-card.confirm .modal-actions { justify-content: center; }
+
+/* Option grid: choose one state inside a modal */
+:where(.suc-ds) .option-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+:where(.suc-ds) .option-grid button { min-height: 42px; border: 1px solid #dfe5ee; border-radius: var(--suc-radius-input); background: var(--suc-color-surface); color: #34445c; font: var(--suc-weight-semibold) 12px var(--suc-font-body); cursor: pointer; }
+:where(.suc-ds) .option-grid button:not(:disabled):hover,
+:where(.suc-ds) .option-grid button:is(.selected, [aria-pressed="true"]) { border-color: #a9bae4; background: var(--suc-color-accent-wash); color: var(--suc-color-accent); }
+
+/* Empty states: default (inline in a panel) | .centered (with title/action) | .dashed (placeholder slot) */
+:where(.suc-ds) .empty-state { padding: 24px; color: var(--suc-color-text-tertiary); font-size: 13px; }
+:where(.suc-ds) .empty-state.centered { padding: 36px 18px; text-align: center; }
+:where(.suc-ds) .empty-state.centered strong { display: block; margin-bottom: 6px; color: #233149; font-size: 15px; }
+:where(.suc-ds) .empty-state.centered p { margin: 0 0 14px; font-size: 12px; }
+:where(.suc-ds) .empty-state.dashed { padding: 20px; border: 1px dashed #cfd8e8; border-radius: var(--suc-radius-info); background: var(--suc-color-surface); text-align: center; font-size: 12px; }
+
+/* Inline notice */
+:where(.suc-ds) .notice { display: flex; align-items: center; gap: 9px; padding: 12px; border-radius: var(--suc-radius-md); background: var(--suc-color-surface-note); color: var(--suc-color-text-secondary); font-size: 11px; line-height: var(--suc-leading-body); }
+:where(.suc-ds) .notice svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--suc-color-accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+:where(.suc-ds) .notice[class*="tone-"] { border: 1px solid var(--tone-border); background: var(--tone-bg); color: var(--tone-strong-text); }
+:where(.suc-ds) .notice[class*="tone-"] svg { stroke: currentColor; }
+
+@media (max-width: 760px) {
+  :where(.suc-ds) .toast { left: 12px; bottom: 12px; }
+  :where(.suc-ds) .modal-card.confirm .modal-actions { flex-direction: column; }
+}
+
+@media (max-width: 600px) {
+  :where(.suc-ds) .alert-banner { top: 10px; min-height: 92px; gap: 8px; padding: 18px 37px 18px 10px; }
+  :where(.suc-ds) .alert-banner-icon { width: 30px; height: 30px; }
+  :where(.suc-ds) .alert-banner-copy strong { font-size: 11px; }
+  :where(.suc-ds) .alert-banner-copy small { font-size: 9px; }
+  :where(.suc-ds) .alert-banner .btn { height: 30px; padding: 0 10px; font-size: 10px; }
+}
