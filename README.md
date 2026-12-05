@@ -33,7 +33,8 @@ npm run start
 |---|---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase dashboard → Project Settings → Data API (`https://<ref>.supabase.co`) | Public |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Project Settings → API Keys → publishable key (`sb_publishable_…`), or the legacy `anon` key | Public (protected by RLS) |
-| `SUPABASE_SECRET_KEY` | Project Settings → API Keys → Secret keys (`sb_secret_…`) | **Server-only.** Used only by account requests, account review, and the provisioning scripts |
+| `SUPABASE_SECRET_KEY` | Project Settings → API Keys → Secret keys (`sb_secret_…`) | **Server-only.** Used only by registration requests, their review and account setup, and the provisioning scripts |
+| `APP_ORIGIN` | The app's public origin, e.g. `https://app.example.com` | **Server-only.** Base for links the app builds itself. Required in production |
 | `ADMIN_EMAIL` | Email of the single Admin account ("Ali") | Server-only, used by `npm run create-admin` |
 | `DEVELOPER_EMAIL` | Email of the single Developer account | **Server-only.** Used by `npm run create-developer`, and by the server to decide which account may hold the Developer role. Leave it empty to disable the role. |
 
@@ -42,22 +43,31 @@ The secret key is read only in `src/lib/supabase/admin.ts` (marked `server-only`
 ## Supabase setup
 
 1. Create a project (or reuse one) and copy the URL and publishable key into `.env.local`.
-2. **Authentication → Sign In / Providers**: keep Email enabled. Leave **"Allow new users to sign up" turned off**; the server creates pending requests through the Admin Auth API, so the public signup endpoint is not needed.
+2. **Authentication → Sign In / Providers**: keep Email enabled. Leave **"Allow new users to sign up" turned off**; accounts are created by the server only when the Admin approves a request, so the public signup endpoint is not needed.
 3. **Authentication → URL Configuration**: set *Site URL* to the deployed origin (`http://localhost:3000` for local work), and add `http://localhost:3000/auth/confirm` (and each deployed origin's `/auth/confirm`) to *Redirect URLs*.
 4. **Authentication → Emails → Reset Password** (recommended): change the link so it works on any device:
    `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next={{ .RedirectTo }}`
    Leave it as the default, and the PKCE `?code=` flow also works, but only in the browser that requested the reset.
 5. **Create the single Admin** ("Ali") with `npm run create-admin`. It needs `SUPABASE_SECRET_KEY` and `ADMIN_EMAIL` in `.env.local`. It refuses if an Admin already exists or the email is taken. It generates a strong random password and writes it **only** to `.admin-credentials.local` (owner-only, git-ignored, never printed). Move the password to a password manager and delete the file.
 6. **Create the single Developer** (system developer and technical support) with `npm run create-developer`. See [Developer provisioning](#developer-provisioning).
-7. **Other users** request an account at `/{locale}/register`. The server creates a *pending* account (`app_metadata: { status: "pending", requested_role }`) with no role and no access, and Admin cannot be requested. **Only the Admin can approve or reject requests.** The Admin opens `/{locale}/notifications` to review pending account requests. The Developer can also open this page to provide support. Approval assigns a requestable role (never Admin or Developer); rejection deletes the pending account. The server re-checks the `accounts:review` permission on every list and decision, and changes only accounts that are still pending. For emergencies, the equivalent SQL is:
+7. **Other users** register through the approval-based flow described in [Registration](#registration-approval-based). No account exists until the Admin approves a request.
 
-   ```sql
-   update auth.users
-   set raw_app_meta_data = (raw_app_meta_data - 'status') || '{"role": "worker"}'::jsonb
-   where email = 'person@example.com';
-   ```
+## Registration (approval-based)
 
-   Valid values for approval: `followup`, `supervisor`, `worker`, `driver`. Never assign `admin` or `developer`: there is exactly one of each, created only by its script. The user must sign in again for a role change to apply to their token. A user without a valid role can't sign in to any page.
+Admin approval is the **only** gate. There is no email, SMS, or OTP verification, and no Supabase Auth user exists before approval.
+
+1. **Request** (`/{locale}/register`): full name, **one contact field** (an email address or a mobile number, required, format-checked; contact details only; Saudi local numbers such as `05XXXXXXXX` are stored as `+9665XXXXXXXX`), a password with confirmation (8–72 bytes), and a requested role (informational; Admin and Developer can't be requested). The **username / employee ID is assigned by the system**: the database gives each stored request the next ID from `registration_employee_id_seq` (`emp1001`, `emp1002`, …; never reused), and the confirmation page shows it. The server validates everything again, applies rate limits (5 per IP, 3 per email, 3 per phone per hour), and stores a `pending` row in `public.registration_requests` with a **bcrypt hash** (cost 12) of the password. The password itself is never stored or logged. An email or phone that already has an account or an open request gets the same "sent for review" page (without an ID), so the form doesn't reveal it.
+2. **Admin review** (Notifications → account requests, and `/{locale}/admin/registration-requests`): shows name, username, contact, requested role, and date. Requires `accounts:review` (Admin; Developer for support), checked in the page, the data loader, and each action.
+   - **Approve**: the Admin confirms or changes the role (requestable roles only). The request is atomically claimed (`UPDATE … WHERE status = 'pending'`), so concurrent decisions can't both proceed. The Auth user is created from the stored hash (`password_hash`), confirmed, with `app_metadata: { role, status: "active", username, contact_phone }`. The row, including the hash, is then deleted. If creation fails, the request goes back to `pending`.
+   - **Reject**: the row (all personal data and the hash) is deleted permanently. No account ever existed.
+   - Both are audited (`approval.approved` / `approval.rejected`) with ids, reviewer, and role only.
+3. **Sign-in** (`/{locale}/login`): one field accepting a **username, email, or mobile number**. The server resolves it to the account's Auth email with the `service_role`-only function `account_login_email`, then signs in with the password. Supabase Phone Auth (and an SMS provider) is not used. Accounts registered without an email get an internal Auth address `<username>@accounts.suc-services.invalid`; it is never shown or emailed (password reset by email isn't available for them). An applicant whose request is still open and who types the right password is told it is under review.
+
+### Setup
+
+- **Apply the migrations** in `supabase/migrations/` in order (SQL editor or `supabase db push`). `20261205170000_registration_username_pre_approval.sql` adds `username` and `password_hash` and the lookup functions (all `service_role`-only); `20261205190000_registration_generated_username.sql` adds the employee-ID sequence. Both applied to `suc-services` on 2026-12-05.
+
+Code: `src/features/registration/` (`model.ts` rules, `service.ts` workflow, `supabase.ts` adapters, `server.ts` wiring, `actions.ts` server actions, `registration.test.ts` tests).
 
 ## Developer provisioning
 
@@ -81,12 +91,13 @@ Routes use locale prefixes for Arabic (`ar`, default), English (`en`), Hindi (`h
 | Route | Access |
 |---|---|
 | `/{locale}/start` | Public start screen |
-| `/{locale}/login` | Public. Email + password sign-in; signed-in users are redirected to their dashboard |
+| `/{locale}/login` | Public. Username, email, or phone + password; signed-in users are redirected to their dashboard |
 | `/{locale}/forgot-password` | Public. Requests a reset email; the response never reveals whether an account exists |
 | `/{locale}/reset-password` | Needs the recovery session created by the email link |
-| `/{locale}/register` | Public account request; the server creates a pending account with no role and no access (the requested role isn't effective until Admin approves) |
-| `/{locale}/register/pending` | Shown after a request: awaiting Admin review |
-| `/{locale}/notifications` | Admin and Developer. General center with live pending account requests and clearly labeled operational preview examples |
+| `/{locale}/register` | Public registration request; stored in `registration_requests` (password as a bcrypt hash); no account until Admin approval |
+| `/{locale}/register/pending` | Shown after a request: waiting for Admin approval |
+| `/{locale}/admin/registration-requests` | `accounts:review`. Approve (choose the role) or reject registration requests |
+| `/{locale}/notifications` | Admin and Developer. General center with live registration requests and clearly labeled operational preview examples |
 | `/{locale}/admin/{branches\|reports\|trips\|saved\|communications\|support}` | Admin and Developer. Trips shows an OpenStreetMap basemap zoomed to Saudi Arabia; the GPS feed is not connected. Other sections are empty UI shells |
 | `/{locale}/account/profile` | Requires a signed-in account with an approved role; age, branch, and shift form is not saved |
 | `/{locale}` | Follow-up Department dashboard |
@@ -117,7 +128,7 @@ src/proxy.ts        Session refresh → locale redirect → optimistic sign-in g
 - **Remember me** keeps the session for up to 400 days. Without it, the auth cookies become browser-session cookies, and token refreshes keep that choice.
 - **Expired sessions**: if a request carries auth cookies that can no longer be refreshed, the stale cookies are cleared and the user lands on login with a "session expired" message and a safe return path.
 - **Authorization is enforced on the server.** The proxy only redirects signed-out users. Every protected page calls `requireUser()`, which validates the user with Supabase Auth (`getUser()`) and checks a permission. Server Actions use `authorize()` and route handlers use `authorizeRequest()`. Client code only receives a user's permission list for display, and hiding navigation is not a security control.
-- **Roles** are read only from `app_metadata.role`, which users cannot change. Registration saves the requested role as pending metadata only; it does not grant access or assign the effective role. `user_metadata` is user-editable and is never used for authorization. Future RLS policies should use the same claim: `(auth.jwt() -> 'app_metadata' ->> 'role')`.
+- **Roles** are read only from `app_metadata.role`, which users cannot change. Registration never touches Auth; Admin approval stores the chosen role as `approved_role`, which becomes `role` only after the invitee sets a password. `user_metadata` is user-editable and is never used for authorization. Future RLS policies should use the same claim: `(auth.jwt() -> 'app_metadata' ->> 'role')`.
 - **Errors** are mapped to generic, localized messages. Wrong email and wrong password show the same message.
 
 ## Roles

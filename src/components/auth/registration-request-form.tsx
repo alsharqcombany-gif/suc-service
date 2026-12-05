@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
-import { requestAccount } from "@/features/auth/account-request-actions";
 import { REQUESTABLE_ROLES } from "@/features/auth/accounts";
+import { submitRegistrationRequest } from "@/features/registration/actions";
 import { getLocalizedPath, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { AuthNotice } from "./auth-notice";
@@ -14,15 +14,21 @@ type RegistrationRequestFormProps = Readonly<{
   messages: Messages;
 }>;
 
-const PASSWORD_ERRORS = new Set(["passwordTooShort", "passwordMismatch", "weakPassword"]);
-
+/**
+ * Public registration request. Nothing is created but the request: the account
+ * exists only after Admin approval. The username (employee ID) is assigned by
+ * the system. The contact (email or mobile number) is never verified. The
+ * requested role is informational; Admin assigns the role.
+ */
 export function RegistrationRequestForm({ locale, messages }: RegistrationRequestFormProps) {
   const auth = messages.auth;
   const onboarding = messages.onboarding;
-  const [state, action, pending] = useActionState(requestAccount, undefined);
+  const [state, action, pending] = useActionState(submitRegistrationRequest, undefined);
   const error = state?.error;
   const values = state?.values;
   const missing = error === "missingFields";
+  const noContact = error === "contactRequired";
+  const badPassword = missing || error === "passwordTooShort" || error === "passwordTooLong" || error === "passwordMismatch" || error === "weakPassword";
 
   return (
     <>
@@ -33,10 +39,19 @@ export function RegistrationRequestForm({ locale, messages }: RegistrationReques
           <span className="field-label">{auth.fullName}</span>
           <input className="input" type="text" name="fullName" autoComplete="name" maxLength={100} defaultValue={values?.fullName} placeholder={auth.fullNamePlaceholder} aria-invalid={missing || error === "invalidName" || undefined} required />
         </label>
+        {/* One contact field: an email address or a mobile number (contact details only, never verified). */}
         <label className="field">
-          <span className="field-label">{auth.email}</span>
-          <input className="input" type="email" name="email" autoComplete="email" defaultValue={values?.email} placeholder={auth.emailPlaceholder} aria-invalid={missing || error === "invalidEmail" || undefined} required />
+          <span className="field-label">{auth.emailOrPhone}</span>
+          <input className="input" type="text" name="contact" autoComplete="email" maxLength={254} defaultValue={values?.contact} placeholder={auth.emailOrPhonePlaceholder} data-placeholder-tone="muted" aria-invalid={noContact || error === "invalidEmail" || error === "invalidPhone" || undefined} dir="ltr" required />
         </label>
+        <div className="field">
+          <label className="field-label" htmlFor="register-password">{auth.password}</label>
+          <PasswordInput id="register-password" className="input" name="password" autoComplete="new-password" minLength={8} placeholder="••••••••" aria-invalid={badPassword || undefined} required showLabel={auth.showPassword} hideLabel={auth.hidePassword} />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="register-confirm-password">{auth.confirmPassword}</label>
+          <PasswordInput id="register-confirm-password" className="input" name="confirmPassword" autoComplete="new-password" minLength={8} placeholder="••••••••" aria-invalid={badPassword || undefined} required showLabel={auth.showPassword} hideLabel={auth.hidePassword} />
+        </div>
         <label className="field">
           <span className="field-label">{onboarding.requestedRole}</span>
           <select key={`role-${values?.requestedRole ?? ""}-${error ?? ""}`} className="input" name="requestedRole" defaultValue={values?.requestedRole ?? ""} aria-invalid={missing || error === "invalidRole" || undefined} required>
@@ -46,14 +61,6 @@ export function RegistrationRequestForm({ locale, messages }: RegistrationReques
             ))}
           </select>
         </label>
-        <div className="field">
-          <label className="field-label" htmlFor="register-password">{auth.password}</label>
-          <PasswordInput id="register-password" className="input" name="password" autoComplete="new-password" minLength={8} placeholder="••••••••" aria-invalid={missing || (error && PASSWORD_ERRORS.has(error)) || undefined} required showLabel={auth.showPassword} hideLabel={auth.hidePassword} />
-        </div>
-        <div className="field">
-          <label className="field-label" htmlFor="register-confirm-password">{auth.confirmPassword}</label>
-          <PasswordInput id="register-confirm-password" className="input" name="confirmPassword" autoComplete="new-password" minLength={8} placeholder="••••••••" aria-invalid={missing || error === "passwordMismatch" || undefined} required showLabel={auth.showPassword} hideLabel={auth.hidePassword} />
-        </div>
         <button className="btn primary block" type="submit" disabled={pending} aria-busy={pending || undefined}>
           {pending ? auth.pending : auth.registration.submit}
         </button>

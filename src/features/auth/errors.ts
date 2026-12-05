@@ -18,7 +18,13 @@ export const AUTH_ERROR_CODES = [
   "noRole",
   "pendingApproval",
   "invalidName",
+  "passwordTooLong",
   "invalidRole",
+  "invalidPhone",
+  "contactRequired",
+  "invalidIdentifier",
+  "phoneLoginUnavailable",
+  "setupRequired",
   "unavailable",
 ] as const;
 
@@ -41,6 +47,8 @@ export function mapAuthError(error: ProviderError): AuthErrorCode {
     case "over_request_rate_limit":
     case "over_email_send_rate_limit":
       return "rateLimited";
+    case "phone_provider_disabled":
+      return "phoneLoginUnavailable";
     case "weak_password":
       return "weakPassword";
     case "same_password":

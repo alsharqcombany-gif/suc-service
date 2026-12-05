@@ -5,6 +5,7 @@ type Props = Readonly<{
   urgentOnly: boolean;
   readEventIds: ReadonlySet<string>;
   onMarkRead: (eventId: string) => void;
+  empty?: boolean;
 }>;
 
 function NotificationIcon({ category }: Readonly<{ category: keyof Messages["notificationsCenter"]["categories"] }>) {
@@ -23,8 +24,9 @@ function NotificationIcon({ category }: Readonly<{ category: keyof Messages["not
   return null;
 }
 
-export function GeneralNotificationsFeed({ messages, urgentOnly, readEventIds, onMarkRead }: Props) {
+export function GeneralNotificationsFeed({ messages, urgentOnly, readEventIds, onMarkRead, empty = false }: Props) {
   const copy = messages.notificationsCenter;
+  if (empty) return <div className="empty-state centered"><strong>{messages.dashboard.noDataTitle}</strong><p>{messages.dashboard.noDataDescription}</p></div>;
   const periods = ["today", "yesterday", "earlier"] as const;
   const events = urgentOnly ? copy.events.filter((event) => event.priority === "urgent") : copy.events;
 

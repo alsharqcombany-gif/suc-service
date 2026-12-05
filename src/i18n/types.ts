@@ -1,8 +1,8 @@
 import type { DashboardMetricKey } from "@/data/dashboard-metrics";
-import type { ReviewError } from "@/features/auth/accounts";
+import type { RegistrationReviewError } from "@/features/registration/model";
 import type { AuthErrorCode } from "@/features/auth/errors";
 import type { ProfileError } from "@/features/auth/profile";
-import type { AdminPageKey } from "@/i18n/config";
+import type { AdminPageKey, FollowupPageKey } from "@/i18n/config";
 import type { DashboardKey, SystemRoleKey } from "@/lib/roles";
 
 export type AuthFieldKey = "email" | "password";
@@ -39,6 +39,7 @@ export type Messages = {
     label: string;
     dashboard: string;
     adminPages: Record<AdminPageKey, string>;
+    followupPages: Record<FollowupPageKey, string>;
     roles: Record<SystemRoleKey, string>;
     hideSidebar: string;
     showSidebar: string;
@@ -78,6 +79,7 @@ export type Messages = {
     chooseRole: string;
     pendingTitle: string;
     pendingDescription: string;
+    assignedUsername: string;
     approvedTitle: string;
     profileTitle: string;
     profileDescription: string;
@@ -85,10 +87,19 @@ export type Messages = {
     profileViewDescription: string;
     age: string;
     agePlaceholder: string;
+    phone: string;
+    phonePlaceholder: string;
+    nationality: string;
+    nationalityPlaceholder: string;
+    address: string;
+    addressPlaceholder: string;
+    city: string;
+    cityPlaceholder: string;
     branch: string;
     branchPlaceholder: string;
     shift: string;
     shiftPlaceholder: string;
+    shiftOptions: { morning: string; evening: string; both: string };
     saveProfile: string;
     profileErrors: Record<ProfileError, string>;
     backToRegister: string;
@@ -201,6 +212,10 @@ export type Messages = {
     sendMessage: string;
   };
   auth: {
+    loginIdentifier: string;
+    loginIdentifierPlaceholder: string;
+    emailOrPhone: string;
+    emailOrPhonePlaceholder: string;
     fullName: string;
     fullNamePlaceholder: string;
     email: string;
@@ -231,6 +246,7 @@ export type Messages = {
       previewNextStep: string;
       backToLogin: string;
       note: string;
+      approvalNote: string;
     };
     login: {
       title: string;
@@ -251,6 +267,8 @@ export type Messages = {
     empty: string;
     unavailable: string;
     name: string;
+    username: string;
+    contact: string;
     email: string;
     requestedRole: string;
     requestedAt: string;
@@ -261,7 +279,9 @@ export type Messages = {
     rejectConfirm: string;
     approved: string;
     rejected: string;
-    errors: Record<ReviewError, string>;
+    inProgress: string;
+    notConfigured: string;
+    errors: Record<RegistrationReviewError, string>;
   };
   notificationsCenter: {
     title: string;

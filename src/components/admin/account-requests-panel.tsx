@@ -1,11 +1,11 @@
-import type { PendingAccountsResult } from "@/features/auth/account-review";
+import type { RegistrationQueueResult } from "@/features/registration/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { AccountReviewControls } from "./account-review-controls";
 
-type Props = Readonly<{ locale: Locale; messages: Messages; result: PendingAccountsResult }>;
+type Props = Readonly<{ locale: Locale; messages: Messages; result: RegistrationQueueResult }>;
 
-/** Admin-only panel. The page renders it only for `accounts:review`, and the data and actions re-check it. */
+/** Registration requests awaiting review. Rendered only for `accounts:review`; the data loader and the actions re-check it. */
 export function AccountRequestsPanel({ locale, messages, result }: Props) {
   const copy = messages.accountReview;
   const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
@@ -13,31 +13,40 @@ export function AccountRequestsPanel({ locale, messages, result }: Props) {
   return (
     <div className="account-requests-content">
       {!result.ok ? (
-        <p className="notice tone-danger" role="alert">{copy.unavailable}</p>
-      ) : result.accounts.length === 0 ? (
+        <p className="notice tone-danger" role="alert">{result.reason === "forbidden" ? copy.errors.forbidden : result.reason === "notConfigured" ? copy.notConfigured : copy.unavailable}</p>
+      ) : result.requests.length === 0 ? (
         <div className="empty-state centered"><strong>{copy.empty}</strong></div>
       ) : (
         <div className="table-scroll">
-          <table style={{ "--table-min-width": "900px" } as React.CSSProperties}>
+          <table style={{ "--table-min-width": "1100px" } as React.CSSProperties}>
+            <caption className="sr-only">{copy.title}</caption>
             <thead>
               <tr>
                 <th scope="col">{copy.name}</th>
+                <th scope="col">{copy.username}</th>
+                <th scope="col">{copy.contact}</th>
                 <th scope="col">{copy.requestedRole}</th>
                 <th scope="col">{copy.requestedAt}</th>
                 <th scope="col">{copy.decision}</th>
               </tr>
             </thead>
             <tbody>
-              {result.accounts.map((account) => (
-                <tr key={account.id}>
-                  <td className="cell-primary">
-                    <strong>{account.fullName || "—"}</strong>
-                    <small dir="ltr">{account.email}</small>
+              {result.requests.map((request) => (
+                <tr key={request.id}>
+                  <td className="cell-primary"><strong>{request.fullName}</strong></td>
+                  <td dir="ltr">{request.username}</td>
+                  <td className="cell-primary" dir="ltr">
+                    {request.email && <span>{request.email}</span>}
+                    {request.phone && <small className="num">{request.phone}</small>}
                   </td>
-                  <td>{account.requestedRole ? messages.navigation.roles[account.requestedRole] : "—"}</td>
-                  <td className="num">{account.requestedAt ? dateFormat.format(new Date(account.requestedAt)) : "—"}</td>
+                  <td>{messages.navigation.roles[request.requestedRole]}</td>
+                  <td className="num">{dateFormat.format(new Date(request.requestedAt))}</td>
                   <td className="wrap">
-                    <AccountReviewControls locale={locale} userId={account.id} requestedRole={account.requestedRole} messages={messages} />
+                    {request.inProgress ? (
+                      <span className="status tone-info">{copy.inProgress}</span>
+                    ) : (
+                      <AccountReviewControls locale={locale} requestId={request.id} requestedRole={request.requestedRole} messages={messages} />
+                    )}
                   </td>
                 </tr>
               ))}

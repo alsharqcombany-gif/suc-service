@@ -9,6 +9,7 @@ import { recordDeveloperActivity } from "./developer-activity";
 import { hasPermission, permissionsForRole, resolveEffectiveRole, type Permission } from "./permissions";
 import { getRoleHomePath, loginPath } from "./routes";
 import { readAccountProfile, type AccountProfile } from "./profile";
+import { isInternalEmail } from "../registration/model";
 
 /**
  * Server-side authentication and authorization (data access layer).
@@ -23,6 +24,7 @@ import { readAccountProfile, type AccountProfile } from "./profile";
 export type CurrentUser = Readonly<{
   id: string;
   email: string | null;
+  phone: string | null;
   name: string | null;
   role: SystemRoleKey | null;
   profile: AccountProfile | null;
@@ -52,7 +54,9 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const name = typeof fullName === "string" && fullName.trim() ? fullName.trim() : null;
   return {
     id: data.user.id,
-    email: data.user.email ?? null,
+    // Internal sign-in addresses (accounts registered without an email) are never shown.
+    email: isInternalEmail(data.user.email) ? null : (data.user.email ?? null),
+    phone: typeof data.user.phone === "string" && data.user.phone.trim() ? data.user.phone.trim() : null,
     name,
     role,
     profile: readAccountProfile(data.user.user_metadata),

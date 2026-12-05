@@ -92,6 +92,7 @@ Record failures too: `outcome: "failure"` plus a `failureReason` code, e.g. `for
 | Authorization guard (server) | `security.access_denied` on every denial |
 | User/role administration | `user.role_changed`, `user.permissions_changed`, `record.*` |
 | Settings, exports, downloads, approvals | `settings.changed`, `data.exported`, `file.downloaded`, `approval.*` |
+| Registration requests (connected) | `approval.approved` / `approval.rejected` (entity `approval` = request id; no applicant personal data) and `auth.account.activated` — `src/features/registration/service.ts` |
 | Vehicles, cards, tasks, inspections, follow-up, uploads | catalog business events, using `{ tx }` |
 | Admin Audit Logs page | `getAuditReader()` methods, using the Admin session as the viewer |
 | Database chosen | an `AuditStore` adapter plus the migration; call `configureAuditLogging({ store })` at startup |

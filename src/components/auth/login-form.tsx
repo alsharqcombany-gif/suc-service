@@ -17,8 +17,9 @@ type LoginFormProps = Readonly<{
   initialError?: AuthErrorCode;
 }>;
 
-const inputTypes: Record<AuthFieldKey, string> = { email: "email", password: "password" };
-const autocomplete: Record<AuthFieldKey, string> = { email: "email", password: "current-password" };
+// The identifier field accepts a username, an email address, or a mobile number.
+const inputTypes: Record<AuthFieldKey, string> = { email: "text", password: "password" };
+const autocomplete: Record<AuthFieldKey, string> = { email: "username", password: "current-password" };
 const placeholders: Record<AuthFieldKey, string | undefined> = { email: undefined, password: "••••••••" };
 
 export function LoginForm({ locale, messages, next, initialError }: LoginFormProps) {
@@ -33,7 +34,7 @@ export function LoginForm({ locale, messages, next, initialError }: LoginFormPro
       {authFormFields.login.map((field) => (
         <Fragment key={field}>
           <div className="field">
-            <label className="field-label" htmlFor={`login-${field}`}>{messages[field]}</label>
+            <label className="field-label" htmlFor={`login-${field}`}>{field === "email" ? messages.loginIdentifier : messages[field]}</label>
             {field === "password" ? (
               <PasswordInput
                 id={`login-${field}`}
@@ -55,9 +56,9 @@ export function LoginForm({ locale, messages, next, initialError }: LoginFormPro
                 name={field}
                 autoComplete={autocomplete[field]}
                 defaultValue={state?.email}
-                placeholder={messages.emailPlaceholder}
+                placeholder={messages.loginIdentifierPlaceholder}
                 data-placeholder-tone="muted"
-                aria-invalid={error === "invalidCredentials" || error === "missingFields" || error === "invalidEmail" ? true : undefined}
+                aria-invalid={error === "invalidCredentials" || error === "missingFields" || error === "invalidEmail" || error === "invalidIdentifier" ? true : undefined}
                 required
               />
             )}

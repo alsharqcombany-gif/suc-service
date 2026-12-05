@@ -181,6 +181,47 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .account-profile-details > div:last-child { padding-bottom: 0; border-bottom: 0; }
 .account-profile-details dt { color: var(--suc-color-text-secondary); font-size: var(--suc-text-body); }
 .account-profile-details dd { margin: 0; color: var(--suc-color-text); font-weight: var(--suc-weight-semibold); text-align: end; }
+.suc-ds .account-profile-page { display: grid; gap: var(--suc-layout-stack-gap); }
+.auth-card.account-profile-completion-card { width: min(100%, calc(var(--suc-layout-sidebar) * 2)); }
+.suc-ds .account-profile-info { min-width: 0; overflow: hidden; }
+.suc-ds .account-profile-info > summary { display: flex; cursor: pointer; list-style: none; }
+.suc-ds .account-profile-info > summary::-webkit-details-marker { display: none; }
+.suc-ds .account-profile-info > summary > span:first-child { display: grid; gap: 3px; }
+.account-profile-disclosure { margin-inline-start: auto; color: var(--suc-color-accent); font-size: 22px; transition: transform .18s ease; }
+.account-profile-info[open] .account-profile-disclosure { transform: rotate(180deg); }
+.account-profile-info > summary:focus-visible { outline: var(--suc-focus-outline); outline-offset: -3px; }
+.suc-ds .account-profile-add-card { min-height: 190px; display: flex; flex-direction: column; align-items: stretch; padding: 0 24px 24px; }
+.suc-ds .account-profile-add-card > .panel-head { justify-content: flex-start; }
+.suc-ds .account-profile-add-card > .panel-head .panel-title { color: var(--suc-color-brand); }
+.account-profile-add-card-body { min-height: 105px; flex: 1; display: grid; place-items: center; }
+.suc-ds .account-profile-add-card-button { align-self: center; margin: 0; }
+.account-profile-add-card-button { min-width: 180px; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.account-profile-add-card-button > span { font-size: 20px; line-height: 1; }
+.account-profile-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
+.account-profile-heading h1 { margin: 0; color: var(--suc-color-brand); font: var(--suc-weight-black) var(--suc-text-page-title)/1.25 var(--suc-font-display); }
+.account-profile-heading p { margin: 6px 0 0; color: var(--suc-color-text-secondary); }
+.account-profile-hero { min-height: 150px; display: flex; align-items: center; gap: 20px; padding: 24px; background: linear-gradient(110deg, var(--suc-color-accent-soft), var(--suc-color-surface) 45%, var(--suc-color-surface)); }
+.account-profile-avatar { width: 76px; height: 76px; flex: none; display: grid; place-items: center; border: 3px solid var(--suc-color-surface); border-radius: 50%; background: var(--suc-color-accent-soft); color: var(--suc-color-brand); font: var(--suc-weight-black) 26px var(--suc-font-display); box-shadow: 0 0 0 2px var(--suc-color-accent); }
+.account-profile-identity { flex: 1; min-width: 0; }
+.account-profile-identity h2 { margin: 0 0 6px; color: var(--suc-color-brand); font: var(--suc-weight-black) var(--suc-text-panel-title)/1.3 var(--suc-font-display); overflow-wrap: anywhere; }
+.account-profile-identity p { margin: 0 0 10px; color: var(--suc-color-text-secondary); }
+.account-profile-rating { min-width: 100px; display: grid; justify-items: center; padding: 12px 18px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-card); background: var(--suc-color-surface); }
+.account-profile-rating strong { color: var(--suc-color-brand); font: var(--suc-weight-black) var(--suc-text-stat-value-lg) var(--suc-font-display); }
+.account-profile-rating span { color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); }
+.account-profile-grid { display: grid; grid-template-columns: minmax(0, 2.5fr) minmax(260px, 1fr); align-items: start; gap: var(--suc-layout-stack-gap); direction: rtl; }
+.account-profile-grid--single { grid-template-columns: minmax(0, 1fr); }
+.account-profile-info .panel-head, .account-profile-performance .panel-head { justify-content: flex-start; }
+.account-profile-info dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; padding: 4px 20px 14px; }
+.account-profile-info dl > div { min-width: 0; min-height: 68px; display: grid; grid-template-columns: 38px minmax(0, 1fr); grid-template-rows: auto auto; align-content: center; column-gap: 10px; padding: 10px; border-bottom: 1px solid var(--suc-color-border-subtle); }
+.account-profile-info dt { color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); }
+.account-profile-info dd { min-width: 0; margin: 2px 0 0; color: var(--suc-color-text); font-weight: var(--suc-weight-semibold); overflow-wrap: anywhere; }
+.account-profile-icon { grid-row: 1 / 3; align-self: center; width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--suc-radius-control); background: var(--suc-color-accent-soft); color: var(--suc-color-accent); font-size: 19px; }
+.account-profile-performance-body { min-height: 150px; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 20px; }
+.account-profile-performance-body strong { color: var(--suc-color-brand); font: var(--suc-weight-black) var(--suc-text-metric-value) var(--suc-font-display); }
+.account-profile-performance-body p { margin: 0; color: var(--suc-color-text-secondary); }
+.account-profile-incomplete { display: grid; gap: 14px; max-width: 640px; }
+@media (max-width: 900px) { .account-profile-grid { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .account-profile-heading { align-items: flex-start; flex-direction: column; } .account-profile-hero { align-items: flex-start; flex-wrap: wrap; } .account-profile-rating { margin-inline-start: auto; } .account-profile-info dl { grid-template-columns: 1fr; padding-inline: 12px; } }
 
 /* Admin: pending account requests */
 .suc-ds .account-requests-panel { margin-top: var(--suc-layout-stack-gap); }
@@ -252,7 +293,8 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .gps-people-panel .panel-head { align-items: center; }
 .gps-people-empty { flex: 1; align-content: center; padding: 24px; }
 .gps-map-panel { position: relative; isolation: isolate; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-panel); background: var(--suc-color-surface-sunken); box-shadow: var(--suc-shadow-panel); }
-.gps-map-frame { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; }
+.gps-map-raster { position: absolute; top: 50%; left: 50%; direction: ltr; display: grid; grid-template-columns: repeat(9, 256px); grid-template-rows: repeat(7, 256px); margin: -968px 0 0 -1024px; }
+.gps-map-tile { display: block; width: 256px; height: 256px; max-width: none; user-select: none; }
 .gps-map-status { position: absolute; inset-block-start: 14px; inset-inline-start: 14px; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 28px); padding: 9px 12px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-control); background: var(--suc-color-surface); color: var(--suc-color-text-secondary); box-shadow: var(--suc-shadow-panel); font-size: var(--suc-text-control); }
 .gps-map-status-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--suc-color-text-tertiary); }
 .gps-map-attribution { position: absolute; inset-inline-end: 8px; inset-block-end: 8px; padding: 3px 6px; border-radius: var(--suc-radius-xs); background: var(--suc-color-surface); color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); text-decoration: none; }

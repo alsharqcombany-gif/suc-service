@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import sucLogo from "../../../../prime-branch-design/assets/suc-logo.png";
 import type { Locale } from "@/i18n/config";
-import { ADMIN_PAGE_KEYS, getAdminPagePath, getLocalizedPath, type AdminPageKey } from "@/i18n/config";
+import { ADMIN_PAGE_KEYS, FOLLOWUP_PAGE_KEYS, getAdminPagePath, getFollowupPagePath, getLocalizedPath, type AdminPageKey, type FollowupPageKey } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { DashboardKey } from "@/lib/roles";
 import { signOut } from "@/features/auth/actions";
@@ -20,7 +20,9 @@ type AppShellProps = Readonly<{
   locale: Locale;
   messages: Messages;
   activeRole?: DashboardKey;
-  activeAdminPage?: AdminPageKey;
+  activeAdminPage?: AdminPageKey | null;
+  activeFollowupPage?: FollowupPageKey | "dashboard";
+  activeProfile?: boolean;
   /** Server-verified user. Navigation only mirrors server permissions; it does not enforce them. */
   user: CurrentUser;
 }>;
@@ -47,7 +49,17 @@ function AdminNavigationIcon({ page }: Readonly<{ page: AdminPageKey }>) {
   return null;
 }
 
-export function AppShell({ children, locale, messages, activeRole = "followup", activeAdminPage = "dashboard", user }: AppShellProps) {
+function FollowupNavigationIcon({ page }: Readonly<{ page: FollowupPageKey | "dashboard" }>) {
+  if (page === "vehicles") return <><path d="M3 13h18l-2-6H5l-2 6Z" /><path d="M5 13v5h2m10 0h2v-5M7 18h10" /><circle cx="7" cy="15" r="1" /><circle cx="17" cy="15" r="1" /></>;
+  if (page === "worker-evaluation") return <><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z" /></>;
+  if (page === "maintenance-centers") return <><path d="M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5l-2.5 2.5-3-3 2.5-2.5Z" /></>;
+  const map: Record<Exclude<FollowupPageKey, "vehicles" | "worker-evaluation" | "maintenance-centers"> | "dashboard", AdminPageKey> = {
+    dashboard: "dashboard", notifications: "notifications", trips: "trips", saved: "saved", communications: "communications", support: "support",
+  };
+  return <AdminNavigationIcon page={map[page]} />;
+}
+
+export function AppShell({ children, locale, messages, activeRole = "followup", activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeProfile = false, user }: AppShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [desktopClosed, setDesktopClosed] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
@@ -107,23 +119,32 @@ export function AppShell({ children, locale, messages, activeRole = "followup", 
         <nav className="nav" aria-label={messages.navigation.label}>
           {user.role === "admin" ? ADMIN_PAGE_KEYS.map((page) => (
             <Link
-              className={activeAdminPage === page ? "active" : ""}
+            className={!activeProfile && activeAdminPage === page ? "active" : ""}
               href={getAdminPagePath(locale, page)}
-              aria-current={activeAdminPage === page ? "page" : undefined}
+            aria-current={!activeProfile && activeAdminPage === page ? "page" : undefined}
               key={page}
               onClick={() => setMobileOpen(false)}
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page={page} /></svg>
               {messages.navigation.adminPages[page]}
             </Link>
-          )) : accessibleDashboards(user.role).map((role) => {
+          )) : user.role === "followup" ? (["dashboard", ...FOLLOWUP_PAGE_KEYS] as const).map((page) => {
+            const isActive = activeFollowupPage === page;
+            const href = getFollowupPagePath(locale, page);
+            return (
+              <Link className={isActive ? "active" : ""} href={href} aria-current={isActive ? "page" : undefined} key={page} onClick={() => setMobileOpen(false)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><FollowupNavigationIcon page={page} /></svg>
+                {page === "dashboard" ? messages.navigation.adminPages.dashboard : messages.navigation.followupPages[page]}
+              </Link>
+            );
+          }) : accessibleDashboards(user.role).map((role) => {
             const isActive = role === activeRole;
             const href = getRoleHomePath(locale, role);
             return (
               <Link
-                className={isActive ? "active" : ""}
+            className={!activeProfile && isActive ? "active" : ""}
                 href={href}
-                aria-current={isActive ? "page" : undefined}
+            aria-current={!activeProfile && isActive ? "page" : undefined}
                 key={role}
                 onClick={() => setMobileOpen(false)}
               >
@@ -136,9 +157,10 @@ export function AppShell({ children, locale, messages, activeRole = "followup", 
 
         <div className="profile sidebar-profile" role="group" aria-label={user.name ?? messages.navigation.roles[user.role ?? activeRole]}>
           <Link
-            className="sidebar-profile-link"
+            className={`sidebar-profile-link${activeProfile ? " active" : ""}`}
             href={getLocalizedPath(locale, "account-profile")}
             aria-label={messages.onboarding.profileViewTitle}
+            aria-current={activeProfile ? "page" : undefined}
             onClick={() => setMobileOpen(false)}
           >
             <span className="avatar" aria-hidden="true">{(user.name ?? user.email ?? "?").charAt(0).toUpperCase()}</span>

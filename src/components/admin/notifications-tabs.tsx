@@ -15,7 +15,11 @@ type Props = Readonly<{
   urgentLabel: string;
   accountRequestsLabel: string;
   notificationsMessages: Messages;
-  accountRequestsContent: ReactNode;
+  accountRequestsContent?: ReactNode;
+  showAccounts?: boolean;
+  showSampleEvents?: boolean;
+  title?: string;
+  description?: string;
 }>;
 
 export function NotificationsTabs({
@@ -26,15 +30,20 @@ export function NotificationsTabs({
   accountRequestsLabel,
   notificationsMessages,
   accountRequestsContent,
+  showAccounts = true,
+  showSampleEvents = true,
+  title,
+  description,
 }: Props) {
   const [activeTab, setActiveTab] = useState<TabKey>("operational");
   const [readEventIds, setReadEventIds] = useState<ReadonlySet<string>>(() => new Set());
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const tabs: ReadonlyArray<{ key: TabKey; label: string }> = [
+  const allTabs: ReadonlyArray<{ key: TabKey; label: string }> = [
     { key: "urgent", label: urgentLabel },
     { key: "operational", label: operationalLabel },
     { key: "accounts", label: accountRequestsLabel },
   ];
+  const tabs = allTabs.filter((tab) => tab.key !== "accounts" || showAccounts);
   function markAsRead(eventId: string) {
     setReadEventIds((current) => {
       if (current.has(eventId)) return current;
@@ -63,8 +72,8 @@ export function NotificationsTabs({
   return (
     <>
       <DashboardHeader
-        title={notificationsMessages.notificationsCenter.title}
-        description={notificationsMessages.notificationsCenter.description}
+        title={title ?? notificationsMessages.notificationsCenter.title}
+        description={description ?? notificationsMessages.notificationsCenter.description}
         messages={notificationsMessages}
         showControls={false}
         showHeaderImage={false}
@@ -104,9 +113,10 @@ export function NotificationsTabs({
             urgentOnly={activeTab === "urgent"}
             readEventIds={readEventIds}
             onMarkRead={markAsRead}
+            empty={!showSampleEvents}
           />
         </section>
-        <section
+        {showAccounts && <section
           className="notifications-tab-panel"
           id="accounts-notifications-panel"
           role="tabpanel"
@@ -115,7 +125,7 @@ export function NotificationsTabs({
           hidden={activeTab !== "accounts"}
         >
           {accountRequestsContent}
-        </section>
+        </section>}
       </article>
     </>
   );

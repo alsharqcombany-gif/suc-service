@@ -94,10 +94,10 @@ describe("routes", () => {
   });
 
   it("treats only sign-in and password pages as public", () => {
-    for (const path of ["/ar/start", "/en/login", "/hi/forgot-password", "/ur/reset-password", "/ar/register"]) {
+    for (const path of ["/ar/start", "/en/login", "/hi/forgot-password", "/ur/reset-password", "/ar/register", "/ar/register/pending"]) {
       assert.equal(isPublicLocalizedPath(path), true, path);
     }
-    for (const path of ["/ar", "/en/roles/admin", "/ar/login/extra", "/xx/login", "/ar/roles/login"]) {
+    for (const path of ["/ar", "/en/roles/admin", "/ar/login/extra", "/xx/login", "/ar/roles/login", "/en/account", "/en/account/profile", "/en/admin/registration-requests", "/en/register/verify", "/en/account/setup"]) {
       assert.equal(isPublicLocalizedPath(path), false, path);
     }
   });

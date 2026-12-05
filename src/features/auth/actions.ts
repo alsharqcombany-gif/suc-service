@@ -1,13 +1,18 @@
 "use server";
 
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { isLocale, type Locale, defaultLocale } from "@/i18n/config";
 import { REMEMBER_ME_COOKIE } from "@/lib/supabase/cookie-policy";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { mapAuthError, validateEmail, validateNewPassword, type AuthErrorCode } from "./errors";
 import { resolveAccountStatus } from "./accounts";
+import { parseLoginIdentifier } from "../registration/model";
+import bcrypt from "bcryptjs";
+import { lookupLoginEmail, lookupPendingRequestHash } from "../registration/supabase";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { recordDeveloperActivity } from "./developer-activity";
+import { requestOrigin } from "./request-origin";
 import { getRoleHomePath, loginPath, safeNextPath } from "./routes";
 import { authorize, effectiveRoleOf } from "./session";
 
@@ -46,13 +51,23 @@ export async function signIn(_state: AuthFormState, formData: FormData): Promise
   const persist = formData.get("rememberMe") === "on";
 
   if (!email || !password) return { error: "missingFields", email };
-  const emailError = validateEmail(email);
-  if (emailError) return { error: emailError, email };
+  // The field accepts a username, an email address, or a mobile number.
+  const identifier = parseLoginIdentifier(email);
+  if (!identifier) return { error: "invalidCredentials", email };
 
   let destination: string;
   try {
+    // Resolved to the account's Auth email on the server; unknown identifiers get the same error as a wrong password.
+    const admin = createSupabaseAdminClient();
+    const authEmail = await lookupLoginEmail(admin, identifier.identifier, identifier.phone);
+    if (!authEmail) {
+      // No account yet: an applicant with the right password learns the request is still under review.
+      const pendingHash = await lookupPendingRequestHash(admin, identifier.identifier, identifier.phone);
+      const awaiting = pendingHash !== null && (await bcrypt.compare(password, pendingHash));
+      return { error: awaiting ? "pendingApproval" : "invalidCredentials", email };
+    }
     const supabase = await createSupabaseServerClient({ persistSession: persist });
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    const { data, error } = await supabase.auth.signInWithPassword({ email: authEmail, password });
     if (error || !data.user) return { error: mapAuthError(error), email };
 
     const role = effectiveRoleOf(data.user);
@@ -60,7 +75,7 @@ export async function signIn(_state: AuthFormState, formData: FormData): Promise
       // Accounts without an approved role (including pending requests) get no session at all.
       const status = resolveAccountStatus(data.user.app_metadata);
       await supabase.auth.signOut({ scope: "local" });
-      return { error: status === "pending" ? "pendingApproval" : "noRole", email };
+      return { error: status === "pending" ? "pendingApproval" : status === "invited" ? "setupRequired" : "noRole", email };
     }
 
     if (role === "developer") await recordDeveloperActivity(data.user.id, { kind: "sign_in" });
@@ -85,21 +100,6 @@ export async function signOut(formData: FormData): Promise<void> {
   }
   (await cookies()).delete(REMEMBER_ME_COOKIE);
   redirect(loginPath(locale, { status: "signedOut" }));
-}
-
-async function requestOrigin(): Promise<string | null> {
-  const headerList = await headers();
-  const origin = headerList.get("origin");
-  if (origin) {
-    try {
-      return new URL(origin).origin;
-    } catch {
-      return null;
-    }
-  }
-  const host = headerList.get("x-forwarded-host") ?? headerList.get("host");
-  const proto = headerList.get("x-forwarded-proto") ?? "http";
-  return host ? `${proto}://${host}` : null;
 }
 
 export async function requestPasswordReset(_state: AuthFormState, formData: FormData): Promise<AuthFormState> {

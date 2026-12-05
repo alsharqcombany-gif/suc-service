@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { AuthScreen } from "@/components/auth/auth-screen";
-import { AuthNotice } from "@/components/auth/auth-notice";
 import type { AccountProfile } from "@/features/auth/profile";
 import { getLocalizedPath, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -10,60 +9,81 @@ import { AccountProfileForm } from "./account-profile-form";
 
 type OnboardingScreenProps = Readonly<{ locale: Locale; messages: Messages }>;
 
-export function RegistrationPendingScreen({ locale, messages }: OnboardingScreenProps) {
+/** Shown after submission: no account exists until Admin approves the request. */
+export function RegistrationPendingScreen({ locale, messages, username }: OnboardingScreenProps & Readonly<{ username: string | null }>) {
   const copy = messages.onboarding;
   const auth = messages.auth;
-  const profilePath = getLocalizedPath(locale, "account-profile");
 
   return (
-    <AuthScreen
-      locale={locale}
-      messages={messages}
-      path="register-pending"
-      title={copy.pendingTitle}
-      description={copy.pendingDescription}
-    >
+    <AuthScreen locale={locale} messages={messages} path="register-pending" title={copy.pendingTitle} description={copy.pendingDescription}>
+      {username && (
+        <p className="notice tone-success" role="status">
+          {copy.assignedUsername} <strong dir="ltr">{username}</strong>
+        </p>
+      )}
       <p className="notice tone-info" role="note">{auth.registration.note}</p>
       <div className="form-actions">
-        <Link className="btn primary" href={loginPath(locale, { next: profilePath })}>{auth.login.submit}</Link>
+        <Link className="btn primary" href={loginPath(locale)}>{auth.registration.backToLogin}</Link>
         <Link className="btn secondary" href={getLocalizedPath(locale, "register")}>{copy.backToRegister}</Link>
       </div>
     </AuthScreen>
   );
 }
 
-type AccountProfileScreenProps = OnboardingScreenProps & Readonly<{ role: SystemRoleKey; profile: AccountProfile | null }>;
+type AccountProfileScreenProps = OnboardingScreenProps & Readonly<{ role: SystemRoleKey; profile: AccountProfile | null; name: string | null; email: string | null; phone: string | null }>;
 
-export function AccountProfileScreen({ locale, messages, role, profile }: AccountProfileScreenProps) {
+export function AccountProfileScreen({ locale, messages, role, profile, name, email, phone }: AccountProfileScreenProps) {
   const copy = messages.onboarding;
-  const complete = profile !== null;
+  if (!profile) {
+    return (
+      <AuthScreen locale={locale} messages={messages} path="account-profile" title={copy.profileTitle} description={copy.profileDescription} cardClassName="account-profile-completion-card">
+        <AccountProfileForm locale={locale} messages={messages} initialPhone={phone} />
+      </AuthScreen>
+    );
+  }
+  const placeholder = locale === "ar" ? "غير مضاف" : locale === "hi" ? "जोड़ा नहीं गया" : locale === "ur" ? "شامل نہیں" : "Not added";
+  const fields = [
+    { label: locale === "ar" ? "الاسم" : "Name", value: name ?? placeholder, icon: "person" },
+    { label: copy.age, value: profile ? String(profile.age) : placeholder, icon: "calendar" },
+    { label: locale === "ar" ? "البريد الإلكتروني" : "Email", value: email ?? placeholder, icon: "mail" },
+    { label: copy.phone, value: profile.phone, icon: "phone" },
+    { label: copy.nationality, value: profile.nationality, icon: "globe" },
+    { label: copy.address, value: profile.address, icon: "pin" },
+    { label: copy.city, value: profile.city, icon: "pin" },
+    { label: copy.branch, value: profile?.branch ?? placeholder, icon: "globe" },
+    { label: copy.shift, value: profile?.shift ?? placeholder, icon: "briefcase" },
+  ];
 
   return (
-    <AuthScreen
-      locale={locale}
-      messages={messages}
-      path="account-profile"
-      title={complete ? copy.profileViewTitle : copy.profileTitle}
-      description={complete ? copy.profileViewDescription : copy.profileDescription}
-    >
-      {complete ? (
-        <>
-          <dl className="account-profile-details" aria-label={copy.profileViewTitle}>
-            <div><dt>{copy.age}</dt><dd>{profile.age}</dd></div>
-            <div><dt>{copy.branch}</dt><dd>{profile.branch}</dd></div>
-            <div><dt>{copy.shift}</dt><dd>{profile.shift}</dd></div>
-            <div><dt>{copy.approvedTitle}</dt><dd>{messages.navigation.roles[role]}</dd></div>
-          </dl>
-          <div className="form-actions">
-            <Link className="btn secondary block" href={getRoleHomePath(locale, role)}>{messages.dashboard.backToDashboard}</Link>
+    <section className="account-profile-page">
+      <header className="account-profile-heading">
+        <div><h1>{copy.profileViewTitle}</h1><p>{copy.profileViewDescription}</p></div>
+        <button className="btn secondary" type="button">{locale === "ar" ? "تعديل" : locale === "hi" ? "संपादित करें" : locale === "ur" ? "ترمیم" : "Edit"}</button>
+      </header>
+      <section className="account-profile-hero panel" aria-label={messages.navigation.roles[role]}>
+        <div className="account-profile-avatar" aria-hidden="true">{(messages.navigation.roles[role] ?? "?").slice(0, 2)}</div>
+        <div className="account-profile-identity">
+          <h2>{name ?? email ?? messages.navigation.roles[role]}</h2>
+          <p>{messages.navigation.roles[role]}</p>
+          <span className="status tone-brand">{messages.navigation.roles[role]}</span>
+        </div>
+      </section>
+      <div className="account-profile-grid account-profile-grid--single">
+        <details className="panel account-profile-info" open>
+          <summary className="panel-head"><span><span className="panel-title">{locale === "ar" ? "المعلومات الشخصية" : "Personal information"}</span><span className="panel-subtitle">{copy.profileViewDescription}</span></span><span className="account-profile-disclosure" aria-hidden="true">⌄</span></summary>
+          <dl>{fields.map((field) => <div key={field.label}><span className="account-profile-icon" aria-hidden="true">{field.icon === "mail" ? "✉" : field.icon === "phone" ? "⌕" : field.icon === "calendar" ? "▦" : field.icon === "pin" ? "⌖" : field.icon === "globe" ? "◎" : "▣"}</span><dt>{field.label}</dt><dd>{field.value}</dd></div>)}<div><span className="account-profile-icon" aria-hidden="true">▤</span><dt>{locale === "ar" ? "الدور الوظيفي" : "Role"}</dt><dd>{messages.navigation.roles[role]}</dd></div></dl>
+        </details>
+      </div>
+      {role === "admin" && (
+        <section className="panel account-profile-add-card" aria-label={locale === "ar" ? "بطاقات التقييم" : "Evaluation cards"}>
+          <header className="panel-head"><h2 className="panel-title">{locale === "ar" ? "تقييمات الأداء" : locale === "hi" ? "प्रदर्शन मूल्यांकन" : locale === "ur" ? "کارکرد کی جانچ" : "Performance evaluations"}</h2></header>
+          <div className="account-profile-add-card-body">
+            <button className="btn secondary account-profile-add-card-button" type="button">
+              <span aria-hidden="true">＋</span>{locale === "ar" ? "إضافة كارد" : "Add a card"}
+            </button>
           </div>
-        </>
-      ) : (
-        <>
-          <AuthNotice tone="success">{`${copy.approvedTitle}: ${messages.navigation.roles[role]}`}</AuthNotice>
-          <AccountProfileForm locale={locale} messages={messages} />
-        </>
+        </section>
       )}
-    </AuthScreen>
+    </section>
   );
 }

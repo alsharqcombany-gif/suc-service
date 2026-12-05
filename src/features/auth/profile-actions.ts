@@ -26,6 +26,10 @@ export async function saveAccountProfile(_state: ProfileFormState, formData: For
 
   const parsed = parseAccountProfile({
     age: read(formData, "age"),
+    phone: read(formData, "phone"),
+    nationality: read(formData, "nationality"),
+    address: read(formData, "address"),
+    city: read(formData, "city"),
     branch: read(formData, "branch"),
     shift: read(formData, "shift"),
   });

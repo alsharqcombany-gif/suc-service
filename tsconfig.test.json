@@ -22,7 +22,12 @@
     "src/features/auth/routes.ts",
     "src/features/auth/errors.ts",
     "src/lib/supabase/env.ts",
-    "src/lib/supabase/cookie-policy.ts"
+    "src/lib/supabase/cookie-policy.ts",
+    "src/i18n/config.ts",
+    "src/features/registration/model.ts",
+    "src/features/registration/service.ts",
+    "src/features/registration/memory.ts",
+    "src/features/registration/registration.test.ts"
   ],
   "exclude": ["src/features/audit/server.ts"]
 }
