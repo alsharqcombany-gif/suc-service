@@ -3,7 +3,7 @@ import { ReportsFilters } from "@/components/admin/reports-filters";
 import { ReportsArchive } from "@/components/admin/reports-archive";
 import { ReportsTable } from "@/components/admin/reports-table";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
-import { MAX_RANGE_DAYS, isReportFocus, riyadhDateKey, type ReportFocus } from "@/features/reports/model";
+import { MAX_RANGE_DAYS, isReportFocus, type ReportFocus } from "@/features/reports/model";
 import { loadBranchDailyReport } from "@/features/reports/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -16,8 +16,7 @@ type Props = Readonly<{ locale: Locale; messages: Messages; query: ReportsQuery 
 export async function ReportsPage({ locale, messages, query }: Props) {
   const copy = messages.reportsPage;
   const focus: ReportFocus = isReportFocus(query.focus) ? query.focus : "general";
-  const today = riyadhDateKey(Date.now());
-  const result = await loadBranchDailyReport({ ...query, from: query.from || today, to: query.to || today }, locale);
+  const result = await loadBranchDailyReport({ ...query, defaultToToday: true }, locale);
   const action = `/${locale}/admin/reports`;
 
   if (!result.ok) {

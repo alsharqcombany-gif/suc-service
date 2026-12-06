@@ -6,6 +6,7 @@ import {
   buildBranchDailyReport,
   normalizeRange,
   riyadhDayStart,
+  riyadhDateKey,
   type BranchDailyReport,
   type ReportBranch,
   type ReportCard,
@@ -24,7 +25,7 @@ import {
 
 export type ReportLoadFailure = "forbidden" | "notConfigured" | "tooLarge" | "unavailable";
 
-export type ReportRequest = Readonly<{ from?: unknown; to?: unknown; branch?: unknown }>;
+export type ReportRequest = Readonly<{ from?: unknown; to?: unknown; branch?: unknown; defaultToToday?: boolean }>;
 
 export type ReportData = Readonly<{
   report: BranchDailyReport;
@@ -109,7 +110,12 @@ export async function loadBranchDailyReport(request: ReportRequest, locale: stri
   if (!auth.ok) return { ok: false, reason: "forbidden" };
   const includeFinancial = hasPermission(auth.user.role, "reports:financial");
 
-  const normalized = normalizeRange(request, now);
+  const today = riyadhDateKey(now);
+  const normalized = normalizeRange({
+    ...request,
+    from: request.from || (request.defaultToToday ? today : undefined),
+    to: request.to || (request.defaultToToday ? today : undefined),
+  }, now);
   const range: ReportRange = { from: normalized.from, to: normalized.to };
   const start = new Date(riyadhDayStart(range.from)!).toISOString();
   const end = new Date(riyadhDayStart(range.to)! + 24 * 60 * 60 * 1000).toISOString();
