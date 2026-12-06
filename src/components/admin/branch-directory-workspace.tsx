@@ -1,8 +1,10 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, startTransition, useActionState, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Locale } from "@/i18n/config";
-import { branchDirectoryRows, type BranchDirectoryRow, type BranchRegion, type BranchStatus } from "@/data/branch-directory";
+import { BRANCH_REGIONS, BRANCH_STATUSES, type BranchDirectoryRow, type BranchSupervisorOption, type MaintenanceCenterOption } from "@/data/branch-directory";
+import { saveBranch, setBranchActive, type BranchFormState } from "@/features/branches/actions";
+import type { BranchFormError } from "@/features/branches/model";
 import type { Messages } from "@/i18n/types";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { BranchDetailWorkspace } from "@/components/admin/branch-detail-workspace";
@@ -10,28 +12,47 @@ import { BranchDetailWorkspace } from "@/components/admin/branch-detail-workspac
 type BranchDirectoryContextValue = Readonly<{
   rows: readonly BranchDirectoryRow[];
   messages: Messages;
+  statusPending: boolean;
+  statusError: BranchFormError | undefined;
   openAddDialog: () => void;
   openEditDialog: (branch: BranchDirectoryRow) => void;
   openBranchPage: (branch: BranchDirectoryRow) => void;
-  deleteBranch: (branch: BranchDirectoryRow) => void;
+  toggleBranchActive: (branch: BranchDirectoryRow) => void;
 }>;
 
 const BranchDirectoryContext = createContext<BranchDirectoryContextValue | null>(null);
 
-type ProviderProps = Readonly<{ messages: Messages; locale: Locale; children: ReactNode }>;
+type ProviderProps = Readonly<{
+  messages: Messages;
+  locale: Locale;
+  rows: readonly BranchDirectoryRow[];
+  supervisors: readonly BranchSupervisorOption[];
+  centers: readonly MaintenanceCenterOption[];
+  children: ReactNode;
+}>;
 
-const regions: readonly BranchRegion[] = ["north", "riyadh", "jawf", "east", "makkah"];
-const statuses: readonly BranchStatus[] = ["active", "attention"];
-
-export function BranchDirectoryWorkspace({ messages, locale, children }: ProviderProps) {
-  const [rows, setRows] = useState<readonly BranchDirectoryRow[]>(branchDirectoryRows);
+export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, centers, children }: ProviderProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingBranch, setEditingBranch] = useState<BranchDirectoryRow | null>(null);
-  const [activeBranch, setActiveBranch] = useState<BranchDirectoryRow | null>(null);
-  const [error, setError] = useState("");
+  const [activeBranchId, setActiveBranchId] = useState<string | null>(null);
+  const [clientError, setClientError] = useState("");
+  // Closes the dialog once the server confirms the save; the action revalidates the page data.
+  const [saveState, saveAction, savePending] = useActionState(async (previous: BranchFormState, formData: FormData) => {
+    const result = await saveBranch(previous, formData);
+    if (result?.done) {
+      setDialogOpen(false);
+      setEditingBranch(null);
+    }
+    return result;
+  }, undefined);
+  const [statusState, statusAction, statusPending] = useActionState(setBranchActive, undefined);
+  const [handledSaveNonce, setHandledSaveNonce] = useState<number | undefined>(undefined);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const copy = messages.branchDirectory;
+  // Rows come from the server; the detail view follows the refreshed row.
+  const activeBranch = activeBranchId ? rows.find((branch) => branch.id === activeBranchId) ?? null : null;
+  const saveError = saveState?.error && saveState.nonce !== handledSaveNonce ? saveState.error : undefined;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -45,88 +66,66 @@ export function BranchDirectoryWorkspace({ messages, locale, children }: Provide
 
   function openAddDialog() {
     setEditingBranch(null);
-    setError("");
+    setClientError("");
+    setHandledSaveNonce(saveState?.nonce);
     setDialogOpen(true);
   }
 
   function openEditDialog(branch: BranchDirectoryRow) {
     setEditingBranch(branch);
-    setError("");
+    setClientError("");
+    setHandledSaveNonce(saveState?.nonce);
     setDialogOpen(true);
   }
 
   function openBranchPage(branch: BranchDirectoryRow) {
-    setActiveBranch(branch);
+    setActiveBranchId(branch.id);
   }
 
-  function deleteBranch(branch: BranchDirectoryRow) {
-    if (!window.confirm(`${copy.deleteConfirm}\n\n${branch.name}`)) return;
-    setRows((current) => current.filter((row) => row.name !== branch.name));
+  function toggleBranchActive(branch: BranchDirectoryRow) {
+    const activate = branch.status === "inactive";
+    if (!window.confirm(`${activate ? copy.activateConfirm : copy.deactivateConfirm}\n\n${branch.name}`)) return;
+    const formData = new FormData();
+    formData.set("id", branch.id);
+    formData.set("updatedAt", branch.updatedAt);
+    formData.set("active", String(activate));
+    formData.set("locale", locale);
+    startTransition(() => statusAction(formData));
   }
 
   function closeAddDialog() {
-    setError("");
+    if (savePending) return;
+    setClientError("");
+    setHandledSaveNonce(saveState?.nonce);
     setDialogOpen(false);
     setEditingBranch(null);
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const values = new FormData(form);
-    const name = String(values.get("name") ?? "").trim();
-    const region = String(values.get("region") ?? "");
-    const supervisor = String(values.get("supervisor") ?? "").trim();
-    const workshop = String(values.get("workshop") ?? "").trim();
-    const status = String(values.get("status") ?? "");
-
-    if (!name || !regions.includes(region as BranchRegion) || !statuses.includes(status as BranchStatus)) return;
-    const normalizedName = name.toLocaleLowerCase();
-    if (rows.some((branch) => branch.name !== editingBranch?.name && branch.name.trim().toLocaleLowerCase() === normalizedName)) {
-      setError(copy.duplicateBranch);
+    // Quick duplicate feedback; the server and the unique index remain authoritative.
+    const name = String(new FormData(event.currentTarget).get("name") ?? "").replace(/\s+/g, " ").trim().toLocaleLowerCase();
+    if (rows.some((branch) => branch.id !== editingBranch?.id && branch.name.trim().toLocaleLowerCase() === name)) {
+      event.preventDefault();
+      setClientError(copy.duplicateBranch);
       return;
     }
-
-    if (editingBranch) {
-      setRows((current) => current.map((branch) => branch.name === editingBranch.name
-        ? { ...branch, name, region: region as BranchRegion, supervisor: supervisor || "—", workshop: workshop || "—", status: status as BranchStatus }
-        : branch));
-      form.reset();
-      closeAddDialog();
-      return;
-    }
-
-    const newBranch: BranchDirectoryRow = {
-      name,
-      region: region as BranchRegion,
-      supervisor: supervisor || "—",
-      workers: 0,
-      vehicles: 0,
-      operationalVehicles: 0,
-      inMaintenanceVehicles: 0,
-      delayedVehicles: 0,
-      openCards: 0,
-      workshop: workshop || "—",
-      completion: 0,
-      totalCost: null,
-      paid: null,
-      remaining: null,
-      status: status as BranchStatus,
-    };
-
-    setRows((current) => [newBranch, ...current]);
-    form.reset();
-    closeAddDialog();
+    setClientError("");
   }
 
+  // A branch led by an account that is no longer a supervisor keeps that choice visible while editing.
+  const supervisorChoices = editingBranch?.supervisorId && !supervisors.some((option) => option.id === editingBranch.supervisorId)
+    ? [{ id: editingBranch.supervisorId, label: editingBranch.supervisor, assignable: false }, ...supervisors]
+    : supervisors;
+  const formError = clientError || (saveError ? copy.formErrors[saveError] : "");
+
   return (
-    <BranchDirectoryContext.Provider value={{ rows, messages, openAddDialog, openEditDialog, openBranchPage, deleteBranch }}>
+    <BranchDirectoryContext.Provider value={{ rows, messages, statusPending, statusError: statusState?.error, openAddDialog, openEditDialog, openBranchPage, toggleBranchActive }}>
       {activeBranch ? (
         <BranchDetailWorkspace
           branch={activeBranch}
           locale={locale}
           messages={messages}
-          onBack={() => setActiveBranch(null)}
+          onBack={() => setActiveBranchId(null)}
         />
       ) : (
         <>
@@ -151,39 +150,50 @@ export function BranchDirectoryWorkspace({ messages, locale, children }: Provide
         <button className="icon-btn subtle modal-close" type="button" aria-label={copy.cancel} onClick={closeAddDialog}>×</button>
         <h2 id="branch-create-title">{editingBranch ? copy.editBranch : copy.addBranchTitle}</h2>
         <p>{copy.addBranchDescription}</p>
-        <form key={editingBranch?.name ?? "new-branch"} className="branch-create-form" onSubmit={handleSubmit}>
+        <form key={editingBranch?.id ?? "new-branch"} className="branch-create-form" action={saveAction} onSubmit={handleSubmit} aria-busy={savePending || undefined}>
+          <input type="hidden" name="locale" value={locale} />
+          <input type="hidden" name="id" value={editingBranch?.id ?? ""} />
+          <input type="hidden" name="updatedAt" value={editingBranch?.updatedAt ?? ""} />
           <div className="branch-create-fields">
             <label className="field">
               <span className="field-label">{copy.branchName}</span>
-              <input ref={nameInputRef} className="input" name="name" placeholder={copy.branchNamePlaceholder} defaultValue={editingBranch?.name ?? ""} required />
+              <input ref={nameInputRef} className="input" name="name" placeholder={copy.branchNamePlaceholder} defaultValue={editingBranch?.name ?? ""} minLength={2} maxLength={100} required />
             </label>
             <label className="field">
               <span className="field-label">{copy.regionLabel}</span>
               <select className="select" name="region" defaultValue={editingBranch?.region ?? ""} required>
                 <option value="" disabled>{copy.chooseRegion}</option>
-                {regions.map((region) => <option key={region} value={region}>{copy.regions[region]}</option>)}
+                {BRANCH_REGIONS.map((region) => <option key={region} value={region}>{copy.regions[region]}</option>)}
               </select>
             </label>
             <label className="field">
               <span className="field-label">{copy.supervisorLabel}</span>
-              <input className="input" name="supervisor" placeholder={copy.supervisorPlaceholder} defaultValue={editingBranch?.supervisor === "—" ? "" : editingBranch?.supervisor ?? ""} />
+              <select className="select" name="supervisorId" defaultValue={editingBranch?.supervisorId ?? ""}>
+                <option value="">{copy.noSupervisor}</option>
+                {supervisorChoices.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+              </select>
             </label>
             <label className="field">
               <span className="field-label">{copy.workshopLabel}</span>
-              <input className="input" name="workshop" placeholder={copy.workshopPlaceholder} defaultValue={editingBranch?.workshop === "—" ? "" : editingBranch?.workshop ?? ""} />
+              <input className="input" name="workshop" list="branch-workshop-options" placeholder={copy.workshopPlaceholder} defaultValue={editingBranch?.workshop === "—" ? "" : editingBranch?.workshop ?? ""} maxLength={150} autoComplete="off" />
+              <datalist id="branch-workshop-options">
+                {centers.map((center) => <option key={center.id} value={center.name} />)}
+              </datalist>
             </label>
             <label className="field">
               <span className="field-label">{copy.statusLabel}</span>
               <select className="select" name="status" defaultValue={editingBranch?.status ?? ""} required>
                 <option value="" disabled>{copy.chooseStatus}</option>
-                {statuses.map((status) => <option key={status} value={status}>{copy.states[status]}</option>)}
+                {BRANCH_STATUSES.map((status) => <option key={status} value={status}>{copy.states[status]}</option>)}
               </select>
             </label>
           </div>
-          {error ? <p className="notice tone-danger branch-create-error" role="alert">{error}</p> : null}
+          {formError ? <p className="notice tone-danger branch-create-error" role="alert">{formError}</p> : null}
           <footer className="modal-actions">
-            <button className="btn secondary" type="button" onClick={closeAddDialog}>{copy.cancel}</button>
-            <button className="btn primary" type="submit">{editingBranch ? copy.updateBranch : copy.saveBranch}</button>
+            <button className="btn secondary" type="button" onClick={closeAddDialog} disabled={savePending}>{copy.cancel}</button>
+            <button className="btn primary" type="submit" disabled={savePending} aria-busy={savePending || undefined}>
+              {savePending ? copy.saving : editingBranch ? copy.updateBranch : copy.saveBranch}
+            </button>
           </footer>
         </form>
       </dialog>

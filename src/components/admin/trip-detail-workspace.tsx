@@ -1,0 +1,229 @@
+"use client";
+
+import { useEffect, useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { TripDetailMap } from "@/components/admin/trip-detail-map";
+import type { UploadedPhoto } from "@/features/photos/model";
+import { fetchTripDetail, saveTripNote } from "@/features/tracking/actions";
+import { distanceM } from "@/features/tracking/geo";
+import type { TripDetail } from "@/features/tracking/server";
+import type { Locale } from "@/i18n/config";
+import type { Messages } from "@/i18n/types";
+
+/**
+ * Admin trip detail for one tracked supervisor (opened from "Contact" on Trips),
+ * laid out like the trip detail page of the Admin prototype. Refreshes every 15 s.
+ */
+
+type Props = Readonly<{ messages: Messages; locale: Locale; userId: string; initial: TripDetail; photos: UploadedPhoto[] | null }>;
+
+const REFRESH_MS = 15_000;
+const NOTE_MAX = 1000;
+
+const ICONS = {
+  person: <><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></>,
+  phone: <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" />,
+  vehicle: <path d="M3 10h18v10H3zM5 10l2-6h10l2 6M7 14h3M14 14h3M7 20v2M17 20v2" />,
+  pin: <><path d="M12 21s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z" /><circle cx="12" cy="9" r="2.5" /></>,
+  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  gauge: <><path d="M4 16a8 8 0 1 1 16 0" /><path d="m12 16 4-5" /></>,
+} as const;
+
+function Icon({ name }: Readonly<{ name: keyof typeof ICONS }>) {
+  return <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[name]}</svg>;
+}
+
+function InfoCard({ icon, label, value, tone, children }: Readonly<{ icon: keyof typeof ICONS; label: string; value: ReactNode; tone?: string; children?: ReactNode }>) {
+  return (
+    <div className={`trip-detail-card${tone ? ` ${tone}` : ""}`}>
+      <span className="trip-detail-card-icon"><Icon name={icon} /></span>
+      <div className="trip-detail-card-copy">
+        <span>{label}</span>
+        <strong>{value}</strong>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function TripDetailWorkspace({ messages, locale, userId, initial, photos }: Props) {
+  const copy = messages.tripDetail;
+  const live = messages.gpsTrackingLive;
+  const [data, setData] = useState<TripDetail>(initial);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const [note, setNote] = useState("");
+  const [noteMessage, setNoteMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saving, startSaving] = useTransition();
+  const timeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { timeStyle: "short" }), [locale]);
+  const dateTimeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }), [locale]);
+
+  const refresh = async () => {
+    const result = await fetchTripDetail(userId).catch(() => null);
+    if (result?.ok) {
+      setData(result.data);
+      setRefreshFailed(false);
+    } else {
+      setRefreshFailed(true);
+    }
+  };
+
+  useEffect(() => {
+    const tick = () => { if (document.visibilityState === "visible") void refresh(); };
+    const timer = window.setInterval(tick, REFRESH_MS);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- polls the same person for the page's lifetime
+  }, [userId]);
+
+  const { person } = data;
+  const now = Date.parse(data.generatedAt);
+  const current = person.lat !== null && person.lng !== null ? { lat: person.lat, lng: person.lng } : null;
+  const route = person.tripRoute;
+  const total = route ? distanceM(route.start, route.end) : null;
+  const remainingM = route && current ? distanceM(current, route.end) : null;
+  const fraction = total !== null && remainingM !== null ? (total < 1 ? 1 : Math.min(1, Math.max(0, 1 - remainingM / total))) : null;
+  const speed = person.speedKmh;
+  const etaAt = remainingM !== null && speed !== null && speed >= 5 ? now + (remainingM / 1000 / speed) * 3_600_000 : null;
+  const tone = person.deviated ? "tone-danger" : person.status === "active" || person.status === "stationary" ? "tone-success" : person.status === "signal_lost" || person.status === "gps_off" || person.status === "connection_lost" ? "tone-warning" : person.status === "denied" ? "tone-danger" : "tone-neutral";
+  const destination = person.tripDestination ?? copy.destination;
+  const percent = fraction !== null ? Math.round(fraction * 100) : null;
+
+  function addNote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const body = note.trim();
+    if (!body || body.length > NOTE_MAX) {
+      setNoteMessage({ ok: false, text: copy.noteInvalid });
+      return;
+    }
+    startSaving(async () => {
+      const result = await saveTripNote(userId, body).catch(() => ({ ok: false as const, error: "failed" as const }));
+      if (!result.ok) {
+        setNoteMessage({ ok: false, text: result.error === "invalid" ? copy.noteInvalid : copy.noteFailed });
+        return;
+      }
+      setNote("");
+      setNoteMessage({ ok: true, text: copy.noteSaved });
+      await refresh();
+    });
+  }
+
+  return (
+    <div className="trip-detail">
+      <div className="trip-detail-top">
+        <a className="btn secondary sm" href={`/${locale}/admin/trips`}>
+          <span aria-hidden="true">→</span> {copy.back}
+        </a>
+        <a className="btn primary sm" href={`/${locale}/admin/communications?contact=${encodeURIComponent(userId)}`}>{copy.message}</a>
+      </div>
+      <h1 className="sr-only">{copy.heading.replace("{name}", person.name)}</h1>
+      {refreshFailed ? <p className="notice tone-warning" role="status">{copy.loadError}</p> : null}
+
+      <section className="panel trip-detail-summary" aria-label={copy.heading.replace("{name}", person.name)}>
+        <div className="trip-detail-row">
+          <InfoCard icon="person" label={copy.person} value={person.branch ? `${person.name} · ${person.branch}` : person.name} />
+          <InfoCard icon="phone" label={copy.phone} value={data.phone ? <bdi dir="ltr">{data.phone}</bdi> : copy.notRegistered} />
+          <InfoCard icon="vehicle" label={copy.vehicle} value={data.vehicle ?? copy.noVehicle} />
+          <InfoCard icon="pin" label={copy.route} value={person.tripDestination ? `${live.tripStart} ← ${person.tripDestination}` : copy.noTrip} />
+        </div>
+        <div className="trip-detail-row">
+          <InfoCard icon="vehicle" label={copy.progress} value={percent !== null ? `${percent}%` : "—"}>
+            <div className="trip-detail-progress">
+              <small>{live.tripStart}</small>
+              <div className="trip-detail-progress-track" role="progressbar" aria-label={copy.progress} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}>
+                <i className={person.deviated ? "is-late" : ""} style={{ inlineSize: `${percent ?? 0}%` }} />
+                {percent !== null ? <b style={{ insetInlineStart: `${percent}%` }} aria-hidden="true"><Icon name="vehicle" /></b> : null}
+              </div>
+              <small>{destination}</small>
+            </div>
+          </InfoCard>
+          <InfoCard icon="clock" tone="is-warm" label={copy.eta} value={etaAt !== null ? timeFormat.format(new Date(etaAt)) : "—"}>
+            <small>{copy.etaHint}</small>
+          </InfoCard>
+          <InfoCard icon="gauge" tone="is-green" label={copy.speed} value={speed !== null ? live.speedValue.replace("{speed}", String(speed)) : "—"}>
+            <small>{person.lastSeenAt ? live.lastSeen.replace("{time}", timeFormat.format(new Date(person.lastSeenAt))) : copy.speedHint}</small>
+          </InfoCard>
+          <InfoCard icon="pin" tone="is-blue" label={copy.remaining} value={remainingM !== null ? copy.kmValue.replace("{km}", (remainingM / 1000).toFixed(remainingM < 10_000 ? 1 : 0)) : "—"}>
+            <small>{copy.remainingHint}</small>
+          </InfoCard>
+        </div>
+      </section>
+
+      <div className="trip-detail-grid">
+        <section className="panel trip-detail-map-panel" aria-labelledby="trip-detail-map-title">
+          <header className="panel-head">
+            <div className="panel-title">
+              <h2 id="trip-detail-map-title">{copy.mapTitle}</h2>
+              <p>{route ? copy.mapDescription : copy.mapDescriptionNoTrip}</p>
+            </div>
+            <span className={`status ${tone}`}>{person.deviated ? live.deviated : person.status === "active" ? copy.live : live.statuses[person.status]}</span>
+          </header>
+          <div className="trip-detail-map">
+            <TripDetailMap label={copy.mapTitle} name={person.name} destinationLabel={destination} current={current} path={data.path} route={route ? { start: route.start, end: route.end } : null} tone={tone} />
+          </div>
+        </section>
+
+        <div className="trip-detail-side">
+          <section className="panel" aria-labelledby="trip-detail-photos-title">
+            <header className="panel-head">
+              <div className="panel-title">
+                <h2 id="trip-detail-photos-title">{copy.photosTitle}</h2>
+                <p>{copy.photosDescription}</p>
+              </div>
+              <span className={`status ${photos && photos.length > 0 ? "tone-brand" : "tone-neutral"}`}>
+                {photos && photos.length > 0 ? copy.photosCount.replace("{count}", String(photos.length)) : copy.noPhotos}
+              </span>
+            </header>
+            {photos && photos.length > 0 ? (
+              <ul className="trip-detail-photos">
+                {photos.map((photo) => (
+                  <li key={photo.id}>
+                    {photo.url ? (
+                      <a href={photo.url} target="_blank" rel="noopener noreferrer">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed Storage URL */}
+                        <img src={photo.url} alt={copy.photoAlt.replace("{time}", dateTimeFormat.format(new Date(photo.createdAt)))} loading="lazy" />
+                      </a>
+                    ) : null}
+                    <time dateTime={photo.createdAt}>{dateTimeFormat.format(new Date(photo.createdAt))}</time>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="trip-detail-photo-empty">
+                <Icon name="vehicle" />
+                <p>{copy.noPhotosDescription}</p>
+              </div>
+            )}
+          </section>
+
+          <section className="panel" aria-labelledby="trip-detail-notes-title">
+            <header className="panel-head">
+              <div className="panel-title">
+                <h2 id="trip-detail-notes-title">{copy.notesTitle}</h2>
+                <p>{copy.notesDescription}</p>
+              </div>
+              <span className={`status ${person.tripDestination ? "tone-success" : "tone-neutral"}`}>{person.tripDestination ? live.onTrip : live.noTrip}</span>
+            </header>
+            <form className="trip-detail-note-form" onSubmit={addNote}>
+              <label className="sr-only" htmlFor="trip-note">{copy.noteLabel}</label>
+              <textarea id="trip-note" className="input" rows={3} maxLength={NOTE_MAX} placeholder={copy.notePlaceholder} value={note} onChange={(event) => setNote(event.target.value)} />
+              <button className="btn primary" type="submit" disabled={saving} aria-busy={saving || undefined}>{copy.addNote}</button>
+            </form>
+            {noteMessage ? <p className={noteMessage.ok ? "trip-detail-note-ok" : "trip-detail-note-error"} role={noteMessage.ok ? "status" : "alert"}>{noteMessage.text}</p> : null}
+            {data.notes.length === 0 ? <p className="trip-detail-note-empty">{copy.noNotes}</p> : (
+              <ol className="trip-detail-notes">
+                {data.notes.map((item) => (
+                  <li key={item.id}>
+                    <p>{item.body}</p>
+                    <small><strong>{item.authorName}</strong> · <time dateTime={item.createdAt}>{dateTimeFormat.format(new Date(item.createdAt))}</time></small>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,108 @@
+"use server";
+
+import { authorize } from "@/features/auth/session";
+import { listCardPhotos, reportPhotoError } from "@/features/photos/server";
+import type { UploadedPhoto } from "@/features/photos/model";
+import { isUuid, parseZoneInput } from "./model";
+import { addTripNote, endTrip, loadLiveTracking, loadTripDetail, parseNoteBody, reportTrackingError, saveZone, startTrip, type LiveTracking, type TripDetail, type TripError } from "./server";
+
+export type TripActionResult = Readonly<{ ok: true } | { ok: false; error: TripError | "forbidden" }>;
+
+/** Starts a trip from the device's current position to a geofenced branch or center. */
+export async function startFieldTrip(destination: unknown, origin: unknown): Promise<TripActionResult> {
+  const auth = await authorize("tracking:report");
+  if (!auth.ok) return { ok: false, error: "forbidden" };
+  const target = destination as { type?: unknown; id?: unknown } | null;
+  const point = origin as { lat?: unknown; lng?: unknown } | null;
+  if (!target || (target.type !== "branch" && target.type !== "center") || !isUuid(target.id)) return { ok: false, error: "invalid" };
+  if (!point || typeof point.lat !== "number" || typeof point.lng !== "number" || !Number.isFinite(point.lat) || !Number.isFinite(point.lng)) {
+    return { ok: false, error: "invalid" };
+  }
+  try {
+    return await startTrip(auth.user.id, { type: target.type, id: target.id }, { lat: point.lat, lng: point.lng });
+  } catch (error) {
+    reportTrackingError("startTrip", error);
+    return { ok: false, error: "failed" };
+  }
+}
+
+export async function endFieldTrip(): Promise<TripActionResult> {
+  const auth = await authorize("tracking:report");
+  if (!auth.ok) return { ok: false, error: "forbidden" };
+  try {
+    await endTrip(auth.user.id);
+    return { ok: true };
+  } catch (error) {
+    reportTrackingError("endTrip", error);
+    return { ok: false, error: "failed" };
+  }
+}
+
+/** Admin live view, polled by the Trips page. */
+export async function fetchLiveTracking(): Promise<{ ok: true; data: LiveTracking } | { ok: false; error: "forbidden" | "failed" }> {
+  const auth = await authorize("tracking:manage");
+  if (!auth.ok) return { ok: false, error: "forbidden" };
+  try {
+    return { ok: true, data: await loadLiveTracking() };
+  } catch (error) {
+    reportTrackingError("live", error);
+    return { ok: false, error: "failed" };
+  }
+}
+
+export type ZoneSaveResult = Readonly<{ ok: true } | { ok: false; error: "invalid" | "notFound" | "forbidden" | "failed" }>;
+
+export async function saveGeofence(input: { type: string; id: string; lat: string; lng: string; radius: string }): Promise<ZoneSaveResult> {
+  const auth = await authorize("tracking:manage");
+  if (!auth.ok) return { ok: false, error: "forbidden" };
+  const parsed = parseZoneInput({
+    type: String(input?.type ?? ""), id: String(input?.id ?? ""), lat: String(input?.lat ?? ""), lng: String(input?.lng ?? ""), radius: String(input?.radius ?? ""),
+  });
+  if (!parsed) return { ok: false, error: "invalid" };
+  try {
+    return (await saveZone(parsed)) === "saved" ? { ok: true } : { ok: false, error: "notFound" };
+  } catch (error) {
+    reportTrackingError("saveZone", error);
+    return { ok: false, error: "failed" };
+  }
+}
+
+export async function fetchCardPhotos(cardId: unknown): Promise<{ ok: true; photos: UploadedPhoto[] } | { ok: false; error: "forbidden" | "failed" }> {
+  const auth = await authorize("maintenance-photos:upload");
+  if (!auth.ok || !isUuid(cardId)) return { ok: false, error: "forbidden" };
+  try {
+    const photos = await listCardPhotos(cardId, auth.user.id, auth.user.role === "developer");
+    return photos === null ? { ok: false, error: "forbidden" } : { ok: true, photos };
+  } catch (error) {
+    reportPhotoError("list", error);
+    return { ok: false, error: "failed" };
+  }
+}
+
+/** Admin trip detail, polled by the detail page. */
+export async function fetchTripDetail(userId: unknown): Promise<{ ok: true; data: TripDetail } | { ok: false; error: "forbidden" | "notFound" | "failed" }> {
+  const auth = await authorize("tracking:manage");
+  if (!auth.ok) return { ok: false, error: "forbidden" };
+  if (!isUuid(userId)) return { ok: false, error: "notFound" };
+  try {
+    const data = await loadTripDetail(userId);
+    return data ? { ok: true, data } : { ok: false, error: "notFound" };
+  } catch (error) {
+    reportTrackingError("detail", error);
+    return { ok: false, error: "failed" };
+  }
+}
+
+export async function saveTripNote(userId: unknown, body: unknown): Promise<{ ok: true } | { ok: false; error: "forbidden" | "invalid" | "notFound" | "failed" }> {
+  const auth = await authorize("tracking:manage");
+  if (!auth.ok) return { ok: false, error: "forbidden" };
+  if (!isUuid(userId)) return { ok: false, error: "notFound" };
+  const text = parseNoteBody(body);
+  if (text === null) return { ok: false, error: "invalid" };
+  try {
+    return (await addTripNote(userId, auth.user.id, text)) === "saved" ? { ok: true } : { ok: false, error: "notFound" };
+  } catch (error) {
+    reportTrackingError("addNote", error);
+    return { ok: false, error: "failed" };
+  }
+}

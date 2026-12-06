@@ -1,0 +1,19 @@
+import { GpsTrackingWorkspace } from "@/components/admin/gps-tracking-workspace";
+import { authorize } from "@/features/auth/session";
+import { loadLiveTracking, reportTrackingError } from "@/features/tracking/server";
+import type { Locale } from "@/i18n/config";
+import type { Messages } from "@/i18n/types";
+
+/** Admin Trips: loads live field tracking on the server (`tracking:manage`), then the page refreshes it every 15 s. */
+export async function GpsTrackingPage({ locale, messages }: Readonly<{ locale: Locale; messages: Messages }>) {
+  const auth = await authorize("tracking:manage");
+  let initial = null;
+  if (auth.ok) {
+    try {
+      initial = await loadLiveTracking();
+    } catch (error) {
+      reportTrackingError("livePage", error);
+    }
+  }
+  return <GpsTrackingWorkspace messages={messages} locale={locale} initial={initial} canView={auth.ok} />;
+}

@@ -21,6 +21,32 @@ export const PERMISSIONS = [
   "dashboard:driver",
   /** Review pending account requests: approve (assign a non-Admin role) or reject. */
   "accounts:review",
+  /** Read the branch directory and create, edit, activate, or deactivate branches. */
+  "branches:manage",
+  /**
+   * Communications: list eligible users (Admin, Follow-up Department,
+   * Maintenance Supervisor, Developer — never Worker or Driver), read the
+   * caller's own direct conversations with them, and send messages. Held by
+   * Admin, Follow-up Department, and Maintenance Supervisor (and Developer).
+   */
+  "communications:manage",
+  /** Send this account's own GPS points and tracking status (Maintenance Supervisor field tracking). */
+  "tracking:report",
+  /** View live field tracking and detection events, and edit branch/center geofences. */
+  "tracking:manage",
+  /** Capture and upload photos to maintenance cards the account is responsible for. */
+  "maintenance-photos:upload",
+  /**
+   * Technical support for one's own account: create tickets (with images),
+   * read them, follow their status, and reply. Every role holds it; queries
+   * are always scoped to tickets the account created.
+   */
+  "support:use",
+  /**
+   * Technical support desk: read every ticket, assign it to an Admin or
+   * Developer account, respond, and change its status (resolve, close, reopen).
+   */
+  "support:manage",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -34,11 +60,11 @@ export type Permission = (typeof PERMISSIONS)[number];
  * honored only for the designated account (see `resolveEffectiveRole`).
  */
 export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permission[]>> = {
-  admin: ["dashboard:admin", "accounts:review"],
-  followup: ["dashboard:followup"],
-  supervisor: ["dashboard:supervisor"],
-  worker: ["dashboard:worker"],
-  driver: ["dashboard:driver"],
+  admin: ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "support:manage"],
+  followup: ["dashboard:followup", "communications:manage", "support:use"],
+  supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use"],
+  worker: ["dashboard:worker", "support:use"],
+  driver: ["dashboard:driver", "support:use"],
   developer: PERMISSIONS,
 };
 

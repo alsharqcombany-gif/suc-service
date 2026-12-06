@@ -6,6 +6,8 @@ export const ADMIN_PAGE_KEYS = ["dashboard", "branches", "notifications", "repor
 export type AdminPageKey = (typeof ADMIN_PAGE_KEYS)[number];
 export const FOLLOWUP_PAGE_KEYS = ["vehicles", "worker-evaluation", "maintenance-centers", "notifications", "trips", "saved", "communications", "support"] as const;
 export type FollowupPageKey = (typeof FOLLOWUP_PAGE_KEYS)[number];
+export const SUPERVISOR_PAGE_KEYS = ["maintenance-cards", "workshops", "trips", "communications", "notifications", "support"] as const;
+export type SupervisorPageKey = (typeof SUPERVISOR_PAGE_KEYS)[number];
 export const ADMIN_SECTION_KEYS = ["branches", "reports", "trips", "saved", "communications", "support"] as const;
 export type AdminSectionKey = (typeof ADMIN_SECTION_KEYS)[number];
 export type AppPath =
@@ -56,8 +58,16 @@ export function getFollowupPagePath(locale: Locale, page: FollowupPageKey | "das
   return page === "dashboard" ? `/${locale}/roles/followup` : `/${locale}/followup/${page}`;
 }
 
+export function getSupervisorPagePath(locale: Locale, page: SupervisorPageKey | "dashboard"): string {
+  return page === "dashboard" ? `/${locale}/roles/supervisor` : `/${locale}/supervisor/${page}`;
+}
+
 export function isFollowupPageKey(value: string): value is FollowupPageKey {
   return FOLLOWUP_PAGE_KEYS.some((page) => page === value);
+}
+
+export function isSupervisorPageKey(value: string): value is SupervisorPageKey {
+  return SUPERVISOR_PAGE_KEYS.some((page) => page === value);
 }
 
 export function isAdminSectionKey(value: string): value is AdminSectionKey {

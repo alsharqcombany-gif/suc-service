@@ -20,6 +20,20 @@ export function getRoleHomePath(locale: Locale, role: SystemRoleKey): string {
   return `/${locale}/roles/${role === "developer" ? "admin" : role}`;
 }
 
+/**
+ * The role's Technical Support page. Admin, Follow-up, and Maintenance
+ * Supervisor open it inside their own section navigation; Worker and Driver
+ * use the shared `/{locale}/support` page; Developer works from Admin's.
+ * `ticket` opens that ticket.
+ */
+export function getSupportPath(locale: Locale, role: SystemRoleKey, ticket?: string): string {
+  const base = role === "admin" || role === "developer" ? `/${locale}/admin/support`
+    : role === "followup" ? `/${locale}/followup/support`
+    : role === "supervisor" ? `/${locale}/supervisor/support`
+    : `/${locale}/support`;
+  return ticket ? `${base}?ticket=${encodeURIComponent(ticket)}` : base;
+}
+
 /** Locale taken from the first path segment, falling back to the default. */
 export function localeFromPath(pathname: string | null | undefined): Locale {
   const segment = pathname?.split("/")[1];

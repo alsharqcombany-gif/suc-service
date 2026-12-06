@@ -7,7 +7,10 @@
     "module": "commonjs",
     "moduleResolution": "node",
     "target": "ES2022",
-    "lib": ["es2022", "dom"],
+    "lib": [
+      "es2022",
+      "dom"
+    ],
     "incremental": false,
     "allowJs": false,
     "plugins": []
@@ -27,7 +30,23 @@
     "src/features/registration/model.ts",
     "src/features/registration/service.ts",
     "src/features/registration/memory.ts",
-    "src/features/registration/registration.test.ts"
+    "src/features/registration/registration.test.ts",
+    "src/data/branch-directory.ts",
+    "src/features/branches/model.ts",
+    "src/features/branches/model.test.ts",
+    "src/features/communications/model.ts",
+    "src/features/communications/model.test.ts",
+    "src/features/notifications/model.ts",
+    "src/features/notifications/model.test.ts",
+    "src/features/support/model.ts",
+    "src/features/support/model.test.ts",
+    "src/features/tracking/config.ts",
+    "src/features/tracking/geo.ts",
+    "src/features/tracking/engine.ts",
+    "src/features/tracking/model.ts",
+    "src/features/tracking/tracking.test.ts"
   ],
-  "exclude": ["src/features/audit/server.ts"]
+  "exclude": [
+    "src/features/audit/server.ts"
+  ]
 }

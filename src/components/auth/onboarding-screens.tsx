@@ -5,7 +5,7 @@ import { getLocalizedPath, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { SystemRoleKey } from "@/lib/roles";
 import { getRoleHomePath, loginPath } from "@/features/auth/routes";
-import { AccountProfileForm } from "./account-profile-form";
+import { AccountProfileForm, type BranchOptionsResult } from "./account-profile-form";
 
 type OnboardingScreenProps = Readonly<{ locale: Locale; messages: Messages }>;
 
@@ -30,14 +30,14 @@ export function RegistrationPendingScreen({ locale, messages, username }: Onboar
   );
 }
 
-type AccountProfileScreenProps = OnboardingScreenProps & Readonly<{ role: SystemRoleKey; profile: AccountProfile | null; name: string | null; email: string | null; phone: string | null }>;
+type AccountProfileScreenProps = OnboardingScreenProps & Readonly<{ role: SystemRoleKey; profile: AccountProfile | null; name: string | null; email: string | null; phone: string | null; branchOptions?: BranchOptionsResult }>;
 
-export function AccountProfileScreen({ locale, messages, role, profile, name, email, phone }: AccountProfileScreenProps) {
+export function AccountProfileScreen({ locale, messages, role, profile, name, email, phone, branchOptions }: AccountProfileScreenProps) {
   const copy = messages.onboarding;
   if (!profile) {
     return (
       <AuthScreen locale={locale} messages={messages} path="account-profile" title={copy.profileTitle} description={copy.profileDescription} cardClassName="account-profile-completion-card">
-        <AccountProfileForm locale={locale} messages={messages} initialPhone={phone} />
+        <AccountProfileForm locale={locale} messages={messages} initialPhone={phone} branchOptions={branchOptions ?? { ok: false }} />
       </AuthScreen>
     );
   }

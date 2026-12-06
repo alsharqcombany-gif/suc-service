@@ -1,0 +1,699 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { DashboardHeader } from "@/components/layout/dashboard-header";
+import { changeSupportTicket, fetchSupportTicket, fetchSupportTickets } from "@/features/support/actions";
+import { PHOTO_MAX_BYTES } from "@/features/photos/model";
+import {
+  availableStatuses,
+  canReply,
+  DESCRIPTION_MAX,
+  isOwner,
+  MAX_ATTACHMENTS,
+  matchesTicketFilter,
+  matchesTicketSearch,
+  REPLY_MAX,
+  SUBJECT_MAX,
+  SUPPORT_STATUSES,
+  type SupportAttachment,
+  type SupportError,
+  type SupportPerson,
+  type SupportStatus,
+  type SupportTicketDetail,
+  type SupportTicketSummary,
+  type TicketFilter,
+} from "@/features/support/model";
+import type { Locale } from "@/i18n/config";
+import type { Messages } from "@/i18n/types";
+import type { SystemRoleKey } from "@/lib/roles";
+
+export type SupportState =
+  | { kind: "error"; reason: "forbidden" | "notConfigured" | "unavailable" }
+  | { kind: "ready"; tickets: SupportTicketSummary[]; staff: SupportPerson[] };
+
+type Props = Readonly<{
+  locale: Locale;
+  messages: Messages;
+  title: string;
+  currentUserId: string;
+  /** Mirrors the server's `support:manage` for display only; every action is re-checked on the server. */
+  canManage: boolean;
+  state: SupportState;
+  initialTicketId?: string;
+}>;
+
+type Detail = { status: "loading" } | { status: "error"; error: SupportError } | { status: "ready"; data: SupportTicketDetail };
+type Pane = { kind: "none" } | { kind: "new" } | { kind: "ticket"; id: string };
+
+const LIST_REFRESH_MS = 30_000;
+const DETAIL_REFRESH_MS = 15_000;
+const ACCEPT = "image/jpeg,image/png,image/webp";
+const STATUS_TONE: Record<SupportStatus, string> = { open: "tone-info", in_progress: "tone-warning", resolved: "tone-success", closed: "tone-neutral" };
+
+type Draft = { file: File; url: string };
+
+/** Selected images with previews; validates count, size and type before upload (the server re-validates bytes). */
+function useImageDrafts(onError: (error: SupportError | null) => void) {
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const draftsRef = useRef(drafts);
+  useEffect(() => { draftsRef.current = drafts; }, [drafts]);
+  useEffect(() => () => draftsRef.current.forEach((draft) => URL.revokeObjectURL(draft.url)), []);
+
+  const add = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    if (files.length === 0) return;
+    if (drafts.length + files.length > MAX_ATTACHMENTS) return onError("tooManyFiles");
+    if (files.some((file) => file.size > PHOTO_MAX_BYTES)) return onError("tooLarge");
+    if (files.some((file) => !ACCEPT.split(",").includes(file.type))) return onError("invalidFile");
+    onError(null);
+    setDrafts((current) => [...current, ...files.map((file) => ({ file, url: URL.createObjectURL(file) }))]);
+  };
+  const remove = (index: number) => setDrafts((current) => {
+    URL.revokeObjectURL(current[index].url);
+    return current.filter((_, position) => position !== index);
+  });
+  const clear = () => setDrafts((current) => {
+    current.forEach((draft) => URL.revokeObjectURL(draft.url));
+    return [];
+  });
+  return { drafts, add, remove, clear };
+}
+
+async function postForm(url: string, form: FormData): Promise<{ ok: true; detail: SupportTicketDetail } | { ok: false; error: SupportError }> {
+  try {
+    const response = await fetch(url, { method: "POST", body: form, credentials: "same-origin" });
+    const payload = (await response.json().catch(() => null)) as { detail?: SupportTicketDetail; error?: SupportError } | null;
+    if (response.ok && payload?.detail) return { ok: true, detail: payload.detail };
+    if (response.status === 401) return { ok: false, error: "forbidden" };
+    return { ok: false, error: payload?.error ?? "failed" };
+  } catch {
+    return { ok: false, error: "failed" };
+  }
+}
+
+function summaryOf(detail: SupportTicketDetail): SupportTicketSummary {
+  const { ticket } = detail;
+  return {
+    id: ticket.id, number: ticket.number, subject: ticket.subject, status: ticket.status,
+    createdBy: ticket.createdBy, createdByName: ticket.createdByName, createdByRole: ticket.createdByRole,
+    assignedTo: ticket.assignedTo, assignedToName: ticket.assignedToName,
+    createdAt: ticket.createdAt, activityAt: ticket.activityAt, unread: false,
+  };
+}
+
+export function SupportWorkspace({ locale, messages, title, currentUserId, canManage, state, initialTicketId }: Props) {
+  const copy = messages.supportPage;
+  const ready = state.kind === "ready";
+  const [tickets, setTickets] = useState<SupportTicketSummary[]>(ready ? state.tickets : []);
+  const staff = ready ? state.staff : [];
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<TicketFilter>(canManage ? "active" : "all");
+  const [pane, setPane] = useState<Pane>(ready ? { kind: "new" } : { kind: "none" });
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const requestRef = useRef(0);
+  const detailRef = useRef<HTMLElement>(null);
+  const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }), [locale]);
+  const numberFormat = useMemo(() => new Intl.NumberFormat(locale), [locale]);
+
+  const roleLabel = (role: string | null) => (role && role in messages.navigation.roles ? messages.navigation.roles[role as SystemRoleKey] : null);
+  const ticketNumber = (number: number) => copy.ticketNumber.replace("{number}", numberFormat.format(number));
+  const errorText = (error: SupportError) => copy.errors[error];
+
+  const filters: TicketFilter[] = canManage ? ["active", "mine", "unassigned", "finished", "all"] : ["all", "active", "finished"];
+  const visible = useMemo(
+    () => tickets.filter((ticket) => matchesTicketFilter(ticket, filter, currentUserId) && matchesTicketSearch(ticket, query)),
+    [tickets, filter, query, currentUserId],
+  );
+  const unreadCount = tickets.filter((ticket) => ticket.unread).length;
+  const ticketCounts = {
+    total: tickets.length,
+    open: tickets.filter((ticket) => ticket.status === "open").length,
+    inProgress: tickets.filter((ticket) => ticket.status === "in_progress").length,
+    resolved: tickets.filter((ticket) => ticket.status === "resolved").length,
+  };
+  const selectedId = pane.kind === "ticket" ? pane.id : null;
+  const selectedIdRef = useRef(selectedId);
+  useEffect(() => { selectedIdRef.current = selectedId; }, [selectedId]);
+
+  const mergeSummary = useCallback((summary: SupportTicketSummary) => {
+    setTickets((current) => [summary, ...current.filter((ticket) => ticket.id !== summary.id)]
+      .sort((a, b) => Date.parse(b.activityAt) - Date.parse(a.activityAt)));
+  }, []);
+
+  const showDetail = useCallback((data: SupportTicketDetail) => {
+    setDetail({ status: "ready", data });
+    mergeSummary(summaryOf(data));
+  }, [mergeSummary]);
+
+  const syncUrl = (ticketId: string | null) => {
+    const url = new URL(window.location.href);
+    if (ticketId) url.searchParams.set("ticket", ticketId);
+    else url.searchParams.delete("ticket");
+    window.history.replaceState(window.history.state, "", url);
+  };
+
+  const openTicket = useCallback((ticketId: string, options?: { quiet?: boolean }) => {
+    const request = ++requestRef.current;
+    if (!options?.quiet) {
+      setPane({ kind: "ticket", id: ticketId });
+      setDetail({ status: "loading" });
+      syncUrl(ticketId);
+      // Single-column layouts: bring the ticket into view.
+      window.requestAnimationFrame(() => {
+        if (window.matchMedia("(max-width: 760px)").matches) detailRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+      });
+    }
+    void fetchSupportTicket(ticketId).then(
+      (result) => {
+        if (request !== requestRef.current) return;
+        if (result.ok) showDetail(result.detail);
+        else if (!options?.quiet) setDetail({ status: "error", error: result.error });
+      },
+      () => {
+        if (request === requestRef.current && !options?.quiet) setDetail({ status: "error", error: "failed" });
+      },
+    );
+  }, [showDetail]);
+
+  function startNewTicket() {
+    requestRef.current++;
+    setPane({ kind: "new" });
+    setDetail(null);
+    syncUrl(null);
+  }
+
+  // Open the ticket from the URL (notification links) once.
+  const openedInitial = useRef(false);
+  useEffect(() => {
+    if (openedInitial.current || !ready || !initialTicketId) return;
+    openedInitial.current = true;
+    openTicket(initialTicketId);
+  }, [initialTicketId, openTicket, ready]);
+
+  // Keep the list fresh (new tickets, replies from others) while the page is visible.
+  useEffect(() => {
+    if (!ready) return;
+    let inFlight = false;
+    const refresh = () => {
+      if (inFlight || document.visibilityState !== "visible") return;
+      inFlight = true;
+      void fetchSupportTickets().then((result) => {
+        inFlight = false;
+        if (result.ok) setTickets(result.data.tickets.map((ticket) => (ticket.id === selectedIdRef.current ? { ...ticket, unread: false } : ticket)));
+      }, () => { inFlight = false; });
+    };
+    const timer = window.setInterval(refresh, LIST_REFRESH_MS);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [ready]);
+
+  // Re-read the open ticket so replies and status changes by others appear.
+  const detailReady = detail?.status === "ready";
+  useEffect(() => {
+    if (!selectedId || !detailReady) return;
+    const refresh = () => {
+      if (document.visibilityState === "visible") openTicket(selectedId, { quiet: true });
+    };
+    const timer = window.setInterval(refresh, DETAIL_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [selectedId, detailReady, openTicket]);
+
+  return (
+    <>
+      <DashboardHeader
+        title={title}
+        description={canManage ? copy.descriptionManage : copy.description}
+        messages={messages}
+        showControls={false}
+        showHeaderImage={false}
+        action={ready ? (
+          <button className="btn primary" type="button" onClick={startNewTicket}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            {copy.newTicket}
+          </button>
+        ) : state.kind === "error" && state.reason === "notConfigured" ? <span className="status tone-neutral">{copy.sourcePending}</span> : undefined}
+      />
+      {ready ? (
+        <section className="support-summary" aria-label={copy.listTitle}>
+          {([
+            [copy.listTitle, ticketCounts.total, "tone-brand"],
+            [copy.statuses.open, ticketCounts.open, "tone-info"],
+            [copy.statuses.in_progress, ticketCounts.inProgress, "tone-warning"],
+            [copy.statuses.resolved, ticketCounts.resolved, "tone-success"],
+          ] as const).map(([label, count, tone]) => (
+            <article className="panel support-stat" key={label}>
+              <span className={`status sm ${tone}`}>{label}</span>
+              <strong>{numberFormat.format(count)}</strong>
+            </article>
+          ))}
+        </section>
+      ) : null}
+      <section className="communications-layout support-layout" aria-label={title}>
+        <aside className="panel communications-list-panel" aria-labelledby="support-list-title">
+          <header className="panel-head">
+            <div className="panel-title">
+              <h2 id="support-list-title">{copy.listTitle}</h2>
+              <p>{canManage ? copy.listDescriptionAll : copy.listDescriptionOwn}</p>
+            </div>
+            {unreadCount > 0 ? (
+              <span className="status tone-brand communications-count" aria-label={copy.unreadCount.replace("{count}", numberFormat.format(unreadCount))}>{numberFormat.format(unreadCount)}</span>
+            ) : null}
+          </header>
+          <div className="communications-search-wrap support-list-tools">
+            <label className="search-control communications-search">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m16 16 4 4" /></svg>
+              <span className="sr-only">{copy.searchLabel}</span>
+              <input type="search" placeholder={copy.searchPlaceholder} value={query} onChange={(event) => setQuery(event.target.value)} disabled={!ready} />
+            </label>
+            <div className="chip-group" role="group" aria-label={copy.filtersLabel}>
+              {filters.map((key) => {
+                const count = tickets.filter((ticket) => matchesTicketFilter(ticket, key, currentUserId)).length;
+                return (
+                  <button key={key} type="button" className="chip" aria-pressed={filter === key} onClick={() => setFilter(key)} disabled={!ready}>
+                    {copy.filters[key]}<b>{numberFormat.format(count)}</b>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {state.kind === "error" ? (
+            <ListMessage
+              role="alert"
+              title={state.reason === "forbidden" ? copy.errors.forbidden : copy.loadErrorTitle}
+              description={state.reason === "notConfigured" ? copy.notConfiguredDescription : state.reason === "unavailable" ? copy.loadErrorDescription : undefined}
+              action={state.reason === "unavailable" ? <button className="btn secondary" type="button" onClick={() => window.location.reload()}>{copy.retry}</button> : undefined}
+            />
+          ) : tickets.length === 0 ? (
+            <ListMessage title={copy.emptyTitle} description={canManage ? copy.emptyDescriptionAll : copy.emptyDescription} />
+          ) : visible.length === 0 ? (
+            <ListMessage role="status" title={copy.noResults} />
+          ) : (
+            <ul className="communications-contacts support-tickets">
+              {visible.map((ticket) => (
+                <li key={ticket.id}>
+                  <button type="button" className={`communications-contact support-ticket${ticket.unread ? " is-unread" : ""}`} aria-current={ticket.id === selectedId ? "true" : undefined} onClick={() => openTicket(ticket.id)}>
+                    <span className="communications-contact-body">
+                      <span className="communications-contact-line">
+                        <strong>{ticket.subject}</strong>
+                        <time dateTime={ticket.activityAt} suppressHydrationWarning>{dateFormat.format(new Date(ticket.activityAt))}</time>
+                      </span>
+                      <span className="support-ticket-meta">
+                        <span>{ticketNumber(ticket.number)}</span>
+                        {canManage ? <span>{ticket.createdByName}{roleLabel(ticket.createdByRole) ? ` · ${roleLabel(ticket.createdByRole)}` : ""}</span> : null}
+                        {canManage ? <span>{ticket.assignedToName ?? copy.unassigned}</span> : null}
+                      </span>
+                      <span className="support-ticket-badges">
+                        <span className={`status sm ${STATUS_TONE[ticket.status]}`}>{copy.statuses[ticket.status]}</span>
+                        {ticket.unread ? <span className="status sm tone-brand">{copy.unreadLabel}</span> : null}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </aside>
+
+        <section ref={detailRef} className="panel communications-thread-panel support-detail-panel" aria-labelledby="support-detail-title">
+          {pane.kind === "new" ? (
+            <NewTicketForm
+              messages={messages}
+              onCancel={() => setPane({ kind: "none" })}
+              onCreated={(created) => {
+                requestRef.current++;
+                setPane({ kind: "ticket", id: created.ticket.id });
+                syncUrl(created.ticket.id);
+                showDetail(created);
+                setFilter((current) => (matchesTicketFilter(created.ticket, current, currentUserId) ? current : "all"));
+              }}
+            />
+          ) : pane.kind === "ticket" && detail?.status === "ready" ? (
+            <TicketDetail
+              key={detail.data.ticket.id}
+              locale={locale}
+              messages={messages}
+              data={detail.data}
+              currentUserId={currentUserId}
+              canManage={canManage}
+              staff={staff}
+              dateFormat={dateFormat}
+              ticketNumber={ticketNumber}
+              roleLabel={roleLabel}
+              errorText={errorText}
+              onUpdated={showDetail}
+            />
+          ) : (
+            <>
+              <header className="panel-head communications-thread-head">
+                <div className="panel-title">
+                  <h2 id="support-detail-title">{copy.detailTitle}</h2>
+                  <p>{copy.detailDescription}</p>
+                </div>
+              </header>
+              <div className="communications-thread-empty" role={detail?.status === "error" ? "alert" : "status"} aria-busy={detail?.status === "loading" || undefined}>
+                <span className="communications-empty-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M4 13v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="12" width="4" height="7" rx="2" /><rect x="17" y="12" width="4" height="7" rx="2" /><path d="M17 19a5 3 0 0 1-5 3h-2" /></svg>
+                </span>
+                {detail?.status === "loading" ? (
+                  <strong>{copy.detailLoading}</strong>
+                ) : detail?.status === "error" && selectedId ? (
+                  <>
+                    <strong>{detail.error === "notFound" ? copy.errors.notFound : copy.detailLoadError}</strong>
+                    {detail.error !== "notFound" ? <button className="btn secondary" type="button" onClick={() => openTicket(selectedId)}>{copy.retry}</button> : null}
+                  </>
+                ) : (
+                  <>
+                    <strong>{copy.noTicketTitle}</strong>
+                    <p>{copy.noTicketDescription}</p>
+                    {ready ? <button className="btn secondary" type="button" onClick={startNewTicket}>{copy.newTicket}</button> : null}
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+      </section>
+    </>
+  );
+}
+
+function ListMessage({ title, description, action, role }: Readonly<{ title: string; description?: string; action?: ReactNode; role?: "status" | "alert" }>) {
+  return (
+    <div className="empty-state centered communications-list-empty" role={role}>
+      <strong>{title}</strong>
+      {description ? <p>{description}</p> : null}
+      {action}
+    </div>
+  );
+}
+
+/** Image picker with previews, shared by the new-ticket form and the reply composer. */
+function ImagePicker({ messages, drafts, onAdd, onRemove, disabled, inputId }: Readonly<{
+  messages: Messages;
+  drafts: Draft[];
+  onAdd: (event: ChangeEvent<HTMLInputElement>) => void;
+  onRemove: (index: number) => void;
+  disabled?: boolean;
+  inputId: string;
+}>) {
+  const copy = messages.supportPage;
+  return (
+    <div className="support-image-picker">
+      <label className={`btn secondary sm support-attach${disabled || drafts.length >= MAX_ATTACHMENTS ? " is-disabled" : ""}`} htmlFor={inputId}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.8" /><path d="m21 16-5-5-8 8" /></svg>
+        {copy.attachLabel}
+      </label>
+      <input id={inputId} className="sr-only" type="file" accept={ACCEPT} multiple onChange={onAdd} disabled={disabled || drafts.length >= MAX_ATTACHMENTS} />
+      {drafts.length > 0 ? (
+        <ul className="support-drafts" aria-label={copy.attachmentsLabel}>
+          {drafts.map((draft, index) => (
+            <li key={draft.url}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- local preview (blob: URL) */}
+              <img src={draft.url} alt={draft.file.name} />
+              <button type="button" className="icon-btn sm" onClick={() => onRemove(index)} aria-label={copy.removeAttachment.replace("{name}", draft.file.name)} disabled={disabled}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function NewTicketForm({ messages, onCancel, onCreated }: Readonly<{ messages: Messages; onCancel: () => void; onCreated: (detail: SupportTicketDetail) => void }>) {
+  const copy = messages.supportPage;
+  const [subject, setSubject] = useState("");
+  const [description, setDescription] = useState("");
+  const [error, setError] = useState<SupportError | null>(null);
+  const [pending, startTransition] = useTransition();
+  const images = useImageDrafts(setError);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    if (subject.trim().length < 2 || description.trim().length < 2) {
+      setError("invalid");
+      return;
+    }
+    const form = new FormData();
+    form.set("subject", subject);
+    form.set("description", description);
+    images.drafts.forEach((draft) => form.append("attachments", draft.file));
+    startTransition(async () => {
+      const result = await postForm("/api/support/tickets", form);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      images.clear();
+      onCreated(result.detail);
+    });
+  }
+
+  return (
+    <>
+      <header className="panel-head communications-thread-head">
+        <div className="panel-title">
+          <h2 id="support-detail-title">{copy.newTitle}</h2>
+          <p>{copy.newDescription}</p>
+        </div>
+      </header>
+      <form className="form-stack support-new-form" onSubmit={submit} aria-labelledby="support-detail-title" noValidate>
+        <label className="field">
+          <span className="field-label">{copy.subjectLabel}</span>
+          <input className="input" name="subject" value={subject} onChange={(event) => setSubject(event.target.value)} maxLength={SUBJECT_MAX} placeholder={copy.subjectPlaceholder} required aria-invalid={error === "invalid" && subject.trim().length < 2 ? true : undefined} />
+        </label>
+        <label className="field">
+          <span className="field-label">{copy.descriptionLabel}</span>
+          <textarea className="textarea" name="description" rows={7} value={description} onChange={(event) => setDescription(event.target.value)} maxLength={DESCRIPTION_MAX} placeholder={copy.descriptionPlaceholder} required aria-invalid={error === "invalid" && description.trim().length < 2 ? true : undefined} />
+        </label>
+        <div className="field">
+          <span className="field-label">{copy.attachmentsLabel}</span>
+          <ImagePicker messages={messages} drafts={images.drafts} onAdd={images.add} onRemove={images.remove} disabled={pending} inputId="support-new-images" />
+          <span className="hint">{copy.attachHint.replace("{count}", String(MAX_ATTACHMENTS))}</span>
+        </div>
+        {error ? <p className="communications-send-error support-form-error" role="alert">{copy.errors[error]}</p> : null}
+        <div className="form-actions">
+          <button className="btn primary" type="submit" disabled={pending} aria-busy={pending || undefined}>{pending ? copy.submitting : copy.submit}</button>
+          <button className="btn secondary" type="button" onClick={onCancel} disabled={pending}>{copy.cancel}</button>
+        </div>
+      </form>
+    </>
+  );
+}
+
+function AttachmentGrid({ attachments, messages }: Readonly<{ attachments: SupportAttachment[]; messages: Messages }>) {
+  const copy = messages.supportPage;
+  if (attachments.length === 0) return null;
+  return (
+    <ul className="support-attachments" aria-label={copy.attachmentsLabel}>
+      {attachments.map((attachment, index) => (
+        <li key={attachment.id}>
+          {attachment.url ? (
+            <a href={attachment.url} target="_blank" rel="noopener noreferrer" aria-label={copy.openImage.replace("{index}", String(index + 1))}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed Storage URL */}
+              <img src={attachment.url} alt="" loading="lazy" />
+            </a>
+          ) : <span className="support-attachment-missing">{copy.imageUnavailable}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function TicketDetail({ locale, messages, data, currentUserId, canManage, staff, dateFormat, ticketNumber, roleLabel, errorText, onUpdated }: Readonly<{
+  locale: Locale;
+  messages: Messages;
+  data: SupportTicketDetail;
+  currentUserId: string;
+  canManage: boolean;
+  staff: SupportPerson[];
+  dateFormat: Intl.DateTimeFormat;
+  ticketNumber: (number: number) => string;
+  roleLabel: (role: string | null) => string | null;
+  errorText: (error: SupportError) => string;
+  onUpdated: (detail: SupportTicketDetail) => void;
+}>) {
+  const copy = messages.supportPage;
+  const { ticket, timeline, attachments } = data;
+  const actor = { id: currentUserId, manage: canManage };
+  const access = { createdBy: ticket.createdBy, status: ticket.status };
+  const owner = isOwner(actor, access);
+  const replyAllowed = canReply(actor, access);
+  const statuses = availableStatuses(actor, access);
+  const [body, setBody] = useState("");
+  const [error, setError] = useState<SupportError | null>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [sending, startSending] = useTransition();
+  const [updating, startUpdating] = useTransition();
+  const images = useImageDrafts(setError);
+  const endRef = useRef<HTMLDivElement>(null);
+  const timelineLength = timeline.length;
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [timelineLength]);
+
+  const byMessage = (messageId: string | null) => attachments.filter((attachment) => attachment.messageId === messageId);
+  const nameOf = (authorId: string, name: string) => (authorId === currentUserId ? copy.you : name);
+
+  function change(update: { status?: SupportStatus; assignedTo?: string | null }) {
+    setConfirmClose(false);
+    startUpdating(async () => {
+      const result = await changeSupportTicket(ticket.id, update).catch(() => ({ ok: false as const, error: "failed" as const }));
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setError(null);
+      onUpdated(result.detail);
+    });
+  }
+
+  function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!replyAllowed || sending) return;
+    if (!body.trim()) {
+      setError("invalid");
+      return;
+    }
+    const form = new FormData();
+    form.set("body", body);
+    images.drafts.forEach((draft) => form.append("attachments", draft.file));
+    startSending(async () => {
+      const result = await postForm(`/api/support/tickets/${encodeURIComponent(ticket.id)}/messages`, form);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setError(null);
+      setBody("");
+      images.clear();
+      onUpdated(result.detail);
+    });
+  }
+
+  const busy = sending || updating;
+
+  return (
+    <>
+      <header className="panel-head communications-thread-head support-detail-head">
+        <div className="panel-title">
+          <h2 id="support-detail-title">{ticket.subject}</h2>
+          <p className="support-detail-meta">
+            <span>{ticketNumber(ticket.number)}</span>
+            <span>{copy.requester}: {nameOf(ticket.createdBy, ticket.createdByName)}{roleLabel(ticket.createdByRole) ? ` · ${roleLabel(ticket.createdByRole)}` : ""}</span>
+            <span>{copy.createdAt}: <time dateTime={ticket.createdAt} suppressHydrationWarning>{dateFormat.format(new Date(ticket.createdAt))}</time></span>
+            <span>{copy.assignee}: {ticket.assignedTo ? nameOf(ticket.assignedTo, ticket.assignedToName ?? "—") : copy.unassigned}</span>
+          </p>
+        </div>
+        <span className={`status ${STATUS_TONE[ticket.status]}`}>{copy.statuses[ticket.status]}</span>
+      </header>
+
+      {canManage ? (
+        <div className="support-manage" role="group" aria-label={copy.manageLabel}>
+          <label className="field">
+            <span className="field-label">{copy.statusLabel}</span>
+            <select className="input" value={ticket.status} disabled={busy} onChange={(event) => change({ status: event.currentTarget.value as SupportStatus })}>
+              {SUPPORT_STATUSES.map((status) => (
+                <option key={status} value={status} disabled={status !== ticket.status && !statuses.includes(status)}>{copy.statuses[status]}</option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">{copy.assignLabel}</span>
+            <select className="input" value={ticket.assignedTo ?? ""} disabled={busy} onChange={(event) => change({ assignedTo: event.currentTarget.value || null })}>
+              <option value="">{copy.unassigned}</option>
+              {staff.map((person) => (
+                <option key={person.id} value={person.id}>{person.id === currentUserId ? `${person.name} (${copy.you})` : person.name}{roleLabel(person.role) ? ` · ${roleLabel(person.role)}` : ""}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      ) : owner && statuses.length > 0 ? (
+        <div className="support-manage support-owner-actions" role="group" aria-label={copy.manageLabel}>
+          {statuses.includes("open") ? (
+            <button className="btn secondary sm" type="button" disabled={busy} onClick={() => change({ status: "open" })}>{copy.reopen}</button>
+          ) : null}
+          {statuses.includes("closed") ? (confirmClose ? (
+            <>
+              <span className="support-confirm-text">{copy.closeConfirm}</span>
+              <button className="btn primary sm" type="button" disabled={busy} onClick={() => change({ status: "closed" })}>{copy.closeConfirmYes}</button>
+              <button className="btn secondary sm" type="button" disabled={busy} onClick={() => setConfirmClose(false)}>{copy.cancel}</button>
+            </>
+          ) : (
+            <button className="btn secondary sm" type="button" disabled={busy} onClick={() => setConfirmClose(true)}>{copy.closeTicket}</button>
+          )) : null}
+        </div>
+      ) : null}
+
+      <div className="communications-messages support-timeline" role="log" aria-live="polite" aria-labelledby="support-detail-title" lang={locale}>
+        <article className={`communications-message support-message${owner ? " is-mine" : ""}`}>
+          <span className="support-message-author">{nameOf(ticket.createdBy, ticket.createdByName)}</span>
+          <p>{ticket.description}</p>
+          <AttachmentGrid attachments={byMessage(null)} messages={messages} />
+          <time dateTime={ticket.createdAt} suppressHydrationWarning>{dateFormat.format(new Date(ticket.createdAt))}</time>
+        </article>
+        {timeline.map((entry) => {
+          if (entry.kind === "message") {
+            return (
+              <article key={entry.id} className={`communications-message support-message${entry.authorId === currentUserId ? " is-mine" : ""}${entry.authorIsSupport ? " is-support" : ""}`}>
+                <span className="support-message-author">
+                  {nameOf(entry.authorId, entry.authorName)}
+                  {entry.authorIsSupport ? <span className="status sm no-dot tone-brand">{copy.supportTeam}</span> : null}
+                </span>
+                <p>{entry.body}</p>
+                <AttachmentGrid attachments={byMessage(entry.id)} messages={messages} />
+                <time dateTime={entry.createdAt} suppressHydrationWarning>{dateFormat.format(new Date(entry.createdAt))}</time>
+              </article>
+            );
+          }
+          const name = nameOf(entry.authorId, entry.authorName);
+          const text = entry.kind === "status"
+            ? copy.eventStatus.replace("{name}", name).replace("{status}", entry.status ? copy.statuses[entry.status] : "—")
+            : entry.assignedTo
+              ? copy.eventAssigned.replace("{name}", name).replace("{assignee}", nameOf(entry.assignedTo, entry.assignedToName ?? "—"))
+              : copy.eventUnassigned.replace("{name}", name);
+          return (
+            <p key={entry.id} className="support-event">
+              <span>{text}</span>
+              <time dateTime={entry.createdAt} suppressHydrationWarning>{dateFormat.format(new Date(entry.createdAt))}</time>
+            </p>
+          );
+        })}
+        <div ref={endRef} />
+      </div>
+
+      {error ? <p className="communications-send-error" role="alert">{errorText(error)}</p> : null}
+      {replyAllowed ? (
+        <form className="support-composer" onSubmit={send} aria-label={copy.replyLabel}>
+          {!canManage && ticket.status === "resolved" ? <p className="notice support-composer-notice">{copy.resolvedNotice}</p> : null}
+          <textarea
+            className="textarea"
+            rows={3}
+            value={body}
+            maxLength={REPLY_MAX}
+            placeholder={copy.replyPlaceholder}
+            aria-label={copy.replyLabel}
+            disabled={busy}
+            onChange={(event) => setBody(event.target.value)}
+          />
+          <div className="support-composer-actions">
+            <ImagePicker messages={messages} drafts={images.drafts} onAdd={images.add} onRemove={images.remove} disabled={busy} inputId={`support-reply-images-${ticket.id}`} />
+            <button className="btn primary" type="submit" disabled={busy || body.trim() === ""} aria-busy={sending || undefined}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 16-8-5 16-3-6-8-2Z" /><path d="m12 14 4-5" /></svg>
+              {sending ? copy.sending : copy.sendReply}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <p className="notice support-closed-notice" role="status">{canManage ? copy.closedNoticeManage : copy.closedNotice}</p>
+      )}
+    </>
+  );
+}

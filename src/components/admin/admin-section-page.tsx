@@ -1,27 +1,48 @@
 import { DashboardHeader } from "@/components/layout/dashboard-header";
-import { BranchDirectory } from "@/components/admin/branch-directory";
-import { BranchDirectoryWorkspace } from "@/components/admin/branch-directory-workspace";
-import { CommunicationsWorkspace } from "@/components/admin/communications-workspace";
-import { GpsTrackingWorkspace } from "@/components/admin/gps-tracking-workspace";
+import { Suspense } from "react";
+import { BranchDirectoryLoading, BranchDirectoryPage } from "@/components/admin/branch-directory-page";
+import { CommunicationsLoading, CommunicationsPage } from "@/components/admin/communications-page";
+import { GpsTrackingPage } from "@/components/admin/gps-tracking-page";
+import { SupportPage } from "@/components/support/support-page";
+import type { CurrentUser } from "@/features/auth/session";
 import type { Locale } from "@/i18n/config";
 import type { AdminSectionKey } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
-type Props = Readonly<{ title: string; section: AdminSectionKey; locale: Locale; messages: Messages }>;
+type Props = Readonly<{
+  title: string;
+  section: AdminSectionKey;
+  locale: Locale;
+  messages: Messages;
+  initialContactId?: string;
+  /** Server-verified user (Technical Support scopes its data to it). */
+  user?: CurrentUser & { role: NonNullable<CurrentUser["role"]> };
+  initialTicketId?: string;
+}>;
 
-export function AdminSectionPage({ title, section, locale, messages }: Props) {
+export function AdminSectionPage({ title, section, locale, messages, initialContactId, user, initialTicketId }: Props) {
   const isBranchesPage = section === "branches";
 
   if (isBranchesPage) {
     return (
-      <BranchDirectoryWorkspace messages={messages} locale={locale}>
-        <BranchDirectory locale={locale} messages={messages} />
-      </BranchDirectoryWorkspace>
+      <Suspense fallback={<BranchDirectoryLoading messages={messages} />}>
+        <BranchDirectoryPage locale={locale} messages={messages} />
+      </Suspense>
     );
   }
 
-  if (section === "trips") return <GpsTrackingWorkspace messages={messages} />;
-  if (section === "communications") return <CommunicationsWorkspace messages={messages} />;
+  if (section === "trips") return <GpsTrackingPage locale={locale} messages={messages} />;
+  if (section === "communications") {
+    return (
+      <Suspense fallback={<CommunicationsLoading locale={locale} messages={messages} />}>
+        <CommunicationsPage locale={locale} messages={messages} initialContactId={initialContactId} />
+      </Suspense>
+    );
+  }
+
+  if (section === "support" && user) {
+    return <SupportPage locale={locale} messages={messages} user={user} title={title} initialTicketId={initialTicketId} />;
+  }
 
   return (
     <>

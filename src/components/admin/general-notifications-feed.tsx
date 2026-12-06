@@ -1,12 +1,57 @@
+import { FEED_TIME_ZONE, feedPeriod, type FeedItem } from "@/features/notifications/model";
+import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
 type Props = Readonly<{
   messages: Messages;
+  locale: Locale;
+  /** null: the feed is not available to this account (shows the empty state). */
+  items: readonly FeedItem[] | null;
+  /** Server time of the feed; relative times are measured from it. */
+  generatedAt: string;
   urgentOnly: boolean;
-  readEventIds: ReadonlySet<string>;
-  onMarkRead: (eventId: string) => void;
-  empty?: boolean;
+  /** Clicked: marks it read (and opens the conversation for a message). */
+  onOpen: (item: FeedItem) => void;
 }>;
+
+/** Title and description in the reader's language. */
+function describe(item: FeedItem, messages: Messages, locale: Locale): { title: string; description: string } {
+  const copy = messages.notificationsCenter;
+  const number = new Intl.NumberFormat(locale);
+  switch (item.source) {
+    case "message":
+      return {
+        title: (item.unreadCount > 1 ? copy.messagesTitle.replace("{count}", number.format(item.unreadCount)) : copy.messageTitle).replace("{name}", item.senderName),
+        description: item.preview,
+      };
+    case "card":
+      return {
+        title: copy.staleCardTitle.replace("{days}", number.format(item.idleDays)),
+        description: [item.title, item.vehicle, item.branch].filter(Boolean).join(" · "),
+      };
+    case "support":
+      return { title: copy.staleSupportTitle.replace("{days}", number.format(item.idleDays)), description: item.subject };
+    case "direct":
+      return { title: item.title, description: item.body ?? "" };
+    case "ticket":
+      return {
+        title: (item.isNew ? copy.ticketNewTitle : copy.ticketActivityTitle).replace("{number}", `#${number.format(item.number)}`),
+        description: [item.subject, item.requester].filter(Boolean).join(" · "),
+      };
+  }
+}
+
+/** "an hour ago" today, "yesterday", otherwise the date (Saudi time). */
+function timeLabel(at: number, now: number, locale: Locale): string {
+  const period = feedPeriod(at, now);
+  const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  if (period === "today") {
+    const minutes = Math.max(0, Math.floor((now - at) / 60_000));
+    return minutes < 60 ? relative.format(-minutes, "minute") : relative.format(-Math.floor(minutes / 60), "hour");
+  }
+  if (period === "yesterday") return relative.format(-1, "day");
+  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: FEED_TIME_ZONE }).format(at);
+}
 
 function NotificationIcon({ category }: Readonly<{ category: keyof Messages["notificationsCenter"]["categories"] }>) {
   switch (category) {
@@ -18,22 +63,28 @@ function NotificationIcon({ category }: Readonly<{ category: keyof Messages["not
       return <><path d="m12 3 9 5v8l-9 5-9-5V8l9-5Z" /><path d="m3 8 9 5 9-5M12 13v8" /></>;
     case "trips":
       return <><path d="M4 19V5M20 19V5M4 7c4 0 4 4 8 4s4-4 8-4M4 17c4 0 4-4 8-4s4 4 8 4" /></>;
+    case "messages":
+      return <><path d="M4 5h16v11H8l-4 4z" /><path d="M8 9h8M8 12h5" /></>;
+    case "support":
+      return <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01" /></>;
     case "approvals":
       return <><path d="M7 3h7l5 5v13H7zM14 3v6h5" /><path d="m10 15 2 2 4-4" /></>;
   }
   return null;
 }
 
-export function GeneralNotificationsFeed({ messages, urgentOnly, readEventIds, onMarkRead, empty = false }: Props) {
+export function GeneralNotificationsFeed({ messages, locale, items, generatedAt, urgentOnly, onOpen }: Props) {
   const copy = messages.notificationsCenter;
-  if (empty) return <div className="empty-state centered"><strong>{messages.dashboard.noDataTitle}</strong><p>{messages.dashboard.noDataDescription}</p></div>;
   const periods = ["today", "yesterday", "earlier"] as const;
-  const events = urgentOnly ? copy.events.filter((event) => event.priority === "urgent") : copy.events;
+  const now = Date.parse(generatedAt);
+  const events = (items ?? []).filter((item) => !urgentOnly || item.priority === "urgent");
+  if (items === null) return <div className="empty-state centered"><strong>{messages.dashboard.noDataTitle}</strong><p>{messages.dashboard.noDataDescription}</p></div>;
+  if (events.length === 0) return <div className="empty-state centered"><strong>{copy.emptyTitle}</strong><p>{copy.emptyDescription}</p></div>;
 
   return (
     <div className="notification-feed">
         {periods.map((period) => {
-          const periodEvents = events.filter((event) => event.period === period);
+          const periodEvents = events.filter((event) => feedPeriod(Date.parse(event.occurredAt), now) === period);
           if (periodEvents.length === 0) return null;
 
           return (
@@ -41,25 +92,28 @@ export function GeneralNotificationsFeed({ messages, urgentOnly, readEventIds, o
               <h3 className="notification-group-title" id={`notifications-${period}`}>{copy.periods[period]}</h3>
               <div className="notification-items">
                 {periodEvents.map((event) => {
-                  const isRead = event.state === "read" || readEventIds.has(event.id);
+                  const isRead = event.read;
                   const isUrgent = event.priority === "urgent";
+                  const { title, description } = describe(event, messages, locale);
+                  const at = Date.parse(event.occurredAt);
+                  const time = timeLabel(at, now, locale);
 
                   return (
                   <button
                     className={`notification-item ${isRead ? "read" : "unread"} ${isUrgent ? "urgent" : ""}`}
                     key={event.id}
                     type="button"
-                    onClick={() => { if (!isRead) onMarkRead(event.id); }}
-                    aria-label={`${event.title}. ${event.description}. ${event.time}. ${copy.stateLabels[isRead ? "read" : "unread"]}${isUrgent ? ` — ${copy.urgentLabel}` : ""}`}
+                    onClick={() => onOpen(event)}
+                    aria-label={`${title}. ${description}. ${time}. ${copy.stateLabels[isRead ? "read" : "unread"]}${isUrgent ? ` — ${copy.urgentLabel}` : ""}`}
                   >
                     <span className={`icon-tile ${isUrgent ? "tone-danger" : "tone-info"}`} aria-hidden="true">
                       <svg viewBox="0 0 24 24"><NotificationIcon category={event.category} /></svg>
                     </span>
                     <span className="notification-copy">
-                      <strong>{event.title}</strong>
-                      <small>{event.description}</small>
+                      <strong>{title}</strong>
+                      <small>{description}</small>
                     </span>
-                    <time>{event.time}</time>
+                    <time dateTime={event.occurredAt}>{time}</time>
                     <span className={`unread-dot ${isUrgent ? "urgent" : ""}`} aria-hidden="true" />
                   </button>
                   );

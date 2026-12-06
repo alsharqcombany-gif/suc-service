@@ -24,10 +24,10 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
     .replace("{region}", copy.regions[branch.region]);
 
   const summary = [
-    { label: copy.columns.workers, value: numberFormat.format(branch.workers), note: copy.workersNote },
+    { label: copy.columns.workers, value: formatCount(branch.workers), note: copy.workersNote },
     { label: copy.columns.vehicles, value: numberFormat.format(branch.vehicles), note: copy.vehiclesNote },
     { label: copy.vehicleStatus, value: `${formatCount(branch.operationalVehicles)} ${copy.columns.operationalVehicles}`, note: vehicleStatusNote },
-    { label: copy.columns.completion, value: percentFormat.format(branch.completion / 100), note: copy.completionNote },
+    { label: copy.columns.completion, value: branch.completion == null ? "—" : percentFormat.format(branch.completion / 100), note: copy.completionNote },
     { label: copy.columns.totalCost, value: branch.totalCost == null ? "—" : currencyFormat.format(branch.totalCost), note: copy.totalCostNote },
     { label: copy.columns.paid, value: branch.paid == null ? "—" : currencyFormat.format(branch.paid), note: copy.paidNote },
     { label: copy.columns.remaining, value: branch.remaining == null ? "—" : currencyFormat.format(branch.remaining), note: copy.remainingNote },

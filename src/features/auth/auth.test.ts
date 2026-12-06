@@ -32,13 +32,36 @@ describe("roles and permissions", () => {
   });
 
   it("limits every business role to its own dashboard (existing five roles unchanged)", () => {
-    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review"]);
+    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "support:manage"]);
     for (const role of DASHBOARD_KEYS) {
       assert.deepEqual(accessibleDashboards(role), [role]);
       for (const other of DASHBOARD_KEYS) {
         assert.equal(hasPermission(role, dashboardPermission(other)), role === other, `${role} → ${other}`);
       }
     }
+  });
+
+  it("grants Communications to Admin, Follow-up, Maintenance Supervisor, and Developer only", () => {
+    for (const role of ROLE_KEYS) {
+      assert.equal(hasPermission(role, "communications:manage"), ["admin", "followup", "supervisor", "developer"].includes(role), role);
+    }
+  });
+
+  it("limits field tracking reports and maintenance photos to Maintenance Supervisor (and Developer)", () => {
+    for (const role of ROLE_KEYS) {
+      const allowed = role === "supervisor" || role === "developer";
+      assert.equal(hasPermission(role, "tracking:report"), allowed, role);
+      assert.equal(hasPermission(role, "maintenance-photos:upload"), allowed, role);
+      assert.equal(hasPermission(role, "tracking:manage"), role === "admin" || role === "developer", role);
+    }
+  });
+
+  it("gives every role its own technical support, and the support desk to Admin and Developer only", () => {
+    for (const role of ROLE_KEYS) {
+      assert.equal(hasPermission(role, "support:use"), true, role);
+      assert.equal(hasPermission(role, "support:manage"), role === "admin" || role === "developer", role);
+    }
+    assert.equal(hasPermission(null, "support:use"), false);
   });
 
   it("gives Developer every permission and every department's dashboard", () => {

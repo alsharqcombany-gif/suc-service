@@ -1,15 +1,25 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
-import type { Direction } from "@/i18n/config";
+import { fetchOperationalFeed, markNotificationRead } from "@/features/notifications/actions";
+import { parseFeedId, type Feed, type FeedItem } from "@/features/notifications/model";
+import type { Direction, Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { GeneralNotificationsFeed } from "./general-notifications-feed";
 
 type TabKey = "urgent" | "operational" | "accounts";
 
+const REFRESH_MS = 30_000;
+
 type Props = Readonly<{
   direction: Direction;
+  locale: Locale;
+  /** Live operational feed; null when this page has no feed source (shows the empty state, no polling). */
+  initialFeed: Feed | null;
+  /** The first load failed: show the notice and keep retrying. */
+  initialFeedFailed?: boolean;
   tabListLabel: string;
   operationalLabel: string;
   urgentLabel: string;
@@ -17,13 +27,15 @@ type Props = Readonly<{
   notificationsMessages: Messages;
   accountRequestsContent?: ReactNode;
   showAccounts?: boolean;
-  showSampleEvents?: boolean;
   title?: string;
   description?: string;
 }>;
 
 export function NotificationsTabs({
   direction,
+  locale,
+  initialFeed,
+  initialFeedFailed = false,
   tabListLabel,
   operationalLabel,
   urgentLabel,
@@ -31,12 +43,14 @@ export function NotificationsTabs({
   notificationsMessages,
   accountRequestsContent,
   showAccounts = true,
-  showSampleEvents = true,
   title,
   description,
 }: Props) {
   const [activeTab, setActiveTab] = useState<TabKey>("operational");
-  const [readEventIds, setReadEventIds] = useState<ReadonlySet<string>>(() => new Set());
+  const router = useRouter();
+  const [feed, setFeed] = useState<Feed | null>(initialFeed);
+  const [feedFailed, setFeedFailed] = useState(initialFeedFailed);
+  const feedEnabled = initialFeed !== null || initialFeedFailed;
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const allTabs: ReadonlyArray<{ key: TabKey; label: string }> = [
     { key: "urgent", label: urgentLabel },
@@ -44,13 +58,61 @@ export function NotificationsTabs({
     { key: "accounts", label: accountRequestsLabel },
   ];
   const tabs = allTabs.filter((tab) => tab.key !== "accounts" || showAccounts);
-  function markAsRead(eventId: string) {
-    setReadEventIds((current) => {
-      if (current.has(eventId)) return current;
-      const next = new Set(current);
-      next.add(eventId);
-      return next;
-    });
+  // Keep the feed current while the page is visible.
+  useEffect(() => {
+    if (!feedEnabled) return;
+    let cancelled = false;
+    const refresh = async () => {
+      if (document.visibilityState !== "visible") return;
+      const result = await fetchOperationalFeed().catch(() => null);
+      if (cancelled) return;
+      if (result?.ok) {
+        setFeed(result.data);
+        setFeedFailed(false);
+      } else {
+        setFeedFailed(true);
+      }
+    };
+    const timer = window.setInterval(refresh, REFRESH_MS);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [feedEnabled]);
+
+  const setRead = (id: string, read: boolean) => setFeed((current) => current && {
+    ...current,
+    items: current.items.map((item) => (item.id === id ? { ...item, read } : item)),
+  });
+
+  /** Optimistic: shown as read at once, stored on the server, undone if that fails. */
+  function markAsRead(id: string) {
+    setRead(id, true);
+    void markNotificationRead(id)
+      .then((result) => { if (!result.ok) setRead(id, false); })
+      .catch(() => setRead(id, false));
+  }
+
+  /** A message opens its conversation (which marks it read there); anything else is marked read here. */
+  function openItem(item: FeedItem) {
+    if (item.source === "message") {
+      setRead(item.id, true);
+      router.push(`/${locale}/admin/communications?contact=${encodeURIComponent(item.contactId)}`);
+      return;
+    }
+    // A support ticket opens on the Technical Support page, which marks it read.
+    if (item.source === "ticket") {
+      setRead(item.id, true);
+      router.push(`/${locale}/admin/support?ticket=${encodeURIComponent(item.ticketId)}`);
+      return;
+    }
+    if (!item.read) markAsRead(item.id);
+    if (item.source === "support") {
+      const ref = parseFeedId(item.id);
+      if (ref && ref.source === "support") router.push(`/${locale}/admin/support?ticket=${encodeURIComponent(ref.id)}`);
+    }
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) {
@@ -108,12 +170,14 @@ export function NotificationsTabs({
           tabIndex={0}
           hidden={activeTab === "accounts"}
         >
+          {feedFailed ? <p className="notice tone-warning" role="status">{notificationsMessages.notificationsCenter.loadError}</p> : null}
           <GeneralNotificationsFeed
             messages={notificationsMessages}
+            locale={locale}
+            items={feed?.items ?? (feedEnabled ? [] : null)}
+            generatedAt={feed?.generatedAt ?? new Date(0).toISOString()}
             urgentOnly={activeTab === "urgent"}
-            readEventIds={readEventIds}
-            onMarkRead={markAsRead}
-            empty={!showSampleEvents}
+            onOpen={openItem}
           />
         </section>
         {showAccounts && <section

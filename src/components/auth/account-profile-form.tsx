@@ -4,12 +4,15 @@ import { useActionState, useState } from "react";
 import { saveAccountProfile } from "@/features/auth/profile-actions";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
-import { branchProfileOptions } from "@/data/branch-profile-options";
+import type { BranchOption } from "@/data/branch-directory";
 import { AuthNotice } from "./auth-notice";
 
-type Props = Readonly<{ locale: Locale; messages: Messages; initialPhone?: string | null }>;
+/** Active branches loaded on the server, or a load failure. */
+export type BranchOptionsResult = Readonly<{ ok: true; options: readonly BranchOption[] } | { ok: false }>;
 
-export function AccountProfileForm({ locale, messages, initialPhone }: Props) {
+type Props = Readonly<{ locale: Locale; messages: Messages; initialPhone?: string | null; branchOptions: BranchOptionsResult }>;
+
+export function AccountProfileForm({ locale, messages, initialPhone, branchOptions }: Props) {
   const copy = messages.onboarding;
   const [state, action, pending] = useActionState(saveAccountProfile, undefined);
   const [age, setAge] = useState("");
@@ -20,6 +23,8 @@ export function AccountProfileForm({ locale, messages, initialPhone }: Props) {
   const [branch, setBranch] = useState("");
   const [shift, setShift] = useState("");
   const error = state?.error;
+  const hasBranchOptions = branchOptions.ok && branchOptions.options.length > 0;
+  const branchNotice = !branchOptions.ok ? copy.branchesUnavailable : branchOptions.options.length === 0 ? copy.noBranches : "";
   const parsedAge = Number(age);
   const phoneDigits = phone.replace(/\D/g, "").length;
   const validPhoneFormat = /^\+?[0-9\s().-]+$/.test(phone);
@@ -53,11 +58,12 @@ export function AccountProfileForm({ locale, messages, initialPhone }: Props) {
       </label>
       <label className="field">
         <span className="field-label">{copy.branch}</span>
-        <select className="input" name="branch" value={branch} onChange={(event) => setBranch(event.currentTarget.value)} required>
+        <select className="input" name="branch" value={branch} onChange={(event) => setBranch(event.currentTarget.value)} required disabled={!hasBranchOptions} aria-describedby={branchNotice ? "profile-branch-notice" : undefined}>
           <option value="" disabled>{copy.branchPlaceholder}</option>
-          {branchProfileOptions.map((branchName) => <option key={branchName} value={branchName}>{branchName}</option>)}
+          {branchOptions.ok ? branchOptions.options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>) : null}
         </select>
       </label>
+      {branchNotice ? <AuthNotice tone="danger" id="profile-branch-notice">{branchNotice}</AuthNotice> : null}
       <label className="field">
         <span className="field-label">{copy.shift}</span>
         <select className="input" name="shift" value={shift} onChange={(event) => setShift(event.currentTarget.value)} required>

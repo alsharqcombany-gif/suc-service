@@ -6,6 +6,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getRoleHomePath } from "./routes";
 import { authorize } from "./session";
 import { parseAccountProfile, type ProfileError } from "./profile";
+import { loadBranchOptions } from "@/features/branches/server";
 
 export type ProfileFormState = Readonly<{ error?: ProfileError }> | undefined;
 
@@ -35,6 +36,13 @@ export async function saveAccountProfile(_state: ProfileFormState, formData: For
   });
   if ("error" in parsed) return { error: parsed.error };
 
+  // The form submits a branch id; only an active branch from the database is accepted.
+  const branches = await loadBranchOptions();
+  if (!branches.ok) return { error: "failed" };
+  const branch = branches.options.find((option) => option.id === parsed.profile.branch);
+  if (!branch) return { error: "invalidBranch" };
+  const profile = { ...parsed.profile, branch: branch.name, branchId: branch.id };
+
   try {
     const supabase = await createSupabaseServerClient();
     const { data, error: getUserError } = await supabase.auth.getUser();
@@ -44,7 +52,7 @@ export async function saveAccountProfile(_state: ProfileFormState, formData: For
       ? data.user.user_metadata
       : {};
     const { error } = await supabase.auth.updateUser({
-      data: { ...existingMetadata, profile: parsed.profile },
+      data: { ...existingMetadata, profile },
     });
     if (error) return { error: "failed" };
   } catch {

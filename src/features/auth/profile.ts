@@ -5,10 +5,12 @@ export type AccountProfile = Readonly<{
   address: string;
   city: string;
   branch: string;
+  /** Id of the selected `public.branches` row (profiles completed before branches were stored have none). */
+  branchId?: string;
   shift: string;
 }>;
 
-export type ProfileError = "missingFields" | "invalidAge" | "invalidPhone" | "failed" | "forbidden";
+export type ProfileError = "missingFields" | "invalidAge" | "invalidPhone" | "invalidBranch" | "failed" | "forbidden";
 
 export function readAccountProfile(userMetadata: unknown): AccountProfile | null {
   if (!userMetadata || typeof userMetadata !== "object") return null;
@@ -33,6 +35,7 @@ export function readAccountProfile(userMetadata: unknown): AccountProfile | null
     address: value.address.trim(),
     city: value.city.trim(),
     branch: value.branch.trim(),
+    ...(typeof value.branchId === "string" && value.branchId ? { branchId: value.branchId } : {}),
     shift: value.shift.trim(),
   };
 }

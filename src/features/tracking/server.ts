@@ -1,0 +1,541 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { TRACKING_CONFIG } from "./config";
+import { initialState, liveStatus, processReport, type DeviceStatus, type EngineState, type EventKind, type LiveStatus, type LocationError, type PlannedRoute, type TrackingEvent, type Zone } from "./engine";
+import { isInServiceRegion, type LatLng } from "./geo";
+import type { ReportPayload, ZoneInput } from "./model";
+
+/**
+ * Field-tracking storage. The tables are server-only (see
+ * supabase/migrations/20261206130000_supervisor_tracking.sql): callers must
+ * authorize the permission first; this module then uses the service role so
+ * detection always runs here and cannot be skipped by a client.
+ */
+
+export class TrackingStoreError extends Error {
+  readonly code: string | undefined;
+  constructor(operation: string, code: string | undefined) {
+    super(`tracking ${operation} failed (${code ?? "unknown"})`);
+    this.name = "TrackingStoreError";
+    this.code = code;
+  }
+}
+
+export function reportTrackingError(source: string, error: unknown) {
+  console.error(JSON.stringify({
+    level: "error",
+    source: `tracking:${source}`,
+    errorName: error instanceof Error ? error.name : "unknown",
+    message: error instanceof Error ? error.message.slice(0, 200) : undefined,
+  }));
+}
+
+type StateRow = {
+  user_id: string;
+  status: DeviceStatus;
+  status_at: string;
+  last_latitude: number | string | null;
+  last_longitude: number | string | null;
+  last_accuracy_m: number | string | null;
+  last_recorded_at: string | null;
+  last_seen_at: string | null;
+  last_fix_at: string | null;
+  last_fix_accuracy_m: number | string | null;
+  last_moved_at: string | null;
+  last_location_error: LocationError | null;
+  last_location_error_at: string | null;
+  failed_fix_attempts: number | null;
+  anchor_latitude: number | string | null;
+  anchor_longitude: number | string | null;
+  anchor_started_at: string | null;
+  anchor_last_at: string | null;
+  stop_started_at: string | null;
+  long_stop_alerted: boolean;
+  inside_zones: string[];
+  deviated: boolean;
+  version: number;
+};
+
+const num = (value: number | string | null): number | null => (value === null ? null : Number(value));
+const ms = (value: string | null): number | null => (value === null ? null : Date.parse(value));
+const iso = (value: number | null): string | null => (value === null ? null : new Date(value).toISOString());
+
+function toEngineState(row: StateRow): EngineState {
+  const lastLat = num(row.last_latitude);
+  const lastLng = num(row.last_longitude);
+  const lastAt = ms(row.last_recorded_at);
+  const anchorLat = num(row.anchor_latitude);
+  const anchorLng = num(row.anchor_longitude);
+  const anchorStart = ms(row.anchor_started_at);
+  const anchorLast = ms(row.anchor_last_at);
+  return {
+    status: row.status,
+    statusAt: Date.parse(row.status_at),
+    last: lastLat !== null && lastLng !== null && lastAt !== null ? { lat: lastLat, lng: lastLng, accuracyM: num(row.last_accuracy_m), recordedAt: lastAt } : null,
+    lastSeenAt: ms(row.last_seen_at),
+    lastFixAt: ms(row.last_fix_at),
+    lastFixAccuracyM: num(row.last_fix_accuracy_m),
+    lastMovedAt: ms(row.last_moved_at),
+    lastError: row.last_location_error !== null && row.last_location_error_at !== null
+      ? { kind: row.last_location_error, at: Date.parse(row.last_location_error_at) }
+      : null,
+    failedAttempts: row.failed_fix_attempts ?? 0,
+    anchor: anchorLat !== null && anchorLng !== null && anchorStart !== null && anchorLast !== null
+      ? { lat: anchorLat, lng: anchorLng, startedAt: anchorStart, lastAt: anchorLast }
+      : null,
+    stopStartedAt: ms(row.stop_started_at),
+    longStopAlerted: row.long_stop_alerted,
+    insideZones: row.inside_zones ?? [],
+    deviated: row.deviated,
+  };
+}
+
+function stateColumns(state: EngineState) {
+  return {
+    status: state.status,
+    status_at: new Date(state.statusAt).toISOString(),
+    last_latitude: state.last?.lat ?? null,
+    last_longitude: state.last?.lng ?? null,
+    last_accuracy_m: state.last?.accuracyM ?? null,
+    last_recorded_at: iso(state.last?.recordedAt ?? null),
+    last_seen_at: iso(state.lastSeenAt),
+    last_fix_at: iso(state.lastFixAt),
+    last_fix_accuracy_m: state.lastFixAccuracyM,
+    last_moved_at: iso(state.lastMovedAt),
+    last_location_error: state.lastError?.kind ?? null,
+    last_location_error_at: iso(state.lastError?.at ?? null),
+    failed_fix_attempts: state.failedAttempts,
+    anchor_latitude: state.anchor?.lat ?? null,
+    anchor_longitude: state.anchor?.lng ?? null,
+    anchor_started_at: iso(state.anchor?.startedAt ?? null),
+    anchor_last_at: iso(state.anchor?.lastAt ?? null),
+    stop_started_at: iso(state.stopStartedAt),
+    long_stop_alerted: state.longStopAlerted,
+    inside_zones: [...state.insideZones],
+    deviated: state.deviated,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+type ZoneRow = { id: string; name: string; latitude: number | string | null; longitude: number | string | null; geofence_radius_m: number | null; status?: string };
+
+export type ZoneRecord = Readonly<{ type: Zone["type"]; id: string; name: string; lat: number | null; lng: number | null; radiusM: number | null; active: boolean }>;
+
+export async function fetchZoneRecords(client: SupabaseClient): Promise<ZoneRecord[]> {
+  const [branches, centers] = await Promise.all([
+    client.from("branches").select("id,name,status,latitude,longitude,geofence_radius_m").order("name").limit(1000),
+    client.from("maintenance_centers").select("id,name,latitude,longitude,geofence_radius_m").order("name").limit(1000),
+  ]);
+  if (branches.error) throw new TrackingStoreError("branches", branches.error.code);
+  if (centers.error) throw new TrackingStoreError("centers", centers.error.code);
+  const map = (type: Zone["type"]) => (row: ZoneRow): ZoneRecord => ({
+    type,
+    id: row.id,
+    name: row.name,
+    lat: num(row.latitude),
+    lng: num(row.longitude),
+    radiusM: row.geofence_radius_m,
+    active: type === "center" || row.status !== "inactive",
+  });
+  return [...((branches.data ?? []) as ZoneRow[]).map(map("branch")), ...((centers.data ?? []) as ZoneRow[]).map(map("center"))];
+}
+
+/** Zones that take part in detection: a geofence is set and the branch is not deactivated. */
+export function activeZones(records: readonly ZoneRecord[]): Zone[] {
+  return records.flatMap((zone) => zone.active && zone.lat !== null && zone.lng !== null && zone.radiusM !== null
+    ? [{ type: zone.type, id: zone.id, name: zone.name, lat: zone.lat, lng: zone.lng, radiusM: zone.radiusM }]
+    : []);
+}
+
+type TripRow = {
+  id: string;
+  destination: string | null;
+  started_at: string | null;
+  origin_latitude: number | string | null;
+  origin_longitude: number | string | null;
+  destination_latitude: number | string | null;
+  destination_longitude: number | string | null;
+};
+
+export type ActiveTrip = Readonly<{ id: string; destination: string | null; startedAt: string | null; route: PlannedRoute | null }>;
+
+export async function fetchActiveTrip(client: SupabaseClient, userId: string): Promise<ActiveTrip | null> {
+  const { data, error } = await client
+    .from("trips")
+    .select("id,destination,started_at,origin_latitude,origin_longitude,destination_latitude,destination_longitude")
+    .eq("driver_id", userId)
+    .is("ended_at", null)
+    .maybeSingle();
+  if (error) throw new TrackingStoreError("activeTrip", error.code);
+  if (!data) return null;
+  const row = data as TripRow;
+  const start = [num(row.origin_latitude), num(row.origin_longitude)];
+  const end = [num(row.destination_latitude), num(row.destination_longitude)];
+  const route = start.every((v) => v !== null) && end.every((v) => v !== null)
+    ? { tripId: row.id, start: { lat: start[0]!, lng: start[1]! }, end: { lat: end[0]!, lng: end[1]! } }
+    : null;
+  return { id: row.id, destination: row.destination, startedAt: row.started_at, route };
+}
+
+const STATE_COLUMNS = "user_id,status,status_at,last_latitude,last_longitude,last_accuracy_m,last_recorded_at,last_seen_at,last_fix_at,last_fix_accuracy_m,last_moved_at,last_location_error,last_location_error_at,failed_fix_attempts,anchor_latitude,anchor_longitude,anchor_started_at,anchor_last_at,stop_started_at,long_stop_alerted,inside_zones,deviated,version";
+
+async function readState(client: SupabaseClient, userId: string): Promise<StateRow | null> {
+  const { data, error } = await client.from("tracking_state").select(STATE_COLUMNS).eq("user_id", userId).maybeSingle();
+  if (error) throw new TrackingStoreError("readState", error.code);
+  return (data as StateRow | null) ?? null;
+}
+
+/** Writes the new state only if nobody else changed it since it was read. */
+async function writeState(client: SupabaseClient, userId: string, previous: StateRow | null, state: EngineState): Promise<boolean> {
+  if (previous === null) {
+    const { error } = await client.from("tracking_state").insert({ user_id: userId, version: 1, ...stateColumns(state) });
+    if (!error) return true;
+    if (error.code === "23505") return false;
+    throw new TrackingStoreError("insertState", error.code);
+  }
+  const { data, error } = await client
+    .from("tracking_state")
+    .update({ ...stateColumns(state), version: previous.version + 1 })
+    .eq("user_id", userId)
+    .eq("version", previous.version)
+    .select("user_id");
+  if (error) throw new TrackingStoreError("updateState", error.code);
+  return (data ?? []).length === 1;
+}
+
+function eventRow(userId: string, event: TrackingEvent) {
+  return {
+    user_id: userId,
+    trip_id: event.tripId,
+    kind: event.kind,
+    latitude: event.lat,
+    longitude: event.lng,
+    zone_type: event.zone?.type ?? null,
+    zone_id: event.zone?.id ?? null,
+    zone_name: event.zone?.name.slice(0, 200) ?? null,
+    duration_s: event.durationS,
+    distance_m: event.distanceM,
+    occurred_at: new Date(event.at).toISOString(),
+  };
+}
+
+export type IngestResult = Readonly<{ accepted: number; dropped: number; status: DeviceStatus; events: EventKind[] }>;
+
+/** Stores a device report and runs detection. The caller has authorized `tracking:report` for `userId`. */
+export async function ingestReport(userId: string, payload: ReportPayload, receivedAt: number): Promise<IngestResult> {
+  const client = createSupabaseAdminClient();
+  const [zoneRecords, trip] = await Promise.all([fetchZoneRecords(client), fetchActiveTrip(client, userId)]);
+  const zones = activeZones(zoneRecords);
+
+  if (payload.points.length > 0) {
+    const { error } = await client.from("location_reports").upsert(
+      payload.points.map((point) => ({
+        user_id: userId,
+        trip_id: trip?.id ?? null,
+        latitude: point.lat,
+        longitude: point.lng,
+        accuracy_m: point.accuracyM,
+        speed_mps: point.speedMps,
+        heading_deg: point.headingDeg,
+        recorded_at: new Date(point.recordedAt).toISOString(),
+      })),
+      { onConflict: "user_id,recorded_at", ignoreDuplicates: true },
+    );
+    if (error) throw new TrackingStoreError("insertPoints", error.code);
+  }
+
+  // Optimistic concurrency: re-read and re-run detection if another request won.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const row = await readState(client, userId);
+    const previous = row ? toEngineState(row) : initialState(receivedAt);
+    const { state, events } = processReport(previous, { points: payload.points, status: payload.status, health: payload.health, receivedAt }, { zones, route: trip?.route ?? null });
+    if (!(await writeState(client, userId, row, state))) continue;
+    if (events.length > 0) {
+      const { error } = await client.from("tracking_events").insert(events.map((event) => eventRow(userId, event)));
+      if (error) reportTrackingError("insertEvents", new TrackingStoreError("insertEvents", error.code));
+    }
+    if (Math.random() < 0.02) {
+      const { error } = await client.rpc("purge_tracking_history", { p_days: TRACKING_CONFIG.retentionDays });
+      if (error) reportTrackingError("purge", new TrackingStoreError("purge", error.code));
+    }
+    return { accepted: payload.points.length, dropped: payload.dropped, status: state.status, events: events.map((event) => event.kind) };
+  }
+  throw new TrackingStoreError("stateConflict", "40001");
+}
+
+// ── Trips ───────────────────────────────────────────────────────────────────
+
+export type TripError = "invalid" | "noGeofence" | "alreadyActive" | "outsideRegion" | "failed";
+
+export async function startTrip(userId: string, destination: { type: Zone["type"]; id: string }, origin: LatLng): Promise<{ ok: true } | { ok: false; error: TripError }> {
+  if (!isInServiceRegion(origin)) return { ok: false, error: "outsideRegion" };
+  const client = createSupabaseAdminClient();
+  const zone = activeZones(await fetchZoneRecords(client)).find((candidate) => candidate.type === destination.type && candidate.id === destination.id);
+  if (!zone) return { ok: false, error: "noGeofence" };
+  const { error } = await client.from("trips").insert({
+    driver_id: userId,
+    branch_id: destination.type === "branch" ? zone.id : null,
+    origin: null,
+    destination: zone.name.slice(0, 200),
+    started_at: new Date().toISOString(),
+    origin_latitude: Math.round(origin.lat * 1e6) / 1e6,
+    origin_longitude: Math.round(origin.lng * 1e6) / 1e6,
+    destination_latitude: zone.lat,
+    destination_longitude: zone.lng,
+    destination_branch_id: destination.type === "branch" ? zone.id : null,
+    destination_center_id: destination.type === "center" ? zone.id : null,
+  });
+  if (error?.code === "23505") return { ok: false, error: "alreadyActive" };
+  if (error) throw new TrackingStoreError("startTrip", error.code);
+  return { ok: true };
+}
+
+export async function endTrip(userId: string): Promise<void> {
+  const client = createSupabaseAdminClient();
+  const { error } = await client.from("trips").update({ ended_at: new Date().toISOString() }).eq("driver_id", userId).is("ended_at", null);
+  if (error) throw new TrackingStoreError("endTrip", error.code);
+  // The next report recomputes deviation; clear the flag now so the map is not stale.
+  const { error: stateError } = await client.from("tracking_state").update({ deviated: false }).eq("user_id", userId);
+  if (stateError) reportTrackingError("endTripState", new TrackingStoreError("endTripState", stateError.code));
+}
+
+export type SupervisorFieldData = Readonly<{
+  destinations: { type: Zone["type"]; id: string; name: string }[];
+  trip: { destination: string | null; startedAt: string | null } | null;
+}>;
+
+export async function loadSupervisorField(userId: string): Promise<SupervisorFieldData> {
+  const client = createSupabaseAdminClient();
+  const [zones, trip] = await Promise.all([fetchZoneRecords(client), fetchActiveTrip(client, userId)]);
+  return {
+    destinations: activeZones(zones).map(({ type, id, name }) => ({ type, id, name })),
+    trip: trip ? { destination: trip.destination, startedAt: trip.startedAt } : null,
+  };
+}
+
+// ── Admin: live view and geofences ──────────────────────────────────────────
+
+export type LivePerson = Readonly<{
+  userId: string;
+  name: string;
+  status: LiveStatus;
+  signalLost: boolean;
+  lat: number | null;
+  lng: number | null;
+  accuracyM: number | null;
+  lastSeenAt: string | null;
+  stopDurationS: number | null;
+  deviated: boolean;
+  insideZones: string[];
+  tripDestination: string | null;
+  /** Branch from the account profile (free text), for filtering. */
+  branch: string | null;
+  /** Speed of the latest point in the last 10 minutes, km/h. */
+  speedKmh: number | null;
+  /** Active trip's start and destination points, when both are known. */
+  tripRoute: { start: LatLng; end: LatLng; startedAt: string | null } | null;
+}>;
+
+export type LiveEvent = Readonly<{
+  id: number;
+  userId: string;
+  name: string;
+  kind: EventKind;
+  occurredAt: string;
+  zoneName: string | null;
+  durationS: number | null;
+  distanceM: number | null;
+}>;
+
+export type LiveTracking = Readonly<{ people: LivePerson[]; events: LiveEvent[]; zones: ZoneRecord[]; generatedAt: string }>;
+
+type EventRow = { id: number; user_id: string; kind: EventKind; occurred_at: string; zone_name: string | null; duration_s: number | null; distance_m: number | null };
+
+type Person = { name: string; branch: string | null };
+
+export async function displayNames(client: SupabaseClient, ids: readonly string[]): Promise<Map<string, Person>> {
+  const names = new Map<string, Person>();
+  if (ids.length === 0) return names;
+  const { data, error } = await client.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  if (error) throw new TrackingStoreError("users", error.code);
+  for (const user of data.users) {
+    if (!ids.includes(user.id)) continue;
+    const fullName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
+    const username = typeof user.app_metadata?.username === "string" ? user.app_metadata.username : "";
+    // The first-login profile is stored in user_metadata.profile (see features/auth/profile-actions.ts).
+    const profile = user.user_metadata?.profile as { branch?: unknown } | undefined;
+    const branch = typeof profile?.branch === "string" ? profile.branch.trim() : "";
+    names.set(user.id, { name: fullName || username || "—", branch: branch || null });
+  }
+  return names;
+}
+
+export async function loadLiveTracking(now: number = Date.now()): Promise<LiveTracking> {
+  const client = createSupabaseAdminClient();
+  const since = new Date(now - 24 * 60 * 60_000).toISOString();
+  const [states, events, zones, trips, speeds] = await Promise.all([
+    client.from("tracking_state").select(STATE_COLUMNS).order("updated_at", { ascending: false }).limit(500),
+    client.from("tracking_events").select("id,user_id,kind,occurred_at,zone_name,duration_s,distance_m").gte("occurred_at", since).order("occurred_at", { ascending: false }).limit(100),
+    fetchZoneRecords(client),
+    client.from("trips").select("driver_id,destination,started_at,origin_latitude,origin_longitude,destination_latitude,destination_longitude").is("ended_at", null).limit(1000),
+    client.from("location_reports").select("user_id,speed_mps,recorded_at").gte("recorded_at", new Date(now - 10 * 60_000).toISOString()).order("recorded_at", { ascending: false }).limit(1000),
+  ]);
+  if (states.error) throw new TrackingStoreError("liveStates", states.error.code);
+  if (events.error) throw new TrackingStoreError("liveEvents", events.error.code);
+  if (trips.error) throw new TrackingStoreError("liveTrips", trips.error.code);
+  if (speeds.error) reportTrackingError("liveSpeeds", new TrackingStoreError("liveSpeeds", speeds.error.code));
+
+  const stateRows = (states.data ?? []) as StateRow[];
+  const eventRows = (events.data ?? []) as EventRow[];
+  const names = await displayNames(client, [...new Set([...stateRows.map((row) => row.user_id), ...eventRows.map((row) => row.user_id)])]);
+  type LiveTripRow = { driver_id: string; destination: string | null; started_at: string | null } & Pick<TripRow, "origin_latitude" | "origin_longitude" | "destination_latitude" | "destination_longitude">;
+  const tripByUser = new Map(((trips.data ?? []) as LiveTripRow[]).map((row) => {
+    const [a, b, c, d] = [num(row.origin_latitude), num(row.origin_longitude), num(row.destination_latitude), num(row.destination_longitude)];
+    const route = a !== null && b !== null && c !== null && d !== null ? { start: { lat: a, lng: b }, end: { lat: c, lng: d }, startedAt: row.started_at } : null;
+    return [row.driver_id, { destination: row.destination, route }];
+  }));
+  // Rows are newest first: keep each user's latest speed.
+  const speedByUser = new Map<string, number | null>();
+  for (const row of (speeds.error ? [] : speeds.data ?? []) as { user_id: string; speed_mps: number | string | null }[]) {
+    if (!speedByUser.has(row.user_id)) speedByUser.set(row.user_id, num(row.speed_mps));
+  }
+  const zoneNames = new Map(zones.map((zone) => [`${zone.type}:${zone.id}`, zone.name]));
+
+  const people = stateRows.map((row): LivePerson => {
+    const state = toEngineState(row);
+    const live = liveStatus(state, now);
+    return {
+      userId: row.user_id,
+      name: names.get(row.user_id)?.name ?? "—",
+      status: live.status,
+      signalLost: live.signalLost,
+      lat: state.last?.lat ?? null,
+      lng: state.last?.lng ?? null,
+      accuracyM: state.last?.accuracyM ?? null,
+      lastSeenAt: iso(state.lastSeenAt),
+      stopDurationS: live.stopDurationS,
+      deviated: state.deviated && tripByUser.has(row.user_id),
+      insideZones: state.insideZones.flatMap((key) => zoneNames.get(key) ?? []),
+      tripDestination: tripByUser.get(row.user_id)?.destination ?? null,
+      branch: names.get(row.user_id)?.branch ?? null,
+      speedKmh: (() => { const mps = speedByUser.get(row.user_id); return mps === null || mps === undefined ? null : Math.round(mps * 3.6); })(),
+      tripRoute: tripByUser.get(row.user_id)?.route ?? null,
+    };
+  });
+
+  return {
+    people,
+    events: eventRows.map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      name: names.get(row.user_id)?.name ?? "—",
+      kind: row.kind,
+      occurredAt: row.occurred_at,
+      zoneName: row.zone_name,
+      durationS: row.duration_s,
+      distanceM: row.distance_m,
+    })),
+    zones,
+    generatedAt: new Date(now).toISOString(),
+  };
+}
+
+export async function saveZone(input: ZoneInput): Promise<"saved" | "notFound"> {
+  const client = createSupabaseAdminClient();
+  const table = input.type === "branch" ? "branches" : "maintenance_centers";
+  const { data, error } = await client
+    .from(table)
+    .update({
+      latitude: input.geofence?.lat ?? null,
+      longitude: input.geofence?.lng ?? null,
+      geofence_radius_m: input.geofence?.radiusM ?? null,
+    })
+    .eq("id", input.id)
+    .select("id");
+  if (error) throw new TrackingStoreError("saveZone", error.code);
+  return (data ?? []).length === 1 ? "saved" : "notFound";
+}
+
+// ── Admin: one person's trip detail ─────────────────────────────────────────
+
+export type TripNote = Readonly<{ id: string; body: string; createdAt: string; authorName: string; tripId: string | null }>;
+
+export type TripDetail = Readonly<{
+  person: LivePerson;
+  phone: string | null;
+  vehicle: string | null;
+  tripStartedAt: string | null;
+  /** Points of the active trip (or the last 2 hours without a trip), oldest first. */
+  path: LatLng[];
+  notes: TripNote[];
+  generatedAt: string;
+}>;
+
+const NOTE_MAX_LENGTH = 1000;
+
+export function parseNoteBody(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const body = value.trim();
+  return body.length >= 1 && body.length <= NOTE_MAX_LENGTH ? body : null;
+}
+
+/** Live detail for one tracked account, or null when it has no tracking record. Caller authorizes `tracking:manage`. */
+export async function loadTripDetail(userId: string, now: number = Date.now()): Promise<TripDetail | null> {
+  const overview = await loadLiveTracking(now);
+  const person = overview.people.find((candidate) => candidate.userId === userId);
+  if (!person) return null;
+  const client = createSupabaseAdminClient();
+  const trip = await fetchActiveTrip(client, userId);
+  const since = trip?.startedAt ?? new Date(now - 2 * 60 * 60_000).toISOString();
+
+  const [userResult, points, notes, tripRow] = await Promise.all([
+    client.auth.admin.getUserById(userId),
+    client.from("location_reports").select("latitude,longitude").eq("user_id", userId).gte("recorded_at", since).order("recorded_at", { ascending: true }).limit(2000),
+    client.from("trip_notes").select("id,body,created_at,author_id,trip_id").eq("subject_id", userId).order("created_at", { ascending: false }).limit(50),
+    trip ? client.from("trips").select("vehicle:vehicles(plate_number,description)").eq("id", trip.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+  ]);
+  if (points.error) throw new TrackingStoreError("detailPath", points.error.code);
+  if (notes.error) reportTrackingError("detailNotes", new TrackingStoreError("detailNotes", notes.error.code));
+
+  const user = userResult.data?.user ?? null;
+  const profile = user?.user_metadata?.profile as { phone?: unknown } | undefined;
+  const metaPhone = typeof profile?.phone === "string" ? profile.phone.trim() : "";
+  const appPhone = typeof user?.app_metadata?.contact_phone === "string" ? user.app_metadata.contact_phone.trim() : "";
+  const phone = metaPhone || appPhone || user?.phone || null;
+
+  // Vehicle of the active trip, otherwise a vehicle assigned to this supervisor.
+  type VehicleRow = { plate_number: string; description: string | null };
+  let vehicleRow = (tripRow.data as { vehicle: VehicleRow | null } | null)?.vehicle ?? null;
+  if (!vehicleRow) {
+    const assigned = await client.from("vehicles").select("plate_number,description").eq("supervisor_id", userId).order("plate_number").limit(1).maybeSingle();
+    if (assigned.error) reportTrackingError("detailVehicle", new TrackingStoreError("detailVehicle", assigned.error.code));
+    vehicleRow = (assigned.data as VehicleRow | null) ?? null;
+  }
+  const vehicle = vehicleRow ? [vehicleRow.plate_number, vehicleRow.description].filter(Boolean).join(" · ") : null;
+
+  const noteRows = (notes.error ? [] : notes.data ?? []) as { id: string; body: string; created_at: string; author_id: string; trip_id: string | null }[];
+  const authors = await displayNames(client, [...new Set(noteRows.map((row) => row.author_id))]);
+
+  return {
+    person,
+    phone,
+    vehicle,
+    tripStartedAt: trip?.startedAt ?? null,
+    path: ((points.data ?? []) as { latitude: number | string; longitude: number | string }[]).map((row) => ({ lat: Number(row.latitude), lng: Number(row.longitude) })),
+    notes: noteRows.map((row) => ({ id: row.id, body: row.body, createdAt: row.created_at, authorName: authors.get(row.author_id)?.name ?? "—", tripId: row.trip_id })),
+    generatedAt: new Date(now).toISOString(),
+  };
+}
+
+/** Appends a note about a tracked account, linked to its active trip if any. Caller authorizes `tracking:manage`. */
+export async function addTripNote(subjectId: string, authorId: string, body: string): Promise<"saved" | "notFound"> {
+  const client = createSupabaseAdminClient();
+  const { data: state, error: stateError } = await client.from("tracking_state").select("user_id").eq("user_id", subjectId).maybeSingle();
+  if (stateError) throw new TrackingStoreError("noteSubject", stateError.code);
+  if (!state) return "notFound";
+  const trip = await fetchActiveTrip(client, subjectId);
+  const { error } = await client.from("trip_notes").insert({ subject_id: subjectId, author_id: authorId, trip_id: trip?.id ?? null, body });
+  if (error) throw new TrackingStoreError("addNote", error.code);
+  return "saved";
+}

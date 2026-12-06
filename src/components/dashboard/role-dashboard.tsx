@@ -2,15 +2,22 @@ import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { AdminDashboardReports } from "@/components/dashboard/admin-dashboard-reports";
 import type { Messages } from "@/i18n/types";
 import type { DashboardKey } from "@/lib/roles";
+import type { ReactNode } from "react";
+import type { SupportTicketSummary } from "@/features/support/model";
 
 type RoleDashboardProps = Readonly<{
   role: DashboardKey;
   messages: Messages;
   notificationsHref?: string;
   notificationCount?: number;
+  /** Role-specific live panel shown above the summary panels (Supervisor field work). */
+  livePanel?: ReactNode;
+  /** Admin dashboard: live active support tickets and the support page link. */
+  supportTickets?: SupportTicketSummary[] | null;
+  supportHref?: string;
 }>;
 
-export function RoleDashboard({ role, messages, notificationsHref, notificationCount }: RoleDashboardProps) {
+export function RoleDashboard({ role, messages, notificationsHref, notificationCount, livePanel, supportTickets, supportHref }: RoleDashboardProps) {
   const copy = messages.roleDashboards[role];
   const roleName = messages.navigation.roles[role];
   const showControls = role === "admin" || role === "followup";
@@ -58,7 +65,9 @@ export function RoleDashboard({ role, messages, notificationsHref, notificationC
             ))}
       </section>
 
-      {role === "admin" && <AdminDashboardReports messages={messages} />}
+      {role === "admin" && <AdminDashboardReports messages={messages} supportTickets={supportTickets} supportHref={supportHref} />}
+
+      {livePanel ? <section className="content-grid" aria-label={messages.fieldPanel.title}>{livePanel}</section> : null}
 
       {role !== "admin" && (
         <section className="content-grid role-dashboard-panels" aria-label={copy.summaryLabel}>

@@ -27,6 +27,12 @@ npm run start
 
 `NEXT_PUBLIC_*` values are inlined into the browser bundle at build time, so set them before `npm run build` for a deployable build. The build itself works without them. Every request needs them: the proxy refreshes the Supabase session on each request and stops with a clear error if the variables are missing.
 
+## CI/CD
+
+GitHub Actions runs `npm ci`, lint, the unit tests, and a production build for pull requests and pushes to `main` (`.github/workflows/ci-cd.yml`). The checks use Node.js 22 and need no application secrets. You can also run the workflow manually from GitHub Actions on `main`.
+
+After those checks pass on `main`, the workflow sends a `POST` to the repository secret `DEPLOY_HOOK_URL`. Add the deployment provider's production deploy hook URL as that secret to enable automatic deployment. Until it is configured, CI still runs and the deployment job reports that deployment was skipped. Configure the app's production environment variables (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and `APP_ORIGIN`, plus any server-only values the deployment needs) in the hosting provider. The hosting provider and production environment are not selected by this repository, so provider setup, Supabase production configuration, and deploy-hook behavior must be confirmed there.
+
 ## Environment variables
 
 | Variable | Where to find it | Exposure |
