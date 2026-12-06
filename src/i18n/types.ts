@@ -5,8 +5,12 @@ import type { ProfileError } from "@/features/auth/profile";
 import type { BranchFormError } from "@/features/branches/model";
 import type { BranchStatus } from "@/data/branch-directory";
 import type { SupportError, SupportStatus, TicketFilter } from "@/features/support/model";
-import type { AdminPageKey, FollowupPageKey, SupervisorPageKey } from "@/i18n/config";
+import type { AdminPageKey, DeveloperPageKey, FollowupPageKey, SupervisorPageKey } from "@/i18n/config";
 import type { DashboardKey, SystemRoleKey } from "@/lib/roles";
+import type { fleet as fleetSource } from "@/i18n/messages/fleet/ar";
+
+/** Maintenance cards, workshops, and My Trips strings; the Arabic dictionary defines the keys. */
+export type FleetMessages = typeof fleetSource;
 
 export type AuthFieldKey = "email" | "password";
 export type NotificationCategory = "maintenance" | "workshop" | "parts" | "trips" | "approvals" | "messages" | "support";
@@ -15,6 +19,7 @@ export type NotificationPriority = "normal" | "urgent";
 
 export type Messages = {
   appName: string;
+  fleet: FleetMessages;
   adminDashboardMetrics: readonly {
     label: string;
     unit?: string;
@@ -52,9 +57,74 @@ export type Messages = {
     adminPages: Record<AdminPageKey, string>;
     followupPages: Record<FollowupPageKey, string>;
     supervisorPages: Record<SupervisorPageKey | "dashboard", string>;
+    developerPages: Record<DeveloperPageKey, string>;
     roles: Record<SystemRoleKey, string>;
     hideSidebar: string;
     showSidebar: string;
+  };
+  developerPage: {
+    overviewTitle: string;
+    overviewDescription: string;
+    statusTitle: string;
+    versionLabel: string;
+    runtimeLabel: string;
+    localesLabel: string;
+    rolesLabel: string;
+    permissionsLabel: string;
+    authLabel: string;
+    auditLabel: string;
+    connected: string;
+    unavailable: string;
+    memoryOnly: string;
+    retentionLabel: string;
+    retentionDays: string;
+    accessTitle: string;
+    accessDescription: string;
+    roleColumn: string;
+    permissionCount: string;
+    usersTitle: string;
+    usersDescription: string;
+    userCount: string;
+    userName: string;
+    userIdentifier: string;
+    userRole: string;
+    userStatus: string;
+    joinedAt: string;
+    lastSignIn: string;
+    accountStatuses: { active: string; invited: string; pending: string; none: string; banned: string };
+    unknownUser: string;
+    previous: string;
+    next: string;
+    pageNumber: string;
+    usersEmpty: string;
+    usersError: string;
+    activityTitle: string;
+    activityDescription: string;
+    activityFilters: { all: string; logins: string; failures: string; security: string };
+    actorColumn: string;
+    actionColumn: string;
+    timeColumn: string;
+    ipColumn: string;
+    deviceColumn: string;
+    outcomeColumn: string;
+    success: string;
+    failure: string;
+    anonymous: string;
+    activityEmpty: string;
+    activityError: string;
+    activityNotConfigured: string;
+    activityCount: string;
+    actionLabels: {
+      loginSucceeded: string;
+      loginFailed: string;
+      logout: string;
+      accountActivated: string;
+      approvalApproved: string;
+      approvalRejected: string;
+      privilegedAccess: string;
+      accessDenied: string;
+      auditViewed: string;
+    };
   };
   headerControls: {
     searchPlaceholder: string;
@@ -177,6 +247,14 @@ export type Messages = {
     vehiclesTitle: string;
     vehiclesDescription: string;
     vehiclesEmpty: string;
+    detailLoading: string;
+    detailLoadError: string;
+    teamBranchSupervisor: string;
+    teamVehicleSupervisor: string;
+    teamVehicles: string;
+    vehicleSupervisor: string;
+    vehicleNoCard: string;
+    vehicleCardDue: string;
     vehicleStatus: string;
     vehicleStatusNote: string;
     workersNote: string;
@@ -218,6 +296,89 @@ export type Messages = {
     noLocationsDescription: string;
     mapAttribution: string;
   };
+  reportsPage: {
+    description: string;
+    filtersLabel: string;
+    fromLabel: string;
+    toLabel: string;
+    branchLabel: string;
+    allBranches: string;
+    focusLabel: string;
+    focuses: Record<"general" | "drivers" | "workers", string>;
+    apply: string;
+    /** {days} */
+    rangeHint: string;
+    rangeAdjusted: string;
+    summaryLabel: string;
+    /** {from}, {to} */
+    periodTotals: string;
+    /** {date} */
+    asOf: string;
+    summary: {
+      completedTrips: string;
+      cardsOpened: string;
+      cardsClosed: string;
+      tasksCompleted: string;
+      totalVehicles: string;
+      vehiclesInMaintenance: string;
+      vehiclesWithOverdueCards: string;
+      openCards: string;
+      estimatedCost: string;
+      paidToDate: string;
+      outstanding: string;
+    };
+    tableTitle: string;
+    tableDescription: string;
+    columns: Record<"date" | "branch" | "totalVehicles" | "operationalVehicles" | "vehiclesInMaintenance" | "vehiclesWithOverdueCards" | "completedTrips" | "driversWithTrips" | "startedTrips" | "tasksCompleted" | "cardsOpened" | "cardsClosed" | "estimatedCostSar" | "paidToDateSar" | "outstandingSar" | "openCards", string>;
+    definitions: Record<"date" | "branch" | "totalVehicles" | "operationalVehicles" | "vehiclesInMaintenance" | "vehiclesWithOverdueCards" | "completedTrips" | "driversWithTrips" | "startedTrips" | "tasksCompleted" | "cardsOpened" | "cardsClosed" | "estimatedCostSar" | "paidToDateSar" | "outstandingSar" | "openCards", string>;
+    groups: Record<"primary" | "drivers" | "workers" | "financial", string>;
+    columnsButton: string;
+    columnsMenuTitle: string;
+    resetColumns: string;
+    lockedColumn: string;
+    /** {column} */
+    sortBy: string;
+    expandRow: string;
+    collapseRow: string;
+    details: {
+      fleet: string;
+      maintenance: string;
+      trips: string;
+      financial: string;
+      cardsWithoutEstimate: string;
+    };
+    /** {page}, {pages} */
+    pageStatus: string;
+    /** {count} */
+    rowCount: string;
+    previousPage: string;
+    nextPage: string;
+    definitionsTitle: string;
+    previousReportsTitle: string;
+    previousReportsDescription: string;
+    previousBranchTitle: string;
+    previousBranchDescription: string;
+    previousMaintenanceTitle: string;
+    previousMaintenanceDescription: string;
+    previousFinanceTitle: string;
+    previousFinanceDescription: string;
+    reportPastStatus: string;
+    reportEstimatedStatus: string;
+    downloadReport: string;
+    notReported: string;
+    /** {count} */
+    unattributedTrips: string;
+    emptyTitle: string;
+    emptyDescription: string;
+    loading: string;
+    errors: {
+      forbidden: string;
+      notConfigured: string;
+      tooLarge: string;
+      unavailable: string;
+      retry: string;
+    };
+  };
   fieldAccess: {
     dialogTitle: string;
     dialogDescription: string;
@@ -251,6 +412,13 @@ export type Messages = {
     connectionLostHelp: string;
     unsupportedHelp: string;
     cameraDenied: string;
+    cameraStatus: { unknown: string; prompt: string; granted: string; denied: string; unavailable: string; in_use: string; unsupported: string };
+    cameraHelp: { denied: string; unavailable: string; in_use: string; unsupported: string };
+    enableCamera: string;
+    retryCamera: string;
+    cameraWorks: string;
+    cameraPreviewLabel: string;
+    done: string;
   };
   fieldPanel: {
     title: string;
@@ -342,6 +510,28 @@ export type Messages = {
     loadError: string;
     photoAlt: string;
     destination: string;
+  };
+  liveCamera: {
+    title: string;
+    description: string;
+    statuses: { connecting: string; live: string; stale: string; waiting: string; offline: string; error: string };
+    offlineDescription: string;
+    waitingDescription: string;
+    staleDescription: string;
+    errorDescription: string;
+    frameAlt: string;
+    lastFrame: string;
+    recentPhotos: string;
+    sharingTitle: string;
+    sharingDescription: string;
+    watching: string;
+    notWatching: string;
+    previewLabel: string;
+    cameraUnavailable: string;
+    cameraDenied: string;
+    cameraInUse: string;
+    cameraUnsupported: string;
+    connectionError: string;
   };
   gpsTrackingLive: {
     liveTab: string;

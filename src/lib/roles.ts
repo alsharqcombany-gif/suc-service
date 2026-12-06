@@ -16,8 +16,8 @@ export type DashboardKey = (typeof DASHBOARD_KEYS)[number];
 
 /**
  * `developer` is the protected system-level role for the system developer and
- * technical support. It has no dashboard of its own: it can open every
- * dashboard. Exactly one account may hold it (see `npm run create-developer`).
+ * technical support. It has a dedicated system console and can open every
+ * business dashboard. Exactly one account may hold it (see `npm run create-developer`).
  */
 export const ROLE_KEYS = [...DASHBOARD_KEYS, "developer"] as const;
 

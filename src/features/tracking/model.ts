@@ -1,3 +1,4 @@
+import { riyadhDateKey, riyadhDayStart } from "../reports/model";
 import { TRACKING_CONFIG } from "./config";
 import { DEVICE_STATUSES, LOCATION_ERRORS, type DeviceHealth, type DeviceStatus, type TrackingPoint } from "./engine";
 import { isInServiceRegion } from "./geo";
@@ -100,4 +101,14 @@ export function parseZoneInput(input: { type: string; id: string; lat: string; l
   if (!lat || !lng || !radius || !Number.isFinite(latitude) || !Number.isFinite(longitude) || !Number.isInteger(radiusM)) return null;
   if (radiusM < 50 || radiusM > 5000 || !isInServiceRegion({ lat: latitude, lng: longitude })) return null;
   return { type: input.type, id: input.id, geofence: { lat: round6(latitude), lng: round6(longitude), radiusM } };
+}
+
+/**
+ * Today's Riyadh calendar day as [start, end) ISO instants. A trip counts for
+ * today when it overlaps the day: started before the day ends and either
+ * still open or ended after the day began (ended trips included).
+ */
+export function todayWindow(now: number): { start: string; end: string } {
+  const start = riyadhDayStart(riyadhDateKey(now)) ?? now;
+  return { start: new Date(start).toISOString(), end: new Date(start + 24 * 60 * 60_000).toISOString() };
 }

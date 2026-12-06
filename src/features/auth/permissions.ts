@@ -47,6 +47,23 @@ export const PERMISSIONS = [
    * Developer account, respond, and change its status (resolve, close, reopen).
    */
   "support:manage",
+  /** Read the branch daily report (fleet, trips, and maintenance counts). */
+  "reports:view",
+  /**
+   * See money in reports: estimated cost, paid to date, and outstanding. The
+   * server omits these values entirely for callers without it.
+   */
+  "reports:financial",
+  /**
+   * Maintenance cards of the vehicles the account supervises (the vehicle's
+   * supervisor or the branch's supervisor): create cards, edit them, move them
+   * along the workflow, record the final inspection, and manage their tasks.
+   */
+  "maintenance:manage",
+  /** Workshop directory: list and rate workshops, add workshops, edit those the account added or whose branch it supervises. */
+  "workshops:manage",
+  /** My Trips: the account's own trips and the trips of vehicles it supervises; start and end its own trips. */
+  "trips:own",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -60,9 +77,9 @@ export type Permission = (typeof PERMISSIONS)[number];
  * honored only for the designated account (see `resolveEffectiveRole`).
  */
 export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permission[]>> = {
-  admin: ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "support:manage"],
+  admin: ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "support:manage", "reports:view", "reports:financial"],
   followup: ["dashboard:followup", "communications:manage", "support:use"],
-  supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use"],
+  supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own"],
   worker: ["dashboard:worker", "support:use"],
   driver: ["dashboard:driver", "support:use"],
   developer: PERMISSIONS,

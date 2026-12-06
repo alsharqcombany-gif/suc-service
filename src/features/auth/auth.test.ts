@@ -32,7 +32,7 @@ describe("roles and permissions", () => {
   });
 
   it("limits every business role to its own dashboard (existing five roles unchanged)", () => {
-    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "support:manage"]);
+    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "support:manage", "reports:view", "reports:financial"]);
     for (const role of DASHBOARD_KEYS) {
       assert.deepEqual(accessibleDashboards(role), [role]);
       for (const other of DASHBOARD_KEYS) {
@@ -128,7 +128,7 @@ describe("routes", () => {
   it("builds role home and login paths", () => {
     assert.equal(getRoleHomePath("en", "followup"), "/en");
     assert.equal(getRoleHomePath("ar", "driver"), "/ar/roles/driver");
-    assert.equal(getRoleHomePath("en", "developer"), "/en/roles/admin");
+    assert.equal(getRoleHomePath("en", "developer"), "/en/developer");
     assert.equal(loginPath("en", { next: "/en/roles/admin", error: undefined }), "/en/login?next=%2Fen%2Froles%2Fadmin");
     assert.equal(localeFromPath("/hi/reset-password"), "hi");
     assert.equal(localeFromPath(null), "ar");

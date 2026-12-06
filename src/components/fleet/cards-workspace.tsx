@@ -1,0 +1,290 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  CARD_SORTS,
+  cardCode,
+  cardStats,
+  EMPTY_FILTERS,
+  FAULT_TYPES,
+  filterCards,
+  isPastDue,
+  nextFollowUpAt,
+  paginate,
+  PRIORITIES,
+  sortCards,
+  STAGES,
+  type CardFilters,
+  type CardSort,
+  type CardSummary,
+} from "@/features/maintenance/model";
+import type { CardsWorkspace as CardsData } from "@/features/maintenance/server";
+import type { Locale } from "@/i18n/config";
+import type { Messages } from "@/i18n/types";
+import { DashboardHeader } from "@/components/layout/dashboard-header";
+import { CardFormDialog } from "./card-form-dialog";
+import { fill, formatters } from "./format";
+import { FleetModal } from "./modal";
+import { StageForm } from "./stage-form";
+import { useToast } from "./toast";
+import { FAULT_TONE, PRIORITY_TONE, STAGE_TONE } from "./tones";
+
+const PAGE_SIZE = 20;
+
+type Props = Readonly<{ locale: Locale; messages: Messages; data: CardsData }>;
+
+export function CardsWorkspace({ locale, messages, data }: Props) {
+  const copy = messages.fleet;
+  const text = copy.cards;
+  const router = useRouter();
+  const toast = useToast();
+  const format = formatters(locale);
+  const now = Date.parse(data.generatedAt);
+  const [filters, setFilters] = useState<CardFilters>(EMPTY_FILTERS);
+  const [sort, setSort] = useState<CardSort>("updated");
+  const [page, setPage] = useState(1);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [formKey, setFormKey] = useState(0);
+  const [quickCard, setQuickCard] = useState<CardSummary | null>(null);
+
+  const stats = cardStats(data.cards, now);
+  const filtered = useMemo(() => sortCards(filterCards(data.cards, filters), sort), [data.cards, filters, sort]);
+  const view = paginate(filtered, page, PAGE_SIZE);
+  const usedCenters = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const center of data.centers) map.set(center.id, center.name);
+    for (const card of data.cards) if (card.centerId && card.centerName) map.set(card.centerId, card.centerName);
+    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], locale));
+  }, [data.cards, data.centers, locale]);
+  const usedBranches = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const card of data.cards) map.set(card.branchId, card.branchName);
+    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], locale));
+  }, [data.cards, locale]);
+  const filtering = Object.values(filters).some(Boolean);
+
+  function update<K extends keyof CardFilters>(key: K, value: CardFilters[K]) {
+    setFilters((current) => ({ ...current, [key]: value }));
+    setPage(1);
+  }
+
+  function openCreate() {
+    setFormKey((value) => value + 1);
+    setCreateOpen(true);
+  }
+
+  const summary = [
+    { label: text.stats.active, value: stats.active, note: fill(text.stats.pastDueNote, { count: format.number(stats.pastDue) }) },
+    { label: text.stats.atWorkshop, value: stats.atWorkshop, note: "" },
+    { label: text.stats.onHold, value: stats.onHold, note: "" },
+    { label: text.stats.closed, value: stats.closed, note: "" },
+  ];
+
+  return (
+    <>
+      <DashboardHeader
+        title={text.title}
+        description={text.description}
+        messages={messages}
+        showControls={false}
+        showHeaderImage={false}
+        action={<button type="button" className="btn primary" onClick={openCreate}>＋ {text.newCard}</button>}
+      />
+      <section className="stat-grid fleet-stat-grid" aria-label={text.title}>
+        {summary.map((item) => (
+          <article className="stat-card elevated" key={item.label}>
+            <span className="stat-label">{item.label}</span>
+            <strong className="stat-value">{format.number(item.value)}</strong>
+            {item.note ? <span className="stat-note">{item.note}</span> : null}
+          </article>
+        ))}
+      </section>
+
+      <article className="panel span-all fleet-register">
+        <header className="panel-head fleet-register-head">
+          <div className="panel-title">
+            <h2>{text.registerTitle}</h2>
+            <p aria-live="polite">{fill(text.shown, { count: format.number(filtered.length) })}</p>
+          </div>
+        </header>
+        <div className="fleet-filters">
+          <label className="field compact">
+            {text.searchLabel}
+            <input className="input" type="search" value={filters.query} placeholder={text.searchPlaceholder} onChange={(event) => update("query", event.currentTarget.value)} />
+          </label>
+          <label className="field compact">
+            {text.branchFilter}
+            <select className="select" value={filters.branchId} onChange={(event) => update("branchId", event.currentTarget.value)}>
+              <option value="">{copy.common.all}</option>
+              {usedBranches.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          </label>
+          <label className="field compact">
+            {text.faultFilter}
+            <select className="select" value={filters.faultType} onChange={(event) => update("faultType", event.currentTarget.value)}>
+              <option value="">{copy.common.all}</option>
+              {FAULT_TYPES.map((value) => <option key={value} value={value}>{copy.faultTypes[value]}</option>)}
+            </select>
+          </label>
+          <label className="field compact">
+            {text.priorityFilter}
+            <select className="select" value={filters.priority} onChange={(event) => update("priority", event.currentTarget.value)}>
+              <option value="">{copy.common.all}</option>
+              {PRIORITIES.map((value) => <option key={value} value={value}>{copy.priorities[value]}</option>)}
+            </select>
+          </label>
+          <label className="field compact">
+            {text.workshopFilter}
+            <select className="select" value={filters.centerId} onChange={(event) => update("centerId", event.currentTarget.value)}>
+              <option value="">{copy.common.all}</option>
+              {usedCenters.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          </label>
+          <label className="field compact">
+            {text.statusFilter}
+            <select className="select" value={filters.stage} onChange={(event) => update("stage", event.currentTarget.value)}>
+              <option value="">{copy.common.all}</option>
+              <option value="open">{text.openOnly}</option>
+              {STAGES.map((value) => <option key={value} value={value}>{copy.stages[value]}</option>)}
+            </select>
+          </label>
+          <label className="field compact">
+            {text.sortLabel}
+            <select className="select" value={sort} onChange={(event) => { setSort(event.currentTarget.value as CardSort); setPage(1); }}>
+              {CARD_SORTS.map((value) => <option key={value} value={value}>{text.sorts[value]}</option>)}
+            </select>
+          </label>
+        </div>
+
+        {data.cards.length === 0 ? (
+          <div className="empty-state centered">
+            <strong>{text.emptyTitle}</strong>
+            <p>{text.emptyDescription}</p>
+            <button type="button" className="btn primary" onClick={openCreate}>＋ {text.newCard}</button>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="empty-state centered">
+            <strong>{text.noMatches}</strong>
+            {filtering ? <button type="button" className="btn secondary" onClick={() => { setFilters(EMPTY_FILTERS); setPage(1); }}>{text.clearFilters}</button> : null}
+          </div>
+        ) : (
+          <>
+            <div className="table-scroll">
+              <table style={{ ["--table-min-width" as string]: "1320px" }}>
+                <thead>
+                  <tr>
+                    {Object.values(text.columns).map((label) => <th key={label} scope="col">{label}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {view.items.map((card) => {
+                    const followUp = nextFollowUpAt(card);
+                    const late = isPastDue(card, now);
+                    const followUpDue = followUp !== null && Date.parse(followUp) < now;
+                    return (
+                      <tr key={card.id} className="is-clickable" onClick={() => router.push(`/${locale}/supervisor/maintenance-cards/${card.id}`)}>
+                        <td>
+                          <span className="cell-primary">
+                            <Link href={`/${locale}/supervisor/maintenance-cards/${card.id}`} onClick={(event) => event.stopPropagation()} aria-label={fill(text.openCard, { code: cardCode(card.number) })}>
+                              <strong>{card.plate}</strong>
+                            </Link>
+                            <small>{card.branchName} · {cardCode(card.number)}</small>
+                          </span>
+                        </td>
+                        <td><span className={`status xs no-dot ${FAULT_TONE[card.faultType]}`}>{copy.faultTypes[card.faultType]}</span></td>
+                        <td>
+                          <span className="cell-primary">
+                            <strong>{card.centerName ?? "—"}</strong>
+                            {card.centerKind ? <small>{copy.workshopKinds[card.centerKind]}</small> : null}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={`status sm ${STAGE_TONE[card.stage]}`}>{copy.stages[card.stage]}</span>
+                          {card.stage === "on_hold" && card.holdReason ? <small className="cell-muted fleet-cell-sub">{copy.holdReasons[card.holdReason]}</small> : null}
+                        </td>
+                        <td><span className={`status sm ${PRIORITY_TONE[card.priority]}`}>{copy.priorities[card.priority]}</span></td>
+                        <td className={late ? "cell-overdue" : undefined}>
+                          {format.date(card.dueAt)}
+                          {late ? <small className="fleet-cell-sub">{text.pastDue}</small> : null}
+                        </td>
+                        <td>{format.dateTime(card.workshopEntryAt)}</td>
+                        <td className={followUpDue ? "cell-overdue" : undefined}>
+                          {followUp ? format.dateTime(followUp) : "—"}
+                          {followUpDue ? <small className="fleet-cell-sub">{text.followUpDue}</small> : null}
+                        </td>
+                        <td className="num">{format.money(card.estimatedCost)}</td>
+                        <td className="cell-muted">{format.ago(card.updatedAt, now)}</td>
+                        <td>
+                          {card.stage !== "closed" ? (
+                            <button type="button" className="btn sm secondary" onClick={(event) => { event.stopPropagation(); setQuickCard(card); }}>{text.updateStatus}</button>
+                          ) : <span className="cell-muted">—</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {view.pages > 1 ? (
+              <nav className="fleet-pagination" aria-label={text.registerTitle}>
+                <button type="button" className="btn sm secondary" disabled={view.page <= 1} onClick={() => setPage(view.page - 1)}>{copy.common.previous}</button>
+                <span aria-live="polite">{fill(copy.common.pageOf, { page: format.number(view.page), pages: format.number(view.pages) })}</span>
+                <button type="button" className="btn sm secondary" disabled={view.page >= view.pages} onClick={() => setPage(view.page + 1)}>{copy.common.next}</button>
+              </nav>
+            ) : null}
+          </>
+        )}
+      </article>
+
+      <CardFormDialog
+        key={formKey}
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onSaved={(message, cardId) => {
+          setCreateOpen(false);
+          toast.show(message);
+          router.push(`/${locale}/supervisor/maintenance-cards/${cardId}`);
+        }}
+        copy={copy}
+        branches={data.branches}
+        centers={data.centers}
+      />
+
+      <FleetModal
+        open={quickCard !== null}
+        onClose={() => setQuickCard(null)}
+        titleId="fleet-quick-status-title"
+        title={quickCard ? fill(copy.stageForm.titleFor, { code: cardCode(quickCard.number) }) : copy.stageForm.title}
+        description={copy.stageForm.description}
+        closeLabel={copy.common.close}
+      >
+        {quickCard ? (
+          <>
+            <div className="fleet-quick-vehicle">
+              <strong>{quickCard.plate}</strong>
+              <small>{quickCard.branchName} · {quickCard.centerName ?? "—"}</small>
+            </div>
+            <dl className="fleet-quick-meta">
+              <div><dt>{copy.stageForm.faultType}</dt><dd>{copy.faultTypes[quickCard.faultType]}</dd></div>
+              <div><dt>{copy.stageForm.current}</dt><dd><span className={`status sm ${STAGE_TONE[quickCard.stage]}`}>{copy.stages[quickCard.stage]}</span></dd></div>
+            </dl>
+            <StageForm
+              key={quickCard.id + quickCard.updatedAt}
+              card={quickCard}
+              copy={copy}
+              onCancel={() => setQuickCard(null)}
+              onDone={(message) => {
+                setQuickCard(null);
+                toast.show(message);
+                router.refresh();
+              }}
+            />
+          </>
+        ) : null}
+      </FleetModal>
+      {toast.node}
+    </>
+  );
+}

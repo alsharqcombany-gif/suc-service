@@ -2,6 +2,7 @@ import "server-only";
 import { createAuditLogger, type AuditLogger, type AuditLoggerOptions } from "./logger";
 import { createAuditReader, type AuditReader } from "./reader";
 import { InMemoryAuditStore, type AuditStore } from "./store";
+import { createSupabaseAuditStore } from "./supabase-store";
 
 /**
  * Server entry point for audit logging. Import from here in route handlers,
@@ -13,6 +14,8 @@ import { InMemoryAuditStore, type AuditStore } from "./store";
  */
 
 let instance: { store: AuditStore; logger: AuditLogger; reader: AuditReader } | null = null;
+
+export type AuditStorageMode = "database" | "memory" | "unconfigured";
 
 export function configureAuditLogging(options: Omit<AuditLoggerOptions, "integrityKey" | "fingerprintKey"> & Partial<Pick<AuditLoggerOptions, "integrityKey" | "fingerprintKey">>) {
   const logger = createAuditLogger({
@@ -26,6 +29,9 @@ export function configureAuditLogging(options: Omit<AuditLoggerOptions, "integri
 
 function getInstance() {
   if (instance) return instance;
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SECRET_KEY) {
+    return configureAuditLogging({ store: createSupabaseAuditStore() });
+  }
   if (process.env.NODE_ENV === "production") {
     throw new Error("Audit logging is not configured: call configureAuditLogging() with a durable AuditStore.");
   }
@@ -39,6 +45,12 @@ export function getAuditLogger(): AuditLogger {
 
 export function getAuditReader(): AuditReader {
   return getInstance().reader;
+}
+
+export function auditStorageMode(): AuditStorageMode {
+  if (instance) return instance.store instanceof InMemoryAuditStore ? "memory" : "database";
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SECRET_KEY) return "database";
+  return process.env.NODE_ENV === "production" ? "unconfigured" : "memory";
 }
 
 export { getAuditRequestContext } from "./request-context";

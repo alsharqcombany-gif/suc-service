@@ -4,7 +4,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { TRACKING_CONFIG } from "@/features/tracking/config";
 import { distanceM, isInServiceRegion } from "@/features/tracking/geo";
 import { signalEvidence, type DeviceHealth, type DeviceStatus, type LocationError } from "@/features/tracking/engine";
+import { acquireCamera, stopStream } from "@/features/live-camera/camera";
+import type { CameraState } from "@/features/live-camera/model";
+import { fetchOwnTripActive } from "@/features/tracking/actions";
 import type { Messages } from "@/i18n/types";
+import { LiveCameraPublisher } from "./live-camera-publisher";
 
 /**
  * Maintenance Supervisor field access: explains and requests Location and
@@ -32,9 +36,11 @@ export type Fix = Readonly<{ lat: number; lng: number; accuracyM: number | null;
 type FieldAccess = Readonly<{
   status: LocalStatus;
   fix: Fix | null;
-  camera: PermissionState | "unknown";
+  camera: CameraState;
   requestAccess: () => void;
   setTripActive: (active: boolean) => void;
+  /** The photo camera is open: the live camera pauses so the device camera is not opened twice. */
+  setPhotoCameraOpen: (open: boolean) => void;
 }>;
 
 const FieldAccessContext = createContext<FieldAccess | null>(null);
@@ -68,10 +74,21 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
   const copy = messages.fieldAccess;
   const [status, setStatus] = useState<LocalStatus>("starting");
   const [fix, setFix] = useState<Fix | null>(null);
-  const [camera, setCamera] = useState<PermissionState | "unknown">("unknown");
+  const [camera, setCamera] = useState<CameraState>("unknown");
+  /** Verified camera stream shown in the dialog after the user allowed access; stopped when it closes. */
+  const [cameraPreview, setCameraPreview] = useState<MediaStream | null>(null);
+  const [checked, setChecked] = useState(false);
+  const previewRef = useRef<HTMLVideoElement>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [requesting, setRequesting] = useState(false);
-  const [tripActive, setTripActive] = useState(false);
+  const [tripActive, setTripActiveState] = useState(false);
+  const [photoCameraOpen, setPhotoCameraOpen] = useState(false);
+  /** The dashboard panel reports the trip from server data; once it has, the initial lookup below is ignored. */
+  const tripReported = useRef(false);
+  const setTripActive = useCallback((active: boolean) => {
+    tripReported.current = true;
+    setTripActiveState(active);
+  }, []);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   const queueKey = `suc-tracking-queue:${userId}`;
@@ -254,30 +271,21 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
   }, [onPosition, onPositionError]);
 
   /**
-   * Shows the browser's camera prompt unless the camera is already granted or
-   * denied (a denial can only be undone in the browser settings). Asked at
-   * most once per session when the browser cannot report the camera state.
+   * Requests the camera with getUserMedia({ video: true }), independently of
+   * Location, and verifies that a live video track was obtained. Returns the
+   * stream (the caller stops it) or null with the failure recorded in `camera`:
+   * denied, unavailable (no camera), in_use (held by another app), or
+   * unsupported (no secure context / API).
    */
-  const requestCamera = useCallback(async () => {
-    const cameraPermission = await queryPermission("camera");
-    if (cameraPermission?.state === "granted" || cameraPermission?.state === "denied") {
-      setCamera(cameraPermission.state);
-      return;
-    }
-    if (!navigator.mediaDevices?.getUserMedia) return;
+  const requestCamera = useCallback(async (): Promise<MediaStream | null> => {
     try {
       sessionStorage.setItem(CAMERA_ASKED_KEY, "1");
     } catch {
       // ignore
     }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
-      stream.getTracks().forEach((track) => track.stop());
-      setCamera("granted");
-    } catch (error) {
-      // NotAllowedError: refused. NotFoundError/NotReadableError: no usable camera; leave the state unknown.
-      if (error instanceof DOMException && error.name === "NotAllowedError") setCamera((await queryPermission("camera"))?.state ?? "denied");
-    }
+    const result = await acquireCamera(true);
+    setCamera(result.state);
+    return result.stream;
   }, []);
 
   const requestAccess = useCallback(async () => {
@@ -288,22 +296,28 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
     } catch {
       // ignore
     }
-    // Location first: getCurrentPosition shows the browser prompt.
-    await new Promise<void>((resolve) => {
-      navigator.geolocation.getCurrentPosition(
-        (position) => { onPosition(position); resolve(); },
-        (error) => { onPositionError(error); resolve(); },
-        { enableHighAccuracy: true, timeout: 30_000, maximumAge: 0 },
-      );
+    // Both requests start here, inside the click (a user gesture), and are
+    // handled independently: a refused camera never blocks Location or the reverse.
+    // The camera result (and its live preview) is shown as soon as it is known; Location may take longer.
+    const cameraRequest = requestCamera().then((stream) => {
+      setCameraPreview(stream);
+      setChecked(true);
     });
-    if (watchId.current === null) {
+    const locationRequest = "geolocation" in navigator
+      ? new Promise<void>((resolve) => {
+        navigator.geolocation.getCurrentPosition(
+          (position) => { onPosition(position); resolve(); },
+          (error) => { onPositionError(error); resolve(); },
+          { enableHighAccuracy: true, timeout: 30_000, maximumAge: 0 },
+        );
+      })
+      : Promise.resolve();
+    await Promise.all([cameraRequest, locationRequest]);
+    if (watchId.current === null && "geolocation" in navigator) {
       const geo = await queryPermission("geolocation");
       if (!geo || geo.state === "granted") startWatch();
     }
-    // Camera: ask now (with the explanation on screen) so photo capture works later.
-    await requestCamera();
     setRequesting(false);
-    setDialogOpen(false);
   }, [onPosition, onPositionError, startWatch, requestCamera]);
 
   // Initial permission check: prompt at most once per session; never re-prompt after a denial.
@@ -351,6 +365,8 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
       if (cameraStatus) {
         setCamera(cameraStatus.state);
         cameraStatus.onchange = () => setCamera(cameraStatus?.state ?? "unknown");
+      } else if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        setCamera("unsupported");
       }
       // Camera not decided yet: ask automatically (the dialog, when open, asks instead).
       let askedThisSession = false;
@@ -360,7 +376,7 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
         // ignore
       }
       const undecided = !askedThisSession && (cameraStatus ? cameraStatus.state === "prompt" : true);
-      if (!dialogShown && undecided) await requestCamera();
+      if (!dialogShown && undecided) stopStream(await requestCamera());
     })();
     return () => {
       if (geoStatus) geoStatus.onchange = null;
@@ -511,14 +527,48 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
     if (!dialogOpen && dialog.open) dialog.close();
   }, [dialogOpen]);
 
+  const closePreview = useCallback(() => {
+    setCameraPreview((current) => {
+      stopStream(current);
+      return null;
+    });
+    setChecked(false);
+  }, []);
+
   const dismiss = () => {
     try {
       sessionStorage.setItem(DISMISS_KEY, "1");
     } catch {
       // ignore
     }
+    closePreview();
     setDialogOpen(false);
   };
+
+  const finish = () => {
+    closePreview();
+    setDialogOpen(false);
+  };
+
+  useEffect(() => {
+    const video = previewRef.current;
+    if (!video) return;
+    video.srcObject = cameraPreview;
+    if (cameraPreview) void video.play().catch(() => undefined);
+  }, [cameraPreview]);
+
+  // The preview camera never stays on in the background or after leaving.
+  useEffect(() => {
+    if (!cameraPreview) return;
+    const onHidden = () => { if (document.visibilityState === "hidden") closePreview(); };
+    document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("pagehide", closePreview);
+    return () => {
+      document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("pagehide", closePreview);
+      stopStream(cameraPreview);
+    };
+  }, [cameraPreview, closePreview]);
 
   const value = useMemo<FieldAccess>(() => ({
     status,
@@ -526,7 +576,17 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
     camera,
     requestAccess: () => setDialogOpen(true),
     setTripActive,
-  }), [status, fix, camera]);
+    setPhotoCameraOpen,
+  }), [status, fix, camera, setTripActive]);
+
+  // Pages without the trip panel still need to know about an open trip (live camera, wake lock).
+  useEffect(() => {
+    let cancelled = false;
+    void fetchOwnTripActive().then((active) => {
+      if (!cancelled && !tripReported.current) setTripActiveState(active);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
 
   // A lost connection is shown over the GPS state: the server cannot see this device.
   const display: DisplayStatus = !online && (status === "active" || status === "signal_lost") ? "connection_lost"
@@ -538,42 +598,66 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
         : display === "connection_lost" ? copy.connectionLostHelp
           : display === "unsupported" ? copy.unsupportedHelp
             : null;
+  const cameraHelp = camera === "denied" ? copy.cameraHelp.denied
+    : camera === "in_use" ? copy.cameraHelp.in_use
+      : camera === "unavailable" ? copy.cameraHelp.unavailable
+        : camera === "unsupported" ? copy.cameraHelp.unsupported
+          : null;
+  const cameraTone = camera === "granted" ? "tone-success" : camera === "denied" ? "tone-danger" : camera === "in_use" || camera === "unavailable" || camera === "unsupported" ? "tone-warning" : "tone-neutral";
+  // A camera that can still be asked for (or retried) gets its own button, whatever the Location state.
+  const cameraCanRequest = camera === "prompt" || camera === "unknown" || camera === "in_use" || camera === "unavailable";
   const tone = display === "active" || display === "stationary" ? "tone-success" : display === "starting" || display === "paused" || display === "prompt" ? "tone-neutral" : display === "signal_lost" || display === "gps_off" || display === "connection_lost" ? "tone-warning" : "tone-danger";
 
   return (
     <FieldAccessContext.Provider value={value}>
+      <LiveCameraPublisher userId={userId} active={tripActive && !photoCameraOpen && !cameraPreview} messages={messages} />
       {children}
       <div className="field-access-status" role="status" aria-live="polite" aria-label={copy.statusLabel}>
         <span className={`status ${tone}`}>{copy.status[display]}</span>
         {status === "prompt" ? <button className="btn primary sm" type="button" onClick={() => setDialogOpen(true)}>{copy.enable}</button> : null}
         {help ? <p className="field-access-help">{help}</p> : null}
+        <span className={`status ${cameraTone}`}>{copy.cameraStatus[camera]}</span>
+        {cameraCanRequest && status !== "prompt" ? <button className="btn secondary sm" type="button" onClick={() => setDialogOpen(true)}>{copy.enableCamera}</button> : null}
+        {cameraHelp ? <p className="field-access-help">{cameraHelp}</p> : null}
       </div>
       <dialog
         ref={dialogRef}
         className="modal-card field-access-dialog"
         aria-labelledby="field-access-title"
         aria-describedby="field-access-description"
-        onCancel={(event) => { event.preventDefault(); if (!requesting) dismiss(); }}
+        onCancel={(event) => { event.preventDefault(); if (!requesting) { if (checked) finish(); else dismiss(); } }}
       >
         <h2 id="field-access-title">{copy.dialogTitle}</h2>
         <p id="field-access-description">{copy.dialogDescription}</p>
         <div className="field-access-options">
           <section className="field-access-option">
             <strong>{copy.locationTitle}</strong>
-            <span>{copy.locationDescription}</span>
-            <ul>{copy.locationFeatures.map((feature) => <li key={feature}>{feature}</li>)}</ul>
+            {checked ? <span className={`status ${tone}`}>{copy.status[display]}</span> : <span>{copy.locationDescription}</span>}
+            {checked ? (help ? <span>{help}</span> : null) : <ul>{copy.locationFeatures.map((feature) => <li key={feature}>{feature}</li>)}</ul>}
           </section>
           <section className="field-access-option">
             <strong>{copy.cameraTitle}</strong>
-            <span>{copy.cameraDescription}</span>
+            {checked ? <span className={`status ${cameraTone}`}>{copy.cameraStatus[camera]}</span> : <span>{copy.cameraDescription}</span>}
+            {checked && cameraPreview ? <span>{copy.cameraWorks}</span> : null}
+            {checked && cameraHelp ? <span>{cameraHelp}</span> : null}
+            <video ref={previewRef} className="field-access-preview" playsInline muted aria-label={copy.cameraPreviewLabel} hidden={!cameraPreview} />
           </section>
         </div>
         <p className="field-access-note">{copy.backgroundNote}</p>
         <footer className="modal-actions">
-          <button className="btn secondary" type="button" onClick={dismiss} disabled={requesting}>{copy.notNow}</button>
-          <button className="btn primary" type="button" onClick={() => void requestAccess()} disabled={requesting} aria-busy={requesting || undefined}>
-            {requesting ? copy.requesting : copy.allow}
-          </button>
+          {checked ? (
+            <>
+              {cameraCanRequest ? <button className="btn secondary" type="button" onClick={() => { closePreview(); void requestAccess(); }} disabled={requesting}>{copy.retryCamera}</button> : null}
+              <button className="btn primary" type="button" onClick={finish}>{copy.done}</button>
+            </>
+          ) : (
+            <>
+              <button className="btn secondary" type="button" onClick={dismiss} disabled={requesting}>{copy.notNow}</button>
+              <button className="btn primary" type="button" onClick={() => void requestAccess()} disabled={requesting} aria-busy={requesting || undefined}>
+                {requesting ? copy.requesting : copy.allow}
+              </button>
+            </>
+          )}
         </footer>
       </dialog>
     </FieldAccessContext.Provider>

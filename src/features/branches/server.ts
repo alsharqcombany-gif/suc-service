@@ -103,7 +103,7 @@ async function fetchDirectory(client: SupabaseClient): Promise<BranchDirectoryDa
   const [branches, summary, supervisors, centers] = await Promise.all([
     client
       .from("branches")
-      .select("id,name,region,status,supervisor_id,maintenance_center_id,updated_at,maintenance_center:maintenance_centers(name)")
+      .select("id,name,region,status,supervisor_id,maintenance_center_id,updated_at,maintenance_center:maintenance_centers!branches_maintenance_center_id_fkey(name)")
       .order("created_at", { ascending: true })
       .order("name", { ascending: true })
       .limit(1000),

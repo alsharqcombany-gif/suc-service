@@ -1,0 +1,111 @@
+"use client";
+
+import { useState, useTransition, type FormEvent } from "react";
+import { saveWorkshop } from "@/features/workshops/actions";
+import type { WorkshopKind, WorkshopSummary } from "@/features/workshops/model";
+import type { BranchOption } from "@/features/maintenance/server";
+import type { FleetMessages } from "@/i18n/types";
+import { FleetModal } from "./modal";
+
+type Props = Readonly<{
+  open: boolean;
+  onClose: () => void;
+  onSaved: (message: string, id: string) => void;
+  copy: FleetMessages;
+  branches: readonly BranchOption[];
+  workshop?: WorkshopSummary;
+}>;
+
+export function WorkshopFormDialog({ open, onClose, onSaved, copy, branches, workshop }: Props) {
+  const form = copy.workshopForm;
+  const editing = workshop !== undefined;
+  const [kind, setKind] = useState<WorkshopKind>(workshop?.kind ?? "external");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  // A workshop keeps a branch that was deactivated after it was chosen.
+  const branchChoices = workshop?.branchId && !branches.some((branch) => branch.id === workshop.branchId)
+    ? [{ id: workshop.branchId, name: workshop.branchName ?? "—" }, ...branches]
+    : branches;
+
+  function close() {
+    if (pending) return;
+    setError(null);
+    onClose();
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(event.currentTarget).entries());
+    startTransition(async () => {
+      const result = await saveWorkshop(workshop?.id ?? null, { ...data, kind, updatedAt: workshop?.updatedAt });
+      if (!result.ok) return setError(copy.workshopErrors[result.error]);
+      setError(null);
+      onSaved(editing ? form.updated : form.created, result.value);
+    });
+  }
+
+  const internal = kind === "internal";
+  return (
+    <FleetModal
+      open={open}
+      onClose={close}
+      titleId="fleet-workshop-form-title"
+      title={editing ? form.editTitle : form.createTitle}
+      description={editing ? form.editDescription : form.createDescription}
+      closeLabel={copy.common.close}
+      wide
+      busy={pending}
+    >
+      <form className="fleet-form" onSubmit={submit} aria-busy={pending || undefined}>
+        <div className="form-row">
+          <label className="field">
+            <span className="field-label">{form.name} <span className="required">*</span></span>
+            <input className="input" name="name" required minLength={2} maxLength={150} defaultValue={workshop?.name ?? ""} />
+          </label>
+          <label className="field">
+            <span className="field-label">{form.kind}</span>
+            <select className="select" value={kind} onChange={(event) => setKind(event.currentTarget.value as WorkshopKind)}>
+              <option value="external">{copy.workshopKinds.external}</option>
+              <option value="internal">{copy.workshopKinds.internal}</option>
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">{form.branch}</span>
+            <select className="select" name="branchId" defaultValue={workshop?.branchId ?? ""}>
+              <option value="">{form.noBranch}</option>
+              {branchChoices.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">{form.address}</span>
+            <input className="input" name="address" maxLength={200} defaultValue={workshop?.address ?? ""} />
+          </label>
+          <label className="field">
+            <span className="field-label">{form.contactName}</span>
+            <input className="input" name="contactName" maxLength={100} defaultValue={workshop?.contactName ?? ""} />
+          </label>
+          <label className="field">
+            <span className="field-label">{form.contactPhone}</span>
+            <input className="input" name="contactPhone" type="tel" dir="ltr" maxLength={20} pattern="\+?[0-9 \(\)\-]{6,20}" defaultValue={workshop?.contactPhone ?? ""} />
+          </label>
+        </div>
+        <label className="field">
+          <span className="field-label">
+            {form.technicians}{internal ? <span className="required"> *</span> : null}
+            <span className="hint">{internal ? form.techniciansHintInternal : form.techniciansHintExternal}</span>
+          </span>
+          <textarea className="textarea" name="technicians" rows={3} required={internal} placeholder={form.techniciansPlaceholder} defaultValue={(workshop?.technicians ?? []).join("\n")} />
+        </label>
+        <label className="field">
+          <span className="field-label">{form.notes}</span>
+          <textarea className="textarea" name="notes" rows={2} maxLength={2000} defaultValue={workshop?.notes ?? ""} />
+        </label>
+        {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
+        <footer className="modal-actions">
+          <button className="btn secondary" type="button" onClick={close} disabled={pending}>{copy.common.cancel}</button>
+          <button className="btn primary" type="submit" disabled={pending} aria-busy={pending || undefined}>{pending ? copy.common.saving : editing ? form.update : form.create}</button>
+        </footer>
+      </form>
+    </FleetModal>
+  );
+}

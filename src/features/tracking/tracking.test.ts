@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { TRACKING_CONFIG } from "./config";
 import { initialState, liveStatus, processReport, zoneKey, type EngineState, type TrackingPoint, type Zone } from "./engine";
 import { distanceM, distanceToSegmentM, isInServiceRegion } from "./geo";
-import { parseReportPayload, parseZoneInput } from "./model";
+import { parseReportPayload, parseZoneInput, todayWindow } from "./model";
 
 const RIYADH = { lat: 24.7136, lng: 46.6753 };
 const MIN = 60_000;
@@ -245,4 +245,11 @@ test("zone input: in-region coordinates and 50–5000 m radius, or all empty to 
   assert.equal(parseZoneInput({ type: "branch", id, lat: "24.7", lng: "46.6", radius: "20" }), null);
   assert.equal(parseZoneInput({ type: "branch", id, lat: "24.7", lng: "", radius: "300" }), null);
   assert.equal(parseZoneInput({ type: "vehicle", id, lat: "24.7", lng: "46.6", radius: "300" }), null);
+});
+
+test("today window follows the Riyadh calendar day", () => {
+  // 2026-12-06 23:30 Riyadh = 20:30 UTC.
+  assert.deepEqual(todayWindow(Date.UTC(2026, 11, 6, 20, 30)), { start: "2026-12-05T21:00:00.000Z", end: "2026-12-06T21:00:00.000Z" });
+  // 2026-12-07 00:10 Riyadh = 2026-12-06 21:10 UTC: already the next day.
+  assert.deepEqual(todayWindow(Date.UTC(2026, 11, 6, 21, 10)), { start: "2026-12-06T21:00:00.000Z", end: "2026-12-07T21:00:00.000Z" });
 });

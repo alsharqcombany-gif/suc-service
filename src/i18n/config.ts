@@ -8,6 +8,8 @@ export const FOLLOWUP_PAGE_KEYS = ["vehicles", "worker-evaluation", "maintenance
 export type FollowupPageKey = (typeof FOLLOWUP_PAGE_KEYS)[number];
 export const SUPERVISOR_PAGE_KEYS = ["maintenance-cards", "workshops", "trips", "communications", "notifications", "support"] as const;
 export type SupervisorPageKey = (typeof SUPERVISOR_PAGE_KEYS)[number];
+export const DEVELOPER_PAGE_KEYS = ["overview", "users", "activity"] as const;
+export type DeveloperPageKey = (typeof DEVELOPER_PAGE_KEYS)[number];
 export const ADMIN_SECTION_KEYS = ["branches", "reports", "trips", "saved", "communications", "support"] as const;
 export type AdminSectionKey = (typeof ADMIN_SECTION_KEYS)[number];
 export type AppPath =
@@ -60,6 +62,10 @@ export function getFollowupPagePath(locale: Locale, page: FollowupPageKey | "das
 
 export function getSupervisorPagePath(locale: Locale, page: SupervisorPageKey | "dashboard"): string {
   return page === "dashboard" ? `/${locale}/roles/supervisor` : `/${locale}/supervisor/${page}`;
+}
+
+export function getDeveloperPagePath(locale: Locale, page: DeveloperPageKey): string {
+  return page === "overview" ? `/${locale}/developer` : `/${locale}/developer/${page}`;
 }
 
 export function isFollowupPageKey(value: string): value is FollowupPageKey {

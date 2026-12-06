@@ -44,7 +44,17 @@
     "src/features/tracking/geo.ts",
     "src/features/tracking/engine.ts",
     "src/features/tracking/model.ts",
-    "src/features/tracking/tracking.test.ts"
+    "src/features/tracking/tracking.test.ts",
+    "src/features/reports/model.ts",
+    "src/features/reports/model.test.ts",
+    "src/features/live-camera/model.ts",
+    "src/features/live-camera/model.test.ts",
+    "src/features/maintenance/model.ts",
+    "src/features/maintenance/model.test.ts",
+    "src/features/workshops/model.ts",
+    "src/features/workshops/model.test.ts",
+    "src/features/trips/model.ts",
+    "src/features/trips/model.test.ts"
   ],
   "exclude": [
     "src/features/audit/server.ts"

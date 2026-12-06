@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { BranchDirectoryLoading, BranchDirectoryPage } from "@/components/admin/branch-directory-page";
 import { CommunicationsLoading, CommunicationsPage } from "@/components/admin/communications-page";
 import { GpsTrackingPage } from "@/components/admin/gps-tracking-page";
+import { ReportsLoading, ReportsPage, type ReportsQuery } from "@/components/admin/reports-page";
 import { SupportPage } from "@/components/support/support-page";
 import type { CurrentUser } from "@/features/auth/session";
 import type { Locale } from "@/i18n/config";
@@ -18,15 +19,25 @@ type Props = Readonly<{
   /** Server-verified user (Technical Support scopes its data to it). */
   user?: CurrentUser & { role: NonNullable<CurrentUser["role"]> };
   initialTicketId?: string;
+  /** Reports filters from the URL (validated on the server). */
+  reportsQuery?: ReportsQuery;
 }>;
 
-export function AdminSectionPage({ title, section, locale, messages, initialContactId, user, initialTicketId }: Props) {
+export function AdminSectionPage({ title, section, locale, messages, initialContactId, user, initialTicketId, reportsQuery }: Props) {
   const isBranchesPage = section === "branches";
 
   if (isBranchesPage) {
     return (
       <Suspense fallback={<BranchDirectoryLoading messages={messages} />}>
         <BranchDirectoryPage locale={locale} messages={messages} />
+      </Suspense>
+    );
+  }
+
+  if (section === "reports") {
+    return (
+      <Suspense key={JSON.stringify(reportsQuery ?? {})} fallback={<ReportsLoading messages={messages} />}>
+        <ReportsPage locale={locale} messages={messages} query={reportsQuery ?? {}} />
       </Suspense>
     );
   }

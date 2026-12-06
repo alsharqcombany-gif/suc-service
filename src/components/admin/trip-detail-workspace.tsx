@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { LiveCameraViewer } from "@/components/admin/live-camera-viewer";
 import { TripDetailMap } from "@/components/admin/trip-detail-map";
 import type { UploadedPhoto } from "@/features/photos/model";
 import { fetchTripDetail, saveTripNote } from "@/features/tracking/actions";
@@ -165,17 +166,17 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos 
         </section>
 
         <div className="trip-detail-side">
-          <section className="panel" aria-labelledby="trip-detail-photos-title">
-            <header className="panel-head">
-              <div className="panel-title">
-                <h2 id="trip-detail-photos-title">{copy.photosTitle}</h2>
-                <p>{copy.photosDescription}</p>
-              </div>
-              <span className={`status ${photos && photos.length > 0 ? "tone-brand" : "tone-neutral"}`}>
-                {photos && photos.length > 0 ? copy.photosCount.replace("{count}", String(photos.length)) : copy.noPhotos}
-              </span>
-            </header>
-            {photos && photos.length > 0 ? (
+          <LiveCameraViewer userId={userId} name={person.name} locale={locale} messages={messages} />
+
+          {photos && photos.length > 0 ? (
+            <section className="panel" aria-labelledby="trip-detail-photos-title">
+              <header className="panel-head">
+                <div className="panel-title">
+                  <h2 id="trip-detail-photos-title">{messages.liveCamera.recentPhotos}</h2>
+                  <p>{copy.photosDescription}</p>
+                </div>
+                <span className="status tone-brand">{copy.photosCount.replace("{count}", String(photos.length))}</span>
+              </header>
               <ul className="trip-detail-photos">
                 {photos.map((photo) => (
                   <li key={photo.id}>
@@ -189,13 +190,8 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos 
                   </li>
                 ))}
               </ul>
-            ) : (
-              <div className="trip-detail-photo-empty">
-                <Icon name="vehicle" />
-                <p>{copy.noPhotosDescription}</p>
-              </div>
-            )}
-          </section>
+            </section>
+          ) : null}
 
           <section className="panel" aria-labelledby="trip-detail-notes-title">
             <header className="panel-head">

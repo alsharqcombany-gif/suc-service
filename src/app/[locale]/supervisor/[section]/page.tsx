@@ -4,6 +4,7 @@ import { CommunicationsLoading, CommunicationsPage } from "@/components/admin/co
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { SupportPage } from "@/components/support/support-page";
 import { AppShell } from "@/components/layout/app-shell";
+import { CardsPage, FleetLoading, MyTripsPage, WorkshopsPage } from "@/components/fleet/pages";
 import { requireUser } from "@/features/auth/session";
 import { getMessages } from "@/i18n/dictionaries";
 import { isLocale, isSupervisorPageKey } from "@/i18n/config";
@@ -25,6 +26,18 @@ export default async function SupervisorSectionPage({ params, searchParams }: { 
       {section === "communications" ? (
         <Suspense fallback={<CommunicationsLoading locale={localeParam} messages={messages} />}>
           <CommunicationsPage locale={localeParam} messages={messages} retryHref={`/${localeParam}/supervisor/communications`} />
+        </Suspense>
+      ) : section === "maintenance-cards" ? (
+        <Suspense fallback={<FleetLoading messages={messages} />}>
+          <CardsPage locale={localeParam} messages={messages} user={user} />
+        </Suspense>
+      ) : section === "workshops" ? (
+        <Suspense fallback={<FleetLoading messages={messages} />}>
+          <WorkshopsPage locale={localeParam} messages={messages} user={user} />
+        </Suspense>
+      ) : section === "trips" ? (
+        <Suspense fallback={<FleetLoading messages={messages} />}>
+          <MyTripsPage locale={localeParam} messages={messages} user={user} />
         </Suspense>
       ) : section === "support" ? (
         <SupportPage locale={localeParam} messages={messages} user={user} title={title} initialTicketId={typeof ticket === "string" ? ticket : undefined} />

@@ -21,6 +21,8 @@ export interface AuditFailureReport {
   action: string;
   errorName: string;
   message: string;
+  /** Database error code (e.g. Postgres SQLSTATE or PostgREST code), when known. */
+  code?: string;
   issues?: string[];
   failClosed: boolean;
   at: string;
@@ -64,6 +66,11 @@ const defaultOnFailure = (report: AuditFailureReport) => {
   // Structured, payload-free line so the failure is visible to log monitoring.
   console.error(JSON.stringify({ level: "error", event: "audit_log_write_failed", ...report }));
 };
+
+function errorCode(error: Error): string | undefined {
+  const code: unknown = (error as Error & { code?: unknown }).code;
+  return typeof code === "string" && code ? code.slice(0, 20) : undefined;
+}
 
 function fingerprint(identifier: string | undefined, key: string | undefined): string | null {
   if (!identifier || !key) return null;
@@ -129,6 +136,7 @@ export function createAuditLogger<Tx = unknown>(options: AuditLoggerOptions<Tx>)
           action,
           errorName: err.name,
           message: err.message.slice(0, 300),
+          code: errorCode(err),
           issues: err instanceof AuditValidationError ? err.issues : undefined,
           failClosed,
           at: clock().toISOString(),

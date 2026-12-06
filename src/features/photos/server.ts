@@ -130,3 +130,18 @@ export async function listUserPhotos(userId: string, limit = 6): Promise<Uploade
   const urls = new Map((signed.data ?? []).map((entry) => [entry.path, entry.signedUrl]));
   return rows.map((row) => ({ id: row.id, createdAt: row.created_at, url: urls.get(row.storage_path) ?? null }));
 }
+
+/**
+ * Photos of one card for a viewer whose access to the card the caller has
+ * already checked (maintenance card detail; open or closed cards).
+ */
+export async function listCardPhotosForViewer(cardId: string, limit = 24): Promise<UploadedPhoto[]> {
+  const client = createSupabaseAdminClient();
+  const { data, error } = await client.from("maintenance_photos").select("id,storage_path,created_at").eq("card_id", cardId).order("created_at", { ascending: false }).limit(limit);
+  if (error) throw new PhotoStoreError("listViewer", error.code);
+  const rows = (data ?? []) as { id: string; storage_path: string; created_at: string }[];
+  if (rows.length === 0) return [];
+  const signed = await client.storage.from(BUCKET).createSignedUrls(rows.map((row) => row.storage_path), SIGNED_URL_SECONDS);
+  const urls = new Map((signed.data ?? []).map((entry) => [entry.path, entry.signedUrl]));
+  return rows.map((row) => ({ id: row.id, createdAt: row.created_at, url: urls.get(row.storage_path) ?? null }));
+}

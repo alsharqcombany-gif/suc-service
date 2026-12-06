@@ -4,7 +4,7 @@ import { authorize } from "@/features/auth/session";
 import { listCardPhotos, reportPhotoError } from "@/features/photos/server";
 import type { UploadedPhoto } from "@/features/photos/model";
 import { isUuid, parseZoneInput } from "./model";
-import { addTripNote, endTrip, loadLiveTracking, loadTripDetail, parseNoteBody, reportTrackingError, saveZone, startTrip, type LiveTracking, type TripDetail, type TripError } from "./server";
+import { addTripNote, endTrip, hasActiveTrip, loadLiveTracking, loadTripDetail, parseNoteBody, reportTrackingError, saveZone, startTrip, type LiveTracking, type TripDetail, type TripError } from "./server";
 
 export type TripActionResult = Readonly<{ ok: true } | { ok: false; error: TripError | "forbidden" }>;
 
@@ -35,6 +35,18 @@ export async function endFieldTrip(): Promise<TripActionResult> {
   } catch (error) {
     reportTrackingError("endTrip", error);
     return { ok: false, error: "failed" };
+  }
+}
+
+/** Whether the signed-in supervisor has an open trip; false when unknown. */
+export async function fetchOwnTripActive(): Promise<boolean> {
+  const auth = await authorize("tracking:report");
+  if (!auth.ok) return false;
+  try {
+    return await hasActiveTrip(auth.user.id);
+  } catch (error) {
+    reportTrackingError("ownTrip", error);
+    return false;
   }
 }
 

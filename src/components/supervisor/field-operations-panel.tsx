@@ -41,6 +41,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
   const [tripPending, startTripTransition] = useTransition();
   const trip = field?.trip ?? null;
   const setTripActive = access?.setTripActive;
+  const setPhotoCameraOpen = access?.setPhotoCameraOpen;
 
   useEffect(() => {
     setTripActive?.(trip !== null);
@@ -176,6 +177,12 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
       if (session === cameraSession.current) setCameraStarting(false);
     }
   }
+
+  // The live camera (during a trip) pauses while the photo camera is starting or open.
+  useEffect(() => {
+    setPhotoCameraOpen?.(cameraOpen || cameraStarting);
+  }, [cameraOpen, cameraStarting, setPhotoCameraOpen]);
+  useEffect(() => () => setPhotoCameraOpen?.(false), [setPhotoCameraOpen]);
 
   useEffect(() => {
     const dialog = cameraDialogRef.current;

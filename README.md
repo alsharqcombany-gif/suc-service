@@ -43,6 +43,8 @@ After those checks pass on `main`, the workflow sends a `POST` to the repository
 | `APP_ORIGIN` | The app's public origin, e.g. `https://app.example.com` | **Server-only.** Base for links the app builds itself. Required in production |
 | `ADMIN_EMAIL` | Email of the single Admin account ("Ali") | Server-only, used by `npm run create-admin` |
 | `DEVELOPER_EMAIL` | Email of the single Developer account | **Server-only.** Used by `npm run create-developer`, and by the server to decide which account may hold the Developer role. Leave it empty to disable the role. |
+| `AUDIT_INTEGRITY_KEY` | Random secret key for HMAC-SHA-256 audit record hashes | **Server-only.** Optional but recommended; keep stable and outside the database |
+| `AUDIT_FINGERPRINT_KEY` | Random secret key for failed-login identifier fingerprints | **Server-only.** Optional; without it, attempted identifiers are omitted from audit records |
 
 The secret key is read only in `src/lib/supabase/admin.ts` (marked `server-only`) and in the provisioning scripts (`scripts/`). Never put it in a `NEXT_PUBLIC_` variable: those are shipped to the browser. `src/lib/supabase/env.ts` refuses to start if it detects a secret or service-role key in the public variable. `.env.local` is git-ignored; only `.env.example` is committed.
 
@@ -71,7 +73,7 @@ Admin approval is the **only** gate. There is no email, SMS, or OTP verification
 
 ### Setup
 
-- **Apply the migrations** in `supabase/migrations/` in order (SQL editor or `supabase db push`). `20261205170000_registration_username_pre_approval.sql` adds `username` and `password_hash` and the lookup functions (all `service_role`-only); `20261205190000_registration_generated_username.sql` adds the employee-ID sequence. Both applied to `suc-services` on 2026-12-05.
+- **Apply the migrations** in `supabase/migrations/` in order (SQL editor or `supabase db push`). Migration `20261206280000_audit_events.sql` creates the server-only audit table, locks it against edits, and schedules a daily 90-day retention purge with Supabase Cron. Apply it before deploying the matching app code: production sign-in is denied if its required success event cannot be stored.
 
 Code: `src/features/registration/` (`model.ts` rules, `service.ts` workflow, `supabase.ts` adapters, `server.ts` wiring, `actions.ts` server actions, `registration.test.ts` tests).
 
@@ -104,6 +106,7 @@ Routes use locale prefixes for Arabic (`ar`, default), English (`en`), Hindi (`h
 | `/{locale}/register/pending` | Shown after a request: waiting for Admin approval |
 | `/{locale}/admin/registration-requests` | `accounts:review`. Approve (choose the role) or reject registration requests |
 | `/{locale}/notifications` | Admin and Developer. General center with live registration requests and clearly labeled operational preview examples |
+| `/{locale}/developer` | Protected Developer console: system overview, read-only account/role list, and a 90-day sign-in/security activity log |
 | `/{locale}/admin/{branches\|reports\|trips\|saved\|communications\|support}` | Admin and Developer. Trips shows an OpenStreetMap basemap zoomed to Saudi Arabia; the GPS feed is not connected. Other sections are empty UI shells |
 | `/{locale}/account/profile` | Requires a signed-in account with an approved role; age, branch, and shift form is not saved |
 | `/{locale}` | Follow-up Department dashboard |

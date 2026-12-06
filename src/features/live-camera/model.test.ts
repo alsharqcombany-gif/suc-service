@@ -1,0 +1,46 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { cameraErrorState, countPresence, feedStatus, LIVE_CAMERA, liveCameraTopic, parseLiveFrame } from "./model";
+
+test("topic is per user", () => {
+  assert.equal(liveCameraTopic("8a1f0c2e-0000-4000-8000-000000000001"), "live-camera:8a1f0c2e-0000-4000-8000-000000000001");
+});
+
+test("counts presences by role", () => {
+  const state = { a: [{ role: "viewer" }, { role: "viewer" }], b: [{ role: "publisher" }], c: [null, "x", { role: "other" }] };
+  assert.equal(countPresence(state, "viewer"), 2);
+  assert.equal(countPresence(state, "publisher"), 1);
+  assert.equal(countPresence({}, "viewer"), 0);
+});
+
+test("accepts only bounded JPEG data URLs", () => {
+  const image = "data:image/jpeg;base64,AAAA";
+  assert.deepEqual(parseLiveFrame({ image, at: 1 }), { image, at: 1 });
+  assert.equal(parseLiveFrame({ image: "data:image/svg+xml;base64,AAAA", at: 1 }), null);
+  assert.equal(parseLiveFrame({ image: "javascript:alert(1)", at: 1 }), null);
+  assert.equal(parseLiveFrame({ image, at: Number.NaN }), null);
+  assert.equal(parseLiveFrame({ image: image + "A".repeat(LIVE_CAMERA.maxFrameChars), at: 1 }), null);
+  assert.equal(parseLiveFrame(null), null);
+});
+
+test("feed status", () => {
+  const base = { subscribed: true, failed: false, publishers: 1, lastFrameAt: 1_000, now: 2_000 };
+  assert.equal(feedStatus(base), "live");
+  assert.equal(feedStatus({ ...base, now: 1_000 + LIVE_CAMERA.staleAfterMs + 1 }), "stale");
+  assert.equal(feedStatus({ ...base, lastFrameAt: null }), "waiting");
+  assert.equal(feedStatus({ ...base, publishers: 0 }), "offline");
+  assert.equal(feedStatus({ ...base, subscribed: false }), "connecting");
+  assert.equal(feedStatus({ ...base, failed: true }), "error");
+});
+
+test("maps camera errors to states", () => {
+  const err = (name: string) => ({ name });
+  assert.equal(cameraErrorState(err("NotAllowedError")), "denied");
+  assert.equal(cameraErrorState(err("NotFoundError")), "unavailable");
+  assert.equal(cameraErrorState(err("OverconstrainedError")), "unavailable");
+  assert.equal(cameraErrorState(err("NotReadableError")), "in_use");
+  assert.equal(cameraErrorState(err("AbortError")), "in_use");
+  assert.equal(cameraErrorState(err("SecurityError")), "unsupported");
+  assert.equal(cameraErrorState(new TypeError("x")), "unsupported");
+  assert.equal(cameraErrorState(null), "unavailable");
+});

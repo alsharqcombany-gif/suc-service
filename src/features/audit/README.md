@@ -1,8 +1,8 @@
 # Audit logging
 
-A central, server-side audit logging service. It has no external dependencies and does not depend on any particular database.
+A central, server-side audit logging service with an append-only Supabase/Postgres adapter.
 
-**Status:** the core is implemented and tested. Its only connection so far is Developer activity logging (`src/features/auth/developer-activity.ts`), which still writes to the non-durable in-memory store. It is otherwise **not wired into any workflow**: the app has no authentication, database, API routes, server actions, or business workflows to log (see `docs/ARCHITECTURE.md`). Each integration point is listed below so it can be connected as those features are built.
+**Status:** the core and Supabase adapter are implemented. Login successes/failures, logout, registration decisions, audit reads, and Developer privileged access are wired. The Developer console reads the live records; more business actions remain to be connected. Apply migration `supabase/migrations/20261206280000_audit_events.sql` before deploying the code: production login fails closed if it cannot persist the successful login event. The migration schedules a daily purge for records older than 90 days.
 
 ## Architecture
 
@@ -16,7 +16,7 @@ caller (route handler / server action / domain service, server only)
        │    └─ parseUserAgent     request-context.ts
        ├─ sealRecord              integrity.ts   SHA-256 / HMAC-SHA-256 content hash
        └─ store.append(record,tx) store.ts       append-only interface, idempotency
-Admin dashboard (future) ─ getAuditReader()       reader.ts      Admin-only, every read audited
+Developer console                 getAuditReader()       reader.ts      Admin and Developer server-side readers; every read audited
                                                   export.ts      CSV with formula-injection guard
 ```
 
@@ -29,6 +29,7 @@ Admin dashboard (future) ─ getAuditReader()       reader.ts      Admin-only, e
 | `request-context.ts` | IP (trusted-proxy aware), user agent, request id, device parsing |
 | `integrity.ts` | Record sealing and `verifyRecordIntegrity` |
 | `store.ts` | `AuditStore` contract plus `InMemoryAuditStore` (development/tests only) |
+| `supabase-store.ts` | Append-only Supabase/Postgres adapter (service-role, server-only) |
 | `logger.ts` | `createAuditLogger`: validates, builds, seals, appends, reports failures |
 | `reader.ts` | `createAuditReader`: search, login history, failed logins, security events, suspicious activity, CSV export |
 | `server.ts` | The only entry point for app code; configures the store and keys |
@@ -75,7 +76,7 @@ Record failures too: `outcome: "failure"` plus a `failureReason` code, e.g. `for
 
 ## Security and integrity
 
-- **Append-only:** `AuditStore` has no update or delete. The in-memory store keeps frozen records and returns copies. The proposed SQL (`db/proposed/0001_audit_events.postgres.sql`) adds triggers that reject UPDATE, DELETE, and TRUNCATE, and grants the app role INSERT and SELECT only.
+- **Append-only:** `AuditStore` has no update or delete. The in-memory store keeps frozen records and returns copies. Migration `20261206280000_audit_events.sql` denies direct table writes except INSERT, blocks UPDATE/DELETE/TRUNCATE, and grants the server-only `service_role` SELECT/INSERT. A narrowly scoped scheduled purge removes rows older than 90 days.
 - **Tamper evidence:** each record is sealed with an HMAC-SHA-256 hash when `AUDIT_INTEGRITY_KEY` is set (otherwise plain SHA-256). Keep the key outside the database.
 - **Access:** `canReadAuditLogs` allows only the Admin and Developer roles. Denied attempts are logged as `security.access_denied`; views and exports are themselves logged.
 - **Sensitive data:** keys that look like passwords, tokens, secrets, sessions, cookies, OTP/PIN, card/IBAN, national ID, or passport numbers are replaced with `[REDACTED]`. Strings are scanned for JWTs, bearer credentials, `token=` style parameters, email addresses, and numbers of 9 or more digits. Attempted login identifiers are stored only as an HMAC fingerprint (`AUDIT_FINGERPRINT_KEY`), or dropped if no key is set.
@@ -95,7 +96,7 @@ Record failures too: `outcome: "failure"` plus a `failureReason` code, e.g. `for
 | Registration requests (connected) | `approval.approved` / `approval.rejected` (entity `approval` = request id; no applicant personal data) and `auth.account.activated` — `src/features/registration/service.ts` |
 | Vehicles, cards, tasks, inspections, follow-up, uploads | catalog business events, using `{ tx }` |
 | Admin Audit Logs page | `getAuditReader()` methods, using the Admin session as the viewer |
-| Database chosen | an `AuditStore` adapter plus the migration; call `configureAuditLogging({ store })` at startup |
+| Supabase/Postgres configured | `SupabaseAuditStore` is selected automatically when the server-only Supabase keys are present |
 
 ## Tests
 
@@ -103,9 +104,9 @@ Record failures too: `outcome: "failure"` plus a `failureReason` code, e.g. `for
 
 ## Known limitations
 
-- No durable store yet. `getAuditLogger()` throws in production until `configureAuditLogging` receives a database-backed store.
-- The Admin dashboard UI is deferred until real data and authorization exist.
+- Sign-in, logout, account approval, audit-read, and Developer authorization events are recorded. Branch, communication, support, and tracking actions are not all wired into this audit trail yet.
+- The audit UI is currently Developer-only; `canReadAuditLogs` also permits Admin for a future Admin page.
 - Records are hashed individually, not hash-chained, so a deleted row is caught by the database triggers and privileges, not by the hashes.
 - `trustedProxyCount` defaults to 1. Set it to match the real deployment.
-- Retention, finer-grained viewing permissions, and suspicious-activity thresholds are open product decisions.
+- Retention is 90 days. Suspicious-activity thresholds and further business-event coverage remain open.
 - Pattern-based redaction is a safety net. Callers should still avoid passing personal data in `metadata`.

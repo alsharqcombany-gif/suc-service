@@ -13,11 +13,10 @@ export function isPublicLocalizedPath(pathname: string): boolean {
 
 /**
  * The dashboard a role lands on. Follow-up keeps the existing `/{locale}` dashboard URL.
- * Developer has no dashboard of its own and starts on the system-wide Admin dashboard.
  */
 export function getRoleHomePath(locale: Locale, role: SystemRoleKey): string {
   if (role === "followup") return getLocalizedPath(locale, "dashboard");
-  return `/${locale}/roles/${role === "developer" ? "admin" : role}`;
+  return role === "developer" ? `/${locale}/developer` : `/${locale}/roles/${role}`;
 }
 
 /**

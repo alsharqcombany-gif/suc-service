@@ -22,7 +22,7 @@ export default async function AccountProfilePage({ params }: { params: Promise<{
   }
 
   return (
-    <AppShell locale={localeParam} messages={messages} activeRole={user.role === "developer" ? "admin" : user.role} activeProfile activeAdminPage={null} user={user}>
+    <AppShell locale={localeParam} messages={messages} activeRole={user.role} activeProfile activeAdminPage={null} user={user}>
       <AccountProfileScreen locale={localeParam} messages={messages} role={user.role} profile={user.profile} name={user.name} email={user.email} phone={user.phone} />
     </AppShell>
   );

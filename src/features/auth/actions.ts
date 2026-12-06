@@ -11,10 +11,10 @@ import { parseLoginIdentifier } from "../registration/model";
 import bcrypt from "bcryptjs";
 import { lookupLoginEmail, lookupPendingRequestHash } from "../registration/supabase";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { recordDeveloperActivity } from "./developer-activity";
+import { recordLoginFailure, recordLoginSuccess, recordLogout } from "./audit-events";
 import { requestOrigin } from "./request-origin";
 import { getRoleHomePath, loginPath, safeNextPath } from "./routes";
-import { authorize, effectiveRoleOf } from "./session";
+import { authorize, effectiveRoleOf, getCurrentUser } from "./session";
 
 /** `email` is echoed back so the form keeps it after a failed attempt; passwords never are. */
 export type AuthFormState = Readonly<{ error?: AuthErrorCode; status?: "sent"; email?: string }> | undefined;
@@ -64,21 +64,30 @@ export async function signIn(_state: AuthFormState, formData: FormData): Promise
       // No account yet: an applicant with the right password learns the request is still under review.
       const pendingHash = await lookupPendingRequestHash(admin, identifier.identifier, identifier.phone);
       const awaiting = pendingHash !== null && (await bcrypt.compare(password, pendingHash));
+      await recordLoginFailure(identifier.identifier, "unknown_account");
       return { error: awaiting ? "pendingApproval" : "invalidCredentials", email };
     }
     const supabase = await createSupabaseServerClient({ persistSession: persist });
     const { data, error } = await supabase.auth.signInWithPassword({ email: authEmail, password });
-    if (error || !data.user) return { error: mapAuthError(error), email };
+    if (error || !data.user) {
+      const mapped = mapAuthError(error);
+      await recordLoginFailure(identifier.identifier, mapped === "rateLimited" ? "rate_limited" : mapped === "invalidCredentials" ? "invalid_credentials" : "other");
+      return { error: mapped, email };
+    }
 
     const role = effectiveRoleOf(data.user);
     if (!role) {
       // Accounts without an approved role (including pending requests) get no session at all.
       const status = resolveAccountStatus(data.user.app_metadata);
       await supabase.auth.signOut({ scope: "local" });
+      await recordLoginFailure(identifier.identifier, "account_inactive");
       return { error: status === "pending" ? "pendingApproval" : status === "invited" ? "setupRequired" : "noRole", email };
     }
 
-    if (role === "developer") await recordDeveloperActivity(data.user.id, { kind: "sign_in" });
+    if (!(await recordLoginSuccess({ id: data.user.id, role }))) {
+      await supabase.auth.signOut({ scope: "local" });
+      return { error: "unavailable", email };
+    }
     await rememberChoice(persist);
     destination = safeNextPath(formData.get("next")) ?? getRoleHomePath(locale, role);
   } catch {
@@ -91,6 +100,7 @@ export async function signIn(_state: AuthFormState, formData: FormData): Promise
 
 export async function signOut(formData: FormData): Promise<void> {
   const locale = readLocale(formData);
+  await recordLogout(await getCurrentUser().catch(() => null));
   try {
     // Clears the local session cookies even if revoking it at Supabase fails.
     const supabase = await createSupabaseServerClient();
