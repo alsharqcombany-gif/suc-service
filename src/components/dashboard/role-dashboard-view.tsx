@@ -3,10 +3,14 @@ import { AppShell } from "@/components/layout/app-shell";
 import { RoleDashboard } from "@/components/dashboard/role-dashboard";
 import { FollowupDashboardPage } from "@/components/followup/pages";
 import { FieldOperationsPanel } from "@/components/supervisor/field-operations-panel";
+import { SupervisorDashboard } from "@/components/supervisor/supervisor-dashboard";
+import { listCards, reportMaintenanceError } from "@/features/maintenance/server";
+import { loadWorkshops, reportWorkshopError } from "@/features/workshops/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { WorkReportPanel } from "@/components/worker/work-report-panel";
-import { listOwnReports, listVehicleChoices, reportWorkError } from "@/features/work/server";
 import { loadPhotoCards, reportPhotoError } from "@/features/photos/server";
 import { loadSupervisorField, reportTrackingError } from "@/features/tracking/server";
+import { listOwnReports, listVehicleChoices, reportWorkError } from "@/features/work/server";
 import { dashboardPermission, hasPermission } from "@/features/auth/permissions";
 import { requireUser } from "@/features/auth/session";
 import { getSupportPath } from "@/features/auth/routes";
@@ -37,6 +41,23 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
       </AppShell>
     );
   }
+  if (role === "supervisor") {
+    const actor = { id: user.id, unrestricted: user.role === "developer" };
+    const [cards, workshops, fieldPanel] = await Promise.all([
+      hasPermission(user.role, "maintenance:manage")
+        ? listCards(createSupabaseAdminClient(), actor).catch((error: unknown) => { reportMaintenanceError("dashboard", error); return null; })
+        : Promise.resolve(null),
+      hasPermission(user.role, "workshops:manage")
+        ? loadWorkshops(actor).then((data) => data.workshops, (error: unknown) => { reportWorkshopError("dashboard", error); return null; })
+        : Promise.resolve(null),
+      hasPermission(user.role, "tracking:report") ? supervisorFieldPanel(locale, messages, user.id, user.role === "developer") : Promise.resolve(null),
+    ]);
+    return (
+      <AppShell locale={locale} messages={messages} activeRole={role} activeSupervisorPage="dashboard" user={user}>
+        <SupervisorDashboard locale={locale} messages={messages} cards={cards} workshops={workshops} generatedAt={new Date().toISOString()} fieldPanel={fieldPanel} />
+      </AppShell>
+    );
+  }
   // Registration review (Admin, and Developer for support); listRegistrationRequests() re-checks the permission itself.
   const canReview = role === "admin" && hasPermission(user.role, "accounts:review");
   const pendingRequests = canReview ? await listRegistrationRequests() : null;
@@ -47,9 +68,7 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
       (error: unknown) => { reportSupportError("dashboard", error); return null; },
     )
     : null;
-  const livePanel = role === "supervisor" && hasPermission(user.role, "tracking:report")
-    ? await supervisorFieldPanel(locale, messages, user.id, user.role === "developer")
-    : role === "worker" && hasPermission(user.role, "work:submit")
+  const livePanel = role === "worker" && hasPermission(user.role, "work:submit")
       ? await workerReportPanel(locale, messages, user.id)
       : null;
 

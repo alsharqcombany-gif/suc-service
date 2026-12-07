@@ -1,11 +1,13 @@
 import type { Messages } from "@/i18n/types";
 import { fleet } from "@/i18n/messages/fleet/en";
 import { monitor } from "@/i18n/messages/monitor/en";
+import { supervisor } from "@/i18n/messages/supervisor/en";
 
 export const messages: Messages = {
   appName: "SUC Services",
   fleet,
   monitor,
+  supervisor,
   adminDashboardMetrics: [
     { label: "Vehicles in registry", details: ["Branches", "In workshops"] },
     { label: "Open maintenance cards", details: ["Total", "Overdue"] },
@@ -563,6 +565,8 @@ export const messages: Messages = {
     cameraStatus: { unknown: "Camera: not checked", prompt: "Camera: not allowed yet", granted: "Camera: allowed", denied: "Camera: denied", unavailable: "Camera: not found", in_use: "Camera: in use", unsupported: "Camera: not supported" },
     cameraHelp: { denied: "Camera access is blocked. Allow the camera for this site in your browser settings, then reload the page.", unavailable: "No camera was found on this device.", in_use: "The camera is being used by another app or tab. Close it, then try again.", unsupported: "This browser cannot use the camera here. Open the site over HTTPS (or localhost) in an up-to-date browser." },
     enableCamera: "Enable camera",
+    showDetails: "Show details",
+    hideDetails: "Minimize",
     retryCamera: "Try camera again",
     cameraWorks: "Camera works. This is the live preview from your camera.",
     cameraPreviewLabel: "Camera preview",

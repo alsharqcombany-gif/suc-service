@@ -27,6 +27,7 @@ import { signOut } from "@/features/auth/actions";
 import { accessibleDashboards } from "@/features/auth/permissions";
 import { getRoleHomePath, getSupportPath } from "@/features/auth/routes";
 import { fetchSupportUnreadCount } from "@/features/support/actions";
+import { fetchSupervisorNavCounts, type SupervisorNavCounts } from "@/features/maintenance/nav-actions";
 import type { CurrentUser } from "@/features/auth/session";
 import { AuthSessionListener } from "@/components/auth/auth-session-listener";
 import { FieldAccessProvider } from "@/components/supervisor/field-tracking";
@@ -129,9 +130,50 @@ function useSupportUnreadCount(enabled: boolean): number {
   return count;
 }
 
+/** Maintenance Supervisor sidebar counters (refreshed while the page is visible); null until loaded. */
+function useSupervisorNavCounts(enabled: boolean): SupervisorNavCounts | null {
+  const [counts, setCounts] = useState<SupervisorNavCounts | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      void fetchSupervisorNavCounts().then((value) => { if (active && value) setCounts(value); }, () => undefined);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, SUPPORT_BADGE_REFRESH_MS);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [enabled]);
+  return counts;
+}
+
+/** A sidebar counter; nothing when there is nothing to count. */
+function NavCount({ value, label, alert = false }: Readonly<{ value: number | null | undefined; label: string; alert?: boolean }>) {
+  if (!value) return null;
+  return <span className={`nav-badge${alert ? " alert" : ""}`} aria-label={label.replace("{count}", String(value))}>{value > 99 ? "99+" : value}</span>;
+}
+
 export function AppShell({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeSupport = false, user }: AppShellProps) {
   const currentRole = activeRole ?? user.role ?? "followup";
   const supportUnread = useSupportUnreadCount(user.permissions.includes("support:use"));
+  const supervisorCounts = useSupervisorNavCounts(user.role === "supervisor");
+  const supervisorNavCount = (page: SupervisorPageKey | "dashboard") => {
+    const labels = messages.supervisor.nav;
+    switch (page) {
+      case "maintenance-cards": return <NavCount value={supervisorCounts?.openCards} label={labels.openCards} />;
+      case "workshops": return <NavCount value={supervisorCounts?.lateWorkshops} label={labels.lateWorkshops} />;
+      case "communications": return <NavCount value={supervisorCounts?.unreadMessages} label={labels.unreadMessages} />;
+      case "notifications": return <NavCount value={supervisorCounts?.unreadNotifications} label={labels.unreadNotifications} alert />;
+      case "support": return supportBadge;
+      default: return null;
+    }
+  };
+  const profileBranch = user.profile?.branch?.trim() || null;
   const supportBadge = supportUnread > 0 ? (
     <span className="nav-badge alert" aria-label={messages.supportPage.unreadCount.replace("{count}", String(supportUnread))}>{supportUnread}</span>
   ) : null;
@@ -289,7 +331,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
               <Link className={!activeProfile && isActive ? "active" : ""} href={href} aria-current={!activeProfile && isActive ? "page" : undefined} key={page} onClick={() => setMobileOpen(false)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><SupervisorNavigationIcon page={page} /></svg>
                 {messages.navigation.supervisorPages[page]}
-                {page === "support" ? supportBadge : null}
+                {supervisorNavCount(page)}
               </Link>
             );
           }) : [...accessibleDashboards(user.role).map((role) => {
@@ -333,7 +375,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
             <span className="avatar" aria-hidden="true">{(user.name ?? user.email ?? "?").charAt(0).toUpperCase()}</span>
             <span>
               <strong>{user.name ?? messages.navigation.roles[user.role ?? currentRole]}</strong>
-              <small>{user.role ? messages.navigation.roles[user.role] : null}</small>
+              <small>{user.role ? [messages.navigation.roles[user.role], profileBranch].filter(Boolean).join(" · ") : null}</small>
             </span>
           </Link>
           <form className="sidebar-signout" action={signOut}>

@@ -30,7 +30,7 @@ type Props = Readonly<{
   title?: string;
   description?: string;
   /** Section whose Communications and Support pages items open ("admin" by default). */
-  linkSection?: "admin" | "followup";
+  linkSection?: "admin" | "followup" | "supervisor";
 }>;
 
 export function NotificationsTabs({
@@ -116,10 +116,11 @@ export function NotificationsTabs({
       const ref = parseFeedId(item.id);
       if (ref && ref.source === "support") router.push(`/support?ticket=${encodeURIComponent(ref.id)}`);
     }
-    // Follow-up opens the stalled card (read-only fleet monitoring).
-    if (item.source === "card" && linkSection === "followup") {
+    // Follow-up opens the stalled card read-only; the Supervisor opens their own card.
+    if (item.source === "card" && linkSection !== "admin") {
       const ref = parseFeedId(item.id);
-      if (ref && ref.source === "card") router.push(`/cards/${encodeURIComponent(ref.id)}`);
+      const base = linkSection === "followup" ? "/cards" : "/maintenance-cards";
+      if (ref && ref.source === "card") router.push(`${base}/${encodeURIComponent(ref.id)}`);
     }
   }
 

@@ -1,17 +1,18 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CommunicationsLoading, CommunicationsPage } from "@/components/admin/communications-page";
-import { DashboardHeader } from "@/components/layout/dashboard-header";
+import { NotificationsTabs } from "@/components/admin/notifications-tabs";
 import { SupportPage } from "@/components/support/support-page";
 import { AppShell } from "@/components/layout/app-shell";
 import { CardsPage, FleetLoading, MyTripsPage, WorkshopsPage } from "@/components/fleet/pages";
 import { requireUser } from "@/features/auth/session";
+import { canReadFeed, loadFeedFor, reportNotificationError } from "@/features/notifications/server";
 import { getMessages } from "@/i18n/dictionaries";
-import { isLocale, isSupervisorPageKey } from "@/i18n/config";
+import { getDirection, isLocale, isSupervisorPageKey } from "@/i18n/config";
 
 export default async function SupervisorSectionPage({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { locale: localeParam, section } = await params;
-  const { ticket } = await searchParams;
+  const { ticket, contact } = await searchParams;
   if (!isLocale(localeParam) || !isSupervisorPageKey(section)) notFound();
 
   const user = await requireUser(localeParam, {
@@ -20,12 +21,16 @@ export default async function SupervisorSectionPage({ params, searchParams }: { 
   });
   const messages = await getMessages(localeParam);
   const title = messages.navigation.supervisorPages[section];
+  const canReadNotifications = section === "notifications" && user.role !== null && canReadFeed(user.role);
+  const feed = canReadNotifications && user.role
+    ? await loadFeedFor({ id: user.id, role: user.role }).catch((error: unknown) => { reportNotificationError("supervisorPage", error); return null; })
+    : null;
 
   return (
     <AppShell locale={localeParam} messages={messages} activeRole="supervisor" activeSupervisorPage={section} user={user}>
       {section === "communications" ? (
         <Suspense fallback={<CommunicationsLoading locale={localeParam} messages={messages} />}>
-          <CommunicationsPage locale={localeParam} messages={messages} retryHref={`/communications`} />
+          <CommunicationsPage locale={localeParam} messages={messages} initialContactId={typeof contact === "string" ? contact : undefined} retryHref={`/communications`} />
         </Suspense>
       ) : section === "maintenance-cards" ? (
         <Suspense fallback={<FleetLoading messages={messages} />}>
@@ -42,15 +47,21 @@ export default async function SupervisorSectionPage({ params, searchParams }: { 
       ) : section === "support" ? (
         <SupportPage locale={localeParam} messages={messages} user={user} title={title} initialTicketId={typeof ticket === "string" ? ticket : undefined} />
       ) : (
-        <>
-          <DashboardHeader title={title} description={messages.dashboard.noDataDescription} messages={messages} showControls={false} showHeaderImage={false} />
-          <article className="panel span-all">
-            <div className="empty-state centered">
-              <strong>{messages.dashboard.noDataTitle}</strong>
-              <p>{messages.dashboard.noDataDescription}</p>
-            </div>
-          </article>
-        </>
+        <NotificationsTabs
+          direction={getDirection(localeParam)}
+          locale={localeParam}
+          initialFeed={feed}
+          initialFeedFailed={canReadNotifications && feed === null}
+          tabListLabel={title}
+          operationalLabel={messages.notificationsCenter.operationalTitle}
+          urgentLabel={messages.notificationsCenter.urgentLabel}
+          accountRequestsLabel={messages.accountReview.title}
+          notificationsMessages={messages}
+          showAccounts={false}
+          title={title}
+          description={messages.supervisor.notificationsDescription}
+          linkSection="supervisor"
+        />
       )}
     </AppShell>
   );

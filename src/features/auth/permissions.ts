@@ -78,6 +78,12 @@ export const PERMISSIONS = [
    * ticket activity the reader may see.
    */
   "notifications:operational",
+  /**
+   * Own notifications feed (Maintenance Supervisor): new messages, the
+   * reader's direct notifications, their own support ticket activity, and
+   * maintenance cards in their own scope open 4 days without an update.
+   */
+  "notifications:own",
   /** Record one's own completed work with a photo, and follow its review. */
   "work:submit",
   /** Review Workers' recorded work: approve or reject each report once (final). */
@@ -97,7 +103,7 @@ export type Permission = (typeof PERMISSIONS)[number];
 export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permission[]>> = {
   admin: ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "support:manage", "reports:view", "reports:financial", "notifications:operational"],
   followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "fleet:view", "saved:use", "notifications:operational", "work:review"],
-  supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own"],
+  supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own", "notifications:own"],
   worker: ["dashboard:worker", "support:use", "work:submit"],
   driver: ["dashboard:driver", "support:use"],
   developer: PERMISSIONS,

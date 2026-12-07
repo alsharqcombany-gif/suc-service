@@ -65,6 +65,7 @@ describe("roles and permissions", () => {
       assert.equal(hasPermission(role, "work:review"), followup, role);
       assert.equal(hasPermission(role, "work:submit"), role === "worker" || role === "developer", role);
       assert.equal(hasPermission(role, "notifications:operational"), ["admin", "followup", "developer"].includes(role), role);
+      assert.equal(hasPermission(role, "notifications:own"), ["supervisor", "developer"].includes(role), role);
       // Follow-up never edits cards or workshops and never sees money.
       if (role === "followup") {
         for (const permission of ["maintenance:manage", "workshops:manage", "reports:financial", "accounts:review"] as const) assert.equal(hasPermission(role, permission), false, permission);

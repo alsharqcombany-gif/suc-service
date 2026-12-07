@@ -3,13 +3,21 @@
 import { authorize } from "@/features/auth/session";
 import { hasPermission } from "@/features/auth/permissions";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { cardInScope } from "@/features/maintenance/server";
 import { parseFeedId, type Feed } from "./model";
-import { loadFeedFor, markDirectRead, markStalledRead, reportNotificationError } from "./server";
+import { canReadFeed, loadFeedFor, markDirectRead, markStalledRead, reportNotificationError } from "./server";
 
-/** The signed-in reader's operational feed (Admin and Follow-up; polled by the notifications page). */
+/** Signed in with an operational (Admin, Follow-up) or own (Supervisor) notifications feed. */
+async function authorizeFeed() {
+  const auth = await authorize();
+  return auth.ok && canReadFeed(auth.user.role) ? auth : null;
+}
+
+/** The signed-in reader's feed (Admin, Follow-up, and Supervisor; polled by the notifications page). */
 export async function fetchOperationalFeed(): Promise<{ ok: true; data: Feed } | { ok: false; error: "forbidden" | "failed" }> {
-  const auth = await authorize("notifications:operational");
-  if (!auth.ok) return { ok: false, error: "forbidden" };
+  const auth = await authorizeFeed();
+  if (!auth) return { ok: false, error: "forbidden" };
   try {
     return { ok: true, data: await loadFeedFor(auth.user) };
   } catch (error) {
@@ -22,8 +30,8 @@ export async function markNotificationRead(feedId: unknown): Promise<{ ok: true 
   const ref = parseFeedId(feedId);
   // A support ticket is marked read by opening it (Technical Support page).
   if (!ref || ref.source === "ticket") return { ok: false, error: "invalid" };
-  const auth = await authorize(ref.source === "message" ? "communications:manage" : "notifications:operational");
-  if (!auth.ok) return { ok: false, error: "forbidden" };
+  const auth = ref.source === "message" ? await authorize("communications:manage") : await authorizeFeed();
+  if (!auth || !auth.ok) return { ok: false, error: "forbidden" };
   // Stalled tickets of other people are shown to the support desk only.
   if (ref.source === "support" && !hasPermission(auth.user.role, "support:manage")) return { ok: false, error: "forbidden" };
   try {
@@ -33,6 +41,11 @@ export async function markNotificationRead(feedId: unknown): Promise<{ ok: true 
       const { error } = await client.rpc("admin_communication_mark_read", { p_contact: ref.contactId });
       if (error) return error.code === "42501" ? { ok: false, error: "forbidden" } : (reportNotificationError("markMessage", error), { ok: false, error: "failed" });
       return { ok: true };
+    }
+    // An own feed lists only the cards the reader supervises; the same scope applies here.
+    if (ref.source === "card" && !hasPermission(auth.user.role, "notifications:operational")
+      && !(await cardInScope(createSupabaseAdminClient(), { id: auth.user.id, unrestricted: false }, ref.id))) {
+      return { ok: false, error: "invalid" };
     }
     const found = ref.source === "direct" ? await markDirectRead(auth.user.id, ref.id) : await markStalledRead(auth.user.id, ref.source, ref.id, ref.key);
     return found ? { ok: true } : { ok: false, error: "invalid" };

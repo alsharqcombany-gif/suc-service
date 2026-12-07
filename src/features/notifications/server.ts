@@ -5,14 +5,16 @@ import type { SystemRoleKey } from "@/lib/roles";
 import { displayNames } from "@/features/tracking/server";
 import { ACTIVE_SUPPORT_STATUSES, type SupportActor } from "@/features/support/model";
 import { loadTicketFeed } from "@/features/support/server";
+import { loadScope, scopeFilter } from "@/features/maintenance/server";
 import type { NotificationCategory, NotificationPriority } from "@/i18n/types";
 import { DAY_MS, STALE_TICKET_DAYS, idleDays, messagePreview, sortFeed, staleItemId, type Feed, type FeedItem } from "./model";
 
 /**
- * Admin operational notifications. Tables are server-only; callers authorize
- * first, then this module reads with the service role and scopes everything
- * to the given reader (their conversations, their read marks, their direct
- * notifications).
+ * Operational notifications (Admin, Follow-up) and own notifications
+ * (Maintenance Supervisor). Tables are server-only; callers authorize first,
+ * then this module reads with the service role and scopes everything to the
+ * given reader (their conversations, their read marks, their direct
+ * notifications, and, for own feeds, the cards they supervise).
  */
 
 export class NotificationStoreError extends Error {
@@ -91,25 +93,37 @@ async function messageItems(client: Client, readerId: string, now: number): Prom
 
 type CardRow = { id: string; title: string; updated_at: string; vehicle: { plate_number: string } | null; branch: { name: string } | null };
 
+/** Which maintenance cards a feed covers: every card, or only those in a reader's supervision scope. */
+export type FeedCardScope = "all" | Readonly<{ ownerId: string }>;
+
+/** PostgREST `or` filter for the cards a feed covers; null when none are in scope. */
+async function cardFilterFor(client: Client, cards: FeedCardScope): Promise<string | null | "all"> {
+  if (cards === "all") return "all";
+  return scopeFilter(await loadScope(client, { id: cards.ownerId, unrestricted: false }), { vehicle: "vehicle_id", branch: "branch_id" });
+}
+
 /**
  * Open maintenance cards and support tickets with no update for
  * STALE_TICKET_DAYS. Stalled tickets of other people are listed only for the
- * support desk (`withTickets`).
+ * support desk (`withTickets`); cards only within `cards`.
  */
-async function stalledTicketItems(client: Client, now: number, withTickets: boolean): Promise<FeedItem[]> {
+async function stalledTicketItems(client: Client, now: number, withTickets: boolean, cards: FeedCardScope): Promise<FeedItem[]> {
   const cutoff = new Date(now - STALE_TICKET_DAYS * DAY_MS).toISOString();
-  const [cards, tickets] = await Promise.all([
-    client.from("maintenance_cards").select("id,title,updated_at,vehicle:vehicles(plate_number),branch:branches(name)")
-      .eq("status", "open").lt("updated_at", cutoff).order("updated_at", { ascending: true }).limit(LIMIT),
+  const cardFilter = await cardFilterFor(client, cards);
+  let cardQuery = client.from("maintenance_cards").select("id,title,updated_at,vehicle:vehicles(plate_number),branch:branches(name)")
+    .eq("status", "open").lt("updated_at", cutoff).order("updated_at", { ascending: true }).limit(LIMIT);
+  if (cardFilter !== null && cardFilter !== "all") cardQuery = cardQuery.or(cardFilter);
+  const [cardRowsResult, tickets] = await Promise.all([
+    cardFilter === null ? Promise.resolve({ data: [], error: null }) : cardQuery,
     withTickets
       ? client.from("support_tickets").select("id,subject,updated_at")
         .in("status", [...ACTIVE_SUPPORT_STATUSES]).lt("updated_at", cutoff).order("updated_at", { ascending: true }).limit(LIMIT)
       : Promise.resolve({ data: [], error: null }),
   ]);
-  if (cards.error) throw new NotificationStoreError("cards", cards.error.code);
+  if (cardRowsResult.error) throw new NotificationStoreError("cards", cardRowsResult.error.code);
   if (tickets.error) throw new NotificationStoreError("tickets", tickets.error.code);
 
-  const cardRows = (cards.data ?? []) as unknown as CardRow[];
+  const cardRows = (cardRowsResult.data ?? []) as unknown as CardRow[];
   // A task update is progress on its card too: the card's last activity is the latest of both.
   const lastTask = new Map<string, number>();
   if (cardRows.length > 0) {
@@ -196,14 +210,15 @@ async function supportItems(actor: SupportActor, now: number): Promise<FeedItem[
 /**
  * The reader's feed. `withMessages`: the reader may use Communications.
  * `support`: the reader may use Technical Support (`manage`: the support desk).
+ * `cards`: the stalled maintenance cards covered (every card by default).
  */
-export async function loadFeed(readerId: string, withMessages: boolean, options: { support?: { manage: boolean }; now?: number } = {}): Promise<Feed> {
+export async function loadFeed(readerId: string, withMessages: boolean, options: { support?: { manage: boolean }; cards?: FeedCardScope; now?: number } = {}): Promise<Feed> {
   const now = options.now ?? Date.now();
   const support = options.support;
   const client = createSupabaseAdminClient();
   const [messages, stalled, direct, tickets] = await Promise.all([
     withMessages ? messageItems(client, readerId, now) : Promise.resolve([]),
-    stalledTicketItems(client, now, support?.manage ?? false),
+    stalledTicketItems(client, now, support?.manage ?? false, options.cards ?? "all"),
     directItems(client, readerId, now),
     support ? supportItems({ id: readerId, manage: support.manage }, now) : Promise.resolve([]),
   ]);
@@ -219,10 +234,20 @@ export async function loadFeed(readerId: string, withMessages: boolean, options:
   return { items: sortFeed(items).slice(0, LIMIT), generatedAt: new Date(now).toISOString() };
 }
 
-/** The feed for a signed-in reader, with the sources their permissions allow. Caller authorizes `notifications:operational`. */
+/** The reader may open a notifications feed (operational or own). */
+export function canReadFeed(role: SystemRoleKey | null): boolean {
+  return hasPermission(role, "notifications:operational") || hasPermission(role, "notifications:own");
+}
+
+/**
+ * The feed for a signed-in reader, with the sources their permissions allow.
+ * Caller authorizes with `canReadFeed`. Without `notifications:operational`
+ * the stalled cards are limited to those the reader supervises.
+ */
 export function loadFeedFor(reader: { id: string; role: SystemRoleKey }): Promise<Feed> {
   return loadFeed(reader.id, hasPermission(reader.role, "communications:manage"), {
     support: hasPermission(reader.role, "support:use") ? { manage: hasPermission(reader.role, "support:manage") } : undefined,
+    cards: hasPermission(reader.role, "notifications:operational") ? "all" : { ownerId: reader.id },
   });
 }
 

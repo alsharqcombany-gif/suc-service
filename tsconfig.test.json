@@ -54,6 +54,8 @@
     "src/features/live-camera/model.test.ts",
     "src/features/maintenance/model.ts",
     "src/features/maintenance/model.test.ts",
+    "src/features/maintenance/dashboard.ts",
+    "src/features/maintenance/dashboard.test.ts",
     "src/features/workshops/model.ts",
     "src/features/workshops/model.test.ts",
     "src/features/trips/model.ts",

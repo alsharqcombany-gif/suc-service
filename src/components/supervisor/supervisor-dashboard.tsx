@@ -1,0 +1,313 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { DashboardHeader } from "@/components/layout/dashboard-header";
+import { fill, formatters } from "@/components/fleet/format";
+import { FAULT_TONE, PRIORITY_TONE, STAGE_TONE, WORKSHOP_STATE_TONE } from "@/components/fleet/tones";
+import { busyWorkshops, cardAlerts, daysPastDue, dashboardCards, supervisorMetrics, type CardAlert } from "@/features/maintenance/dashboard";
+import { cardCode, EMPTY_FILTERS, filterCards, type CardSummary } from "@/features/maintenance/model";
+import type { WorkshopSummary } from "@/features/workshops/model";
+import type { Locale } from "@/i18n/config";
+import type { Messages } from "@/i18n/types";
+
+type Props = Readonly<{
+  locale: Locale;
+  messages: Messages;
+  /** The supervisor's cards (their scope only); null when they could not be loaded. */
+  cards: readonly CardSummary[] | null;
+  /** Workshops with counts over the supervisor's cards; null when they could not be loaded. */
+  workshops: readonly WorkshopSummary[] | null;
+  generatedAt: string;
+  /** Field work (trip, GPS, photos), kept below the maintenance overview. */
+  fieldPanel?: ReactNode;
+}>;
+
+const TABLE_PREVIEW = 6;
+const ALERTS_PREVIEW = 5;
+const WORKSHOPS_PREVIEW = 3;
+const AUTO_REFRESH_MS = 120_000;
+const CLOCK_TICK_MS = 30_000;
+
+function Dots() {
+  return <span className="dots" aria-hidden="true">{Array.from({ length: 10 }, (_, index) => <i key={index} />)}</span>;
+}
+
+const ALERT_TONE: Record<CardAlert["kind"], string> = {
+  past_due: "tone-danger",
+  on_hold: "tone-warning",
+  follow_up: "tone-warning",
+  not_started: "tone-info",
+};
+
+/** Maintenance Supervisor dashboard (design: prime-branch-design/Maintenance Officer, #dashboard). Every figure comes from the supervisor's own data. */
+export function SupervisorDashboard({ locale, messages, cards, workshops, generatedAt, fieldPanel }: Props) {
+  const copy = messages.supervisor.dashboard;
+  const fleet = messages.fleet;
+  const router = useRouter();
+  const format = formatters(locale);
+  const rtl = locale === "ar" || locale === "ur";
+  const now = Date.parse(generatedAt);
+  const [query, setQuery] = useState("");
+  const [tableExpanded, setTableExpanded] = useState(false);
+  const [alertsExpanded, setAlertsExpanded] = useState(false);
+  const [tick, setTick] = useState(now);
+  const clock = Math.max(tick, now);
+  const [refreshing, startRefresh] = useTransition();
+  const searchInput = useRef<HTMLInputElement>(null);
+
+  // Relative "last updated" label, and a quiet refresh while the page is visible.
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick(Date.now()), CLOCK_TICK_MS);
+    const refresh = window.setInterval(() => {
+      if (document.visibilityState === "visible") startRefresh(() => router.refresh());
+    }, AUTO_REFRESH_MS);
+    return () => { window.clearInterval(timer); window.clearInterval(refresh); };
+  }, [router]);
+
+  const metrics = useMemo(() => (cards ? supervisorMetrics(cards, now) : null), [cards, now]);
+  const openCards = useMemo(() => (cards ? dashboardCards(cards, now) : []), [cards, now]);
+  const rows = useMemo(() => filterCards(openCards, { ...EMPTY_FILTERS, query }), [openCards, query]);
+  const alerts = useMemo(() => (cards ? cardAlerts(cards, now) : []), [cards, now]);
+  const busy = useMemo(() => (workshops ? busyWorkshops(workshops).slice(0, WORKSHOPS_PREVIEW) : []), [workshops]);
+  const visibleRows = tableExpanded || query ? rows : rows.slice(0, TABLE_PREVIEW);
+  const visibleAlerts = alertsExpanded ? alerts : alerts.slice(0, ALERTS_PREVIEW);
+  const arrow = rtl ? "←" : "→";
+  const n = (value: number) => format.number(value);
+  const loadError = <div className="empty-state centered" role="status"><strong>{fleet.common.loadError}</strong></div>;
+
+  const metricList: { key: string; label: string; value: ReactNode; note: ReactNode; danger?: boolean }[] = metrics ? [
+    { key: "total", label: copy.metrics.total, value: n(metrics.total), note: <><span><b>{n(metrics.open)}</b> {copy.metrics.totalNote}</span><span><b>{n(metrics.pastDue)}</b> {copy.metrics.pastDue}</span></> },
+    { key: "progress", label: copy.metrics.inProgress, value: n(metrics.inProgress), note: <span><b>{n(metrics.pending)}</b> {copy.metrics.pending}</span> },
+    { key: "hold", label: copy.metrics.onHold, value: n(metrics.onHold), note: <span>{copy.metrics.onHoldNote}</span>, danger: metrics.onHold > 0 },
+    { key: "testing", label: copy.metrics.testing, value: n(metrics.testing), note: <span>{copy.metrics.testingNote}</span> },
+    { key: "closed", label: copy.metrics.closed, value: n(metrics.closed), note: <span><b>{n(metrics.returning)}</b> {copy.metrics.closedNote}</span> },
+    {
+      key: "cost", label: copy.metrics.averageCost, note: <span>{copy.metrics.averageCostNote}</span>,
+      value: metrics.averageClosedCost === null ? <span aria-label={messages.common.unavailable}>—</span> : format.money(metrics.averageClosedCost),
+    },
+  ] : [];
+
+  const refreshLabel = refreshing ? copy.refreshing : fill(copy.updated, { time: format.ago(generatedAt, clock) });
+  const filters = (
+    <div className="intro-filter-controls">
+      <button type="button" className="intro-last-updated followup-refresh" onClick={() => startRefresh(() => router.refresh())} disabled={refreshing} title={copy.refresh} aria-label={`${copy.refresh} · ${refreshLabel}`}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" className={refreshing ? "is-spinning" : undefined}><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2" /></svg>
+        <span aria-live="polite">{refreshLabel}</span>
+      </button>
+    </div>
+  );
+
+  const search = (
+    <div className="intro-search">
+      <div className="global-search-wrap">
+        <label className="intro-search-box">
+          <span className="sr-only">{copy.searchLabel}</span>
+          <input
+            ref={searchInput}
+            type="search"
+            autoComplete="off"
+            placeholder={copy.searchPlaceholder}
+            value={query}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+            onKeyDown={(event) => { if (event.key === "Escape") setQuery(""); }}
+            aria-controls="supervisor-cards"
+          />
+          <button
+            type="button"
+            aria-label={query ? copy.clearSearch : copy.search}
+            title={query ? copy.clearSearch : copy.search}
+            onClick={() => { if (query) setQuery(""); searchInput.current?.focus(); }}
+          >
+            {query
+              ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+              : <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m16 16 4 4" /></svg>}
+          </button>
+        </label>
+      </div>
+      <div className="intro-icon-group">
+        <Link className="intro-notification" href="/notifications" aria-label={copy.notifications} title={copy.notifications}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></svg>
+        </Link>
+      </div>
+    </div>
+  );
+
+  function alertBody(alert: CardAlert): string {
+    const values = { code: cardCode(alert.card.number), plate: alert.card.plate };
+    switch (alert.kind) {
+      case "past_due": return fill(copy.alerts.bodies.past_due, { ...values, days: n(daysPastDue(alert.card, now)) });
+      case "on_hold": return fill(copy.alerts.bodies.on_hold, { ...values, reason: alert.card.holdNote || (alert.card.holdReason ? fleet.holdReasons[alert.card.holdReason] : fleet.stages.on_hold) });
+      default: return fill(copy.alerts.bodies[alert.kind], values);
+    }
+  }
+
+  return (
+    <>
+      <DashboardHeader title={copy.title} description={copy.description} messages={messages} filters={filters} search={search} />
+
+      {metrics ? (
+        <section className="metrics" aria-label={copy.metricsLabel} aria-busy={refreshing}>
+          {metricList.map((metric) => (
+            <Link key={metric.key} className={`metric metric-link${metric.danger ? " metric-danger" : ""}`} href="/maintenance-cards">
+              <div className="metric-head"><span>{metric.label}</span><Dots /></div>
+              <div className="metric-bottom">
+                <div className="metric-note">{metric.note}</div>
+                <strong className="metric-value">{metric.value}</strong>
+              </div>
+            </Link>
+          ))}
+        </section>
+      ) : null}
+
+      <section className="content-grid">
+        <article className="panel span-all" id="supervisor-cards" aria-busy={refreshing}>
+          <div className="panel-head">
+            <div className="panel-title">
+              <h2>{copy.table.title}</h2>
+              <p>{copy.table.description}{openCards.length ? ` · ${fill(copy.table.shown, { count: n(rows.length) })}` : ""}</p>
+            </div>
+            <Link className="text-link" href="/maintenance-cards">{copy.table.viewAll} <span aria-hidden="true">{arrow}</span></Link>
+          </div>
+          {cards === null ? loadError : openCards.length === 0 ? (
+            <div className="empty-state centered" role="status"><strong>{copy.table.empty}</strong></div>
+          ) : rows.length === 0 ? (
+            <div className="empty-state centered" role="status">
+              <strong>{copy.table.noMatches}</strong>
+              <button type="button" className="btn secondary" onClick={() => setQuery("")}>{copy.table.clearSearch}</button>
+            </div>
+          ) : (
+            <>
+              <div className="table-scroll table-cards">
+                <table className="supervisor-cards-table" style={{ ["--table-min-width" as string]: "1180px" }}>
+                  <thead>
+                    <tr>
+                      <th scope="col">{copy.table.columns.card}</th>
+                      <th scope="col">{copy.table.columns.vehicle}</th>
+                      <th scope="col">{copy.table.columns.faultType}</th>
+                      <th scope="col">{copy.table.columns.workshop}</th>
+                      <th scope="col">{copy.table.columns.priority}</th>
+                      <th scope="col">{copy.table.columns.status}</th>
+                      <th scope="col">{copy.table.columns.due}</th>
+                      <th scope="col">{copy.table.columns.updated}</th>
+                      <th scope="col" className="num">{copy.table.columns.cost}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleRows.map((card) => {
+                      const href = `/maintenance-cards/${card.id}`;
+                      const lateDays = daysPastDue(card, now);
+                      const code = cardCode(card.number);
+                      return (
+                        <tr key={card.id} className={`is-clickable${lateDays ? " is-late" : ""}`} onClick={() => router.push(href)}>
+                          <td className="vehicle-name">
+                            <div className="supervisor-card-cell">
+                              <span className="cell-primary">
+                                <Link href={href} onClick={(event) => event.stopPropagation()} aria-label={fill(copy.table.openCard, { code })}><strong>{code}</strong></Link>
+                                <small>{format.date(card.openedAt)}</small>
+                              </span>
+                              {lateDays ? <span className="status xs tone-danger">{fill(copy.table.lateDays, { days: n(lateDays) })}</span> : null}
+                            </div>
+                          </td>
+                          <td data-label={copy.table.columns.vehicle}>
+                            <span className="cell-primary"><strong>{card.plate}</strong><small>{card.branchName}</small></span>
+                          </td>
+                          <td data-label={copy.table.columns.faultType}><span className={`status xs no-dot ${FAULT_TONE[card.faultType]}`}>{fleet.faultTypes[card.faultType]}</span></td>
+                          <td data-label={copy.table.columns.workshop}>{card.centerName ?? <span className="cell-muted">—</span>}</td>
+                          <td data-label={copy.table.columns.priority}><span className={`status sm ${PRIORITY_TONE[card.priority]}`}>{fleet.priorities[card.priority]}</span></td>
+                          <td data-label={copy.table.columns.status}><span className={`status sm ${STAGE_TONE[card.stage]}`}>{fleet.stages[card.stage]}</span></td>
+                          <td className={lateDays ? "cell-overdue" : undefined} data-label={copy.table.columns.due}>{format.date(card.dueAt)}</td>
+                          <td className="cell-muted" data-label={copy.table.columns.updated}>{format.ago(card.updatedAt, clock)}</td>
+                          <td className="num" data-label={copy.table.columns.cost}>{format.money(card.estimatedCost)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {!query && rows.length > TABLE_PREVIEW ? (
+                <div className="panel-foot followup-dashboard-more">
+                  <button type="button" className="btn secondary compact" aria-expanded={tableExpanded} aria-controls="supervisor-cards" onClick={() => setTableExpanded((value) => !value)}>
+                    {tableExpanded ? copy.table.showLess : fill(copy.table.showMore, { count: n(rows.length) })}
+                  </button>
+                </div>
+              ) : null}
+            </>
+          )}
+        </article>
+      </section>
+
+      <section className="content-grid">
+        <article className="panel" id="supervisor-alerts">
+          <div className="panel-head">
+            <div className="panel-title">
+              <h2>{copy.alerts.title}</h2>
+              <p>{copy.alerts.description}</p>
+            </div>
+            {alerts.length > ALERTS_PREVIEW ? (
+              <button type="button" className="text-link" aria-expanded={alertsExpanded} aria-controls="supervisor-alert-list" onClick={() => setAlertsExpanded((value) => !value)}>
+                {alertsExpanded ? copy.alerts.showLess : copy.alerts.viewAll}
+              </button>
+            ) : null}
+          </div>
+          {cards === null ? loadError : alerts.length === 0 ? (
+            <div className="empty-state centered" role="status"><strong>{copy.alerts.empty}</strong></div>
+          ) : (
+            <ul className="supervisor-alerts" id="supervisor-alert-list">
+              {visibleAlerts.map((alert) => (
+                <li key={alert.card.id}>
+                  <Link className="supervisor-alert" href={`/maintenance-cards/${alert.card.id}`}>
+                    <span className="supervisor-alert-head">
+                      <strong>{copy.alerts.kinds[alert.kind].title}</strong>
+                      <span className={`status xs ${ALERT_TONE[alert.kind]}`}>{copy.alerts.kinds[alert.kind].badge}</span>
+                    </span>
+                    <span className="supervisor-alert-body">{alertBody(alert)}</span>
+                    <time dateTime={alert.since}>{format.ago(alert.since, clock)}</time>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </article>
+
+        <article className="panel" id="supervisor-workshops">
+          <div className="panel-head">
+            <div className="panel-title">
+              <h2>{copy.workshops.title}</h2>
+              <p>{copy.workshops.description}</p>
+            </div>
+            <Link className="text-link" href="/workshops">{copy.workshops.manage} <span aria-hidden="true">{arrow}</span></Link>
+          </div>
+          {workshops === null ? loadError : busy.length === 0 ? (
+            <div className="empty-state centered" role="status"><strong>{copy.workshops.empty}</strong></div>
+          ) : (
+            <ul className="supervisor-workshops">
+              {busy.map((workshop) => (
+                <li key={workshop.id}>
+                  <Link className="supervisor-workshop" href={`/workshops/${workshop.id}`} aria-label={fill(copy.workshops.openWorkshop, { name: workshop.name })}>
+                    <span className="supervisor-workshop-head">
+                      <span>
+                        <strong>{workshop.name}</strong>
+                        <small>{[fleet.workshopKinds[workshop.kind], workshop.branchName].filter(Boolean).join(" · ")}</small>
+                      </span>
+                      <span className={`status xs ${WORKSHOP_STATE_TONE[workshop.state]}`}>{fleet.workshops.states[workshop.state]}</span>
+                    </span>
+                    <span className="supervisor-workshop-stats">
+                      <span><small>{fleet.workshops.openCards}</small><b>{n(workshop.openCards)}</b></span>
+                      <span><small>{fleet.workshops.vehiclesAtWorkshop}</small><b>{n(workshop.vehiclesAtWorkshop)}</b></span>
+                      <span className={workshop.pastDueCards ? "is-late" : undefined}><small>{copy.workshops.late}</small><b>{n(workshop.pastDueCards)}</b></span>
+                    </span>
+                    <span className="supervisor-workshop-foot" aria-hidden="true">{copy.workshops.details} {arrow}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </article>
+      </section>
+
+      {fieldPanel ? <section className="content-grid" aria-label={messages.fieldPanel.title}>{fieldPanel}</section> : null}
+    </>
+  );
+}

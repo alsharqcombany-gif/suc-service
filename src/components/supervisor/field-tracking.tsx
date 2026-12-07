@@ -85,6 +85,11 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
   const [requesting, setRequesting] = useState(false);
   const [tripActive, setTripActiveState] = useState(false);
   const [photoCameraOpen, setPhotoCameraOpen] = useState(false);
+  // The floating bar is minimized until the end of the page content is on screen (or the user expands it).
+  const endMarker = useRef<HTMLSpanElement>(null);
+  const [atPageEnd, setAtPageEnd] = useState(true);
+  const [floatingExpanded, setFloatingExpanded] = useState(false);
+  const minimized = !atPageEnd && !floatingExpanded;
   /** The dashboard panel reports the trip from server data; once it has, the initial lookup below is ignored. */
   const tripReported = useRef(false);
   const setTripActive = useCallback((active: boolean) => {
@@ -657,11 +662,40 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
   const cameraCanRequest = camera === "prompt" || camera === "unknown" || camera === "in_use" || camera === "unavailable";
   const tone = display === "active" || display === "stationary" ? "tone-success" : display === "starting" || display === "paused" || display === "prompt" ? "tone-neutral" : display === "signal_lost" || display === "gps_off" || display === "connection_lost" ? "tone-warning" : "tone-danger";
 
+  useEffect(() => {
+    const marker = endMarker.current;
+    if (!marker || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => {
+      setAtPageEnd(entry.isIntersecting);
+      // Leaving the end again minimizes a bar the user had expanded by hand.
+      if (!entry.isIntersecting) setFloatingExpanded(false);
+    });
+    observer.observe(marker);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <FieldAccessContext.Provider value={value}>
-      <LiveCameraPublisher userId={userId} active={tripActive && !photoCameraOpen && !cameraPreview} messages={messages} />
       {children}
       {diagnosticLog ? <GpsDiagnosticsPanel log={diagnosticLog} copy={messages.gpsDiagnostics} /> : null}
+      {/* Marks the end of the page content: placed before the bar so expanding it never hides the marker again. */}
+      <span ref={endMarker} className="field-floating-end" aria-hidden="true" />
+      {/* One floating stack so the camera-sharing card and the status pill never overlap; shown only during an active trip. */}
+      {tripActive ? (
+      <div className={`field-floating${minimized ? " is-minimized" : ""}`}>
+      {!atPageEnd ? (
+        <button
+          type="button"
+          className="field-floating-toggle"
+          aria-expanded={!minimized}
+          aria-label={minimized ? copy.showDetails : copy.hideDetails}
+          title={minimized ? copy.showDetails : copy.hideDetails}
+          onClick={() => setFloatingExpanded((value) => !value)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d={minimized ? "m6 15 6-6 6 6" : "m6 9 6 6 6-6"} /></svg>
+        </button>
+      ) : null}
+      <LiveCameraPublisher userId={userId} active={!photoCameraOpen && !cameraPreview} messages={messages} />
       <div className="field-access-status" role="status" aria-live="polite" aria-label={copy.statusLabel}>
         <span className={`status ${tone}`}>{copy.status[display]}</span>
         {status === "prompt" ? <button className="btn primary sm" type="button" onClick={() => setDialogOpen(true)}>{copy.enable}</button> : null}
@@ -670,6 +704,8 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
         {cameraCanRequest && status !== "prompt" ? <button className="btn secondary sm" type="button" onClick={() => setDialogOpen(true)}>{copy.enableCamera}</button> : null}
         {cameraHelp ? <p className="field-access-help">{cameraHelp}</p> : null}
       </div>
+      </div>
+      ) : null}
       <dialog
         ref={dialogRef}
         className="modal-card field-access-dialog"

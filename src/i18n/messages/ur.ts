@@ -1,11 +1,13 @@
 import type { Messages } from "@/i18n/types";
 import { fleet } from "@/i18n/messages/fleet/ur";
 import { monitor } from "@/i18n/messages/monitor/ur";
+import { supervisor } from "@/i18n/messages/supervisor/ur";
 
 export const messages: Messages = {
   appName: "SUC Services",
   fleet,
   monitor,
+  supervisor,
   adminDashboardMetrics: [
     { label: "رجسٹر میں گاڑیاں", details: ["برانچیں", "ورکشاپس میں"] },
     { label: "کھلے مینٹیننس کارڈز", details: ["کل", "تاخیر شدہ"] },
@@ -563,6 +565,8 @@ export const messages: Messages = {
     cameraStatus: { unknown: "کیمرا: جانچ نہیں ہوئی", prompt: "کیمرا: ابھی اجازت نہیں", granted: "کیمرا: اجازت ہے", denied: "کیمرا: مسترد", unavailable: "کیمرا: نہیں ملا", in_use: "کیمرا: استعمال میں", unsupported: "کیمرا: معاونت نہیں" },
     cameraHelp: { denied: "کیمرے تک رسائی بند ہے۔ براؤزر کی ترتیبات میں اس سائٹ کے لیے کیمرے کی اجازت دیں، پھر صفحہ دوبارہ لوڈ کریں۔", unavailable: "اس آلے پر کوئی کیمرا نہیں ملا۔", in_use: "کیمرا کسی اور ایپ یا ٹیب میں استعمال ہو رہا ہے۔ اسے بند کر کے دوبارہ کوشش کریں۔", unsupported: "یہ براؤزر یہاں کیمرا استعمال نہیں کر سکتا۔ سائٹ کو HTTPS (یا localhost) پر تازہ براؤزر میں کھولیں۔" },
     enableCamera: "کیمرا فعال کریں",
+    showDetails: "تفصیل دکھائیں",
+    hideDetails: "چھوٹا کریں",
     retryCamera: "کیمرا دوبارہ آزمائیں",
     cameraWorks: "کیمرا کام کر رہا ہے۔ یہ آپ کے کیمرے کا براہ راست منظر ہے۔",
     cameraPreviewLabel: "کیمرا پیش منظر",

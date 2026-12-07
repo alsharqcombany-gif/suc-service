@@ -173,7 +173,7 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 /* Signed-in account and sign-out control in the sidebar profile */
 .suc-ds .sidebar-profile-link { min-width: 0; flex: 1; display: flex; align-items: center; gap: 8px; border-radius: var(--suc-radius-control); color: inherit; text-decoration: none; }
 .suc-ds .sidebar-profile-link > span:nth-child(2) { min-width: 0; }
-.suc-ds .sidebar-profile-link > span:nth-child(2) strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suc-ds .sidebar-profile-link > span:nth-child(2) :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .suc-ds .sidebar-profile-link:focus-visible { outline: var(--suc-focus-outline); outline-offset: 2px; }
 .suc-ds .sidebar-profile .sidebar-signout { flex: none; margin-inline-start: auto; }
 .suc-ds.sidebar-compact .sidebar-profile-link { flex: none; justify-content: center; }
@@ -539,8 +539,27 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
   .trip-detail-row { grid-template-columns: minmax(0, 1fr); }
   .trip-detail-note-form { grid-template-columns: minmax(0, 1fr); }
 }
-/* Centered in RTL and LTR: physical left + translateX (inset-inline-start would be right: 50% in RTL and push it off-screen). */
-.field-access-status { position: fixed; z-index: 60; inset-block-end: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; width: max-content; max-width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; padding: 8px 10px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-control); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-panel); }
+/*
+ * Supervisor floating stack: camera-sharing card above the GPS/camera status pill.
+ * Sticky at the end of the page: it follows the bottom of the viewport while scrolling,
+ * and at the end of the page it takes its own space instead of covering the last panel.
+ */
+.field-floating { position: sticky; z-index: var(--suc-z-toast); inset-block-end: max(16px, env(safe-area-inset-bottom)); display: flex; align-items: stretch; gap: 10px; margin-block-start: 16px; }
+.field-floating > .live-camera-sharing { flex: 1 1 0; min-width: 0; max-width: none; align-items: center; }
+.field-floating > .field-access-status { flex: 0 1 auto; align-content: center; max-width: 50%; max-height: none; }
+.field-floating-end { display: block; height: 1px; }
+.field-floating-toggle { flex: none; align-self: center; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-round); background: var(--suc-color-surface); color: var(--suc-color-brand); box-shadow: var(--suc-shadow-panel); cursor: pointer; }
+.field-floating-toggle:hover { border-color: var(--suc-color-border-accent-hover); }
+.field-floating-toggle:focus-visible { outline: var(--suc-focus-outline); outline-offset: var(--suc-focus-outline-offset); }
+.field-floating-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Minimized while scrolling: one compact row of statuses at the reading end, details hidden. */
+.field-floating.is-minimized { width: fit-content; max-width: 100%; margin-inline-start: auto; gap: 8px; }
+.field-floating.is-minimized > .live-camera-sharing { flex: none; padding: 6px 10px; }
+.field-floating.is-minimized .live-camera-sharing-preview,
+.field-floating.is-minimized .live-camera-sharing-copy > :not(strong),
+.field-floating.is-minimized .field-access-help { display: none; }
+.field-floating.is-minimized > .field-access-status { max-width: none; flex-wrap: nowrap; padding: 6px 10px; }
+.field-access-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; width: max-content; max-width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; padding: 8px 10px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-control); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-panel); }
 .field-access-status > .btn { flex: none; min-height: 36px; }
 .field-access-help { flex-basis: 100%; margin: 0; color: var(--suc-color-text-secondary); font-size: 12px; }
 .suc-ds .field-access-dialog { width: min(520px, 100%); max-height: min(90vh, 720px); overflow-y: auto; }
@@ -646,7 +665,7 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .field-camera-dialog { width: min(640px, 100%); }
 .field-camera-video { display: block; width: 100%; max-height: 60vh; border-radius: 10px; background: #000; object-fit: contain; }
 /* Live field camera: sharing indicator on supervisor pages, viewer on Admin trip detail. */
-.live-camera-sharing { position: fixed; z-index: 40; inset-block-end: 16px; inset-inline-end: 16px; display: flex; align-items: flex-start; gap: 10px; max-width: min(380px, calc(100vw - 32px)); padding: 10px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-control); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-panel); }
+.live-camera-sharing { display: flex; align-items: flex-start; gap: 10px; max-width: min(380px, calc(100vw - 32px)); padding: 10px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-control); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-panel); }
 .live-camera-sharing-preview { flex: none; width: 88px; aspect-ratio: 4 / 3; border-radius: 8px; background: #000; object-fit: cover; }
 .live-camera-sharing-copy { display: grid; gap: 4px; min-width: 0; color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); }
 .live-camera-sharing-copy strong { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--suc-color-text); font-size: var(--suc-text-control); }
@@ -658,7 +677,11 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .live-camera-empty p { margin: 0; max-width: 280px; }
 .live-camera-meta { margin: 6px 2px 0; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-caption); }
 @media (max-width: 760px) {
-  .live-camera-sharing { inset-block-end: 88px; inset-inline: 16px; max-width: none; }
+  .field-floating:not(.is-minimized) { flex-direction: column; }
+  .field-floating:not(.is-minimized) > :is(.live-camera-sharing, .field-access-status) { flex: none; width: auto; max-width: none; }
+  .field-floating:not(.is-minimized) > .field-floating-toggle { align-self: flex-end; }
+  .field-floating.is-minimized { flex-wrap: wrap; justify-content: flex-end; }
+  .field-floating.is-minimized > .field-access-status { flex-wrap: wrap; }
 }
 @media (max-width: 760px) {
   .suc-ds .branch-directory-panel .table-scroll > table tbody td.branch-row-actions::before { align-self: flex-start; }
@@ -866,4 +889,32 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .timeline .event strong a:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) {
   .suc-ds .followup-refresh svg.is-spinning { animation: none; }
+}
+
+/* ── Maintenance Supervisor dashboard (prototype "Maintenance Officer" #dashboard): late rows, alerts, workshops ── */
+.suc-ds a.metric-link.metric-danger .metric-value { color: var(--suc-tone-danger-text); }
+.suc-ds .supervisor-card-cell { display: grid; justify-items: start; gap: 6px; }
+.suc-ds .supervisor-cards-table td.vehicle-name a { color: inherit; text-decoration: none; }
+.suc-ds .supervisor-cards-table td.vehicle-name a:hover { color: var(--suc-color-accent); }
+.suc-ds .table-scroll > table.supervisor-cards-table tbody tr.is-late { background: var(--suc-tone-danger-bg); }
+.suc-ds .table-scroll > table.supervisor-cards-table tbody tr.is-late > td:first-child { border-inline-start: 3px solid var(--suc-tone-danger-strong-border); }
+.suc-ds :is(.supervisor-alerts, .supervisor-workshops) { display: grid; gap: 10px; margin: 0; padding: var(--suc-layout-stack-gap); list-style: none; }
+.suc-ds :is(.supervisor-alert, .supervisor-workshop) { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-tile); background: var(--suc-color-surface); color: inherit; text-decoration: none; transition: border-color var(--suc-duration-fast) ease, box-shadow var(--suc-duration-fast) ease; }
+.suc-ds :is(.supervisor-alert, .supervisor-workshop):hover { border-color: var(--suc-color-border-accent-hover); box-shadow: var(--suc-shadow-tile-hover); }
+.suc-ds :is(.supervisor-alert, .supervisor-workshop):focus-visible { outline: var(--suc-focus-outline); outline-offset: var(--suc-focus-outline-offset); }
+.suc-ds :is(.supervisor-alert-head, .supervisor-workshop-head) { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.suc-ds .supervisor-alert-head strong,
+.suc-ds .supervisor-workshop-head strong { color: var(--suc-color-text-emphasis); font-size: var(--suc-text-row-title); font-weight: var(--suc-weight-extrabold); }
+.suc-ds .supervisor-workshop-head small { display: block; margin-top: 3px; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-row-meta); }
+.suc-ds .supervisor-alert-body { color: var(--suc-color-text-secondary); font-size: var(--suc-text-row-meta); line-height: var(--suc-leading-relaxed); }
+.suc-ds .supervisor-alert time { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-micro); }
+.suc-ds .supervisor-workshop-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.suc-ds .supervisor-workshop-stats > span { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; border-radius: var(--suc-radius-sm); background: var(--suc-color-surface-subtle); }
+.suc-ds .supervisor-workshop-stats small { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-micro); }
+.suc-ds .supervisor-workshop-stats b { color: var(--suc-color-text-emphasis); font-size: var(--suc-text-row-meta); }
+.suc-ds .supervisor-workshop-stats > span.is-late { background: var(--suc-tone-danger-bg); }
+.suc-ds .supervisor-workshop-stats > span.is-late :is(small, b) { color: var(--suc-tone-danger-text); }
+.suc-ds .supervisor-workshop-foot { padding-top: 8px; border-top: 1px solid var(--suc-color-border-faint); color: var(--suc-color-accent); font-size: var(--suc-text-micro); font-weight: var(--suc-weight-bold); }
+@media (max-width: 560px) {
+  .suc-ds .supervisor-workshop-stats { grid-template-columns: 1fr; }
 }

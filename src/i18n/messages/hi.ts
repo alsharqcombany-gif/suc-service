@@ -1,11 +1,13 @@
 import type { Messages } from "@/i18n/types";
 import { fleet } from "@/i18n/messages/fleet/hi";
 import { monitor } from "@/i18n/messages/monitor/hi";
+import { supervisor } from "@/i18n/messages/supervisor/hi";
 
 export const messages: Messages = {
   appName: "SUC Services",
   fleet,
   monitor,
+  supervisor,
   adminDashboardMetrics: [
     { label: "रजिस्ट्री में वाहन", details: ["शाखाएँ", "वर्कशॉप में"] },
     { label: "खुले रखरखाव कार्ड", details: ["कुल", "विलंबित"] },
@@ -563,6 +565,8 @@ export const messages: Messages = {
     cameraStatus: { unknown: "कैमरा: जाँचा नहीं गया", prompt: "कैमरा: अभी अनुमति नहीं", granted: "कैमरा: अनुमति है", denied: "कैमरा: अस्वीकृत", unavailable: "कैमरा: नहीं मिला", in_use: "कैमरा: उपयोग में", unsupported: "कैमरा: समर्थित नहीं" },
     cameraHelp: { denied: "कैमरा पहुँच अवरुद्ध है। ब्राउज़र सेटिंग्स में इस साइट के लिए कैमरे की अनुमति दें, फिर पेज रीलोड करें।", unavailable: "इस डिवाइस पर कोई कैमरा नहीं मिला।", in_use: "कैमरा किसी अन्य ऐप या टैब में उपयोग हो रहा है। उसे बंद करके फिर कोशिश करें।", unsupported: "यह ब्राउज़र यहाँ कैमरा उपयोग नहीं कर सकता। साइट को HTTPS (या localhost) पर नए ब्राउज़र में खोलें।" },
     enableCamera: "कैमरा चालू करें",
+    showDetails: "विवरण दिखाएँ",
+    hideDetails: "छोटा करें",
     retryCamera: "कैमरा फिर आज़माएँ",
     cameraWorks: "कैमरा काम कर रहा है। यह आपके कैमरे का लाइव पूर्वावलोकन है।",
     cameraPreviewLabel: "कैमरा पूर्वावलोकन",

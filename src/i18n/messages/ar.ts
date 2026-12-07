@@ -1,11 +1,13 @@
 import type { Messages } from "@/i18n/types";
 import { fleet } from "@/i18n/messages/fleet/ar";
 import { monitor } from "@/i18n/messages/monitor/ar";
+import { supervisor } from "@/i18n/messages/supervisor/ar";
 
 export const messages: Messages = {
   appName: "SUC Services",
   fleet,
   monitor,
+  supervisor,
   adminDashboardMetrics: [
     { label: "المركبات في السجل", details: ["الفروع", "داخل الورش"] },
     { label: "بطاقات صيانة مفتوحة", details: ["الإجمالي", "متأخرة"] },
@@ -563,6 +565,8 @@ export const messages: Messages = {
     cameraStatus: { unknown: "الكاميرا: لم يتم التحقق", prompt: "الكاميرا: لم يُسمح بعد", granted: "الكاميرا: مسموح", denied: "الكاميرا: مرفوض", unavailable: "الكاميرا: غير موجودة", in_use: "الكاميرا: قيد الاستخدام", unsupported: "الكاميرا: غير مدعومة" },
     cameraHelp: { denied: "الوصول إلى الكاميرا محظور. اسمح بالكاميرا لهذا الموقع من إعدادات المتصفح ثم أعد تحميل الصفحة.", unavailable: "لم يتم العثور على كاميرا في هذا الجهاز.", in_use: "الكاميرا مستخدمة من تطبيق أو تبويب آخر. أغلقه ثم حاول مرة أخرى.", unsupported: "لا يمكن لهذا المتصفح استخدام الكاميرا هنا. افتح الموقع عبر HTTPS (أو localhost) في متصفح محدّث." },
     enableCamera: "تفعيل الكاميرا",
+    showDetails: "عرض التفاصيل",
+    hideDetails: "تصغير",
     retryCamera: "إعادة محاولة الكاميرا",
     cameraWorks: "الكاميرا تعمل. هذه معاينة مباشرة من كاميرتك.",
     cameraPreviewLabel: "معاينة الكاميرا",

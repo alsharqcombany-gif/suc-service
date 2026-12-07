@@ -9,11 +9,14 @@ import type { AdminPageKey, DeveloperPageKey, FollowupPageKey, SupervisorPageKey
 import type { DashboardKey, SystemRoleKey } from "@/lib/roles";
 import type { fleet as fleetSource } from "@/i18n/messages/fleet/ar";
 import type { monitor as monitorSource } from "@/i18n/messages/monitor/ar";
+import type { supervisor as supervisorSource } from "@/i18n/messages/supervisor/ar";
 
 /** Maintenance cards, workshops, and My Trips strings; the Arabic dictionary defines the keys. */
 export type FleetMessages = typeof fleetSource;
 /** Follow-up fleet monitoring, Saved, Worker Evaluation, and Worker work reports; the Arabic dictionary defines the keys. */
 export type MonitorMessages = typeof monitorSource;
+/** Maintenance Supervisor dashboard, sidebar counters, and notifications; the Arabic dictionary defines the keys. */
+export type SupervisorMessages = typeof supervisorSource;
 
 export type AuthFieldKey = "email" | "password";
 export type NotificationCategory = "maintenance" | "workshop" | "parts" | "trips" | "approvals" | "messages" | "support";
@@ -24,6 +27,7 @@ export type Messages = {
   appName: string;
   fleet: FleetMessages;
   monitor: MonitorMessages;
+  supervisor: SupervisorMessages;
   adminDashboardMetrics: readonly {
     label: string;
     unit?: string;
@@ -459,6 +463,8 @@ export type Messages = {
     cameraStatus: { unknown: string; prompt: string; granted: string; denied: string; unavailable: string; in_use: string; unsupported: string };
     cameraHelp: { denied: string; unavailable: string; in_use: string; unsupported: string };
     enableCamera: string;
+    showDetails: string;
+    hideDetails: string;
     retryCamera: string;
     cameraWorks: string;
     cameraPreviewLabel: string;
