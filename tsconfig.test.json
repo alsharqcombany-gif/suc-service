@@ -23,6 +23,7 @@
     "src/features/auth/accounts.ts",
     "src/features/auth/accounts.test.ts",
     "src/features/auth/routes.ts",
+    "src/features/auth/clean-routes.ts",
     "src/features/auth/errors.ts",
     "src/lib/supabase/env.ts",
     "src/lib/supabase/cookie-policy.ts",
@@ -45,6 +46,8 @@
     "src/features/tracking/engine.ts",
     "src/features/tracking/model.ts",
     "src/features/tracking/tracking.test.ts",
+    "src/features/tracking/history.ts",
+    "src/features/tracking/history.test.ts",
     "src/features/reports/model.ts",
     "src/features/reports/model.test.ts",
     "src/features/live-camera/model.ts",
@@ -54,7 +57,13 @@
     "src/features/workshops/model.ts",
     "src/features/workshops/model.test.ts",
     "src/features/trips/model.ts",
-    "src/features/trips/model.test.ts"
+    "src/features/trips/model.test.ts",
+    "src/features/monitor/model.ts",
+    "src/features/monitor/model.test.ts",
+    "src/features/saved/model.ts",
+    "src/features/saved/model.test.ts",
+    "src/features/work/model.ts",
+    "src/features/work/model.test.ts"
   ],
   "exclude": [
     "src/features/audit/server.ts"

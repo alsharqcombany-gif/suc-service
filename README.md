@@ -94,24 +94,26 @@ Developer permissions: every permission in `PERMISSIONS` (all five dashboards, A
 
 ## Routes
 
-Routes use locale prefixes for Arabic (`ar`, default), English (`en`), Hindi (`hi`), and Urdu (`ur`).
+URLs are clean: no locale and no role segment. `http://localhost:3000/` is the single entry point and shows the signed-in user's own dashboard. `src/proxy.ts` rewrites each clean URL to the internal route tree under `src/app/[locale]/…` (mapping in `src/features/auth/clean-routes.ts`):
 
-| Route | Access |
+- **Language**: the `suc-locale` cookie (set by the language picker), else the browser's `Accept-Language`, else Arabic. Supported: `ar`, `en`, `hi`, `ur`.
+- **Role**: a section path such as `/trips` is served from the signed-in role's own pages (Admin → `admin/trips`, Follow-up → `followup/trips`, Maintenance Supervisor → `supervisor/trips`). This mapping only chooses the page; every page and action still authorizes on the server.
+- **Legacy URLs**: locale- or role-prefixed URLs (`/ar`, `/ar/roles/followup`, `/en/admin/trips`, `/admin/branches`) redirect to their clean form and save the language they named.
+
+| Clean URL | Access |
 |---|---|
-| `/{locale}/start` | Public start screen |
-| `/{locale}/login` | Public. Username, email, or phone + password; signed-in users are redirected to their dashboard |
-| `/{locale}/forgot-password` | Public. Requests a reset email; the response never reveals whether an account exists |
-| `/{locale}/reset-password` | Needs the recovery session created by the email link |
-| `/{locale}/register` | Public registration request; stored in `registration_requests` (password as a bcrypt hash); no account until Admin approval |
-| `/{locale}/register/pending` | Shown after a request: waiting for Admin approval |
-| `/{locale}/admin/registration-requests` | `accounts:review`. Approve (choose the role) or reject registration requests |
-| `/{locale}/notifications` | Admin and Developer. General center with live registration requests and clearly labeled operational preview examples |
-| `/{locale}/developer` | Protected Developer console: system overview, read-only account/role list, and a 90-day sign-in/security activity log |
-| `/{locale}/admin/{branches\|reports\|trips\|saved\|communications\|support}` | Admin and Developer. Trips shows an OpenStreetMap basemap zoomed to Saudi Arabia; the GPS feed is not connected. Other sections are empty UI shells |
-| `/{locale}/account/profile` | Requires a signed-in account with an approved role; age, branch, and shift form is not saved |
-| `/{locale}` | Follow-up Department dashboard |
-| `/{locale}/roles/{admin\|followup\|supervisor\|worker\|driver}` | That role's dashboard only (Developer can open all) |
-| `/auth/confirm` | Completes email links (`token_hash` or `code`) |
+| `/` | Signed-in user's own dashboard: Admin, Follow-up, Maintenance Supervisor, Worker, Driver, or the Developer console. Signed out → `/start` (first visit) or `/login` |
+| `/start`, `/login`, `/register`, `/register/pending`, `/forgot-password`, `/reset-password` | Public sign-in, registration, and password pages |
+| `/account/profile` | Signed-in account with an approved role |
+| `/notifications` | Admin/Developer: account requests and notification center. Follow-up and Supervisor: their own notifications page |
+| `/branches`, `/reports` | Admin (and Developer) |
+| `/trips`, `/trips/{id}`, `/trips/{id}/history` | Admin, Follow-up (shared trip pages); Supervisor: own trips |
+| `/saved`, `/communications`, `/support` | The role's own page (Worker and Driver: shared support page) |
+| `/vehicles`, `/vehicles/{id}`, `/cards/{id}`, `/maintenance-centers`, `/worker-evaluation` | Follow-up (Developer can open) |
+| `/maintenance-cards`, `/workshops` (and `/{id}`) | Maintenance Supervisor (Developer can open) |
+| `/users`, `/activity` | Developer console only |
+| `/dashboards/{admin\|followup\|supervisor\|worker\|driver}` | Developer only: open a business role's dashboard. Everyone else is sent to `/` |
+| `/auth/confirm` | Completes email links (`token_hash` or `code`); a localized `next` saves its language |
 | `GET /api/auth/session` | Current user `{ id, email, role, permissions }`; 401 signed out, 403 no role |
 
 ## Authentication architecture

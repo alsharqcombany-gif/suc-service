@@ -1,0 +1,225 @@
+import "server-only";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { CardDetailView } from "@/components/fleet/card-detail";
+import { WorkshopDetailView } from "@/components/fleet/workshop-detail";
+import { WorkshopsWorkspace } from "@/components/fleet/workshops-workspace";
+import type { FleetView } from "@/components/fleet/view";
+import { hasPermission, type Permission } from "@/features/auth/permissions";
+import type { CurrentUser } from "@/features/auth/session";
+import { loadFollowupDashboard, loadMonitorCard, loadMonitorWorkshop, loadMonitorWorkshops, loadVehicleDetail, loadVehiclesWorkspace, reportMonitorError, type Viewer } from "@/features/monitor/server";
+import { parsePeriod } from "@/features/monitor/dashboard";
+import { loadFeedFor, reportNotificationError } from "@/features/notifications/server";
+import { FollowupDashboard, type FeedSummary } from "./followup-dashboard";
+import { listSaved, reportSavedError } from "@/features/saved/server";
+import { listWorkers, loadWorkerReports, reportWorkError } from "@/features/work/server";
+import type { Locale } from "@/i18n/config";
+import type { Messages } from "@/i18n/types";
+import { SaveToggle } from "./save-toggle";
+import { SavedWorkspace } from "./saved-workspace";
+import { VehicleDetailView } from "./vehicle-detail";
+import { VehiclesWorkspace } from "./vehicles-workspace";
+import { WorkerDirectory, WorkerJobs } from "./worker-review";
+
+/**
+ * Server entry points for the Follow-up pages (user decisions 2026-12-07):
+ * read-only fleet monitoring of every branch, bookmarks, and worker work
+ * review. Each checks its own permission (the route already checked
+ * `dashboard:followup`), loads on the server, and shows a retry link when
+ * loading fails.
+ */
+
+type Base = Readonly<{ locale: Locale; messages: Messages; user: CurrentUser }>;
+
+function viewerOf(user: CurrentUser): Viewer {
+  return { id: user.id, showMoney: hasPermission(user.role, "reports:financial") };
+}
+
+function fleetViewOf(user: CurrentUser): FleetView {
+  return { section: "followup", readOnly: true, showMoney: hasPermission(user.role, "reports:financial") };
+}
+
+function allowed(user: CurrentUser, permission: Permission): boolean {
+  return hasPermission(user.role, permission);
+}
+
+function Message({ title, description, action, alert = false }: Readonly<{ title: string; description?: string; action?: ReactNode; alert?: boolean }>) {
+  return (
+    <article className="panel span-all">
+      <div className="empty-state centered" role={alert ? "alert" : "status"}>
+        <strong>{title}</strong>
+        {description ? <p>{description}</p> : null}
+        {action}
+      </div>
+    </article>
+  );
+}
+
+function LoadError({ messages, href }: Readonly<{ messages: Messages; href: string }>) {
+  return <Message alert title={messages.fleet.common.loadError} action={<Link className="btn" href={href}>{messages.fleet.common.retry}</Link>} />;
+}
+
+function Forbidden({ messages }: Readonly<{ messages: Messages }>) {
+  return <Message title={messages.fleet.cardErrors.forbidden} />;
+}
+
+export function FollowupLoading({ messages }: Readonly<{ messages: Messages }>) {
+  return (
+    <article className="panel span-all" aria-busy="true">
+      <div className="empty-state centered" role="status"><strong>{messages.fleet.common.loading}</strong></div>
+    </article>
+  );
+}
+
+async function attempt<T>(report: (error: unknown) => void, load: () => Promise<T>): Promise<{ value: T } | null> {
+  try {
+    return { value: await load() };
+  } catch (error) {
+    report(error);
+    return null;
+  }
+}
+
+/**
+ * The Follow-up dashboard: live fleet figures (every branch, no costs) and the
+ * viewer's unread operational notifications. The notification count fails
+ * independently of the fleet data.
+ */
+export async function FollowupDashboardPage({ locale, messages, user, branch, period }: Base & Readonly<{ branch: string | undefined; period: string | undefined }>) {
+  if (!allowed(user, "fleet:view")) return <Forbidden messages={messages} />;
+  const role = user.role;
+  const canNotify = role !== null && allowed(user, "notifications:operational");
+  const [result, feed] = await Promise.all([
+    attempt((error) => reportMonitorError("dashboard", error), () => loadFollowupDashboard(viewerOf(user))),
+    canNotify && role !== null
+      ? loadFeedFor({ id: user.id, role }).then(
+        (value): FeedSummary => {
+          const unread = value.items.filter((item) => !item.read);
+          return { unread: unread.length, urgent: unread.filter((item) => item.priority === "urgent").length, stalled: unread.filter((item) => item.source === "card").length };
+        },
+        (error: unknown) => { reportNotificationError("dashboard", error); return null; },
+      )
+      : Promise.resolve(null),
+  ]);
+  if (!result) return <LoadError messages={messages} href={"/"} />;
+  return (
+    <FollowupDashboard
+      locale={locale}
+      messages={messages}
+      data={result.value}
+      feed={feed}
+      initialBranch={branch ?? ""}
+      initialPeriod={parsePeriod(period)}
+      links={{
+        vehicles: `/vehicles`,
+        cards: `/vehicles?view=cards`,
+        centers: `/maintenance-centers`,
+        notifications: canNotify ? `/notifications` : undefined,
+      }}
+    />
+  );
+}
+
+export async function VehiclesPage({ locale, messages, user, view }: Base & Readonly<{ view: string | undefined }>) {
+  if (!allowed(user, "fleet:view")) return <Forbidden messages={messages} />;
+  const result = await attempt((error) => reportMonitorError("vehicles", error), () => loadVehiclesWorkspace(viewerOf(user)));
+  if (!result) return <LoadError messages={messages} href={`/vehicles`} />;
+  return <VehiclesWorkspace locale={locale} messages={messages} data={result.value} initialTab={view === "cards" ? "cards" : "vehicles"} />;
+}
+
+export async function VehicleDetailPage({ locale, messages, user, vehicleId }: Base & Readonly<{ vehicleId: string }>) {
+  if (!allowed(user, "fleet:view")) return <Forbidden messages={messages} />;
+  const result = await attempt((error) => reportMonitorError("vehicle", error), () => loadVehicleDetail(viewerOf(user), vehicleId));
+  if (!result) return <LoadError messages={messages} href={`/vehicles/${vehicleId}`} />;
+  const copy = messages.monitor.vehicleDetail;
+  if (!result.value) {
+    return <Message title={copy.notFoundTitle} description={copy.notFoundDescription} action={<Link className="btn" href={`/vehicles`}>← {copy.back}</Link>} />;
+  }
+  return <VehicleDetailView locale={locale} messages={messages} detail={result.value} showMoney={viewerOf(user).showMoney} canMessage={allowed(user, "communications:manage")} />;
+}
+
+export async function MonitorCardPage({ locale, messages, user, cardId }: Base & Readonly<{ cardId: string }>) {
+  if (!allowed(user, "fleet:view")) return <Forbidden messages={messages} />;
+  const result = await attempt((error) => reportMonitorError("card", error), () => loadMonitorCard(viewerOf(user), cardId));
+  if (!result) return <LoadError messages={messages} href={`/cards/${cardId}`} />;
+  if (!result.value) {
+    return (
+      <Message
+        title={messages.fleet.detail.notFoundTitle}
+        description={messages.fleet.detail.notFoundDescription}
+        action={<Link className="btn" href={`/vehicles?view=cards`}>← {messages.fleet.detail.back}</Link>}
+      />
+    );
+  }
+  const { card, saved, branches, centers, generatedAt } = result.value;
+  return (
+    <CardDetailView
+      locale={locale}
+      messages={messages}
+      card={card}
+      branches={branches}
+      centers={centers}
+      generatedAt={generatedAt}
+      canUploadPhotos={false}
+      view={fleetViewOf(user)}
+      actions={allowed(user, "saved:use") ? <SaveToggle kind="maintenance_card" id={card.id} initial={saved} messages={messages} /> : null}
+    />
+  );
+}
+
+export async function CentersPage({ locale, messages, user }: Base) {
+  if (!allowed(user, "fleet:view")) return <Forbidden messages={messages} />;
+  const result = await attempt((error) => reportMonitorError("centers", error), () => loadMonitorWorkshops(viewerOf(user)));
+  if (!result) return <LoadError messages={messages} href={`/maintenance-centers`} />;
+  return (
+    <WorkshopsWorkspace
+      locale={locale}
+      messages={messages}
+      data={result.value}
+      view={fleetViewOf(user)}
+      title={messages.navigation.followupPages["maintenance-centers"]}
+    />
+  );
+}
+
+export async function CenterDetailPage({ locale, messages, user, centerId }: Base & Readonly<{ centerId: string }>) {
+  if (!allowed(user, "fleet:view")) return <Forbidden messages={messages} />;
+  const result = await attempt((error) => reportMonitorError("center", error), async () => ({ detail: await loadMonitorWorkshop(viewerOf(user), centerId), generatedAt: new Date().toISOString() }));
+  if (!result) return <LoadError messages={messages} href={`/maintenance-centers/${centerId}`} />;
+  const { detail, generatedAt } = result.value;
+  if (!detail) {
+    return (
+      <Message
+        title={messages.fleet.workshopDetail.notFoundTitle}
+        description={messages.fleet.workshopDetail.notFoundDescription}
+        action={<Link className="btn" href={`/maintenance-centers`}>← {messages.fleet.workshopDetail.back}</Link>}
+      />
+    );
+  }
+  return <WorkshopDetailView locale={locale} messages={messages} detail={detail} generatedAt={generatedAt} view={fleetViewOf(user)} />;
+}
+
+export async function SavedPage({ locale, messages, user }: Base) {
+  if (!allowed(user, "saved:use")) return <Forbidden messages={messages} />;
+  const result = await attempt((error) => reportSavedError("page", error), () => listSaved(user.id));
+  if (!result) return <LoadError messages={messages} href={`/saved`} />;
+  return <SavedWorkspace locale={locale} messages={messages} entries={result.value} generatedAt={new Date().toISOString()} />;
+}
+
+export async function WorkerReviewPage({ locale, messages, user }: Base) {
+  if (!allowed(user, "work:review")) return <Forbidden messages={messages} />;
+  const result = await attempt((error) => reportWorkError("directory", error), () => listWorkers());
+  if (!result) return <LoadError messages={messages} href={`/worker-evaluation`} />;
+  return <WorkerDirectory locale={locale} messages={messages} workers={result.value} />;
+}
+
+export async function WorkerJobsPage({ locale, messages, user, workerId }: Base & Readonly<{ workerId: string }>) {
+  if (!allowed(user, "work:review")) return <Forbidden messages={messages} />;
+  const result = await attempt((error) => reportWorkError("jobs", error), () => loadWorkerReports(workerId));
+  if (!result) return <LoadError messages={messages} href={`/worker-evaluation/${workerId}`} />;
+  const copy = messages.monitor.review;
+  if (!result.value) {
+    return <Message title={copy.notFoundTitle} action={<Link className="btn" href={`/worker-evaluation`}>{copy.back}</Link>} />;
+  }
+  return <WorkerJobs locale={locale} messages={messages} data={result.value} generatedAt={new Date().toISOString()} />;
+}

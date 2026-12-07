@@ -13,7 +13,7 @@ export default async function DeveloperUsersPage({ params, searchParams }: {
   const { locale: localeParam } = await params;
   if (!isLocale(localeParam)) notFound();
   const locale = localeParam;
-  const user = await requireDeveloper(locale, `/${locale}/developer/users`);
+  const user = await requireDeveloper(locale, `/users`);
   const messages = await getMessages(locale);
   const query = await searchParams;
   const pageValue = Array.isArray(query.page) ? query.page[0] : query.page;

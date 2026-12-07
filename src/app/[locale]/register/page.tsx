@@ -15,7 +15,7 @@ export default async function RegisterPage({ params }: PageProps<"/[locale]/regi
     <AuthScreen
       locale={localeParam}
       messages={messages}
-      path="register"
+     
       title={auth.registration.title}
       description={auth.registration.description}
     >

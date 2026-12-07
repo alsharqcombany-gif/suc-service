@@ -29,6 +29,8 @@ type Props = Readonly<{
   showAccounts?: boolean;
   title?: string;
   description?: string;
+  /** Section whose Communications and Support pages items open ("admin" by default). */
+  linkSection?: "admin" | "followup";
 }>;
 
 export function NotificationsTabs({
@@ -45,6 +47,7 @@ export function NotificationsTabs({
   showAccounts = true,
   title,
   description,
+  linkSection = "admin",
 }: Props) {
   const [activeTab, setActiveTab] = useState<TabKey>("operational");
   const router = useRouter();
@@ -99,19 +102,24 @@ export function NotificationsTabs({
   function openItem(item: FeedItem) {
     if (item.source === "message") {
       setRead(item.id, true);
-      router.push(`/${locale}/admin/communications?contact=${encodeURIComponent(item.contactId)}`);
+      router.push(`/communications?contact=${encodeURIComponent(item.contactId)}`);
       return;
     }
     // A support ticket opens on the Technical Support page, which marks it read.
     if (item.source === "ticket") {
       setRead(item.id, true);
-      router.push(`/${locale}/admin/support?ticket=${encodeURIComponent(item.ticketId)}`);
+      router.push(`/support?ticket=${encodeURIComponent(item.ticketId)}`);
       return;
     }
     if (!item.read) markAsRead(item.id);
     if (item.source === "support") {
       const ref = parseFeedId(item.id);
-      if (ref && ref.source === "support") router.push(`/${locale}/admin/support?ticket=${encodeURIComponent(ref.id)}`);
+      if (ref && ref.source === "support") router.push(`/support?ticket=${encodeURIComponent(ref.id)}`);
+    }
+    // Follow-up opens the stalled card (read-only fleet monitoring).
+    if (item.source === "card" && linkSection === "followup") {
+      const ref = parseFeedId(item.id);
+      if (ref && ref.source === "card") router.push(`/cards/${encodeURIComponent(ref.id)}`);
     }
   }
 

@@ -6,7 +6,8 @@ import type { ReactNode } from "react";
 import type { SupportTicketSummary } from "@/features/support/model";
 
 type RoleDashboardProps = Readonly<{
-  role: DashboardKey;
+  /** Follow-up has its own live dashboard (`components/followup`); the old placeholder version was retired. */
+  role: Exclude<DashboardKey, "followup">;
   messages: Messages;
   notificationsHref?: string;
   notificationCount?: number;
@@ -20,7 +21,7 @@ type RoleDashboardProps = Readonly<{
 export function RoleDashboard({ role, messages, notificationsHref, notificationCount, livePanel, supportTickets, supportHref }: RoleDashboardProps) {
   const copy = messages.roleDashboards[role];
   const roleName = messages.navigation.roles[role];
-  const showControls = role === "admin" || role === "followup";
+  const showControls = role === "admin";
 
   return (
     <>

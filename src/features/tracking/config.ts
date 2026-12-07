@@ -44,6 +44,15 @@ export const TRACKING_CONFIG = {
   /** Fixes less accurate than this are stored but not used for detection. */
   maxDetectionAccuracyM: 100,
 
+  /**
+   * Path quality. Only fixes at least this accurate are sent and drawn as the
+   * path: Wi-Fi / cell-tower positions (often 100 m–1 km off) keep the signal
+   * alive but would draw the supervisor across buildings and fields.
+   */
+  maxPathAccuracyM: 50,
+  /** A jump between two fixes faster than this (after allowing for their accuracy) is a GPS glitch, not movement (~200 km/h). */
+  maxPlausibleSpeedMps: 55,
+
   /** Location history retention. */
   retentionDays: 90,
 

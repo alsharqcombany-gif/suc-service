@@ -187,7 +187,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
               role="alert"
               title={state.reason === "forbidden" ? copy.forbidden : copy.loadErrorTitle}
               description={state.reason === "notConfigured" ? copy.notConfiguredDescription : state.reason === "unavailable" ? copy.loadErrorDescription : undefined}
-              action={state.reason === "unavailable" ? <a className="btn secondary" href={retryHref ?? `/${locale}/admin/communications`}>{copy.retry}</a> : undefined}
+              action={state.reason === "unavailable" ? <a className="btn secondary" href={retryHref ?? `/communications`}>{copy.retry}</a> : undefined}
             />
           ) : contacts.length === 0 ? (
             <ListMessage title={copy.noConversationsTitle} description={copy.noConversationsDescription} />

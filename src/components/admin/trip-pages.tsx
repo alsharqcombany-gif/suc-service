@@ -1,0 +1,63 @@
+import "server-only";
+import { MovementHistoryWorkspace } from "@/components/admin/movement-history-workspace";
+import { TripDetailWorkspace } from "@/components/admin/trip-detail-workspace";
+import { listUserPhotos, reportPhotoError } from "@/features/photos/server";
+import { loadMovementHistory, loadTripDetail, reportTrackingError, type MovementHistory } from "@/features/tracking/server";
+import { isUuid } from "@/features/tracking/model";
+import type { Locale } from "@/i18n/config";
+import type { Messages } from "@/i18n/types";
+
+/**
+ * Trip detail and movement history bodies shared by Admin and Follow-up
+ * Trips (same data and behavior; user decision 2026-12-07). The route checks
+ * the section's dashboard permission and `tracking:manage` before rendering.
+ */
+
+type Base = Readonly<{ locale: Locale; messages: Messages; userId: string }>;
+
+function Missing({ title, description, failed, backHref, backLabel }: Readonly<{ title: string; description: string; failed: boolean; backHref: string; backLabel: string }>) {
+  return (
+    <article className="panel span-all">
+      <div className="empty-state centered" role={failed ? "alert" : undefined}>
+        <strong>{title}</strong>
+        {failed ? null : <p>{description}</p>}
+        <a className="btn secondary" href={backHref}>{backLabel}</a>
+      </div>
+    </article>
+  );
+}
+
+export async function TripDetailContent({ locale, messages, userId }: Base) {
+  const copy = messages.tripDetail;
+  const tripsPath = "/trips";
+  let detail = null;
+  let failed = false;
+  try {
+    detail = await loadTripDetail(userId);
+  } catch (error) {
+    reportTrackingError("detailPage", error);
+    failed = true;
+  }
+  const photos = detail ? await listUserPhotos(userId).catch((error: unknown) => { reportPhotoError("detailPhotos", error); return null; }) : null;
+  if (!detail) {
+    return <Missing title={failed ? copy.loadError : copy.notFoundTitle} description={copy.notFoundDescription} failed={failed} backHref={tripsPath} backLabel={copy.back} />;
+  }
+  return <TripDetailWorkspace locale={locale} messages={messages} userId={userId} initial={detail} photos={photos} tripsPath={tripsPath} />;
+}
+
+export async function MovementHistoryContent({ locale, messages, userId, month, trip }: Base & Readonly<{ month: string | undefined; trip: string | undefined }>) {
+  const copy = messages.movementHistory;
+  const tripsPath = "/trips";
+  let history: MovementHistory | null = null;
+  let failed = false;
+  try {
+    history = await loadMovementHistory(userId, month, isUuid(trip) ? trip : null);
+  } catch (error) {
+    reportTrackingError("historyPage", error);
+    failed = true;
+  }
+  if (!history) {
+    return <Missing title={failed ? copy.loadError : copy.notFoundTitle} description={copy.notFoundDescription} failed={failed} backHref={`${tripsPath}/${userId}`} backLabel={copy.back} />;
+  }
+  return <MovementHistoryWorkspace key={history.month.key} locale={locale} messages={messages} userId={userId} history={history} tripsPath={tripsPath} />;
+}

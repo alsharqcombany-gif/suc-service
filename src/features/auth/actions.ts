@@ -124,6 +124,7 @@ export async function requestPasswordReset(_state: AuthFormState, formData: Form
   try {
     const supabase = await createSupabaseServerClient();
     // Supabase only honors redirect URLs on the project's allow list.
+    // The locale in `next` is saved by /auth/confirm, which then opens the clean `/reset-password`.
     const redirectTo = `${origin}/auth/confirm?next=${encodeURIComponent(`/${locale}/reset-password`)}`;
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
     // Do not reveal whether the address has an account.

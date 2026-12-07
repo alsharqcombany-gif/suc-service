@@ -22,7 +22,7 @@ export default async function ResetPasswordPage({ params }: { params: Promise<{ 
     <AuthScreen
       locale={localeParam}
       messages={messages}
-      path="reset-password"
+     
       title={auth.resetTitle}
       description={auth.resetDescription}
       cardClassName="password-help-card"

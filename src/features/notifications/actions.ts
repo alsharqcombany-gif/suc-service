@@ -3,20 +3,15 @@
 import { authorize } from "@/features/auth/session";
 import { hasPermission } from "@/features/auth/permissions";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import type { SystemRoleKey } from "@/lib/roles";
 import { parseFeedId, type Feed } from "./model";
-import { loadFeed, markDirectRead, markStalledRead, reportNotificationError } from "./server";
+import { loadFeedFor, markDirectRead, markStalledRead, reportNotificationError } from "./server";
 
-function supportFeedAccess(role: SystemRoleKey): { manage: boolean } | undefined {
-  return hasPermission(role, "support:use") ? { manage: hasPermission(role, "support:manage") } : undefined;
-}
-
-/** The signed-in Admin's operational feed (polled by the notifications page). */
+/** The signed-in reader's operational feed (Admin and Follow-up; polled by the notifications page). */
 export async function fetchOperationalFeed(): Promise<{ ok: true; data: Feed } | { ok: false; error: "forbidden" | "failed" }> {
-  const auth = await authorize("accounts:review");
+  const auth = await authorize("notifications:operational");
   if (!auth.ok) return { ok: false, error: "forbidden" };
   try {
-    return { ok: true, data: await loadFeed(auth.user.id, hasPermission(auth.user.role, "communications:manage"), { support: supportFeedAccess(auth.user.role) }) };
+    return { ok: true, data: await loadFeedFor(auth.user) };
   } catch (error) {
     reportNotificationError("feed", error);
     return { ok: false, error: "failed" };
@@ -27,8 +22,10 @@ export async function markNotificationRead(feedId: unknown): Promise<{ ok: true 
   const ref = parseFeedId(feedId);
   // A support ticket is marked read by opening it (Technical Support page).
   if (!ref || ref.source === "ticket") return { ok: false, error: "invalid" };
-  const auth = await authorize(ref.source === "message" ? "communications:manage" : "accounts:review");
+  const auth = await authorize(ref.source === "message" ? "communications:manage" : "notifications:operational");
   if (!auth.ok) return { ok: false, error: "forbidden" };
+  // Stalled tickets of other people are shown to the support desk only.
+  if (ref.source === "support" && !hasPermission(auth.user.role, "support:manage")) return { ok: false, error: "forbidden" };
   try {
     if (ref.source === "message") {
       // Same check as opening the conversation: the database verifies caller and contact.

@@ -3,8 +3,7 @@ import { AccountRequestsPanel } from "@/components/admin/account-requests-panel"
 import { NotificationsTabs } from "@/components/admin/notifications-tabs";
 import { AppShell } from "@/components/layout/app-shell";
 import { requireUser } from "@/features/auth/session";
-import { hasPermission } from "@/features/auth/permissions";
-import { loadFeed, reportNotificationError } from "@/features/notifications/server";
+import { loadFeedFor, reportNotificationError } from "@/features/notifications/server";
 import { listRegistrationRequests } from "@/features/registration/server";
 import { getMessages } from "@/i18n/dictionaries";
 import { getDirection, isLocale } from "@/i18n/config";
@@ -13,15 +12,11 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
   const { locale: localeParam } = await params;
   if (!isLocale(localeParam)) notFound();
 
-  const user = await requireUser(localeParam, { permission: "accounts:review", returnTo: `/${localeParam}/notifications` });
+  const user = await requireUser(localeParam, { permission: "accounts:review", returnTo: "/notifications" });
   const [messages, pendingRequests, feed] = await Promise.all([
     getMessages(localeParam),
     listRegistrationRequests(),
-    loadFeed(
-      user.id,
-      hasPermission(user.role, "communications:manage"),
-      { support: hasPermission(user.role, "support:use") ? { manage: hasPermission(user.role, "support:manage") } : undefined },
-    ).catch((error: unknown) => {
+    loadFeedFor(user).catch((error: unknown) => {
       reportNotificationError("page", error);
       return null;
     }),

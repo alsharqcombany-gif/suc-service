@@ -14,7 +14,8 @@ import {
   resolveRoleFromAppMetadata,
   ROLE_PERMISSIONS,
 } from "./permissions";
-import { getRoleHomePath, isPublicLocalizedPath, localeFromPath, loginPath, safeNextPath } from "./routes";
+import { getRoleHomePath, getSupportPath, loginPath, safeNextPath } from "./routes";
+import { isPublicPath, localeFromAcceptLanguage, needsCleanRedirect, resolveLocale, toCleanPath, toInternalPath } from "./clean-routes";
 
 function fakeJwt(payload: object): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -32,7 +33,7 @@ describe("roles and permissions", () => {
   });
 
   it("limits every business role to its own dashboard (existing five roles unchanged)", () => {
-    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "support:manage", "reports:view", "reports:financial"]);
+    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "support:manage", "reports:view", "reports:financial", "notifications:operational"]);
     for (const role of DASHBOARD_KEYS) {
       assert.deepEqual(accessibleDashboards(role), [role]);
       for (const other of DASHBOARD_KEYS) {
@@ -52,7 +53,22 @@ describe("roles and permissions", () => {
       const allowed = role === "supervisor" || role === "developer";
       assert.equal(hasPermission(role, "tracking:report"), allowed, role);
       assert.equal(hasPermission(role, "maintenance-photos:upload"), allowed, role);
-      assert.equal(hasPermission(role, "tracking:manage"), role === "admin" || role === "developer", role);
+      assert.equal(hasPermission(role, "tracking:manage"), ["admin", "followup", "developer"].includes(role), role);
+    }
+  });
+
+  it("gives Follow-up read-only fleet monitoring, bookmarks, and work review (2026-12-07)", () => {
+    for (const role of ROLE_KEYS) {
+      const followup = role === "followup" || role === "developer";
+      assert.equal(hasPermission(role, "fleet:view"), followup, role);
+      assert.equal(hasPermission(role, "saved:use"), followup, role);
+      assert.equal(hasPermission(role, "work:review"), followup, role);
+      assert.equal(hasPermission(role, "work:submit"), role === "worker" || role === "developer", role);
+      assert.equal(hasPermission(role, "notifications:operational"), ["admin", "followup", "developer"].includes(role), role);
+      // Follow-up never edits cards or workshops and never sees money.
+      if (role === "followup") {
+        for (const permission of ["maintenance:manage", "workshops:manage", "reports:financial", "accounts:review"] as const) assert.equal(hasPermission(role, permission), false, permission);
+      }
     }
   });
 
@@ -108,30 +124,101 @@ describe("roles and permissions", () => {
 });
 
 describe("routes", () => {
-  it("rejects open redirects and accepts localized same-origin paths", () => {
-    assert.equal(safeNextPath("/en/roles/worker"), "/en/roles/worker");
-    assert.equal(safeNextPath("/ar?tab=1"), "/ar?tab=1");
-    for (const bad of ["//evil.com", "https://evil.com", "/\\evil.com", "/%5Cevil", "evil", "/xx/page", "", null, 42, "/en/\nset-cookie", "/" + "a".repeat(600)]) {
+  it("rejects open redirects and accepts same-origin page paths as clean URLs", () => {
+    assert.equal(safeNextPath("/trips?x=1"), "/trips?x=1");
+    assert.equal(safeNextPath("/"), "/");
+    // Legacy localized paths are converted to clean ones.
+    assert.equal(safeNextPath("/en/roles/worker"), "/");
+    assert.equal(safeNextPath("/ar?tab=1"), "/?tab=1");
+    assert.equal(safeNextPath("/ar/followup/vehicles/1"), "/vehicles/1");
+    for (const bad of ["//evil.com", "https://evil.com", "/\\evil.com", "/%5Cevil", "evil", "", null, 42, "/en/\nset-cookie", "/" + "a".repeat(600), "/api/work-reports", "/_next/static/x", "/auth/confirm?next=/"]) {
       assert.equal(safeNextPath(bad), null, String(bad));
     }
   });
 
   it("treats only sign-in and password pages as public", () => {
-    for (const path of ["/ar/start", "/en/login", "/hi/forgot-password", "/ur/reset-password", "/ar/register", "/ar/register/pending"]) {
-      assert.equal(isPublicLocalizedPath(path), true, path);
+    for (const path of ["/start", "/login", "/forgot-password", "/reset-password", "/register", "/register/pending"]) {
+      assert.equal(isPublicPath(path), true, path);
     }
-    for (const path of ["/ar", "/en/roles/admin", "/ar/login/extra", "/xx/login", "/ar/roles/login", "/en/account", "/en/account/profile", "/en/admin/registration-requests", "/en/register/verify", "/en/account/setup"]) {
-      assert.equal(isPublicLocalizedPath(path), false, path);
+    for (const path of ["/", "/dashboards/admin", "/login/extra", "/roles/login", "/account", "/account/profile", "/registration-requests", "/register/verify", "/trips"]) {
+      assert.equal(isPublicPath(path), false, path);
     }
   });
 
-  it("builds role home and login paths", () => {
-    assert.equal(getRoleHomePath("en", "followup"), "/en");
-    assert.equal(getRoleHomePath("ar", "driver"), "/ar/roles/driver");
-    assert.equal(getRoleHomePath("en", "developer"), "/en/developer");
-    assert.equal(loginPath("en", { next: "/en/roles/admin", error: undefined }), "/en/login?next=%2Fen%2Froles%2Fadmin");
-    assert.equal(localeFromPath("/hi/reset-password"), "hi");
-    assert.equal(localeFromPath(null), "ar");
+  it("builds clean home, support, and login paths", () => {
+    for (const role of ["admin", "followup", "supervisor", "worker", "driver", "developer"] as const) {
+      assert.equal(getRoleHomePath("en", role), "/");
+    }
+    assert.equal(getSupportPath("ar", "followup", "t 1"), "/support?ticket=t%201");
+    assert.equal(loginPath("en", { next: "/trips", error: undefined }), "/login?next=%2Ftrips");
+  });
+});
+
+describe("clean routes", () => {
+  it("renders every role's dashboard from the single `/` entry point", () => {
+    for (const role of ["admin", "followup", "supervisor", "worker", "driver", "developer", null] as const) {
+      assert.equal(toInternalPath("/", "ar", role), "/ar");
+    }
+  });
+
+  it("maps clean section paths to the role's own pages", () => {
+    assert.equal(toInternalPath("/trips", "ar", "admin"), "/ar/admin/trips");
+    assert.equal(toInternalPath("/trips", "en", "followup"), "/en/followup/trips");
+    assert.equal(toInternalPath("/trips", "ar", "supervisor"), "/ar/supervisor/trips");
+    assert.equal(toInternalPath("/trips/abc/history", "ar", "followup"), "/ar/followup/trips/abc/history");
+    assert.equal(toInternalPath("/cards/abc", "ar", "followup"), "/ar/followup/cards/abc");
+    assert.equal(toInternalPath("/maintenance-cards/abc", "ar", "supervisor"), "/ar/supervisor/maintenance-cards/abc");
+    // Shared pages.
+    assert.equal(toInternalPath("/notifications", "ar", "admin"), "/ar/notifications");
+    assert.equal(toInternalPath("/notifications", "ar", "followup"), "/ar/followup/notifications");
+    assert.equal(toInternalPath("/notifications", "ar", "supervisor"), "/ar/supervisor/notifications");
+    assert.equal(toInternalPath("/support", "ar", "worker"), "/ar/support");
+    assert.equal(toInternalPath("/support", "ar", "driver"), "/ar/support");
+    assert.equal(toInternalPath("/support", "ar", "followup"), "/ar/followup/support");
+    assert.equal(toInternalPath("/account/profile", "hi", "worker"), "/hi/account/profile");
+    assert.equal(toInternalPath("/login", "ur", null), "/ur/login");
+  });
+
+  it("routes the Developer to its console, Admin's pages, and other roles' record pages", () => {
+    assert.equal(toInternalPath("/users", "ar", "developer"), "/ar/developer/users");
+    assert.equal(toInternalPath("/trips", "ar", "developer"), "/ar/admin/trips");
+    assert.equal(toInternalPath("/support", "ar", "developer"), "/ar/admin/support");
+    assert.equal(toInternalPath("/notifications", "ar", "developer"), "/ar/notifications");
+    assert.equal(toInternalPath("/vehicles", "ar", "developer"), "/ar/followup/vehicles");
+    assert.equal(toInternalPath("/workshops/x", "ar", "developer"), "/ar/supervisor/workshops/x");
+    assert.equal(toInternalPath("/dashboards/followup", "ar", "developer"), "/ar/roles/followup");
+  });
+
+  it("sends another role's page to its owner, whose server check redirects the user", () => {
+    assert.equal(toInternalPath("/branches", "ar", "followup"), "/ar/admin/branches");
+    assert.equal(toInternalPath("/vehicles", "ar", "worker"), "/ar/followup/vehicles");
+    assert.equal(toInternalPath("/users", "ar", "admin"), "/ar/developer/users");
+  });
+
+  it("redirects legacy localized and role-prefixed URLs to clean ones", () => {
+    for (const path of ["/ar", "/en/", "/ar/roles/followup", "/hi/roles/admin", "/ar/developer", "/admin", "/roles/worker"]) {
+      assert.equal(needsCleanRedirect(path), true, path);
+      assert.equal(toCleanPath(path, "followup"), "/", path);
+    }
+    assert.equal(toCleanPath("/ar/followup/vehicles/1", "followup"), "/vehicles/1");
+    assert.equal(toCleanPath("/en/admin/trips/1/history", "admin"), "/trips/1/history");
+    assert.equal(toCleanPath("/ar/supervisor/maintenance-cards", "supervisor"), "/maintenance-cards");
+    assert.equal(toCleanPath("/ar/developer/activity", "developer"), "/activity");
+    assert.equal(toCleanPath("/ar/admin/registration-requests", "admin"), "/notifications");
+    assert.equal(toCleanPath("/ar/login", null), "/login");
+    assert.equal(toCleanPath("/ar/roles/supervisor", "developer"), "/dashboards/supervisor");
+    for (const path of ["/", "/trips", "/login", "/dashboards/admin", "/account/profile"]) {
+      assert.equal(needsCleanRedirect(path), false, path);
+    }
+  });
+
+  it("resolves the language from the saved cookie, then the browser, then Arabic", () => {
+    assert.equal(resolveLocale("en", "ar"), "en");
+    assert.equal(resolveLocale("xx", "en-US,en;q=0.9"), "en");
+    assert.equal(resolveLocale(undefined, "fr-FR, ur;q=0.5, en;q=0.8"), "en");
+    assert.equal(resolveLocale(undefined, "fr, de"), "ar");
+    assert.equal(resolveLocale(undefined, null), "ar");
+    assert.equal(localeFromAcceptLanguage("en;q=0, hi"), "hi");
   });
 });
 

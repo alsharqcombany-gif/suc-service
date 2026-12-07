@@ -8,9 +8,12 @@ import type { SupportError, SupportStatus, TicketFilter } from "@/features/suppo
 import type { AdminPageKey, DeveloperPageKey, FollowupPageKey, SupervisorPageKey } from "@/i18n/config";
 import type { DashboardKey, SystemRoleKey } from "@/lib/roles";
 import type { fleet as fleetSource } from "@/i18n/messages/fleet/ar";
+import type { monitor as monitorSource } from "@/i18n/messages/monitor/ar";
 
 /** Maintenance cards, workshops, and My Trips strings; the Arabic dictionary defines the keys. */
 export type FleetMessages = typeof fleetSource;
+/** Follow-up fleet monitoring, Saved, Worker Evaluation, and Worker work reports; the Arabic dictionary defines the keys. */
+export type MonitorMessages = typeof monitorSource;
 
 export type AuthFieldKey = "email" | "password";
 export type NotificationCategory = "maintenance" | "workshop" | "parts" | "trips" | "approvals" | "messages" | "support";
@@ -20,6 +23,7 @@ export type NotificationPriority = "normal" | "urgent";
 export type Messages = {
   appName: string;
   fleet: FleetMessages;
+  monitor: MonitorMessages;
   adminDashboardMetrics: readonly {
     label: string;
     unit?: string;
@@ -61,6 +65,8 @@ export type Messages = {
     roles: Record<SystemRoleKey, string>;
     hideSidebar: string;
     showSidebar: string;
+    openMenu: string;
+    closeMenu: string;
   };
   developerPage: {
     overviewTitle: string;
@@ -167,6 +173,14 @@ export type Messages = {
     profileDescription: string;
     profileViewTitle: string;
     profileViewDescription: string;
+    profileEdit: string;
+    profileEditTitle: string;
+    profileEditDescription: string;
+    profileBranchReselect: string;
+    profileSave: string;
+    profileCancel: string;
+    profileSaved: string;
+    personalInformation: string;
     age: string;
     agePlaceholder: string;
     phone: string;
@@ -379,6 +393,36 @@ export type Messages = {
       retry: string;
     };
   };
+  /** GPS diagnostic mode on the supervisor's device (`?gps-diagnostics=1`), for real-world testing. */
+  gpsDiagnostics: {
+    title: string;
+    privacyNote: string;
+    thresholdsTitle: string;
+    thresholds: { pathAccuracy: string; maxSpeed: string; signalAccuracy: string; sendEvery: string };
+    summaryTitle: string;
+    metrics: {
+      fixes: string; signalFixes: string; signalButInaccurate: string; accepted: string; sent: string;
+      rejectedAccuracy: string; rejectedJump: string; rejectedOrder: string; confirmedJumps: string; maxJumpSpeed: string;
+      timeouts: string; unavailable: string;
+      accuracyBest: string; accuracyMedian: string; accuracyP90: string; accuracyWorst: string;
+      gapMedian: string; gapMax: string; gapsOver60: string;
+    };
+    bucketsTitle: string;
+    bucketUnknown: string;
+    recentTitle: string;
+    columns: { time: string; source: string; outcome: string; accuracy: string; distance: string; speed: string; gap: string };
+    sources: { watch: string; initial: string; probe_high: string; probe_low: string; resume: string };
+    outcomes: { sent: string; not_due: string; outside_region: string; low_accuracy: string; jump: string; out_of_order: string; timeout: string; unavailable: string };
+    confirmed: string;
+    exportCsv: string;
+    clear: string;
+    empty: string;
+    units: { m: string; kmh: string; s: string };
+    /** Duration parts; `{n}` is the number. */
+    duration: { h: string; m: string; s: string };
+    /** Admin trip detail: stored points of this path and how many the filter hid. */
+    stored: { title: string; note: string; stored: string; drawn: string; lowAccuracy: string; jumps: string; outOfOrder: string; confirmed: string; maxGap: string };
+  };
   fieldAccess: {
     dialogTitle: string;
     dialogDescription: string;
@@ -471,7 +515,7 @@ export type Messages = {
   tripDetail: {
     back: string;
     heading: string;
-    message: string;
+    history: string;
     person: string;
     phone: string;
     notRegistered: string;
@@ -510,6 +554,44 @@ export type Messages = {
     loadError: string;
     photoAlt: string;
     destination: string;
+  };
+  movementHistory: {
+    title: string;
+    heading: string;
+    description: string;
+    back: string;
+    monthLabel: string;
+    previousMonth: string;
+    nextMonth: string;
+    tripsCount: string;
+    sidebarTitle: string;
+    tripNumber: string;
+    inProgress: string;
+    duration: string;
+    distance: string;
+    noDistance: string;
+    from: string;
+    to: string;
+    unknownPlace: string;
+    emptyTitle: string;
+    emptyDescription: string;
+    limited: string;
+    retentionNote: string;
+    mapLabel: string;
+    mapEmpty: string;
+    mapNoPoints: string;
+    mapLoading: string;
+    mapError: string;
+    retry: string;
+    truncated: string;
+    startMarker: string;
+    endMarker: string;
+    currentMarker: string;
+    points: string;
+    notFoundTitle: string;
+    notFoundDescription: string;
+    loadError: string;
+    loading: string;
   };
   liveCamera: {
     title: string;

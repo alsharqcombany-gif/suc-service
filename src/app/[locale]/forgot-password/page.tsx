@@ -16,7 +16,7 @@ export default async function ForgotPasswordPage({ params }: { params: Promise<{
     <AuthScreen
       locale={localeParam}
       messages={messages}
-      path="forgot-password"
+     
       title={auth.passwordHelpTitle}
       description={auth.passwordHelpDescription}
       cardClassName="password-help-card"

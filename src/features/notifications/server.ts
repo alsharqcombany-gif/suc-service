@@ -1,5 +1,7 @@
 import "server-only";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { hasPermission } from "@/features/auth/permissions";
+import type { SystemRoleKey } from "@/lib/roles";
 import { displayNames } from "@/features/tracking/server";
 import { ACTIVE_SUPPORT_STATUSES, type SupportActor } from "@/features/support/model";
 import { loadTicketFeed } from "@/features/support/server";
@@ -89,14 +91,20 @@ async function messageItems(client: Client, readerId: string, now: number): Prom
 
 type CardRow = { id: string; title: string; updated_at: string; vehicle: { plate_number: string } | null; branch: { name: string } | null };
 
-/** Open maintenance cards and support tickets with no update for STALE_TICKET_DAYS. */
-async function stalledTicketItems(client: Client, now: number): Promise<FeedItem[]> {
+/**
+ * Open maintenance cards and support tickets with no update for
+ * STALE_TICKET_DAYS. Stalled tickets of other people are listed only for the
+ * support desk (`withTickets`).
+ */
+async function stalledTicketItems(client: Client, now: number, withTickets: boolean): Promise<FeedItem[]> {
   const cutoff = new Date(now - STALE_TICKET_DAYS * DAY_MS).toISOString();
   const [cards, tickets] = await Promise.all([
     client.from("maintenance_cards").select("id,title,updated_at,vehicle:vehicles(plate_number),branch:branches(name)")
       .eq("status", "open").lt("updated_at", cutoff).order("updated_at", { ascending: true }).limit(LIMIT),
-    client.from("support_tickets").select("id,subject,updated_at")
-      .in("status", [...ACTIVE_SUPPORT_STATUSES]).lt("updated_at", cutoff).order("updated_at", { ascending: true }).limit(LIMIT),
+    withTickets
+      ? client.from("support_tickets").select("id,subject,updated_at")
+        .in("status", [...ACTIVE_SUPPORT_STATUSES]).lt("updated_at", cutoff).order("updated_at", { ascending: true }).limit(LIMIT)
+      : Promise.resolve({ data: [], error: null }),
   ]);
   if (cards.error) throw new NotificationStoreError("cards", cards.error.code);
   if (tickets.error) throw new NotificationStoreError("tickets", tickets.error.code);
@@ -195,7 +203,7 @@ export async function loadFeed(readerId: string, withMessages: boolean, options:
   const client = createSupabaseAdminClient();
   const [messages, stalled, direct, tickets] = await Promise.all([
     withMessages ? messageItems(client, readerId, now) : Promise.resolve([]),
-    stalledTicketItems(client, now),
+    stalledTicketItems(client, now, support?.manage ?? false),
     directItems(client, readerId, now),
     support ? supportItems({ id: readerId, manage: support.manage }, now) : Promise.resolve([]),
   ]);
@@ -209,6 +217,13 @@ export async function loadFeed(readerId: string, withMessages: boolean, options:
   }
   const items = [...messages, ...stalled.map((item) => ({ ...item, read: readKeys.has(item.id) })), ...direct, ...tickets];
   return { items: sortFeed(items).slice(0, LIMIT), generatedAt: new Date(now).toISOString() };
+}
+
+/** The feed for a signed-in reader, with the sources their permissions allow. Caller authorizes `notifications:operational`. */
+export function loadFeedFor(reader: { id: string; role: SystemRoleKey }): Promise<Feed> {
+  return loadFeed(reader.id, hasPermission(reader.role, "communications:manage"), {
+    support: hasPermission(reader.role, "support:use") ? { manage: hasPermission(reader.role, "support:manage") } : undefined,
+  });
 }
 
 /** Marks a stalled-ticket notification read for this reader (idempotent). False when the ticket is unknown or no longer open. */

@@ -1,23 +1,35 @@
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
-import { RoleDashboard } from "@/components/dashboard/role-dashboard";
-import { dashboardPermission } from "@/features/auth/permissions";
+import { DeveloperOverview } from "@/components/developer/developer-workspace";
+import { RoleDashboardView } from "@/components/dashboard/role-dashboard-view";
 import { requireUser } from "@/features/auth/session";
+import { requireDeveloper } from "@/features/developer/access";
+import { loadDeveloperSystemSummary } from "@/features/developer/server";
 import { getMessages } from "@/i18n/dictionaries";
 import { isLocale } from "@/i18n/config";
 
-export default async function HomePage({ params }: PageProps<"/[locale]">) {
-  const { locale: localeParam } = await params;
-  if (!isLocale(localeParam)) notFound();
+/**
+ * `/` — the single entry point. Renders the signed-in user's own dashboard,
+ * chosen on the server from the verified role (never from the URL): Admin,
+ * Follow-up, Maintenance Supervisor, Worker, Driver, or the Developer console.
+ */
+export default async function HomePage({ params, searchParams }: PageProps<"/[locale]">) {
+  const { locale } = await params;
+  if (!isLocale(locale)) notFound();
 
-  // `/{locale}` is the Follow-up dashboard; other roles are redirected to their own.
-  const user = await requireUser(localeParam, { permission: dashboardPermission("followup"), returnTo: `/${localeParam}` });
+  // Unauthenticated → sign-in; no approved role → sign-in notice; incomplete profile → profile form.
+  const user = await requireUser(locale, { returnTo: "/" });
 
-  const messages = await getMessages(localeParam);
+  if (user.role === "developer") {
+    const developer = await requireDeveloper(locale, "/");
+    const messages = await getMessages(locale);
+    const summary = await loadDeveloperSystemSummary(developer, messages.navigation.roles);
+    return (
+      <AppShell locale={locale} messages={messages} activeRole="developer" activeDeveloperPage="overview" user={developer}>
+        <DeveloperOverview locale={locale} messages={messages} summary={summary} />
+      </AppShell>
+    );
+  }
 
-  return (
-    <AppShell locale={localeParam} messages={messages} activeRole="followup" user={user}>
-      <RoleDashboard role="followup" messages={messages} />
-    </AppShell>
-  );
+  return <RoleDashboardView locale={locale} role={user.role} query={await searchParams} returnTo="/" />;
 }

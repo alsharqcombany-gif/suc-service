@@ -1,0 +1,201 @@
+"use client";
+
+import Link from "next/link";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { DashboardHeader } from "@/components/layout/dashboard-header";
+import { fill, formatters } from "@/components/fleet/format";
+import { FleetModal } from "@/components/fleet/modal";
+import { useToast } from "@/components/fleet/toast";
+import { reviewWorkReport } from "@/features/work/actions";
+import { REVIEW_NOTE_MAX, sortForReview, sortWorkers, type WorkDecision, type WorkerSummary, type WorkReport } from "@/features/work/model";
+import type { WorkerReports } from "@/features/work/server";
+import type { Locale } from "@/i18n/config";
+import type { Messages } from "@/i18n/types";
+
+const STATUS_TONE = { pending: "tone-warning", approved: "tone-success", rejected: "tone-danger" } as const;
+
+function initials(name: string): string {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0)).join(" ") || "?";
+}
+
+/** Worker directory: each Worker with the number of jobs waiting for review. */
+export function WorkerDirectory({ locale, messages, workers }: Readonly<{ locale: Locale; messages: Messages; workers: WorkerSummary[] }>) {
+  const copy = messages.monitor.review;
+  const format = formatters(locale);
+  const list = sortWorkers(workers, locale);
+  return (
+    <>
+      <DashboardHeader title={copy.title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} />
+      <article className="panel span-all">
+        <header className="panel-head">
+          <div className="panel-title"><h2>{copy.directoryTitle}</h2><p>{copy.directoryDescription}</p></div>
+          <span className="status sm no-dot">{fill(copy.workerCount, { count: format.number(list.length) })}</span>
+        </header>
+        {list.length === 0 ? (
+          <div className="empty-state centered"><strong>{copy.emptyWorkers}</strong></div>
+        ) : (
+          <div className="row-list">
+            {list.map((worker) => (
+              <Link className="row-item worker-directory-person" key={worker.id} href={`/worker-evaluation/${worker.id}`}>
+                <span className="avatar" aria-hidden="true">{initials(worker.name)}</span>
+                <span className="row-text">
+                  <strong>{worker.name}</strong>
+                  <small>{worker.branch ?? "—"}</small>
+                </span>
+                <span className={`status sm ${worker.pending > 0 ? "tone-warning" : "tone-neutral"}`}>
+                  {worker.pending > 0
+                    ? fill(copy.pendingCount, { count: format.number(worker.pending) })
+                    : worker.total > 0 ? fill(copy.allReviewed, { count: format.number(worker.total) }) : copy.noneRecorded}
+                </span>
+                <span className="text-link" aria-hidden="true">{copy.viewWork}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </article>
+    </>
+  );
+}
+
+type Pending = Readonly<{ report: WorkReport; decision: WorkDecision }>;
+
+/** One Worker's jobs: photo, facts, and a one-time approve/reject decision with an optional note. */
+export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ locale: Locale; messages: Messages; data: WorkerReports; generatedAt: string }>) {
+  const copy = messages.monitor.review;
+  const router = useRouter();
+  const toast = useToast();
+  const format = formatters(locale);
+  const now = Date.parse(generatedAt);
+  const reports = sortForReview(data.reports);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => Object.fromEntries(reports.map((report) => [report.id, report.status !== "pending"])));
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [confirm, setConfirm] = useState<Pending | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function decide() {
+    if (!confirm) return;
+    const { report, decision } = confirm;
+    startTransition(async () => {
+      const result = await reviewWorkReport(report.id, decision, notes[report.id] ?? "").catch(() => ({ ok: false as const, error: "failed" as const }));
+      setConfirm(null);
+      if (!result.ok) {
+        setErrors((current) => ({ ...current, [report.id]: copy.errors[result.error] }));
+        if (result.error === "alreadyReviewed") router.refresh();
+        return;
+      }
+      setErrors((current) => ({ ...current, [report.id]: "" }));
+      toast.show(fill(copy.decided, { decision: copy.statuses[decision] }));
+      router.refresh();
+    });
+  }
+
+  return (
+    <>
+      <section className="page-heading fleet-detail-head" aria-labelledby="worker-jobs-title">
+        <div>
+          <Link className="back-link" href={`/worker-evaluation`}>{copy.back}</Link>
+          <h1 id="worker-jobs-title">{fill(copy.jobsTitle, { name: data.worker.name })}</h1>
+          <p>{[data.worker.branch, fill(copy.pendingCount, { count: format.number(data.worker.pending) })].filter(Boolean).join(" · ")}</p>
+        </div>
+      </section>
+
+      {reports.length === 0 ? (
+        <article className="panel span-all"><div className="empty-state centered"><strong>{copy.noJobs}</strong></div></article>
+      ) : (
+        <div className="worker-task-stack">
+          {reports.map((report) => {
+            const isCollapsed = collapsed[report.id] ?? false;
+            const decided = report.status !== "pending";
+            const bodyId = `worker-job-${report.id}`;
+            return (
+              <article className="panel worker-task-card" key={report.id}>
+                <header className="worker-task-card-head">
+                  <div>
+                    <h2>{report.title}</h2>
+                    <small>{[data.worker.name, report.vehicle, data.worker.branch].filter(Boolean).join(" · ")}</small>
+                  </div>
+                  <div className="worker-task-card-controls">
+                    <span className={`status sm ${STATUS_TONE[report.status]}`}>{copy.statuses[report.status]}</span>
+                    <button
+                      type="button"
+                      className="icon-btn sm"
+                      aria-expanded={!isCollapsed}
+                      aria-controls={bodyId}
+                      aria-label={isCollapsed ? copy.expand : copy.collapse}
+                      title={isCollapsed ? copy.expand : copy.collapse}
+                      onClick={() => setCollapsed((current) => ({ ...current, [report.id]: !isCollapsed }))}
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={isCollapsed ? "m6 9 6 6 6-6" : "m6 15 6-6 6 6"} /></svg>
+                    </button>
+                  </div>
+                </header>
+                <div className="worker-task-card-body" id={bodyId} hidden={isCollapsed}>
+                  {report.photoUrl ? (
+                    <a href={report.photoUrl} target="_blank" rel="noreferrer">
+                      {/* Signed, short-lived Storage URL; next/image optimization does not apply. */}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={report.photoUrl} alt={fill(copy.photoAlt, { title: report.title })} loading="lazy" />
+                    </a>
+                  ) : <div className="empty-state centered">{copy.noPhoto}</div>}
+                  <div className="worker-task-card-info">
+                    <dl className="info-grid">
+                      <div><dt>{copy.facts.vehicle}</dt><dd>{report.vehicle ?? "—"}</dd></div>
+                      <div><dt>{copy.facts.difficulty}</dt><dd>{messages.monitor.difficulties[report.difficulty]}</dd></div>
+                      <div><dt>{copy.facts.duration}</dt><dd>{fill(messages.monitor.durationValue, { minutes: format.number(report.durationMinutes) })}</dd></div>
+                      <div><dt>{copy.facts.completedAt}</dt><dd>{format.dateTime(report.completedAt)}</dd></div>
+                      <div><dt>{copy.facts.submittedAt}</dt><dd>{format.ago(report.createdAt, now)}</dd></div>
+                    </dl>
+                    {report.notes ? <div className="fleet-note-box"><b>{copy.workerNotes}</b><p>{report.notes}</p></div> : null}
+                    {decided ? (
+                      <div className="fleet-note-box">
+                        <b>{fill(copy.decidedBy, { decision: copy.statuses[report.status], name: report.reviewedBy ?? "—", time: format.dateTime(report.reviewedAt) })}</b>
+                        {report.reviewNote ? <p>{report.reviewNote}</p> : null}
+                      </div>
+                    ) : (
+                      <>
+                        <label className="field">
+                          <span className="field-label">{copy.reviewNote}</span>
+                          <textarea
+                            className="textarea"
+                            rows={2}
+                            maxLength={REVIEW_NOTE_MAX}
+                            placeholder={copy.reviewNotePlaceholder}
+                            value={notes[report.id] ?? ""}
+                            onChange={(event) => { const value = event.currentTarget.value; setNotes((current) => ({ ...current, [report.id]: value })); }}
+                          />
+                        </label>
+                        <div className="form-actions">
+                          <button type="button" className="btn primary" disabled={pending} onClick={() => setConfirm({ report, decision: "approved" })}>{copy.approve}</button>
+                          <button type="button" className="btn danger" disabled={pending} onClick={() => setConfirm({ report, decision: "rejected" })}>{copy.reject}</button>
+                        </div>
+                      </>
+                    )}
+                    {errors[report.id] ? <p className="notice tone-danger" role="alert">{errors[report.id]}</p> : null}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      <FleetModal
+        open={confirm !== null}
+        onClose={() => setConfirm(null)}
+        titleId="worker-confirm-title"
+        title={copy.confirmTitle}
+        description={confirm?.decision === "rejected" ? copy.confirmReject : copy.confirmApprove}
+        closeLabel={messages.fleet.common.close}
+        busy={pending}
+      >
+        <div className="form-actions">
+          <button type="button" className={`btn ${confirm?.decision === "rejected" ? "danger" : "primary"}`} onClick={decide} disabled={pending} aria-busy={pending || undefined}>{copy.confirmYes}</button>
+          <button type="button" className="btn" onClick={() => setConfirm(null)} disabled={pending}>{copy.confirmNo}</button>
+        </div>
+      </FleetModal>
+      {toast.node}
+    </>
+  );
+}

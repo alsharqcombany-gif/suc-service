@@ -14,7 +14,7 @@ export default async function StartPage({ params }: { params: Promise<{ locale: 
   return (
     <main className="suc-ds auth-page start-page" data-locale={localeParam}>
       <header className="auth-toolbar start-toolbar">
-        <LocaleSwitcher locale={localeParam} path="start" label={messages.common.languageLabel} />
+        <LocaleSwitcher locale={localeParam} label={messages.common.languageLabel} />
       </header>
       <section className="start-content" aria-label={messages.appName}>
         <SUCServiceLogo priority />

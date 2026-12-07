@@ -9,7 +9,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
 /** `canView` false: the account lacks `tracking:manage`; the page shows the empty state and does not poll. */
-type Props = Readonly<{ messages: Messages; locale: Locale; initial: LiveTracking | null; canView: boolean }>;
+type Props = Readonly<{ messages: Messages; locale: Locale; initial: LiveTracking | null; canView: boolean; /** Trips list path, e.g. `/ar/admin/trips`. */ tripsPath: string }>;
 
 const REFRESH_MS = 15_000;
 
@@ -27,7 +27,7 @@ function tripProgress(person: LivePerson, now: number): Progress | null {
   return { remainingM, fraction, etaAt };
 }
 
-export function GpsTrackingWorkspace({ messages, locale, initial, canView }: Props) {
+export function GpsTrackingWorkspace({ messages, locale, initial, canView, tripsPath }: Props) {
   const copy = messages.gpsTracking;
   const live = messages.gpsTrackingLive;
   const [data, setData] = useState<LiveTracking | null>(initial);
@@ -187,7 +187,7 @@ export function GpsTrackingWorkspace({ messages, locale, initial, canView }: Pro
                             {person.tripDestination ? <span className="status tone-success">{live.onTrip}</span> : null}
                             <a
                               className="trip-contact-button"
-                              href={`/${locale}/admin/trips/${encodeURIComponent(person.userId)}`}
+                              href={`${tripsPath}/${encodeURIComponent(person.userId)}`}
                               onClick={(event) => event.stopPropagation()}
                             >
                               {live.contact}

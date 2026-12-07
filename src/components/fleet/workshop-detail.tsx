@@ -13,12 +13,21 @@ import { fill, formatters } from "./format";
 import { useToast } from "./toast";
 import { PRIORITY_TONE, STAGE_TONE, WORKSHOP_STATE_TONE } from "./tones";
 import { WorkshopFormDialog } from "./workshop-form-dialog";
+import { fleetPaths, SUPERVISOR_VIEW, type FleetView } from "./view";
 
-type Props = Readonly<{ locale: Locale; messages: Messages; detail: WorkshopDetail; generatedAt: string }>;
+function workshopEditable(canEdit: boolean, view: FleetView): boolean {
+  return canEdit && !view.readOnly;
+}
 
-export function WorkshopDetailView({ locale, messages, detail, generatedAt }: Props) {
+type Props = Readonly<{ locale: Locale; messages: Messages; detail: WorkshopDetail; generatedAt: string; view?: FleetView }>;
+
+export function WorkshopDetailView({ locale, messages, detail, generatedAt, view = SUPERVISOR_VIEW }: Props) {
+  const paths = fleetPaths(locale, view);
+  const canEdit = workshopEditable(detail.workshop.canEdit, view);
   const copy = messages.fleet;
   const text = copy.workshopDetail;
+  // Column labels: table headers on wide screens, card labels on phones (same order as the cells).
+  const cardColumns = Object.values(text.cardColumns);
   const router = useRouter();
   const toast = useToast();
   const format = formatters(locale);
@@ -62,7 +71,7 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt }: Pr
     [text.info.contactPhone, workshop.contactPhone ?? "—"],
     [text.info.since, format.date(workshop.createdAt)],
     [text.info.vehiclesServed, format.number(performance.vehiclesServed)],
-    [text.info.averageCost, format.money(performance.averageCost)],
+    ...(view.showMoney ? [[text.info.averageCost, format.money(performance.averageCost)] as [string, string]] : []),
     [text.info.averageDuration, performance.averageDurationHours !== null ? fill(copy.common.hoursValue, { value: format.number(performance.averageDurationHours) }) : "—"],
     [text.info.geofence, workshop.hasGeofence ? text.geofenceSet : text.geofenceMissing],
     ...(workshop.technicians.length ? [[text.info.technicians, workshop.technicians.join("، ")] as [string, string]] : []),
@@ -73,14 +82,14 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt }: Pr
     <>
       <section className="page-heading fleet-detail-head" aria-labelledby="fleet-workshop-title">
         <div>
-          <Link className="back-link" href={`/${locale}/supervisor/workshops`}>← {text.back}</Link>
+          <Link className="back-link" href={paths.workshops}>← {text.back}</Link>
           <h1 id="fleet-workshop-title">{workshop.name}</h1>
           <p>{[workshop.address, workshop.branchName].filter(Boolean).join(" · ") || copy.workshopKinds[workshop.kind]}</p>
         </div>
         <div className="page-heading-actions">
           <span className={`status ${WORKSHOP_STATE_TONE[workshop.state]}`}>{copy.workshops.states[workshop.state]}</span>
           <span className="status no-dot tone-warning">★ {workshop.ratingAverage !== null ? format.number(workshop.ratingAverage) : "—"}</span>
-          {workshop.canEdit ? (
+          {canEdit ? (
             <>
               <button type="button" className="btn" onClick={() => { setEditKey((value) => value + 1); setEditOpen(true); }}>{text.edit}</button>
               <button type="button" className={`btn${workshop.status === "active" ? " danger" : ""}`} onClick={toggleActive} disabled={pending}>
@@ -106,23 +115,23 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt }: Pr
           <section className="panel">
             <header className="panel-head compact">
               <div className="panel-title"><h2>{text.cardsTitle}</h2><p>{fill(text.cardsCount, { count: format.number(cards.length) })}</p></div>
-              <Link className="text-link" href={`/${locale}/supervisor/maintenance-cards`}>{text.allCards} ←</Link>
+              <Link className="text-link" href={paths.cards}>{text.allCards} ←</Link>
             </header>
             {cards.length === 0 ? <p className="empty-state">{text.noCards}</p> : (
-              <div className="table-scroll">
+              <div className="table-scroll table-cards">
                 <table>
                   <thead>
-                    <tr>{Object.values(text.cardColumns).map((label) => <th key={label} scope="col">{label}</th>)}</tr>
+                    <tr>{cardColumns.map((label) => <th key={label} scope="col">{label}</th>)}</tr>
                   </thead>
                   <tbody>
                     {cards.map((card) => (
-                      <tr key={card.id} className="is-clickable" onClick={() => router.push(`/${locale}/supervisor/maintenance-cards/${card.id}`)}>
-                        <td><Link href={`/${locale}/supervisor/maintenance-cards/${card.id}`} onClick={(event) => event.stopPropagation()}><strong>{cardCode(card.number)}</strong></Link></td>
-                        <td><span className="cell-primary"><strong>{card.plate}</strong><small>{card.branchName}</small></span></td>
-                        <td>{copy.faultTypes[card.faultType]}</td>
-                        <td><span className={`status sm ${STAGE_TONE[card.stage]}`}>{copy.stages[card.stage]}</span></td>
-                        <td><span className={`status sm ${PRIORITY_TONE[card.priority]}`}>{copy.priorities[card.priority]}</span></td>
-                        <td className="cell-muted">{format.ago(card.updatedAt, now)}</td>
+                      <tr key={card.id} className="is-clickable" onClick={() => router.push(paths.card(card.id))}>
+                        <td><Link href={paths.card(card.id)} onClick={(event) => event.stopPropagation()}><strong>{cardCode(card.number)}</strong></Link></td>
+                        <td data-label={cardColumns[1]}><span className="cell-primary"><strong>{card.plate}</strong><small>{card.branchName}</small></span></td>
+                        <td data-label={cardColumns[2]}>{copy.faultTypes[card.faultType]}</td>
+                        <td data-label={cardColumns[3]}><span className={`status sm ${STAGE_TONE[card.stage]}`}>{copy.stages[card.stage]}</span></td>
+                        <td data-label={cardColumns[4]}><span className={`status sm ${PRIORITY_TONE[card.priority]}`}>{copy.priorities[card.priority]}</span></td>
+                        <td className="cell-muted" data-label={cardColumns[5]}>{format.ago(card.updatedAt, now)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -133,7 +142,14 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt }: Pr
         </div>
 
         <aside className="fleet-detail-side">
-          <section className="panel">
+          {view.readOnly ? (
+            <section className="panel">
+              <header className="panel-head compact"><div className="panel-title"><h2>{text.ratingTitle}</h2></div></header>
+              <div className="fleet-panel-body fleet-rating">
+                <div className="fleet-rating-total"><span>{text.average}</span><strong>{workshop.ratingAverage !== null ? `${format.number(workshop.ratingAverage)} / 5 · ${fill(copy.workshops.ratingCount, { count: format.number(workshop.ratingCount) })}` : copy.workshops.noRating}</strong></div>
+              </div>
+            </section>
+          ) : <section className="panel">
             <header className="panel-head compact">
               <div className="panel-title"><h2>{text.ratingTitle}</h2><p>{text.ratingDescription}</p></div>
             </header>
@@ -163,21 +179,23 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt }: Pr
               <div className="fleet-rating-total"><span>{text.average}</span><strong>{workshop.ratingAverage !== null ? `${format.number(workshop.ratingAverage)} / 5 · ${fill(copy.workshops.ratingCount, { count: format.number(workshop.ratingCount) })}` : copy.workshops.noRating}</strong></div>
               <button type="button" className="btn primary" onClick={saveRating} disabled={pending || !complete} aria-busy={pending || undefined}>{pending ? copy.common.saving : text.saveRating}</button>
             </div>
-          </section>
+          </section>}
 
           <section className="panel">
             <header className="panel-head compact"><div className="panel-title"><h2>{text.performanceTitle}</h2><p>{text.performanceNote}</p></div></header>
             <dl className="fleet-cost-list">
               <div><dt>{text.performance.open}</dt><dd>{format.number(performance.openCards)}</dd></div>
               <div><dt>{text.performance.closed}</dt><dd>{format.number(performance.closedCards)}</dd></div>
-              <div><dt>{text.performance.totalCost}</dt><dd>{format.money(performance.totalCost)}</dd></div>
-              <div><dt>{text.performance.averageCost}</dt><dd>{format.money(performance.averageCost)}</dd></div>
+              {view.showMoney ? <>
+                <div><dt>{text.performance.totalCost}</dt><dd>{format.money(performance.totalCost)}</dd></div>
+                <div><dt>{text.performance.averageCost}</dt><dd>{format.money(performance.averageCost)}</dd></div>
+              </> : null}
             </dl>
           </section>
         </aside>
       </div>
 
-      {workshop.canEdit ? (
+      {canEdit ? (
         <WorkshopFormDialog
           key={editKey}
           open={editOpen}

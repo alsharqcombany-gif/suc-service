@@ -39,7 +39,7 @@ export function DeveloperOverview({ locale, messages, summary }: CommonProps & {
       </article>
       <article className="panel developer-recent-panel">
         <header className="panel-head"><div className="panel-title"><h2>{messages.navigation.developerPages.activity}</h2><p>{messages.developerPage.activityDescription}</p></div>
-          <Link className="btn secondary sm" href={`/${locale}/developer/activity`}>{messages.navigation.developerPages.activity}</Link>
+          <Link className="btn secondary sm" href={`/activity`}>{messages.navigation.developerPages.activity}</Link>
         </header>
         {summary.recentActivity?.items.length ? <ActivityList records={summary.recentActivity.items} actorNames={summary.actorNames} locale={locale} messages={messages} /> : (
           <div className="empty-state centered developer-empty"><strong>{summary.auditConnected ? copy.activityEmpty : copy.activityError}</strong>
@@ -84,8 +84,8 @@ export function DeveloperUsers({ locale, messages, page, accounts, hasNext, unav
           </table></div>}
       {!unavailable ? <nav className="developer-pagination" aria-label={copy.usersTitle}>
         <span>{copy.pageNumber.replace("{page}", new Intl.NumberFormat(locale).format(page))}</span>
-        <div>{page > 1 ? <Link className="btn secondary sm" href={`/${locale}/developer/users?page=${page - 1}`}>{copy.previous}</Link> : null}
-          {hasNext ? <Link className="btn secondary sm" href={`/${locale}/developer/users?page=${page + 1}`}>{copy.next}</Link> : null}</div>
+        <div>{page > 1 ? <Link className="btn secondary sm" href={`/users?page=${page - 1}`}>{copy.previous}</Link> : null}
+          {hasNext ? <Link className="btn secondary sm" href={`/users?page=${page + 1}`}>{copy.next}</Link> : null}</div>
       </nav> : null}
     </section>
   </>;
@@ -108,7 +108,7 @@ export function DeveloperActivity({ locale, messages, page, filter, data, actorN
         {data ? <p>{copy.activityCount.replace("{count}", new Intl.NumberFormat(locale).format(data.total))}</p> : null}
       </div></header>
       <nav className="developer-activity-filters" aria-label={copy.activityTitle}>
-        {filters.map((key) => <Link key={key} className={`chip${filter === key ? " is-active" : ""}`} aria-current={filter === key ? "page" : undefined} href={`/${locale}/developer/activity?filter=${key}`}>
+        {filters.map((key) => <Link key={key} className={`chip${filter === key ? " is-active" : ""}`} aria-current={filter === key ? "page" : undefined} href={`/activity?filter=${key}`}>
           {copy.activityFilters[key]}
         </Link>)}
       </nav>
@@ -117,8 +117,8 @@ export function DeveloperActivity({ locale, messages, page, filter, data, actorN
           : <div className="empty-state centered developer-empty"><strong>{copy.activityEmpty}</strong></div>}
       {!unavailable && data ? <nav className="developer-pagination" aria-label={copy.activityTitle}>
         <span>{copy.pageNumber.replace("{page}", new Intl.NumberFormat(locale).format(page))}</span>
-        <div>{page > 1 ? <Link className="btn secondary sm" href={`/${locale}/developer/activity?page=${page - 1}&filter=${filter}`}>{copy.previous}</Link> : null}
-          {page * data.pageSize < data.total ? <Link className="btn secondary sm" href={`/${locale}/developer/activity?page=${page + 1}&filter=${filter}`}>{copy.next}</Link> : null}
+        <div>{page > 1 ? <Link className="btn secondary sm" href={`/activity?page=${page - 1}&filter=${filter}`}>{copy.previous}</Link> : null}
+          {page * data.pageSize < data.total ? <Link className="btn secondary sm" href={`/activity?page=${page + 1}&filter=${filter}`}>{copy.next}</Link> : null}
         </div>
       </nav> : null}
     </section>

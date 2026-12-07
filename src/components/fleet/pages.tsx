@@ -72,7 +72,7 @@ async function attempt<T>(source: (error: unknown) => void, load: () => Promise<
 export async function CardsPage({ locale, messages, user }: Base) {
   if (!allowed(user, "maintenance:manage")) return <Forbidden messages={messages} />;
   const result = await attempt((error) => reportMaintenanceError("page", error), () => loadCardsWorkspace(actorOf(user)));
-  if (!result) return <LoadError messages={messages} href={`/${locale}/supervisor/maintenance-cards`} />;
+  if (!result) return <LoadError messages={messages} href={`/maintenance-cards`} />;
   return <CardsWorkspace locale={locale} messages={messages} data={result.value} />;
 }
 
@@ -83,14 +83,14 @@ export async function CardDetailPage({ locale, messages, user, cardId }: Base & 
     const [card, branches, centers] = await Promise.all([loadCardDetail(actorOf(user), cardId), listBranchOptions(client), listCenterOptions(client)]);
     return { card, branches, centers, generatedAt: new Date().toISOString() };
   });
-  if (!result) return <LoadError messages={messages} href={`/${locale}/supervisor/maintenance-cards/${cardId}`} />;
+  if (!result) return <LoadError messages={messages} href={`/maintenance-cards/${cardId}`} />;
   const { card, branches, centers, generatedAt } = result.value;
   if (!card) {
     return (
       <Message
         title={messages.fleet.detail.notFoundTitle}
         description={messages.fleet.detail.notFoundDescription}
-        action={<Link className="btn" href={`/${locale}/supervisor/maintenance-cards`}>← {messages.fleet.detail.back}</Link>}
+        action={<Link className="btn" href={`/maintenance-cards`}>← {messages.fleet.detail.back}</Link>}
       />
     );
   }
@@ -110,21 +110,21 @@ export async function CardDetailPage({ locale, messages, user, cardId }: Base & 
 export async function WorkshopsPage({ locale, messages, user }: Base) {
   if (!allowed(user, "workshops:manage")) return <Forbidden messages={messages} />;
   const result = await attempt((error) => reportWorkshopError("page", error), () => loadWorkshops(actorOf(user)));
-  if (!result) return <LoadError messages={messages} href={`/${locale}/supervisor/workshops`} />;
+  if (!result) return <LoadError messages={messages} href={`/workshops`} />;
   return <WorkshopsWorkspace locale={locale} messages={messages} data={result.value} />;
 }
 
 export async function WorkshopDetailPage({ locale, messages, user, workshopId }: Base & Readonly<{ workshopId: string }>) {
   if (!allowed(user, "workshops:manage")) return <Forbidden messages={messages} />;
   const result = await attempt((error) => reportWorkshopError("detailPage", error), async () => ({ detail: await loadWorkshop(actorOf(user), workshopId), generatedAt: new Date().toISOString() }));
-  if (!result) return <LoadError messages={messages} href={`/${locale}/supervisor/workshops/${workshopId}`} />;
+  if (!result) return <LoadError messages={messages} href={`/workshops/${workshopId}`} />;
   const { detail, generatedAt } = result.value;
   if (!detail) {
     return (
       <Message
         title={messages.fleet.workshopDetail.notFoundTitle}
         description={messages.fleet.workshopDetail.notFoundDescription}
-        action={<Link className="btn" href={`/${locale}/supervisor/workshops`}>← {messages.fleet.workshopDetail.back}</Link>}
+        action={<Link className="btn" href={`/workshops`}>← {messages.fleet.workshopDetail.back}</Link>}
       />
     );
   }
@@ -134,6 +134,6 @@ export async function WorkshopDetailPage({ locale, messages, user, workshopId }:
 export async function MyTripsPage({ locale, messages, user }: Base) {
   if (!allowed(user, "trips:own")) return <Forbidden messages={messages} />;
   const result = await attempt((error) => reportTripsError("page", error), () => loadMyTrips(actorOf(user)));
-  if (!result) return <LoadError messages={messages} href={`/${locale}/supervisor/trips`} />;
+  if (!result) return <LoadError messages={messages} href={`/trips`} />;
   return <MyTripsWorkspace locale={locale} messages={messages} data={result.value} canStart={allowed(user, "tracking:report")} />;
 }

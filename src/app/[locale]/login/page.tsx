@@ -28,7 +28,7 @@ export default async function LoginPage({ params, searchParams }: PageProps<"/[l
   const notice = NOTICES.find((key) => key === query.status);
 
   return (
-    <AuthScreen locale={localeParam} messages={messages} path="login" title={auth.login.title} description={auth.login.description}>
+    <AuthScreen locale={localeParam} messages={messages} title={auth.login.title} description={auth.login.description}>
       {notice && !initialError && <AuthNotice tone="success">{auth.notices[notice]}</AuthNotice>}
       <LoginForm locale={localeParam} messages={auth} next={next} initialError={initialError} />
       <p className="auth-switch">

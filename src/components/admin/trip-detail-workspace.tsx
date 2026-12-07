@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, useTransition, type FormEvent, type ReactNode } from "react";
 import { LiveCameraViewer } from "@/components/admin/live-camera-viewer";
 import { TripDetailMap } from "@/components/admin/trip-detail-map";
 import type { UploadedPhoto } from "@/features/photos/model";
 import { fetchTripDetail, saveTripNote } from "@/features/tracking/actions";
 import { distanceM } from "@/features/tracking/geo";
+import { formatDuration, readDiagnosticsEnabled } from "@/features/tracking/diagnostics";
+import type { TrackStats } from "@/features/tracking/geo";
 import type { TripDetail } from "@/features/tracking/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -15,9 +17,10 @@ import type { Messages } from "@/i18n/types";
  * laid out like the trip detail page of the Admin prototype. Refreshes every 15 s.
  */
 
-type Props = Readonly<{ messages: Messages; locale: Locale; userId: string; initial: TripDetail; photos: UploadedPhoto[] | null }>;
+type Props = Readonly<{ messages: Messages; locale: Locale; userId: string; initial: TripDetail; photos: UploadedPhoto[] | null; /** Trips list path, e.g. `/ar/admin/trips`. */ tripsPath: string }>;
 
 const REFRESH_MS = 15_000;
+const noSubscription = () => () => undefined;
 const NOTE_MAX = 1000;
 
 const ICONS = {
@@ -46,10 +49,34 @@ function InfoCard({ icon, label, value, tone, children }: Readonly<{ icon: keyof
   );
 }
 
-export function TripDetailWorkspace({ messages, locale, userId, initial, photos }: Props) {
+/** GPS diagnostics (`?gps-diagnostics=1`): what the path filter hid from the stored points. */
+function StoredPathStats({ stats, copy }: Readonly<{ stats: TrackStats; copy: Messages["gpsDiagnostics"] }>) {
+  const c = copy.stored;
+  const rows: [string, string][] = [
+    [c.stored, String(stats.total)],
+    [c.drawn, String(stats.kept)],
+    [c.lowAccuracy, String(stats.lowAccuracy)],
+    [c.jumps, String(stats.jumps)],
+    [c.outOfOrder, String(stats.outOfOrder)],
+    [c.confirmed, String(stats.confirmedJumps)],
+    [c.maxGap, formatDuration(stats.maxGapMs, copy.duration)],
+  ];
+  return (
+    <div className="trip-detail-diagnostics" role="note">
+      <strong>{c.title}</strong>
+      <p>{c.note}</p>
+      <dl className="gps-diagnostics-grid">
+        {rows.map(([label, value]) => (<div key={label} className="gps-diagnostics-row"><dt>{label}</dt><dd>{value}</dd></div>))}
+      </dl>
+    </div>
+  );
+}
+
+export function TripDetailWorkspace({ messages, locale, userId, initial, photos, tripsPath }: Props) {
   const copy = messages.tripDetail;
   const live = messages.gpsTrackingLive;
   const [data, setData] = useState<TripDetail>(initial);
+  const diagnostics = useSyncExternalStore(noSubscription, readDiagnosticsEnabled, () => false);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [note, setNote] = useState("");
   const [noteMessage, setNoteMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -113,10 +140,10 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos 
   return (
     <div className="trip-detail">
       <div className="trip-detail-top">
-        <a className="btn secondary sm" href={`/${locale}/admin/trips`}>
+        <a className="btn secondary sm" href={tripsPath}>
           <span aria-hidden="true">→</span> {copy.back}
         </a>
-        <a className="btn primary sm" href={`/${locale}/admin/communications?contact=${encodeURIComponent(userId)}`}>{copy.message}</a>
+        <a className="btn primary sm" href={`${tripsPath}/${encodeURIComponent(userId)}/history`}>{copy.history}</a>
       </div>
       <h1 className="sr-only">{copy.heading.replace("{name}", person.name)}</h1>
       {refreshFailed ? <p className="notice tone-warning" role="status">{copy.loadError}</p> : null}
@@ -163,6 +190,7 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos 
           <div className="trip-detail-map">
             <TripDetailMap label={copy.mapTitle} name={person.name} destinationLabel={destination} current={current} path={data.path} route={route ? { start: route.start, end: route.end } : null} tone={tone} />
           </div>
+          {diagnostics ? <StoredPathStats stats={data.pathStats} copy={messages.gpsDiagnostics} /> : null}
         </section>
 
         <div className="trip-detail-side">

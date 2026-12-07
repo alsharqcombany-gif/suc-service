@@ -40,32 +40,36 @@ export function getDirection(locale: Locale): Direction {
   return locale === "ar" || locale === "ur" ? "rtl" : "ltr";
 }
 
-export function getLocalizedPath(locale: Locale, path: AppPath): string {
-  if (path === "dashboard") return `/${locale}`;
+/*
+ * Path builders return clean public URLs: no locale and no role segment
+ * (see `src/features/auth/clean-routes.ts`). The proxy rewrites them to the
+ * internal `[locale]/…` routes; the language travels in the `suc-locale`
+ * cookie. `locale` stays in the signatures for call-site compatibility.
+ */
+export function getLocalizedPath(_locale: Locale, path: AppPath): string {
+  if (path === "dashboard") return "/";
   const routeAliases: Partial<Record<AppPath, string>> = {
     "register-pending": "register/pending",
     "account-profile": "account/profile",
   };
   const routePath = routeAliases[path] ?? path;
-  return `/${locale}/${routePath}`;
+  return `/${routePath}`;
 }
 
-export function getAdminPagePath(locale: Locale, page: AdminPageKey): string {
-  if (page === "dashboard") return `/${locale}/roles/admin`;
-  if (page === "notifications") return getLocalizedPath(locale, "notifications");
-  return `/${locale}/admin/${page}`;
+export function getAdminPagePath(_locale: Locale, page: AdminPageKey): string {
+  return page === "dashboard" ? "/" : `/${page}`;
 }
 
-export function getFollowupPagePath(locale: Locale, page: FollowupPageKey | "dashboard"): string {
-  return page === "dashboard" ? `/${locale}/roles/followup` : `/${locale}/followup/${page}`;
+export function getFollowupPagePath(_locale: Locale, page: FollowupPageKey | "dashboard"): string {
+  return page === "dashboard" ? "/" : `/${page}`;
 }
 
-export function getSupervisorPagePath(locale: Locale, page: SupervisorPageKey | "dashboard"): string {
-  return page === "dashboard" ? `/${locale}/roles/supervisor` : `/${locale}/supervisor/${page}`;
+export function getSupervisorPagePath(_locale: Locale, page: SupervisorPageKey | "dashboard"): string {
+  return page === "dashboard" ? "/" : `/${page}`;
 }
 
-export function getDeveloperPagePath(locale: Locale, page: DeveloperPageKey): string {
-  return page === "overview" ? `/${locale}/developer` : `/${locale}/developer/${page}`;
+export function getDeveloperPagePath(_locale: Locale, page: DeveloperPageKey): string {
+  return page === "overview" ? "/" : `/${page}`;
 }
 
 export function isFollowupPageKey(value: string): value is FollowupPageKey {

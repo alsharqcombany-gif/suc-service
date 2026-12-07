@@ -4,6 +4,7 @@ import "leaflet/dist/leaflet.css";
 import { useEffect, useRef } from "react";
 import type * as Leaflet from "leaflet";
 import type { LatLng } from "@/features/tracking/geo";
+import { addSatelliteBasemap } from "./satellite-basemap";
 
 /**
  * Trip detail map (Admin): satellite basemap as in the Admin prototype, the
@@ -78,14 +79,7 @@ export function TripDetailMap({ label, name, destinationLabel, current, path, ro
     void import("leaflet").then((L) => {
       if (cancelled || !containerRef.current || stateRef.current) return;
       const map = L.map(containerRef.current, { zoomControl: true, attributionControl: true }).setView(SAUDI_VIEW, 5);
-      L.tileLayer("https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
-        maxZoom: 19,
-        attribution: "Tiles &copy; Esri, Maxar, Earthstar Geographics, and the GIS User Community",
-      }).addTo(map);
-      L.tileLayer("https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {
-        maxZoom: 19,
-        opacity: 0.9,
-      }).addTo(map);
+      addSatelliteBasemap(L, map);
       stateRef.current = { L, map, layer: L.layerGroup().addTo(map), fitted: false };
       draw();
     });

@@ -64,6 +64,24 @@ export const PERMISSIONS = [
   "workshops:manage",
   /** My Trips: the account's own trips and the trips of vehicles it supervises; start and end its own trips. */
   "trips:own",
+  /**
+   * Read-only fleet monitoring across every branch: vehicles, maintenance
+   * cards, and workshops (Follow-up Department). Money is shown only to
+   * callers that also hold `reports:financial`.
+   */
+  "fleet:view",
+  /** Bookmark vehicles and maintenance cards and list them on the Saved page (own bookmarks only). */
+  "saved:use",
+  /**
+   * Operational notifications feed: new messages, maintenance cards open 4
+   * days without an update, the reader's direct notifications, and support
+   * ticket activity the reader may see.
+   */
+  "notifications:operational",
+  /** Record one's own completed work with a photo, and follow its review. */
+  "work:submit",
+  /** Review Workers' recorded work: approve or reject each report once (final). */
+  "work:review",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -77,10 +95,10 @@ export type Permission = (typeof PERMISSIONS)[number];
  * honored only for the designated account (see `resolveEffectiveRole`).
  */
 export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permission[]>> = {
-  admin: ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "support:manage", "reports:view", "reports:financial"],
-  followup: ["dashboard:followup", "communications:manage", "support:use"],
+  admin: ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "support:manage", "reports:view", "reports:financial", "notifications:operational"],
+  followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "fleet:view", "saved:use", "notifications:operational", "work:review"],
   supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own"],
-  worker: ["dashboard:worker", "support:use"],
+  worker: ["dashboard:worker", "support:use", "work:submit"],
   driver: ["dashboard:driver", "support:use"],
   developer: PERMISSIONS,
 };

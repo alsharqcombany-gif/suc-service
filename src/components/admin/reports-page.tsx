@@ -17,7 +17,7 @@ export async function ReportsPage({ locale, messages, query }: Props) {
   const copy = messages.reportsPage;
   const focus: ReportFocus = isReportFocus(query.focus) ? query.focus : "general";
   const result = await loadBranchDailyReport({ ...query, defaultToToday: true }, locale);
-  const action = `/${locale}/admin/reports`;
+  const action = `/reports`;
 
   if (!result.ok) {
     return (

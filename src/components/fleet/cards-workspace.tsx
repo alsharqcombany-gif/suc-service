@@ -184,10 +184,10 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
                     const late = isPastDue(card, now);
                     const followUpDue = followUp !== null && Date.parse(followUp) < now;
                     return (
-                      <tr key={card.id} className="is-clickable" onClick={() => router.push(`/${locale}/supervisor/maintenance-cards/${card.id}`)}>
+                      <tr key={card.id} className="is-clickable" onClick={() => router.push(`/maintenance-cards/${card.id}`)}>
                         <td>
                           <span className="cell-primary">
-                            <Link href={`/${locale}/supervisor/maintenance-cards/${card.id}`} onClick={(event) => event.stopPropagation()} aria-label={fill(text.openCard, { code: cardCode(card.number) })}>
+                            <Link href={`/maintenance-cards/${card.id}`} onClick={(event) => event.stopPropagation()} aria-label={fill(text.openCard, { code: cardCode(card.number) })}>
                               <strong>{card.plate}</strong>
                             </Link>
                             <small>{card.branchName} · {cardCode(card.number)}</small>
@@ -245,7 +245,7 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
         onSaved={(message, cardId) => {
           setCreateOpen(false);
           toast.show(message);
-          router.push(`/${locale}/supervisor/maintenance-cards/${cardId}`);
+          router.push(`/maintenance-cards/${cardId}`);
         }}
         copy={copy}
         branches={data.branches}

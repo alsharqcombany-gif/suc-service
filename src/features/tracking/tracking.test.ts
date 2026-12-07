@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TRACKING_CONFIG } from "./config";
 import { initialState, liveStatus, processReport, zoneKey, type EngineState, type TrackingPoint, type Zone } from "./engine";
-import { distanceM, distanceToSegmentM, isInServiceRegion } from "./geo";
+import { TrackFilter, cleanTrack, cleanTrackWithStats, distanceM, distanceToSegmentM, isInServiceRegion } from "./geo";
+import { diagnosticsCsv, formatDuration, summarizeDiagnostics, type DiagnosticEntry } from "./diagnostics";
 import { parseReportPayload, parseZoneInput, todayWindow } from "./model";
 
 const RIYADH = { lat: 24.7136, lng: 46.6753 };
@@ -252,4 +253,87 @@ test("today window follows the Riyadh calendar day", () => {
   assert.deepEqual(todayWindow(Date.UTC(2026, 11, 6, 20, 30)), { start: "2026-12-05T21:00:00.000Z", end: "2026-12-06T21:00:00.000Z" });
   // 2026-12-07 00:10 Riyadh = 2026-12-06 21:10 UTC: already the next day.
   assert.deepEqual(todayWindow(Date.UTC(2026, 11, 6, 21, 10)), { start: "2026-12-06T21:00:00.000Z", end: "2026-12-07T21:00:00.000Z" });
+});
+
+test("track filter drops inaccurate fixes and GPS jumps, but follows a real relocation", () => {
+  const max = TRACKING_CONFIG.maxPathAccuracyM;
+  const speed = TRACKING_CONFIG.maxPlausibleSpeedMps;
+  // Driving north at ~10 m/s; a fix 2 km off 3 s later and a Wi-Fi fix 800 m off are dropped.
+  const track = [at(0, 0), at(0.5, 300), at(0.55, 330, 2000, 15), at(1, 600, 800, 400), at(1.5, 900)];
+  assert.deepEqual(cleanTrack(track, max, speed), [track[0], track[1], track[4]]);
+  // Unknown accuracy is kept.
+  assert.equal(cleanTrack([at(0, 0, 0, null), at(1, 100, 0, null)], max, speed).length, 2);
+  // Two consistent fixes far from the track: the device really moved, the track follows.
+  const moved = [at(0, 0), at(1, 20_000), at(1.5, 20_200), at(2, 20_400)];
+  assert.deepEqual(cleanTrack(moved, max, speed), [moved[0], moved[1], moved[2], moved[3]]);
+  // Out-of-order fixes are dropped.
+  assert.deepEqual(cleanTrack([at(1, 0), at(0, 10)], max, speed), [at(1, 0)]);
+});
+
+test("path filtering is read-only and counts what it hid", () => {
+  const track = Object.freeze([at(0, 0), at(0.5, 300), at(0.55, 330, 2000, 15), at(1, 600, 800, 400), at(1.5, 900), at(1.4, 850)].map((point) => Object.freeze(point)));
+  const before = JSON.stringify(track);
+  const { path, stats } = cleanTrackWithStats(track, TRACKING_CONFIG.maxPathAccuracyM, TRACKING_CONFIG.maxPlausibleSpeedMps);
+  // Frozen input would throw on any write; the copy is unchanged too.
+  assert.equal(JSON.stringify(track), before);
+  assert.deepEqual(path, [track[0], track[1], track[4]]);
+  assert.deepEqual(stats, { total: 6, kept: 3, lowAccuracy: 1, jumps: 1, outOfOrder: 1, confirmedJumps: 0, maxGapMs: 60_000 });
+  const moved = cleanTrackWithStats([at(0, 0), at(1, 20_000), at(1.5, 20_200)], 50, 55).stats;
+  assert.equal(moved.jumps, 0);
+  assert.equal(moved.confirmedJumps, 1);
+  // A confirmed move is measured from the fix it confirms, not from before the jump.
+  const filter = new TrackFilter(50, 55);
+  filter.evaluate(at(0, 0));
+  filter.evaluate(at(1, 20_000));
+  const confirm = filter.evaluate(at(1.5, 20_200));
+  assert.equal(confirm.confirmedJump, true);
+  assert.ok(Math.abs((confirm.distanceM ?? 0) - 200) < 2);
+  assert.equal(confirm.gapMs, 30_000);
+});
+
+test("diagnostic summary separates signal from usable accuracy and keeps no coordinates", () => {
+  let seq = 0;
+  const entry = (minutes: number, outcome: DiagnosticEntry["outcome"], accuracyM: number | null, extra: Partial<DiagnosticEntry> = {}): DiagnosticEntry => ({
+    seq: ++seq, at: T0 + minutes * MIN, source: "watch", outcome, accuracyM, signal: accuracyM !== null && accuracyM <= 1000,
+    reportedSpeedMps: null, distanceM: null, speedMps: null, gapMs: null, confirmedJump: false, fixAgeMs: 0, ...extra,
+  });
+  const entries = [
+    entry(0, "sent", 8),
+    entry(0.5, "not_due", 12),
+    entry(1, "low_accuracy", 350),
+    entry(1.2, "jump", 20, { speedMps: 120 }),
+    entry(3, "sent", 40),
+    entry(3.1, "timeout", null),
+    entry(3.2, "low_accuracy", 1500),
+  ];
+  const summary = summarizeDiagnostics(entries);
+  assert.equal(summary.fixes, 6);
+  assert.equal(summary.signalFixes, 5);
+  assert.equal(summary.signalButInaccurate, 1);
+  assert.equal(summary.accepted, 3);
+  assert.equal(summary.sent, 2);
+  assert.deepEqual(summary.rejected, { low_accuracy: 2, jump: 1, out_of_order: 0 });
+  assert.equal(summary.maxJumpSpeedMps, 120);
+  assert.deepEqual(summary.errors, { timeout: 1, unavailable: 0 });
+  assert.equal(summary.gaps.max, 2.5 * MIN);
+  assert.equal(summary.gaps.over60s, 1);
+  assert.deepEqual(summary.buckets, { le10: 1, le20: 2, le50: 1, le100: 0, le1000: 1, gt1000: 1, unknown: 0 });
+  const csv = diagnosticsCsv(entries);
+  assert.doesNotMatch(csv, /lat|lng|latitude|longitude/i);
+  assert.equal(csv.trim().split("\n").length, 2 + entries.length);
+});
+
+test("diagnostic durations are readable; the CSV keeps raw seconds", () => {
+  const en = { h: "{n}h", m: "{n}m", s: "{n}s" };
+  assert.equal(formatDuration(52_680_472, en), "14h 38m");
+  assert.equal(formatDuration(135_000, en), "2m 15s");
+  assert.equal(formatDuration(45_000, en), "45s");
+  assert.equal(formatDuration(1_500, en), "1.5s");
+  assert.equal(formatDuration(120_000, en), "2m");
+  assert.equal(formatDuration(3_600_000, en), "1h");
+  assert.equal(formatDuration(59_600, en), "1m"); // rounds to a whole minute, never "60s"
+  assert.equal(formatDuration(null, en), "—");
+  assert.equal(formatDuration(52_680_472, { h: "{n} س", m: "{n} د", s: "{n} ث" }), "14 س 38 د");
+  const csv = diagnosticsCsv([{ seq: 1, at: T0, source: "watch", outcome: "sent", accuracyM: 8, signal: true, reportedSpeedMps: null, distanceM: 20, speedMps: 1, gapMs: 52_680_472, confirmedJump: false, fixAgeMs: 0 }]);
+  assert.match(csv, /,52680\.5,/);
 });

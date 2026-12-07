@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
-import { saveAccountProfile } from "@/features/auth/profile-actions";
+import { saveAccountProfile, updateAccountProfile } from "@/features/auth/profile-actions";
+import type { AccountProfile } from "@/features/auth/profile";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { BranchOption } from "@/data/branch-directory";
@@ -10,18 +12,39 @@ import { AuthNotice } from "./auth-notice";
 /** Active branches loaded on the server, or a load failure. */
 export type BranchOptionsResult = Readonly<{ ok: true; options: readonly BranchOption[] } | { ok: false }>;
 
-type Props = Readonly<{ locale: Locale; messages: Messages; initialPhone?: string | null; branchOptions: BranchOptionsResult }>;
+type Props = Readonly<{
+  locale: Locale;
+  messages: Messages;
+  initialPhone?: string | null;
+  branchOptions: BranchOptionsResult;
+  /** Edit mode (profile page): prefilled from the saved profile, with Save and Cancel. */
+  edit?: Readonly<{ profile: AccountProfile; cancelHref: string }>;
+}>;
 
-export function AccountProfileForm({ locale, messages, initialPhone, branchOptions }: Props) {
+/** The saved branch's id: its stored id, or (older profiles) the active branch with the same name. */
+function initialBranchId(profile: AccountProfile | undefined, branchOptions: BranchOptionsResult): string {
+  if (!profile || !branchOptions.ok) return "";
+  const byId = profile.branchId && branchOptions.options.find((option) => option.id === profile.branchId);
+  if (byId) return byId.id;
+  return branchOptions.options.find((option) => option.name === profile.branch)?.id ?? "";
+}
+
+export function AccountProfileForm({ locale, messages, initialPhone, branchOptions, edit }: Props) {
   const copy = messages.onboarding;
-  const [state, action, pending] = useActionState(saveAccountProfile, undefined);
-  const [age, setAge] = useState("");
-  const [phone, setPhone] = useState(initialPhone ?? "");
-  const [nationality, setNationality] = useState("");
-  const [address, setAddress] = useState("");
-  const [city, setCity] = useState("");
-  const [branch, setBranch] = useState("");
-  const [shift, setShift] = useState("");
+  const saved = edit?.profile;
+  const [state, action, pending] = useActionState(edit ? updateAccountProfile : saveAccountProfile, undefined);
+  const [age, setAge] = useState(saved ? String(saved.age) : "");
+  const [phone, setPhone] = useState(saved?.phone ?? initialPhone ?? "");
+  const [nationality, setNationality] = useState(saved?.nationality ?? "");
+  const [address, setAddress] = useState(saved?.address ?? "");
+  const [city, setCity] = useState(saved?.city ?? "");
+  const [branch, setBranch] = useState(() => initialBranchId(saved, branchOptions));
+  const [shift, setShift] = useState(saved?.shift ?? "");
+  // An older profile whose branch is no longer an active branch must pick its current branch again.
+  const staleBranch = saved && branchOptions.ok && !initialBranchId(saved, branchOptions) ? saved.branch : null;
+  const shiftChoices = [copy.shiftOptions.morning, copy.shiftOptions.evening, copy.shiftOptions.both];
+  // A shift saved in another language stays selectable so editing other fields does not lose it.
+  const savedShiftChoice = saved && !shiftChoices.includes(saved.shift) ? saved.shift : null;
   const error = state?.error;
   const hasBranchOptions = branchOptions.ok && branchOptions.options.length > 0;
   const branchNotice = !branchOptions.ok ? copy.branchesUnavailable : branchOptions.options.length === 0 ? copy.noBranches : "";
@@ -33,7 +56,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
   const continueLabel = locale === "ar" ? "أكمل" : locale === "hi" ? "आगे बढ़ें" : locale === "ur" ? "جاری رکھیں" : "Continue";
 
   return (
-    <form className="form-stack" action={action} aria-describedby={error ? "profile-error" : undefined}>
+    <form className={edit ? "form-stack account-profile-edit-form" : "form-stack"} action={action} aria-describedby={error ? "profile-error" : undefined}>
       {error && <AuthNotice tone="danger" id="profile-error">{copy.profileErrors[error]}</AuthNotice>}
       <input type="hidden" name="locale" value={locale} />
       <label className="field">
@@ -58,24 +81,33 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
       </label>
       <label className="field">
         <span className="field-label">{copy.branch}</span>
-        <select className="input" name="branch" value={branch} onChange={(event) => setBranch(event.currentTarget.value)} required disabled={!hasBranchOptions} aria-describedby={branchNotice ? "profile-branch-notice" : undefined}>
+        <select className="input" name="branch" value={branch} onChange={(event) => setBranch(event.currentTarget.value)} required disabled={!hasBranchOptions} aria-describedby={[branchNotice && "profile-branch-notice", staleBranch && !branch && "profile-branch-reselect"].filter(Boolean).join(" ") || undefined}>
           <option value="" disabled>{copy.branchPlaceholder}</option>
           {branchOptions.ok ? branchOptions.options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>) : null}
         </select>
+        {staleBranch && !branch ? <span className="hint" id="profile-branch-reselect">{copy.profileBranchReselect.replace("{branch}", staleBranch)}</span> : null}
       </label>
       {branchNotice ? <AuthNotice tone="danger" id="profile-branch-notice">{branchNotice}</AuthNotice> : null}
       <label className="field">
         <span className="field-label">{copy.shift}</span>
         <select className="input" name="shift" value={shift} onChange={(event) => setShift(event.currentTarget.value)} required>
           <option value="" disabled>{copy.shiftPlaceholder}</option>
-          <option value={copy.shiftOptions.morning}>{copy.shiftOptions.morning}</option>
-          <option value={copy.shiftOptions.evening}>{copy.shiftOptions.evening}</option>
-          <option value={copy.shiftOptions.both}>{copy.shiftOptions.both}</option>
+          {savedShiftChoice ? <option value={savedShiftChoice}>{savedShiftChoice}</option> : null}
+          {shiftChoices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
         </select>
       </label>
-      <button className="btn primary block" type="submit" disabled={pending || !canContinue} aria-busy={pending || undefined}>
-        {pending ? messages.auth.pending : continueLabel}
-      </button>
+      {edit ? (
+        <div className="account-profile-edit-actions">
+          <button className="btn primary" type="submit" disabled={pending || !canContinue} aria-busy={pending || undefined}>
+            {pending ? messages.auth.pending : copy.profileSave}
+          </button>
+          <Link className="btn secondary" href={edit.cancelHref} aria-disabled={pending || undefined}>{copy.profileCancel}</Link>
+        </div>
+      ) : (
+        <button className="btn primary block" type="submit" disabled={pending || !canContinue} aria-busy={pending || undefined}>
+          {pending ? messages.auth.pending : continueLabel}
+        </button>
+      )}
     </form>
   );
 }

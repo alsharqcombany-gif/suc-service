@@ -2,12 +2,14 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
-import { distanceM, isInServiceRegion } from "@/features/tracking/geo";
+import { distanceM, isInServiceRegion, TrackFilter } from "@/features/tracking/geo";
 import { signalEvidence, type DeviceHealth, type DeviceStatus, type LocationError } from "@/features/tracking/engine";
 import { acquireCamera, stopStream } from "@/features/live-camera/camera";
 import type { CameraState } from "@/features/live-camera/model";
 import { fetchOwnTripActive } from "@/features/tracking/actions";
+import { DiagnosticLog, readDiagnosticsEnabled, type DiagnosticOutcome, type DiagnosticSource } from "@/features/tracking/diagnostics";
 import type { Messages } from "@/i18n/types";
+import { GpsDiagnosticsPanel } from "./gps-diagnostics-panel";
 import { LiveCameraPublisher } from "./live-camera-publisher";
 
 /**
@@ -96,6 +98,10 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
   const pendingStatus = useRef<DeviceStatus | null>(null);
   const reportedStatus = useRef<DeviceStatus | null>(null);
   const lastSent = useRef<QueuedPoint | null>(null);
+  const trackFilter = useRef(new TrackFilter<QueuedPoint>(TRACKING_CONFIG.maxPathAccuracyM, TRACKING_CONFIG.maxPlausibleSpeedMps));
+  /** GPS diagnostic mode (`?gps-diagnostics=1`): an in-memory log on this device only, without coordinates. */
+  const diagnostics = useRef<DiagnosticLog | null>(null);
+  const [diagnosticLog, setDiagnosticLog] = useState<DiagnosticLog | null>(null);
   /** Last valid fix (device clock), independent of whether the coordinates changed. */
   const lastFixAt = useRef<number | null>(null);
   const lastFixAccuracy = useRef<number | null>(null);
@@ -199,7 +205,14 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
     lastError.current = kind;
   }, []);
 
-  const onPosition = useCallback((position: GeolocationPosition) => {
+  const logError = useCallback((source: DiagnosticSource, outcome: "timeout" | "unavailable") => {
+    diagnostics.current?.push({
+      at: Date.now(), source, outcome, accuracyM: null, signal: false, reportedSpeedMps: null,
+      distanceM: null, speedMps: null, gapMs: null, confirmedJump: false, fixAgeMs: null,
+    });
+  }, []);
+
+  const onPosition = useCallback((position: GeolocationPosition, source: DiagnosticSource = "watch") => {
     const point: QueuedPoint = {
       lat: round(position.coords.latitude, 6)!,
       lng: round(position.coords.longitude, 6)!,
@@ -227,36 +240,70 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
       recordFailure("low_accuracy");
     }
 
-    const previous = lastSent.current;
-    const due = previous === null
-      || point.recordedAt - previous.recordedAt >= TRACKING_CONFIG.reportIntervalMs
-      || distanceM(previous, point) >= TRACKING_CONFIG.reportDistanceM;
-    if (!due || point.recordedAt <= (previous?.recordedAt ?? 0)) {
+    // Only accurate fixes that fit the track become path points: Wi-Fi / cell
+    // positions and GPS jumps keep the signal alive but are never sent.
+    let queued = false;
+    const decision = trackFilter.current.evaluate(point);
+    let outcome: DiagnosticOutcome = decision.rejection ?? "not_due";
+    for (const accepted of decision.kept) {
+      const previous = lastSent.current;
+      const due = previous === null
+        || accepted.recordedAt - previous.recordedAt >= TRACKING_CONFIG.reportIntervalMs
+        || distanceM(previous, accepted) >= TRACKING_CONFIG.reportDistanceM;
+      if (!due || accepted.recordedAt <= (previous?.recordedAt ?? 0)) continue;
+      lastSent.current = accepted;
+      // Points outside the service region are never sent (the server drops them too).
+      if (!isInServiceRegion(accepted)) {
+        if (accepted === point) outcome = "outside_region";
+        continue;
+      }
+      queue.current.push(accepted);
+      queued = true;
+      if (accepted === point) outcome = "sent";
+    }
+    diagnostics.current?.push({
+      at: point.recordedAt,
+      source,
+      outcome,
+      accuracyM: point.accuracyM,
+      signal: valid,
+      reportedSpeedMps: point.speedMps,
+      distanceM: decision.distanceM,
+      speedMps: decision.speedMps,
+      gapMs: decision.gapMs,
+      confirmedJump: decision.confirmedJump,
+      fixAgeMs: Math.max(0, now - point.recordedAt),
+    });
+    if (!queued) {
       if (pendingStatus.current !== null) void flush();
       return;
     }
-    lastSent.current = point;
-    // Points outside the service region are never sent (the server drops them too).
-    if (!isInServiceRegion(point)) return;
-    queue.current.push(point);
     if (queue.current.length > QUEUE_MAX) queue.current = queue.current.slice(-QUEUE_MAX);
     persistQueue();
     if (pendingStatus.current !== null || queue.current.length === 1) void flush();
   }, [flush, persistQueue, recordFailure]);
 
-  const onPositionError = useCallback((error: GeolocationPositionError) => {
+  useEffect(() => {
+    if (!readDiagnosticsEnabled()) return;
+    diagnostics.current = new DiagnosticLog();
+    setDiagnosticLog(diagnostics.current);
+  }, []);
+
+  const onPositionError = useCallback((error: GeolocationPositionError, source: DiagnosticSource = "watch") => {
     if (error.code === error.PERMISSION_DENIED) {
       if (watchId.current !== null) navigator.geolocation.clearWatch(watchId.current);
       watchId.current = null;
       report("denied");
     } else if (error.code === error.POSITION_UNAVAILABLE) {
+      logError(source, "unavailable");
       recordFailure("unavailable");
       report("gps_off");
     } else if (error.code === error.TIMEOUT) {
       // The watch keeps trying; the signal timer weighs the failures.
+      logError(source, "timeout");
       recordFailure("timeout");
     }
-  }, [report, recordFailure]);
+  }, [report, recordFailure, logError]);
 
   const startWatch = useCallback(() => {
     if (watchId.current !== null || stopped.current || unmounted.current) return;
@@ -306,8 +353,8 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
     const locationRequest = "geolocation" in navigator
       ? new Promise<void>((resolve) => {
         navigator.geolocation.getCurrentPosition(
-          (position) => { onPosition(position); resolve(); },
-          (error) => { onPositionError(error); resolve(); },
+          (position) => { onPosition(position, "initial"); resolve(); },
+          (error) => { onPositionError(error, "initial"); resolve(); },
           { enableHighAccuracy: true, timeout: 30_000, maximumAge: 0 },
         );
       })
@@ -396,7 +443,7 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
     const attempt = (highAccuracy: boolean) => new Promise<Outcome>((resolve) => {
       navigator.geolocation.getCurrentPosition(
         (position) => {
-          onPosition(position);
+          onPosition(position, highAccuracy ? "probe_high" : "probe_low");
           resolve(position.coords.accuracy <= TRACKING_CONFIG.maxValidFixAccuracyM ? "fix" : "low_accuracy");
         },
         (error) => {
@@ -404,7 +451,9 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
             onPositionError(error);
             resolve("denied");
           } else {
-            resolve(error.code === error.POSITION_UNAVAILABLE ? "unavailable" : "timeout");
+            const kind = error.code === error.POSITION_UNAVAILABLE ? "unavailable" : "timeout";
+            logError(highAccuracy ? "probe_high" : "probe_low", kind);
+            resolve(kind);
           }
         },
         { enableHighAccuracy: highAccuracy, timeout: highAccuracy ? 20_000 : 15_000, maximumAge: 0 },
@@ -434,7 +483,7 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
       })();
     }, TRACKING_CONFIG.reportIntervalMs);
     return () => window.clearInterval(timer);
-  }, [onPosition, onPositionError, startWatch]);
+  }, [onPosition, onPositionError, startWatch, logError]);
 
   // Upload batches with a heartbeat, and decide on the device whether the GPS signal is lost.
   useEffect(() => {
@@ -476,7 +525,7 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
         failedAttempts.current = 0;
         watchingSince.current = Date.now();
         setStatus("starting");
-        navigator.geolocation.getCurrentPosition(onPosition, onPositionError, { enableHighAccuracy: true, timeout: 30_000, maximumAge: 10_000 });
+        navigator.geolocation.getCurrentPosition((position) => onPosition(position, "resume"), (error) => onPositionError(error, "resume"), { enableHighAccuracy: true, timeout: 30_000, maximumAge: 10_000 });
       }
     };
     const onPageHide = () => {
@@ -612,6 +661,7 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
     <FieldAccessContext.Provider value={value}>
       <LiveCameraPublisher userId={userId} active={tripActive && !photoCameraOpen && !cameraPreview} messages={messages} />
       {children}
+      {diagnosticLog ? <GpsDiagnosticsPanel log={diagnosticLog} copy={messages.gpsDiagnostics} /> : null}
       <div className="field-access-status" role="status" aria-live="polite" aria-label={copy.statusLabel}>
         <span className={`status ${tone}`}>{copy.status[display]}</span>
         {status === "prompt" ? <button className="btn primary sm" type="button" onClick={() => setDialogOpen(true)}>{copy.enable}</button> : null}

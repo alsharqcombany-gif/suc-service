@@ -16,7 +16,7 @@ export default async function SupervisorSectionPage({ params, searchParams }: { 
 
   const user = await requireUser(localeParam, {
     permission: "dashboard:supervisor",
-    returnTo: `/${localeParam}/supervisor/${section}`,
+    returnTo: `/${section}`,
   });
   const messages = await getMessages(localeParam);
   const title = messages.navigation.supervisorPages[section];
@@ -25,7 +25,7 @@ export default async function SupervisorSectionPage({ params, searchParams }: { 
     <AppShell locale={localeParam} messages={messages} activeRole="supervisor" activeSupervisorPage={section} user={user}>
       {section === "communications" ? (
         <Suspense fallback={<CommunicationsLoading locale={localeParam} messages={messages} />}>
-          <CommunicationsPage locale={localeParam} messages={messages} retryHref={`/${localeParam}/supervisor/communications`} />
+          <CommunicationsPage locale={localeParam} messages={messages} retryHref={`/communications`} />
         </Suspense>
       ) : section === "maintenance-cards" ? (
         <Suspense fallback={<FleetLoading messages={messages} />}>

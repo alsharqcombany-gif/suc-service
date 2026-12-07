@@ -1,55 +1,87 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { defaultLocale, isLocale } from "@/i18n/config";
-import { isPublicLocalizedPath, loginPath } from "@/features/auth/routes";
+import {
+  DEVELOPER_DASHBOARD_PREFIX,
+  isPublicPath,
+  LOCALE_COOKIE,
+  LOCALE_COOKIE_MAX_AGE,
+  localeInPath,
+  needsCleanRedirect,
+  resolveLocale,
+  toCleanPath,
+  toInternalPath,
+} from "@/features/auth/clean-routes";
+import { loginPath } from "@/features/auth/routes";
+import { getLocalizedPath, type Locale } from "@/i18n/config";
 import { updateSupabaseSession, withSessionCookies } from "@/lib/supabase/proxy";
 
 const startSeenCookie = "suc-start-seen";
 
+/**
+ * Clean URLs: the browser sees `/`, `/login`, `/trips`, … and this proxy
+ * rewrites them to the internal `[locale]/…` route tree (see
+ * `features/auth/clean-routes.ts`). Legacy localized or role-prefixed URLs are
+ * redirected to their clean form, keeping the language they named.
+ *
+ * The session gate here is optimistic: every page, action, and route handler
+ * re-authorizes on the server.
+ */
 export async function proxy(request: NextRequest) {
   // Refresh the Supabase session first so every response carries current cookies.
   const session = await updateSupabaseSession(request);
-  const { pathname } = request.nextUrl;
-  const firstSegment = pathname.split("/")[1];
+  const { pathname, search } = request.nextUrl;
 
   // Email-link handlers live outside the locale tree.
   if (pathname.startsWith("/auth/")) return session.response;
 
-  if (firstSegment && isLocale(firstSegment)) {
-    // Optimistic gate only: pages and actions re-check through the server DAL.
-    if (!session.userId && !isPublicLocalizedPath(pathname)) {
-      const loginUrl = request.nextUrl.clone();
-      const target = new URL(
-        loginPath(firstSegment, {
-          next: `${pathname}${request.nextUrl.search}`,
-          error: session.hadSessionCookie ? "sessionExpired" : undefined,
-        }),
-        loginUrl,
-      );
-      return withSessionCookies(NextResponse.redirect(target), session.response);
-    }
+  const savedLocale = request.cookies.get(LOCALE_COOKIE)?.value;
+  const locale = localeInPath(pathname) ?? resolveLocale(savedLocale, request.headers.get("accept-language"));
+  const finish = (response: NextResponse) => rememberLocale(withSessionCookies(response, session.response), locale, savedLocale, request);
+  const redirectTo = (target: string) => finish(NextResponse.redirect(new URL(target, request.nextUrl)));
 
-    if (pathname === `/${firstSegment}/start` && !request.cookies.has(startSeenCookie)) {
-      session.response.cookies.set(startSeenCookie, "1", {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: request.nextUrl.protocol === "https:",
-        path: "/",
-        maxAge: 60 * 60 * 24 * 365,
-      });
-    }
+  // Old bookmarks and internal paths (`/ar/…`, `/ar/roles/followup`, `/admin/…`).
+  if (needsCleanRedirect(pathname)) return redirectTo(`${toCleanPath(pathname, session.role)}${search}`);
 
-    return session.response;
+  if (!session.userId) {
+    if (pathname === "/") return redirectTo(getLocalizedPath(locale, request.cookies.has(startSeenCookie) ? "login" : "start"));
+    if (!isPublicPath(pathname)) {
+      return redirectTo(loginPath(locale, {
+        next: `${pathname}${search}`,
+        error: session.hadSessionCookie ? "sessionExpired" : undefined,
+      }));
+    }
   }
 
-  const localizedUrl = request.nextUrl.clone();
-  if (pathname === "/") {
-    const destination = request.cookies.has(startSeenCookie) ? "login" : "start";
-    localizedUrl.pathname = `/${defaultLocale}/${destination}`;
-  } else {
-    localizedUrl.pathname = `/${defaultLocale}${pathname}`;
+  // Business dashboards other than the user's own are a Developer-only view; `/` is everyone's dashboard.
+  if (pathname.split("/")[1] === DEVELOPER_DASHBOARD_PREFIX && session.role !== "developer") return redirectTo("/");
+
+  const internal = new URL(`${toInternalPath(pathname, locale, session.role)}${search}`, request.nextUrl);
+  // Forward the refreshed request cookies to the rendered page, as NextResponse.next({ request }) does.
+  const response = finish(NextResponse.rewrite(internal, { request: { headers: request.headers } }));
+
+  if (pathname === "/start" && !request.cookies.has(startSeenCookie)) {
+    response.cookies.set(startSeenCookie, "1", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: request.nextUrl.protocol === "https:",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+    });
   }
 
-  return withSessionCookies(NextResponse.redirect(localizedUrl), session.response);
+  return response;
+}
+
+/** Saves the request's language so it survives navigation, refreshes, and later visits. */
+function rememberLocale(response: NextResponse, locale: Locale, saved: string | undefined, request: NextRequest): NextResponse {
+  if (saved === locale) return response;
+  // Readable by the language picker, which updates it before reloading.
+  response.cookies.set(LOCALE_COOKIE, locale, {
+    sameSite: "lax",
+    secure: request.nextUrl.protocol === "https:",
+    path: "/",
+    maxAge: LOCALE_COOKIE_MAX_AGE,
+  });
+  return response;
 }
 
 export const config = {

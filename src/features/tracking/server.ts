@@ -3,7 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { TRACKING_CONFIG } from "./config";
 import { initialState, liveStatus, processReport, type DeviceStatus, type EngineState, type EventKind, type LiveStatus, type LocationError, type PlannedRoute, type TrackingEvent, type Zone } from "./engine";
-import { distanceM, isInServiceRegion, type LatLng } from "./geo";
+import { cleanTrackWithStats, distanceM, isInServiceRegion, type LatLng, type TrackStats } from "./geo";
+import { pathDistanceM, resolveHistoryMonth, type HistoryMonth, type HistoryTrip } from "./history";
 import { todayWindow, type ReportPayload, type ZoneInput } from "./model";
 
 /**
@@ -430,6 +431,17 @@ type EventRow = { id: number; user_id: string; kind: EventKind; occurred_at: str
 
 type Person = { name: string; branch: string | null };
 
+type AuthUserMeta = { user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> };
+
+function personOf(user: AuthUserMeta): Person {
+  const fullName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
+  const username = typeof user.app_metadata?.username === "string" ? user.app_metadata.username : "";
+  // The first-login profile is stored in user_metadata.profile (see features/auth/profile-actions.ts).
+  const profile = user.user_metadata?.profile as { branch?: unknown } | undefined;
+  const branch = typeof profile?.branch === "string" ? profile.branch.trim() : "";
+  return { name: fullName || username || "—", branch: branch || null };
+}
+
 export async function displayNames(client: SupabaseClient, ids: readonly string[]): Promise<Map<string, Person>> {
   const names = new Map<string, Person>();
   if (ids.length === 0) return names;
@@ -437,12 +449,7 @@ export async function displayNames(client: SupabaseClient, ids: readonly string[
   if (error) throw new TrackingStoreError("users", error.code);
   for (const user of data.users) {
     if (!ids.includes(user.id)) continue;
-    const fullName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
-    const username = typeof user.app_metadata?.username === "string" ? user.app_metadata.username : "";
-    // The first-login profile is stored in user_metadata.profile (see features/auth/profile-actions.ts).
-    const profile = user.user_metadata?.profile as { branch?: unknown } | undefined;
-    const branch = typeof profile?.branch === "string" ? profile.branch.trim() : "";
-    names.set(user.id, { name: fullName || username || "—", branch: branch || null });
+    names.set(user.id, personOf(user));
   }
   return names;
 }
@@ -562,6 +569,8 @@ export type TripDetail = Readonly<{
   tripStartedAt: string | null;
   /** Points of the active trip (or the last 2 hours without a trip), oldest first. */
   path: LatLng[];
+  /** How many stored points the path filter hid, and why (GPS diagnostics). Stored rows are never changed. */
+  pathStats: TrackStats;
   notes: TripNote[];
   generatedAt: string;
 }>;
@@ -572,6 +581,25 @@ export function parseNoteBody(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const body = value.trim();
   return body.length >= 1 && body.length <= NOTE_MAX_LENGTH ? body : null;
+}
+
+type PathRow = { latitude: number | string; longitude: number | string; accuracy_m: number | string | null; recorded_at: string };
+
+/**
+ * The drawn path: stored points without inaccurate fixes and GPS jumps (older
+ * clients sent every fix). Read-only: filters a copy in memory and never
+ * updates or deletes `location_reports` rows.
+ */
+function tripPath(rows: readonly PathRow[]): { path: LatLng[]; stats: TrackStats } {
+  const samples = rows.flatMap((row) => {
+    const lat = Number(row.latitude);
+    const lng = Number(row.longitude);
+    const recordedAt = Date.parse(row.recorded_at);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(recordedAt)) return [];
+    return [{ lat, lng, accuracyM: num(row.accuracy_m), recordedAt }];
+  });
+  const { path, stats } = cleanTrackWithStats(samples, TRACKING_CONFIG.maxPathAccuracyM, TRACKING_CONFIG.maxPlausibleSpeedMps);
+  return { path: path.map(({ lat, lng }) => ({ lat, lng })), stats };
 }
 
 /** Live detail for one tracked account, or null when it has no tracking record. Caller authorizes `tracking:manage`. */
@@ -585,7 +613,7 @@ export async function loadTripDetail(userId: string, now: number = Date.now()): 
 
   const [userResult, points, notes, tripRow] = await Promise.all([
     client.auth.admin.getUserById(userId),
-    client.from("location_reports").select("latitude,longitude").eq("user_id", userId).gte("recorded_at", since).order("recorded_at", { ascending: true }).limit(2000),
+    client.from("location_reports").select("latitude,longitude,accuracy_m,recorded_at").eq("user_id", userId).gte("recorded_at", since).order("recorded_at", { ascending: true }).limit(2000),
     client.from("trip_notes").select("id,body,created_at,author_id,trip_id").eq("subject_id", userId).order("created_at", { ascending: false }).limit(50),
     trip ? client.from("trips").select("vehicle:vehicles(plate_number,description)").eq("id", trip.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
   ]);
@@ -608,6 +636,7 @@ export async function loadTripDetail(userId: string, now: number = Date.now()): 
   }
   const vehicle = vehicleRow ? [vehicleRow.plate_number, vehicleRow.description].filter(Boolean).join(" · ") : null;
 
+  const track = tripPath((points.data ?? []) as PathRow[]);
   const noteRows = (notes.error ? [] : notes.data ?? []) as { id: string; body: string; created_at: string; author_id: string; trip_id: string | null }[];
   const authors = await displayNames(client, [...new Set(noteRows.map((row) => row.author_id))]);
 
@@ -616,7 +645,8 @@ export async function loadTripDetail(userId: string, now: number = Date.now()): 
     phone,
     vehicle,
     tripStartedAt: trip?.startedAt ?? null,
-    path: ((points.data ?? []) as { latitude: number | string; longitude: number | string }[]).map((row) => ({ lat: Number(row.latitude), lng: Number(row.longitude) })),
+    path: track.path,
+    pathStats: track.stats,
     notes: noteRows.map((row) => ({ id: row.id, body: row.body, createdAt: row.created_at, authorName: authors.get(row.author_id)?.name ?? "—", tripId: row.trip_id })),
     generatedAt: new Date(now).toISOString(),
   };
@@ -632,4 +662,135 @@ export async function addTripNote(subjectId: string, authorId: string, body: str
   const { error } = await client.from("trip_notes").insert({ subject_id: subjectId, author_id: authorId, trip_id: trip?.id ?? null, body });
   if (error) throw new TrackingStoreError("addNote", error.code);
   return "saved";
+}
+
+// ── Admin: movement history ─────────────────────────────────────────────────
+
+/** Trips listed per month; more is not a realistic month for one person. */
+const HISTORY_TRIP_LIMIT = 300;
+/** Rows per request: at or below Supabase's default API max-rows (1000). */
+const POINT_PAGE_SIZE = 1000;
+/** Upper bound of stored points read for one trip (~7 days at one point every 30 s). */
+const MAX_TRIP_POINTS = 20_000;
+/** Trips whose stored points are read at the same time. */
+const POINT_READ_CONCURRENCY = 4;
+
+type HistoryTripRow = { id: string; trip_number: number | string | null; origin: string | null; destination: string | null; started_at: string; ended_at: string | null };
+
+type TripTrack = { path: LatLng[]; pointCount: number; truncated: boolean };
+
+/**
+ * The recorded route of one trip: this person's stored points between the
+ * trip's start and end (now, while open), through the same read-only path
+ * filter as the live trip detail. Pages through the rows so the API row cap
+ * never cuts a route short silently.
+ */
+async function readTripTrack(client: SupabaseClient, userId: string, row: Pick<HistoryTripRow, "started_at" | "ended_at">, now: number): Promise<TripTrack> {
+  const to = row.ended_at ?? new Date(now).toISOString();
+  const rows: PathRow[] = [];
+  let truncated = false;
+  for (;;) {
+    const { data, error } = await client
+      .from("location_reports")
+      .select("latitude,longitude,accuracy_m,recorded_at")
+      .eq("user_id", userId)
+      .gte("recorded_at", row.started_at)
+      .lte("recorded_at", to)
+      .order("recorded_at", { ascending: true })
+      .range(rows.length, rows.length + POINT_PAGE_SIZE - 1);
+    if (error) throw new TrackingStoreError("historyPoints", error.code);
+    const page = (data ?? []) as PathRow[];
+    rows.push(...page);
+    if (page.length < POINT_PAGE_SIZE) break;
+    if (rows.length >= MAX_TRIP_POINTS) { truncated = true; break; }
+  }
+  return { path: tripPath(rows).path, pointCount: rows.length, truncated };
+}
+
+async function mapLimit<T, R>(items: readonly T[], limit: number, task: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      results[index] = await task(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+const tripNumber = (value: number | string | null) => (value === null ? null : Number(value));
+
+export type HistoryRoute = Readonly<{ tripId: string; path: LatLng[]; pointCount: number; truncated: boolean }>;
+
+export type MovementHistory = Readonly<{
+  person: { name: string; branch: string | null };
+  month: HistoryMonth;
+  trips: HistoryTrip[];
+  /** True when the month has more trips than are listed. */
+  limited: boolean;
+  /** Route of the trip opened first (the requested one, else the newest), if any. */
+  initialRoute: HistoryRoute | null;
+  generatedAt: string;
+}>;
+
+/**
+ * One person's trips that started in a month (Asia/Riyadh; `requestedMonth` is
+ * YYYY-MM, else the current month), each with its recorded distance. Null when
+ * the account does not exist. Caller authorizes `tracking:manage`; every query
+ * is scoped to `userId`.
+ */
+export async function loadMovementHistory(userId: string, requestedMonth: unknown, selectedTripId: string | null, now: number = Date.now()): Promise<MovementHistory | null> {
+  const month = resolveHistoryMonth(requestedMonth, now);
+  const client = createSupabaseAdminClient();
+  const [userResult, trips] = await Promise.all([
+    client.auth.admin.getUserById(userId),
+    client
+      .from("trips")
+      .select("id,trip_number,origin,destination,started_at,ended_at")
+      .eq("driver_id", userId)
+      .gte("started_at", new Date(month.start).toISOString())
+      .lt("started_at", new Date(month.end).toISOString())
+      .order("started_at", { ascending: false })
+      .limit(HISTORY_TRIP_LIMIT + 1),
+  ]);
+  if (userResult.error?.status === 404 || (!userResult.error && !userResult.data?.user)) return null;
+  if (userResult.error) throw new TrackingStoreError("historyUser", userResult.error.code);
+  if (trips.error) throw new TrackingStoreError("historyTrips", trips.error.code);
+
+  const allRows = (trips.data ?? []) as HistoryTripRow[];
+  const rows = allRows.slice(0, HISTORY_TRIP_LIMIT);
+  const tracks = await mapLimit(rows, POINT_READ_CONCURRENCY, (row) => readTripTrack(client, userId, row, now));
+  const selectedIndex = Math.max(0, rows.findIndex((row) => row.id === selectedTripId));
+  const selected = rows[selectedIndex];
+
+  return {
+    person: personOf(userResult.data.user),
+    month,
+    trips: rows.map((row, index) => ({
+      id: row.id,
+      number: tripNumber(row.trip_number),
+      origin: row.origin,
+      destination: row.destination,
+      startedAt: row.started_at,
+      endedAt: row.ended_at,
+      distanceM: pathDistanceM(tracks[index].path),
+      pointCount: tracks[index].pointCount,
+    })),
+    limited: allRows.length > HISTORY_TRIP_LIMIT,
+    initialRoute: selected ? { tripId: selected.id, ...tracks[selectedIndex] } : null,
+    generatedAt: new Date(now).toISOString(),
+  };
+}
+
+/** Recorded route of one trip of `userId`; null when that trip is not theirs. Caller authorizes `tracking:manage`. */
+export async function loadHistoryRoute(userId: string, tripId: string, now: number = Date.now()): Promise<HistoryRoute | null> {
+  const client = createSupabaseAdminClient();
+  const { data, error } = await client.from("trips").select("id,started_at,ended_at").eq("id", tripId).eq("driver_id", userId).not("started_at", "is", null).maybeSingle();
+  if (error) throw new TrackingStoreError("historyTrip", error.code);
+  if (!data) return null;
+  const row = data as Pick<HistoryTripRow, "id" | "started_at" | "ended_at">;
+  return { tripId: row.id, ...(await readTripTrack(client, userId, row, now)) };
 }

@@ -74,6 +74,6 @@ export async function reviewRegistrationRequest(_state: RegistrationReviewState,
 
   const locale = readLocale(formData);
   revalidatePath(`/${locale}/notifications`);
-  revalidatePath(`/${locale}/roles/admin`);
+  revalidatePath(`/${locale}`);
   return { done: result.outcome };
 }

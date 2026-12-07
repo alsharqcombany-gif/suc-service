@@ -11,9 +11,13 @@ type DashboardHeaderProps = Readonly<{
   notificationsHref?: string;
   notificationCount?: number;
   action?: ReactNode;
+  /** Live filter controls replacing the static ones (Follow-up dashboard). */
+  filters?: ReactNode;
+  /** Live search and utility icons replacing the static ones (Follow-up dashboard). */
+  search?: ReactNode;
 }>;
 
-export function DashboardHeader({ title, description, messages, showControls = true, showHeaderImage = true, notificationsHref, notificationCount, action }: DashboardHeaderProps) {
+export function DashboardHeader({ title, description, messages, showControls = true, showHeaderImage = true, notificationsHref, notificationCount, action, filters, search }: DashboardHeaderProps) {
   const controls = messages.headerControls;
   const headerClassName = [
     "intro",
@@ -34,7 +38,8 @@ export function DashboardHeader({ title, description, messages, showControls = t
           ) : <h1 id="page-title">{title}</h1>}
           <p>{description}</p>
         </div>
-        {showControls && <div className="intro-filter-controls">
+        {showControls && filters ? filters : null}
+        {showControls && !filters && <div className="intro-filter-controls">
           <label className="intro-filter-select">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h1M14 10h1M9 14h1M14 14h1M10 21v-4h4v4" />
@@ -68,7 +73,8 @@ export function DashboardHeader({ title, description, messages, showControls = t
         </div>}
       </div>
 
-      {showControls && <div className="intro-search">
+      {showControls && search ? search : null}
+      {showControls && !search && <div className="intro-search">
         <div className="global-search-wrap">
           <label className="intro-search-box">
             <span className="sr-only">{controls.searchLabel}</span>

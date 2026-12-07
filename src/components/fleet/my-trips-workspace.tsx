@@ -223,7 +223,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
                       <span className="fleet-badges">
                         <span className={`status sm ${TRIP_TONE[trip.status]}`}>{text.statuses[trip.status]}</span>
                         {trip.cardId && trip.cardNumber !== null ? (
-                          <Link className="status sm no-dot tone-neutral" href={`/${locale}/supervisor/maintenance-cards/${trip.cardId}`}>{fill(text.linkedCard, { code: `MC-${trip.cardNumber}` })}</Link>
+                          <Link className="status sm no-dot tone-neutral" href={`/maintenance-cards/${trip.cardId}`}>{fill(text.linkedCard, { code: `MC-${trip.cardNumber}` })}</Link>
                         ) : null}
                       </span>
                     </div>

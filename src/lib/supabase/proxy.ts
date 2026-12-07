@@ -2,6 +2,8 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { applySessionCookiePolicy, REMEMBER_ME_COOKIE, shouldPersistSession } from "./cookie-policy";
 import { getSupabasePublicEnv } from "./env";
+import { resolveEffectiveRole } from "@/features/auth/permissions";
+import type { SystemRoleKey } from "@/lib/roles";
 
 const AUTH_COOKIE_PATTERN = /^sb-.+-auth-token(\.\d+)?$/;
 
@@ -12,6 +14,11 @@ export type SessionUpdate = Readonly<{
   userId: string | null;
   /** True when the request carried Supabase auth cookies (used to detect expired sessions). */
   hadSessionCookie: boolean;
+  /**
+   * Role from the verified JWT's `app_metadata`. Used only to pick which page a
+   * clean URL renders; pages re-authorize with `getUser()` on the server.
+   */
+  role: SystemRoleKey | null;
 }>;
 
 /**
@@ -46,9 +53,13 @@ export async function updateSupabaseSession(request: NextRequest): Promise<Sessi
   // Do not run code between client creation and getClaims(): a refresh must
   // complete before the response is chosen.
   const { data, error } = await supabase.auth.getClaims();
-  const userId = !error && typeof data?.claims?.sub === "string" ? data.claims.sub : null;
+  const claims = !error ? data?.claims : undefined;
+  const userId = typeof claims?.sub === "string" ? claims.sub : null;
+  const role = userId && claims
+    ? resolveEffectiveRole({ email: typeof claims.email === "string" ? claims.email : null, app_metadata: claims.app_metadata }, process.env.DEVELOPER_EMAIL)
+    : null;
 
-  return { response, userId, hadSessionCookie };
+  return { response, userId, hadSessionCookie, role };
 }
 
 /** Copies refreshed auth cookies and no-store headers onto a redirect or rewrite. */

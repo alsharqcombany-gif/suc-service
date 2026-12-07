@@ -11,7 +11,7 @@ export default async function AdminSectionRoute({ params, searchParams }: { para
   const one = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
   if (!isLocale(localeParam) || !isAdminSectionKey(section)) notFound();
 
-  const user = await requireUser(localeParam, { permission: "dashboard:admin", returnTo: `/${localeParam}/admin/${section}` });
+  const user = await requireUser(localeParam, { permission: "dashboard:admin", returnTo: `/${section}` });
   const messages = await getMessages(localeParam);
 
   return (

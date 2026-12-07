@@ -14,7 +14,7 @@ export default async function SupervisorRecordPage({ params }: { params: Promise
 
   const user = await requireUser(localeParam, {
     permission: "dashboard:supervisor",
-    returnTo: `/${localeParam}/supervisor/${section}/${id}`,
+    returnTo: `/${section}/${id}`,
   });
   const messages = await getMessages(localeParam);
 

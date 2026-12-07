@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import sucLogo from "../../../vendor/prime-branch-design/assets/suc-logo.png";
 import type { Locale } from "@/i18n/config";
 import {
@@ -101,6 +101,12 @@ function DeveloperNavigationIcon({ page }: Readonly<{ page: DeveloperPageKey }>)
 
 const SUPPORT_BADGE_REFRESH_MS = 60_000;
 
+/**
+ * Below this width the sidebar is an off-canvas drawer opened from the mobile
+ * top bar. Must match the `max-width: 1023px` breakpoint in `responsive.css`.
+ */
+const DRAWER_QUERY = "(max-width: 1023px)";
+
 /** Tickets with activity the user has not seen yet, for the Support link (refreshed while the page is visible). */
 function useSupportUnreadCount(enabled: boolean): number {
   const [count, setCount] = useState(0);
@@ -138,10 +144,17 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
   const [mobileOpen, setMobileOpen] = useState(false);
   const [desktopClosed, setDesktopClosed] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const drawerCloseRef = useRef<HTMLButtonElement>(null);
+  const drawerOpen = isMobileViewport && mobileOpen;
 
   useEffect(() => {
-    const mediaQuery = window.matchMedia("(max-width: 760px)");
-    const updateViewport = () => setIsMobileViewport(mediaQuery.matches);
+    const mediaQuery = window.matchMedia(DRAWER_QUERY);
+    const updateViewport = () => {
+      setIsMobileViewport(mediaQuery.matches);
+      // Leaving the drawer layout (rotation, resize) never leaves a hidden drawer "open".
+      if (!mediaQuery.matches) setMobileOpen(false);
+    };
 
     updateViewport();
     mediaQuery.addEventListener("change", updateViewport);
@@ -159,12 +172,27 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [mobileOpen]);
 
+  // Drawer focus and scroll: move focus into the drawer, lock the page behind it,
+  // and return focus to the menu button when it closes.
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const root = document.documentElement;
+    root.classList.add("suc-drawer-open");
+    drawerCloseRef.current?.focus();
+    const menuButton = menuButtonRef.current;
+    return () => {
+      root.classList.remove("suc-drawer-open");
+      if (menuButton && document.activeElement && (document.activeElement === document.body || document.getElementById("app-sidebar")?.contains(document.activeElement))) menuButton.focus();
+    };
+  }, [drawerOpen]);
+
   const isExpanded = isMobileViewport ? mobileOpen : !desktopClosed;
   const shellClassName = [
     "suc-ds",
     `locale-${locale}`,
-    mobileOpen && "mobile-sidebar-open",
-    desktopClosed && "sidebar-closed",
+    drawerOpen && "mobile-sidebar-open",
+    // The desktop collapse state never applies to the drawer layout.
+    desktopClosed && !isMobileViewport && "sidebar-closed",
   ]
     .filter(Boolean)
     .join(" ");
@@ -180,7 +208,33 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
   return (
     <div className={shellClassName}>
       <AuthSessionListener locale={locale} />
+      {/* Phones and tablets: app bar with the menu button (hidden on desktop by CSS). */}
+      <header className="mobile-topbar" inert={drawerOpen}>
+        <button
+          ref={menuButtonRef}
+          className="mobile-menu-button"
+          type="button"
+          aria-controls="app-sidebar"
+          aria-expanded={drawerOpen}
+          aria-label={messages.navigation.openMenu}
+          onClick={() => setMobileOpen(true)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        </button>
+        <Link className="mobile-topbar-brand" href={user.role ? getRoleHomePath(locale, user.role) : getLocalizedPath(locale, "dashboard")} aria-label={`${messages.appName} — ${messages.navigation.dashboard}`}>
+          <span className="brand-mark"><Image src={sucLogo} alt="" /></span>
+          <span className="mobile-topbar-copy">
+            <strong>SUC Services</strong>
+            <span>{messages.navigation.roles[currentRole]}</span>
+          </span>
+        </Link>
+        {supportUnread > 0 ? <span className="nav-badge alert mobile-topbar-badge" aria-hidden="true">{supportUnread}</span> : null}
+      </header>
+      <div className="sidebar-backdrop" hidden={!drawerOpen} aria-hidden="true" onClick={() => setMobileOpen(false)} />
       <aside className="sidebar" id="app-sidebar">
+        <button ref={drawerCloseRef} className="sidebar-close" type="button" aria-label={messages.navigation.closeMenu} onClick={() => setMobileOpen(false)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
         <Link className="brand" href={user.role ? getRoleHomePath(locale, user.role) : getLocalizedPath(locale, "dashboard")} aria-label={`${messages.appName} — ${messages.navigation.dashboard}`}>
           <span className="brand-mark">
             <Image src={sucLogo} alt="SUC Services" priority />
@@ -306,7 +360,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
         </svg>
       </button>
 
-      <div className="workspace">
+      <div className="workspace" inert={drawerOpen}>
         <main>
           {/* Field tracking runs on every Maintenance Supervisor page (and for the Developer while viewing one). */}
           {user.role === "supervisor" || (user.role === "developer" && currentRole === "supervisor")

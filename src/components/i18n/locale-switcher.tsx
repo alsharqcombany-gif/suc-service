@@ -1,10 +1,15 @@
 "use client";
 
-import { getLocalizedPath, localeLabels, locales, type AppPath, type Locale } from "@/i18n/config";
+import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE } from "@/features/auth/clean-routes";
+import { localeLabels, locales, type Locale } from "@/i18n/config";
 
-type LocaleSwitcherProps = Readonly<{ locale: Locale; path: AppPath; label: string }>;
+type LocaleSwitcherProps = Readonly<{ locale: Locale; label: string }>;
 
-export function LocaleSwitcher({ locale, path, label }: LocaleSwitcherProps) {
+/**
+ * Saves the chosen language in the `suc-locale` cookie and reloads the same
+ * clean URL; the proxy renders every later page in that language.
+ */
+export function LocaleSwitcher({ locale, label }: LocaleSwitcherProps) {
   return (
     <label className="search-control locale-picker">
       <svg className="locale-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -19,7 +24,9 @@ export function LocaleSwitcher({ locale, path, label }: LocaleSwitcherProps) {
         aria-label={label}
         onChange={(event) => {
           const nextLocale = event.currentTarget.value as Locale;
-          window.location.assign(getLocalizedPath(nextLocale, path));
+          const secure = window.location.protocol === "https:" ? "; secure" : "";
+          document.cookie = `${LOCALE_COOKIE}=${nextLocale}; path=/; max-age=${LOCALE_COOKIE_MAX_AGE}; samesite=lax${secure}`;
+          window.location.reload();
         }}
       >
         {locales.map((code) => <option key={code} value={code}>{localeLabels[code]}</option>)}

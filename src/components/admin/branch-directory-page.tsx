@@ -18,7 +18,7 @@ export async function BranchDirectoryPage({ locale, messages }: Props) {
         <div className="empty-state centered branch-empty-state" role="alert">
           <strong>{result.reason === "forbidden" ? copy.formErrors.forbidden : copy.loadErrorTitle}</strong>
           {result.reason === "forbidden" ? null : <p>{result.reason === "notConfigured" ? copy.notConfiguredDescription : copy.loadErrorDescription}</p>}
-          {result.reason === "unavailable" ? <a className="btn secondary" href={`/${locale}/admin/branches`}>{copy.retry}</a> : null}
+          {result.reason === "unavailable" ? <a className="btn secondary" href={`/branches`}>{copy.retry}</a> : null}
         </div>
       </BranchDirectoryStateShell>
     );

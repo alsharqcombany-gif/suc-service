@@ -4,7 +4,7 @@ import { authorize } from "@/features/auth/session";
 import { listCardPhotos, reportPhotoError } from "@/features/photos/server";
 import type { UploadedPhoto } from "@/features/photos/model";
 import { isUuid, parseZoneInput } from "./model";
-import { addTripNote, endTrip, hasActiveTrip, loadLiveTracking, loadTripDetail, parseNoteBody, reportTrackingError, saveZone, startTrip, type LiveTracking, type TripDetail, type TripError } from "./server";
+import { addTripNote, endTrip, hasActiveTrip, loadHistoryRoute, loadLiveTracking, loadTripDetail, parseNoteBody, reportTrackingError, saveZone, startTrip, type HistoryRoute, type LiveTracking, type TripDetail, type TripError } from "./server";
 
 export type TripActionResult = Readonly<{ ok: true } | { ok: false; error: TripError | "forbidden" }>;
 
@@ -115,6 +115,20 @@ export async function saveTripNote(userId: unknown, body: unknown): Promise<{ ok
     return (await addTripNote(userId, auth.user.id, text)) === "saved" ? { ok: true } : { ok: false, error: "notFound" };
   } catch (error) {
     reportTrackingError("addNote", error);
+    return { ok: false, error: "failed" };
+  }
+}
+
+/** Recorded route of one trip in a person's movement history (Admin). The trip must belong to `userId`. */
+export async function fetchHistoryRoute(userId: unknown, tripId: unknown): Promise<{ ok: true; route: HistoryRoute } | { ok: false; error: "forbidden" | "notFound" | "failed" }> {
+  const auth = await authorize("tracking:manage");
+  if (!auth.ok) return { ok: false, error: "forbidden" };
+  if (!isUuid(userId) || !isUuid(tripId)) return { ok: false, error: "notFound" };
+  try {
+    const route = await loadHistoryRoute(userId, tripId);
+    return route ? { ok: true, route } : { ok: false, error: "notFound" };
+  } catch (error) {
+    reportTrackingError("historyRoute", error);
     return { ok: false, error: "failed" };
   }
 }

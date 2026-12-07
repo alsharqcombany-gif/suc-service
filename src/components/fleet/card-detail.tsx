@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, useTransition, type FormEvent } from "react";
+import { useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { addCardTask, completeCardTask, saveCardInspection } from "@/features/maintenance/actions";
 import { cardCode, isPastDue, nextFollowUpAt, stageProgress } from "@/features/maintenance/model";
@@ -14,6 +14,7 @@ import { fill, formatters } from "./format";
 import { StageForm } from "./stage-form";
 import { useToast } from "./toast";
 import { PRIORITY_TONE, STAGE_TONE } from "./tones";
+import { fleetPaths, SUPERVISOR_VIEW, type FleetView } from "./view";
 
 type Props = Readonly<{
   locale: Locale;
@@ -23,11 +24,15 @@ type Props = Readonly<{
   centers: readonly CenterOption[];
   generatedAt: string;
   canUploadPhotos: boolean;
+  /** Read-only monitoring (Follow-up) hides every edit control. Defaults to the Supervisor view. */
+  view?: FleetView;
+  /** Extra heading actions (Follow-up: bookmark). */
+  actions?: ReactNode;
 }>;
 
 type PhotoError = keyof Messages["fleet"]["detail"]["photoErrors"];
 
-export function CardDetailView({ locale, messages, card, branches, centers, generatedAt, canUploadPhotos }: Props) {
+export function CardDetailView({ locale, messages, card, branches, centers, generatedAt, canUploadPhotos, view = SUPERVISOR_VIEW, actions }: Props) {
   const copy = messages.fleet;
   const text = copy.detail;
   const router = useRouter();
@@ -35,6 +40,8 @@ export function CardDetailView({ locale, messages, card, branches, centers, gene
   const format = formatters(locale);
   const now = Date.parse(generatedAt);
   const open = card.stage !== "closed";
+  const editable = open && !view.readOnly;
+  const paths = fleetPaths(locale, view);
   const [editOpen, setEditOpen] = useState(false);
   const [editKey, setEditKey] = useState(0);
   const [inspectionError, setInspectionError] = useState<string | null>(null);
@@ -118,7 +125,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, gene
     [text.info.vehicleStatus, card.vehicleStatus && card.vehicleStatus in copy.vehicleStatuses ? copy.vehicleStatuses[card.vehicleStatus as keyof typeof copy.vehicleStatuses] : "—"],
     [text.info.transport, card.transportBy ? copy.transport[card.transportBy] : "—"],
     [text.info.duration, card.expectedDurationHours !== null ? fill(copy.common.hoursValue, { value: format.number(card.expectedDurationHours) }) : "—"],
-    [text.info.cost, format.money(card.estimatedCost)],
+    ...(view.showMoney ? [[text.info.cost, format.money(card.estimatedCost)] as [string, string]] : []),
     [text.info.entry, format.dateTime(card.workshopEntryAt)],
     [text.info.due, format.date(card.dueAt)],
     [text.info.followUp, followUp ? format.dateTime(followUp) : "—"],
@@ -135,16 +142,17 @@ export function CardDetailView({ locale, messages, card, branches, centers, gene
     <>
       <section className="page-heading fleet-detail-head" aria-labelledby="fleet-card-title">
         <div>
-          <Link className="back-link" href={`/${locale}/supervisor/maintenance-cards`}>← {text.back}</Link>
+          <Link className="back-link" href={paths.cards}>← {text.back}</Link>
           <small className="eyebrow">{copy.faultTypes[card.faultType]} · {code}</small>
-          <h1 id="fleet-card-title">{card.plate}</h1>
+          <h1 id="fleet-card-title">{paths.vehicle ? <Link href={paths.vehicle(card.vehicleId)}>{card.plate}</Link> : card.plate}</h1>
           <p>{[card.centerName, card.branchName].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="page-heading-actions">
           <span className={`status ${STAGE_TONE[card.stage]}`}>{copy.stages[card.stage]}</span>
           <span className={`status ${PRIORITY_TONE[card.priority]}`}>{copy.priorities[card.priority]}</span>
           {isPastDue(card, now) ? <span className="status tone-danger">{copy.cards.pastDue}</span> : null}
-          {open ? <button type="button" className="btn" onClick={() => { setEditKey((value) => value + 1); setEditOpen(true); }}>{text.edit}</button> : null}
+          {editable ? <button type="button" className="btn" onClick={() => { setEditKey((value) => value + 1); setEditOpen(true); }}>{text.edit}</button> : null}
+          {actions}
         </div>
       </section>
       <div className="progress thin fleet-stage-progress" role="presentation"><i style={{ ["--value" as string]: `${Math.round(stageProgress(card.stage, card.holdResumeStage) * 100)}%` }} /></div>
@@ -172,7 +180,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, gene
           <section className="panel">
             <header className="panel-head compact">
               <div className="panel-title"><h2>{text.photosTitle}</h2></div>
-              {open && canUploadPhotos ? (
+              {editable && canUploadPhotos ? (
                 <button type="button" className="btn sm" disabled={uploading} aria-busy={uploading || undefined} onClick={() => fileRef.current?.click()}>
                   {uploading ? text.uploading : `▧ ${text.addPhoto}`}
                 </button>
@@ -205,7 +213,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, gene
             </header>
             {card.inspection ? <p className="fleet-panel-meta">{fill(text.inspectionBy, { name: card.inspection.by, time: format.dateTime(card.inspection.at) })}</p> : null}
             <form key={card.updatedAt} className="form-stack" onSubmit={saveInspection} aria-busy={inspectionPending || undefined}>
-              <fieldset disabled={!open || inspectionPending} className="fleet-fieldset">
+              <fieldset disabled={!editable || inspectionPending} className="fleet-fieldset">
                 <label className="field">
                   <span className="field-label">{text.inspectionResult} <span className="required">*</span></span>
                   <textarea className="textarea" name="result" rows={3} minLength={2} maxLength={2000} required defaultValue={card.inspection?.result ?? ""} placeholder={text.inspectionResultPlaceholder} />
@@ -233,7 +241,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, gene
                   <textarea className="textarea" name="notes" rows={2} maxLength={2000} defaultValue={card.inspection?.notes ?? ""} />
                 </label>
                 {inspectionError ? <p className="notice tone-danger" role="alert">{inspectionError}</p> : null}
-                {open ? (
+                {editable ? (
                   <div className="form-actions">
                     <button className="btn" type="submit" aria-busy={inspectionPending || undefined}>{inspectionPending ? copy.common.saving : text.saveInspection}</button>
                   </div>
@@ -258,14 +266,14 @@ export function CardDetailView({ locale, messages, card, branches, centers, gene
                         <strong>{task.title}</strong>
                         {task.completedAt ? <small>{fill(text.taskDone, { time: format.dateTime(task.completedAt), name: task.completedBy ?? "—" })}</small> : null}
                       </div>
-                      {!task.completedAt && open ? (
+                      {!task.completedAt && editable ? (
                         <button type="button" className="btn sm" disabled={taskPending} onClick={() => completeTask(task.id)}>✓ {text.completeTask}</button>
                       ) : task.completedAt ? <span className="status sm tone-success">{text.completeTask}</span> : null}
                     </li>
                   ))}
                 </ul>
               )}
-              {open ? (
+              {editable ? (
                 <form className="fleet-inline-form" onSubmit={addTask} aria-busy={taskPending || undefined}>
                   <label className="sr-only" htmlFor="fleet-task-title">{text.taskPlaceholder}</label>
                   <input id="fleet-task-title" className="input" name="title" required minLength={2} maxLength={200} placeholder={text.taskPlaceholder} disabled={taskPending} />
@@ -281,11 +289,13 @@ export function CardDetailView({ locale, messages, card, branches, centers, gene
           <section className="panel">
             <header className="panel-head compact"><div className="panel-title"><h2>{text.statusTitle}</h2></div></header>
             <div className="fleet-panel-body">
-              <StageForm key={card.updatedAt} card={card} copy={copy} onDone={done} />
+              {view.readOnly
+                ? <p><span className={`status ${STAGE_TONE[card.stage]}`}>{copy.stages[card.stage]}</span></p>
+                : <StageForm key={card.updatedAt} card={card} copy={copy} onDone={done} />}
             </div>
           </section>
 
-          <section className="panel">
+          {view.showMoney ? <section className="panel">
             <header className="panel-head compact"><div className="panel-title"><h2>{text.costTitle}</h2></div></header>
             <dl className="fleet-cost-list">
               <div><dt>{text.estimatedCost}</dt><dd>{format.money(card.estimatedCost)}</dd></div>
@@ -293,7 +303,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, gene
               <div><dt>{text.paid}</dt><dd>{format.money(card.paid)}</dd></div>
               <div><dt>{text.actualDuration}</dt><dd>{actualHours !== null && actualHours >= 0 ? fill(copy.common.hoursValue, { value: format.number(Math.round(actualHours * 10) / 10) }) : "—"}</dd></div>
             </dl>
-          </section>
+          </section> : null}
 
           <section className="panel">
             <header className="panel-head compact">
@@ -348,7 +358,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, gene
         </aside>
       </div>
 
-      {open ? (
+      {editable ? (
         <CardFormDialog
           key={editKey}
           open={editOpen}

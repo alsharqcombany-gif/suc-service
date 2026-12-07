@@ -1,53 +1,46 @@
-import { defaultLocale, getLocalizedPath, isLocale, type Locale } from "../../i18n/config";
+import { getLocalizedPath, type Locale } from "../../i18n/config";
 import type { SystemRoleKey } from "../../lib/roles";
+import { toCleanPath } from "./clean-routes";
 
-/** Localized pages reachable without a session. Everything else under a locale requires sign-in. */
-const PUBLIC_LOCALIZED_PAGES = new Set(["start", "login", "forgot-password", "reset-password", "register"]);
-
-export function isPublicLocalizedPath(pathname: string): boolean {
-  const [, locale, page, ...rest] = pathname.split("/");
-  if (!locale || !isLocale(locale) || !page || !PUBLIC_LOCALIZED_PAGES.has(page)) return false;
-  if (rest.length === 0) return true;
-  return page === "register" && rest.length === 1 && rest[0] === "pending";
-}
-
-/**
- * The dashboard a role lands on. Follow-up keeps the existing `/{locale}` dashboard URL.
+/*
+ * Every helper here returns a clean public URL (no locale or role segment);
+ * see `clean-routes.ts`. The `locale` arguments are kept for call-site
+ * compatibility: the language travels in the `suc-locale` cookie.
  */
-export function getRoleHomePath(locale: Locale, role: SystemRoleKey): string {
-  if (role === "followup") return getLocalizedPath(locale, "dashboard");
-  return role === "developer" ? `/${locale}/developer` : `/${locale}/roles/${role}`;
-}
 
 /**
- * The role's Technical Support page. Admin, Follow-up, and Maintenance
- * Supervisor open it inside their own section navigation; Worker and Driver
- * use the shared `/{locale}/support` page; Developer works from Admin's.
- * `ticket` opens that ticket.
+ * The dashboard a role lands on. Every role's canonical dashboard is `/`,
+ * which renders the signed-in user's own dashboard on the server.
  */
-export function getSupportPath(locale: Locale, role: SystemRoleKey, ticket?: string): string {
-  const base = role === "admin" || role === "developer" ? `/${locale}/admin/support`
-    : role === "followup" ? `/${locale}/followup/support`
-    : role === "supervisor" ? `/${locale}/supervisor/support`
-    : `/${locale}/support`;
-  return ticket ? `${base}?ticket=${encodeURIComponent(ticket)}` : base;
-}
-
-/** Locale taken from the first path segment, falling back to the default. */
-export function localeFromPath(pathname: string | null | undefined): Locale {
-  const segment = pathname?.split("/")[1];
-  return segment && isLocale(segment) ? segment : defaultLocale;
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- every role's home is `/`; arguments kept for call sites.
+export function getRoleHomePath(_locale: Locale, _role: SystemRoleKey): string {
+  return "/";
 }
 
 /**
- * Accepts only same-origin, localized application paths for post-login and
+ * The role's Technical Support page. `/support` resolves to the page inside
+ * the role's own navigation (Admin, Developer, Follow-up, Maintenance
+ * Supervisor) or the shared page (Worker, Driver). `ticket` opens that ticket.
+ */
+export function getSupportPath(_locale: Locale, _role: SystemRoleKey, ticket?: string): string {
+  return ticket ? `/support?ticket=${encodeURIComponent(ticket)}` : "/support";
+}
+
+/** Paths that must never be a post-login or email-link destination. */
+const NON_PAGE_PREFIXES = ["/api/", "/_next/", "/auth/"];
+
+/**
+ * Accepts only same-origin application page paths for post-login and
  * email-link redirects, preventing open redirects (`//evil.com`, `https://…`,
- * `/\evil.com`). Returns null for anything else.
+ * `/\evil.com`). Legacy localized paths are converted to their clean form.
+ * Returns null for anything else.
  */
 export function safeNextPath(value: unknown): string | null {
   if (typeof value !== "string" || value.length === 0 || value.length > 512) return null;
   if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return null;
   if (/[\u0000-\u001f\u007f]/.test(value)) return null;
+  // Encoded backslashes are never part of an application path.
+  if (/%5c/i.test(value)) return null;
 
   let url: URL;
   try {
@@ -56,8 +49,8 @@ export function safeNextPath(value: unknown): string | null {
     return null;
   }
   if (url.origin !== "http://localhost") return null;
-  if (!isLocale(url.pathname.split("/")[1] ?? "")) return null;
-  return `${url.pathname}${url.search}`;
+  if (url.pathname === "/api" || NON_PAGE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) return null;
+  return `${toCleanPath(url.pathname, null)}${url.search}`;
 }
 
 export function loginPath(locale: Locale, params?: Record<string, string | undefined>): string {

@@ -1,0 +1,282 @@
+/*
+ * Responsive layer for phones and tablets. Loaded after globals.css (see layout.tsx).
+ *
+ * Desktop (wider than 1100px) is untouched: every rule below sits inside a
+ * max-width media query, except the first block, which hides elements that only
+ * exist for the drawer layout.
+ *
+ * Breakpoints
+ *   1100px  tablets and small laptops: nothing may widen the page.
+ *   1023px  drawer navigation: app bar + off-canvas sidebar (AppShell DRAWER_QUERY).
+ *    760px  phone layout: readable type, touch-sized controls, card lists, sheets.
+ *
+ * Use logical properties (inline-start/end) so RTL and LTR share every rule.
+ */
+
+/* Drawer-only elements (AppShell): never shown on desktop. */
+.suc-ds .mobile-topbar,
+.suc-ds .sidebar-close,
+.suc-ds .sidebar-backdrop { display: none; }
+
+/* ---------------------------------------------------------------- ≤ 1100px */
+@media (max-width: 1100px) {
+  /* Keep the page exactly as wide as the screen. */
+  .suc-ds .workspace { overflow-x: clip; }
+  /* Decorative header art stays inside the header instead of bleeding 80px past both edges. */
+  .suc-ds .intro::before { inset-inline: 0; }
+  /* Visually hidden helpers are pinned to their container's start edge so they can
+     never extend the page (in RTL they otherwise sit far outside scroll boxes). */
+  .suc-ds .sr-only { inset-block-start: 0; inset-inline-start: 0; width: 1px; height: 1px; }
+  .suc-ds .table-scroll { position: relative; }
+}
+
+/* ---------------------------------------------------------------- ≤ 1023px: drawer navigation */
+@media (max-width: 1023px) {
+  :root {
+    --suc-z-mobile-topbar: 25;
+    --suc-z-drawer-backdrop: 29;
+    --suc-z-drawer: 30;
+    /* Touch-sized controls on touch-first layouts. */
+    --suc-control-height: 44px;
+    --suc-control-height-lg: 46px;
+    --suc-control-height-compact: 40px;
+    --suc-control-height-sm: 38px;
+  }
+
+  html.suc-drawer-open { overflow: hidden; }
+
+  /* App bar */
+  .suc-ds .mobile-topbar {
+    position: sticky;
+    top: 0;
+    z-index: var(--suc-z-mobile-topbar);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 60px;
+    padding: max(8px, env(safe-area-inset-top)) 12px 8px;
+    background: var(--suc-color-brand);
+    color: #fff;
+    box-shadow: 0 6px 18px rgb(23 37 84 / 18%);
+  }
+
+  .suc-ds :is(.mobile-menu-button, .sidebar-close) {
+    width: 44px;
+    height: 44px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid #ffffff40;
+    border-radius: var(--suc-radius-control);
+    background: #ffffff1a;
+    color: #fff;
+    cursor: pointer;
+    transition: background var(--suc-duration-fast) ease;
+  }
+  .suc-ds :is(.mobile-menu-button, .sidebar-close):hover { background: #ffffff33; }
+  .suc-ds :is(.mobile-menu-button, .sidebar-close):focus-visible { outline: 2px solid var(--suc-color-focus-on-brand); outline-offset: 2px; }
+  .suc-ds :is(.mobile-menu-button, .sidebar-close) svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+
+  .suc-ds .mobile-topbar-brand { min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
+  .suc-ds .mobile-topbar-brand:focus-visible { outline: 2px solid var(--suc-color-focus-on-brand); outline-offset: 2px; border-radius: var(--suc-radius-sm); }
+  .suc-ds .mobile-topbar-brand .brand-mark { width: 40px; height: 40px; display: grid; place-items: center; overflow: hidden; }
+  .suc-ds .mobile-topbar-brand .brand-mark img { width: 40px; height: 40px; object-fit: contain; }
+  .suc-ds .mobile-topbar-copy { min-width: 0; display: grid; line-height: 1.25; }
+  .suc-ds .mobile-topbar-copy strong { font-size: 15px; font-weight: var(--suc-weight-extrabold); }
+  .suc-ds .mobile-topbar-copy span { overflow: hidden; font-size: 12px; opacity: .85; text-overflow: ellipsis; white-space: nowrap; }
+  .suc-ds .mobile-topbar-badge { margin-inline-start: auto; }
+
+  /* The desktop collapse control is replaced by the menu button. */
+  .suc-ds .sidebar-toggle { display: none; }
+
+  /* Off-canvas drawer on the reading-start edge (right in Arabic, left in English). */
+  [dir] .suc-ds .sidebar {
+    top: 0;
+    bottom: 0;
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+    z-index: var(--suc-z-drawer);
+    width: var(--suc-layout-drawer);
+    max-width: 100%;
+    height: 100dvh;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+    border: 0;
+    box-shadow: var(--suc-shadow-drawer);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    visibility: hidden;
+    transition: transform var(--suc-duration-slow) ease, visibility 0s linear var(--suc-duration-slow);
+  }
+  [dir="rtl"] .suc-ds .sidebar { transform: translateX(100%); }
+  [dir="ltr"] .suc-ds .sidebar { transform: translateX(-100%); }
+  [dir] .suc-ds.mobile-sidebar-open .sidebar { transform: none; visibility: visible; transition: transform var(--suc-duration-slow) ease; }
+
+  .suc-ds .sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: var(--suc-z-drawer-backdrop);
+    display: block;
+    background: var(--suc-color-backdrop);
+    animation: suc-backdrop-in var(--suc-duration-slow) ease;
+  }
+  .suc-ds .sidebar-backdrop[hidden] { display: none; }
+
+  .suc-ds .sidebar-close { position: absolute; z-index: 1; top: max(12px, env(safe-area-inset-top)); inset-inline-end: 12px; }
+
+  /* Drawer content */
+  .suc-ds .brand { height: auto; min-height: 56px; margin: 0 0 10px; padding: 0 4px 10px; padding-inline-end: 56px; justify-content: flex-start; gap: 10px; }
+  .suc-ds .brand-mark { width: 40px; height: 40px; }
+  .suc-ds .brand-mark img { width: 40px; height: 40px; max-width: 40px; transform: none; }
+  .suc-ds .brand-copy { display: grid; gap: 2px; line-height: 1.25; }
+  .suc-ds .brand-copy strong { font-size: 15px; }
+  .suc-ds .brand-copy span { font-size: 12px; opacity: .85; }
+  .suc-ds .nav { display: flex; flex-direction: column; gap: 4px; overflow: visible; padding-bottom: 8px; }
+  .suc-ds .nav :is(a, button) { min-height: 48px; gap: 12px; padding: 10px 12px; font-size: 15px; white-space: normal; }
+  .suc-ds .nav :is(a, button) svg { display: block; width: 20px; height: 20px; flex: none; }
+  .suc-ds .sidebar-profile { margin-top: auto; }
+  .suc-ds .sidebar-profile-link { min-height: 48px; }
+  .suc-ds .sidebar-signout .icon-btn { width: 44px; height: 44px; }
+
+  /* The workspace uses the full width under the app bar, in both directions. */
+  [dir] .suc-ds .workspace { margin: 0; }
+  .suc-ds .workspace > main { width: 100%; }
+}
+
+@keyframes suc-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---------------------------------------------------------------- ≤ 760px: phones */
+@media (max-width: 760px) {
+  /* Readable type: nothing below 11px; body copy and table text at 13-14px. */
+  :root {
+    --suc-text-intro: 14px;
+    --suc-text-panel-title: 17px;
+    --suc-text-panel-subtitle: 13px;
+    --suc-text-link: 13px;
+    --suc-text-body: 14px;
+    --suc-text-button: 14px;
+    --suc-text-button-compact: 13px;
+    --suc-text-th: 12px;
+    --suc-text-td: 14px;
+    --suc-text-cell-primary: 15px;
+    --suc-text-cell-secondary: 12px;
+    --suc-text-badge: 12px;
+    --suc-text-badge-sm: 12px;
+    --suc-text-badge-xs: 11px;
+    --suc-text-row-title: 14px;
+    --suc-text-row-meta: 12px;
+    --suc-text-row-overline: 11px;
+    --suc-text-metric-label: 13px;
+    --suc-text-metric-note: 12px;
+    --suc-text-metric-note-strong: 12px;
+    --suc-text-stat-label: 13px;
+    --suc-text-form-label: 14px;
+    --suc-text-label: 13px;
+    --suc-text-caption: 12px;
+    --suc-text-micro: 11px;
+    --suc-metric-padding: 14px;
+  }
+
+  /* 16px fields stop iOS Safari from zooming in on focus. */
+  .suc-ds :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea),
+  .auth-page :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { font-size: 16px; }
+
+  /* Touch targets for small controls. */
+  .suc-ds :is(.back-link, .text-link, .forgot-password-link, .auth-back-link),
+  .auth-page :is(.forgot-password-link, .auth-back-link, .auth-switch a) { display: inline-flex; align-items: center; min-height: 44px; }
+  .auth-page .remember-me { min-height: 44px; }
+  .suc-ds .chip { min-height: 40px; padding: 8px 12px; font-size: 13px; }
+  .suc-ds .notification-tabs :is(a, button) { min-height: 44px; }
+
+  /* Page header: title first, controls in a tidy grid, no oversized empty art area. */
+  .suc-ds .intro { min-height: 0; gap: 12px; margin-bottom: 12px; padding: 18px 2px 4px; }
+  .suc-ds .intro h1 { margin-top: 0; }
+  .suc-ds .intro p { line-height: 1.6; }
+  .suc-ds .intro-filter-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .suc-ds .intro-filter-select { min-width: 0; min-height: 44px; }
+  .suc-ds .intro-last-updated { grid-column: 1 / -1; min-height: 32px; }
+  .suc-ds .intro-search { display: flex; align-items: center; gap: 4px; }
+  .suc-ds .intro-search .global-search-wrap { flex: 1; min-width: 0; }
+  .suc-ds .intro-search-box { min-height: 44px; }
+  .suc-ds .intro-icon-group > :is(a, button) { width: 44px; height: 44px; }
+
+  /* Cards and grids: two columns where they fit, one on the narrowest phones. */
+  .suc-ds :is(.metrics, .stat-grid) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 146px), 1fr)); }
+  .suc-ds .info-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
+  .suc-ds .notification-copy strong { font-size: 14px; }
+  .suc-ds :is(.notification-copy small, .notification-item time) { font-size: 12px; }
+  .suc-ds .field .hint { font-size: 12px; }
+  /* Person rows: the name gets the full line; badges and actions wrap beneath it. */
+  .suc-ds .worker-directory-person { flex-wrap: wrap; row-gap: 8px; }
+  .suc-ds .worker-directory-person .row-text { flex: 1 1 calc(100% - 56px); }
+  .suc-ds .worker-directory-person > .status { margin-inline-start: 48px; }
+  .suc-ds .trip-live-card-top { flex-wrap: wrap; row-gap: 8px; }
+  .suc-ds .trip-live-copy { flex: 1 1 calc(100% - 48px); }
+  .suc-ds .trip-live-copy strong { white-space: normal; }
+  .suc-ds .trip-live-card-top .status { font-size: 11px; }
+  .suc-ds .trip-live-card-top .status:first-of-type { margin-inline-start: 42px; }
+
+  /* Filters: search on its own row, other filters two per row. */
+  .suc-ds .fleet-filters > .field:has(input[type="search"]) { grid-column: 1 / -1; }
+
+  /* Lists rendered as tables become labeled cards on phones (`.table-scroll.table-cards`). */
+  .suc-ds .table-scroll.table-cards { overflow: visible; padding: 12px; }
+  .suc-ds .table-cards > table { min-width: 0; width: 100%; display: block; border: 0; }
+  .suc-ds .table-cards > table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .suc-ds .table-cards > table > tbody { display: grid; gap: 10px; }
+  .suc-ds .table-cards > table > tbody > tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 14px;
+    padding: 14px;
+    border: 1px solid var(--suc-color-border-subtle);
+    border-radius: var(--suc-radius-panel);
+    background: var(--suc-color-surface);
+  }
+  .suc-ds .table-cards > table > tbody > tr > td {
+    height: auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: var(--suc-text-td);
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .suc-ds .table-cards > table > tbody > tr > td[data-label]::before { content: attr(data-label); color: var(--suc-color-text-tertiary); font-size: 12px; font-weight: var(--suc-weight-semibold); }
+  /* First cell is the card title (plate, card code): full width, no label. */
+  .suc-ds .table-cards > table > tbody > tr > td:first-child { grid-column: 1 / -1; padding-bottom: 12px; padding-inline-end: 52px; border-bottom: 1px solid var(--suc-color-border-faint); }
+  .suc-ds .table-cards > table > tbody > tr > td:first-child::before { content: none; }
+  .suc-ds .table-cards > table > tbody > tr > td.cell-wide { grid-column: 1 / -1; }
+  .suc-ds .table-cards > table > tbody > tr > td.chevron { display: none; }
+  .suc-ds .table-cards .status { max-width: 100%; white-space: normal; text-align: start; }
+  .suc-ds .table-cards > table > tbody > tr > td.cell-action { position: absolute; top: 8px; inset-inline-end: 8px; }
+
+  /* Dialogs open as bottom sheets. */
+  .suc-ds dialog.modal-card {
+    width: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    margin: auto 0 0;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+    border-radius: 18px 18px 0 0;
+    overflow-y: auto;
+  }
+  .suc-ds .modal-card p { font-size: 13px; }
+  .suc-ds .modal-card .modal-close { left: auto; top: 8px; inset-inline-end: 8px; width: 44px; height: 44px; }
+  .suc-ds .modal-actions { position: sticky; bottom: calc(-1 * max(16px, env(safe-area-inset-bottom))); flex-wrap: wrap; margin-inline: -4px; padding: 12px 4px max(4px, env(safe-area-inset-bottom)); background: var(--suc-color-surface); }
+  .suc-ds .modal-actions .btn { flex: 1 1 140px; }
+
+  /* Auth screens: language picker is a full touch target. */
+  .auth-page .locale-picker { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .suc-ds :is(.sidebar, .sidebar-backdrop, .mobile-menu-button, .sidebar-close) { transition: none; animation: none; }
+}

@@ -12,12 +12,14 @@ import { fill, formatters } from "./format";
 import { useToast } from "./toast";
 import { WORKSHOP_STATE_TONE } from "./tones";
 import { WorkshopFormDialog } from "./workshop-form-dialog";
+import { fleetPaths, SUPERVISOR_VIEW, type FleetView } from "./view";
 
-type Props = Readonly<{ locale: Locale; messages: Messages; data: WorkshopsData }>;
+type Props = Readonly<{ locale: Locale; messages: Messages; data: WorkshopsData; view?: FleetView; title?: string; description?: string }>;
 
 const STATES: WorkshopState[] = ["active", "late", "inactive"];
 
-export function WorkshopsWorkspace({ locale, messages, data }: Props) {
+export function WorkshopsWorkspace({ locale, messages, data, view = SUPERVISOR_VIEW, title, description }: Props) {
+  const paths = fleetPaths(locale, view);
   const copy = messages.fleet;
   const text = copy.workshops;
   const router = useRouter();
@@ -43,12 +45,12 @@ export function WorkshopsWorkspace({ locale, messages, data }: Props) {
   return (
     <>
       <DashboardHeader
-        title={text.title}
-        description={text.description}
+        title={title ?? text.title}
+        description={description ?? text.description}
         messages={messages}
         showControls={false}
         showHeaderImage={false}
-        action={<button type="button" className="btn primary" onClick={() => { setFormKey((value) => value + 1); setFormOpen(true); }}>＋ {text.newWorkshop}</button>}
+        action={view.readOnly ? undefined : <button type="button" className="btn primary" onClick={() => { setFormKey((value) => value + 1); setFormOpen(true); }}>＋ {text.newWorkshop}</button>}
       />
       <section className="stat-grid fleet-stat-grid" aria-label={text.title}>
         {stats.map((item) => (
@@ -93,7 +95,7 @@ export function WorkshopsWorkspace({ locale, messages, data }: Props) {
           <div className="card-grid">
             {list.map((workshop) => (
               <article className="entity-card" key={workshop.id}>
-                <Link className="entity-card-link" href={`/${locale}/supervisor/workshops/${workshop.id}`}>
+                <Link className="entity-card-link" href={paths.workshop(workshop.id)}>
                 <div className="entity-card-title">
                   <span className="icon-tile tone-brand" aria-hidden="true">
                     <svg viewBox="0 0 24 24"><path d="M3 10h18v10H3zM5 10l2-6h10l2 6M7 14h3M14 14h3M7 20v2M17 20v2" /></svg>
@@ -125,18 +127,18 @@ export function WorkshopsWorkspace({ locale, messages, data }: Props) {
         )}
       </article>
 
-      <WorkshopFormDialog
+      {view.readOnly ? null : <WorkshopFormDialog
         key={formKey}
         open={formOpen}
         onClose={() => setFormOpen(false)}
         onSaved={(message, id) => {
           setFormOpen(false);
           toast.show(message);
-          router.push(`/${locale}/supervisor/workshops/${id}`);
+          router.push(paths.workshop(id));
         }}
         copy={copy}
         branches={data.branches}
-      />
+      />}
       {toast.node}
     </>
   );

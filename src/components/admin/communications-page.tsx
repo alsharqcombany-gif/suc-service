@@ -12,7 +12,7 @@ export async function CommunicationsPage({ locale, messages, retryHref, initialC
     <CommunicationsWorkspace
       locale={locale}
       messages={messages}
-      retryHref={retryHref ?? `/${locale}/admin/communications`}
+      retryHref={retryHref ?? `/communications`}
       initialContactId={initialContactId}
       state={result.ok ? { kind: "ready", currentUserId: result.data.currentUserId, contacts: result.data.contacts } : { kind: "error", reason: result.reason }}
     />
