@@ -1,7 +1,7 @@
 "use client";
 
 import "leaflet/dist/leaflet.css";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type * as Leaflet from "leaflet";
 import type { LivePerson, ZoneRecord } from "@/features/tracking/server";
 
@@ -57,16 +57,16 @@ function locatedBounds(L: typeof Leaflet, people: readonly LivePerson[]): Leafle
 export function GpsLiveMap({ people, zones, selectedId, focusKey, onSelect, label, fitAllLabel, attribution, describe, tone }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef<MapState | null>(null);
-  const latest = useRef({ people, zones, selectedId, onSelect, describe, tone });
+  const latest = useRef({ people, zones, selectedId, onSelect, describe, tone, attribution });
   useEffect(() => {
-    latest.current = { people, zones, selectedId, onSelect, describe, tone };
+    latest.current = { people, zones, selectedId, onSelect, describe, tone, attribution };
   });
 
   /**
    * Shows the selected person: flies to their marker, or to their trip route
    * when no position is known yet. Returns false when there is nothing to show yet.
    */
-  const focusSelected = (): boolean => {
+  const focusSelected = useCallback((): boolean => {
     const state = stateRef.current;
     const id = latest.current.selectedId;
     if (!state || !id) return false;
@@ -85,9 +85,9 @@ export function GpsLiveMap({ people, zones, selectedId, focusKey, onSelect, labe
     const box = containerRef.current?.getBoundingClientRect();
     if (box && (box.bottom < 0 || box.top > window.innerHeight)) containerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     return true;
-  };
+  }, []);
 
-  const draw = () => {
+  const draw = useCallback(() => {
     const state = stateRef.current;
     if (!state) return;
     const { L, layer, markers, map } = state;
@@ -137,7 +137,7 @@ export function GpsLiveMap({ people, zones, selectedId, focusKey, onSelect, labe
     }
 
     if (state.pendingFocus && focusSelected()) state.pendingFocus = false;
-  };
+  }, [focusSelected]);
 
   // Create the map once.
   useEffect(() => {
@@ -148,7 +148,7 @@ export function GpsLiveMap({ people, zones, selectedId, focusKey, onSelect, labe
       L.control.zoom({ position: "topleft" }).addTo(map);
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
-        attribution: `<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">${attribution.replace(/[<>&"]/g, "")}</a>`,
+        attribution: `<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">${latest.current.attribution.replace(/[<>&"]/g, "")}</a>`,
       }).addTo(map);
       // A card selected while the map was loading is shown once it is ready.
       stateRef.current = { L, map, layer: L.layerGroup().addTo(map), markers: new Map(), fitted: false, pendingFocus: latest.current.selectedId !== null };
@@ -159,13 +159,12 @@ export function GpsLiveMap({ people, zones, selectedId, focusKey, onSelect, labe
       stateRef.current?.map.remove();
       stateRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- created once; data is redrawn by the effect below
-  }, []);
+  }, [draw]);
 
   // Redraw on new data (keeps the user's pan and zoom).
   useEffect(() => {
     draw();
-  }, [people, zones]);
+  }, [draw, people, zones]);
 
   // Selecting a card (again) shows its location; redraw so the marker comes to the front.
   useEffect(() => {
@@ -173,8 +172,7 @@ export function GpsLiveMap({ people, zones, selectedId, focusKey, onSelect, labe
     if (!selectedId || !state) return;
     state.pendingFocus = true;
     draw();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- draw reads the latest props from a ref
-  }, [selectedId, focusKey]);
+  }, [draw, selectedId, focusKey]);
 
   const fitAll = () => {
     const state = stateRef.current;
