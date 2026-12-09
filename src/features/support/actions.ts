@@ -48,22 +48,15 @@ export async function fetchSupportTicket(ticketId: unknown): Promise<SupportDeta
   }
 }
 
-/** Status change (support, or the requester within their limits) and/or assignment (support only). */
+/** Status change (support, or the requester within their limits). Tickets are not assigned. */
 export async function changeSupportTicket(ticketId: unknown, change: unknown): Promise<SupportDetailResult> {
   const auth = await authorize("support:use");
   if (!auth.ok) return { ok: false, error: "forbidden" };
   if (!isTicketId(ticketId) || !change || typeof change !== "object") return { ok: false, error: "invalid" };
   const raw = change as Record<string, unknown>;
-  const parsed: { status?: TicketChange["status"]; assignedTo?: string | null } = {};
-  if ("status" in raw) {
-    if (!isSupportStatus(raw.status)) return { ok: false, error: "invalid" };
-    parsed.status = raw.status;
-  }
-  if ("assignedTo" in raw) {
-    if (raw.assignedTo !== null && !isTicketId(raw.assignedTo)) return { ok: false, error: "invalid" };
-    parsed.assignedTo = raw.assignedTo as string | null;
-  }
-  if (parsed.status === undefined && parsed.assignedTo === undefined) return { ok: false, error: "invalid" };
+  // Only a status: tickets are not assigned (one support person), so any other field is refused.
+  if (Object.keys(raw).some((key) => key !== "status") || !isSupportStatus(raw.status)) return { ok: false, error: "invalid" };
+  const parsed: TicketChange = { status: raw.status };
   try {
     return await updateTicket(supportActorOf(auth.user), ticketId, parsed);
   } catch (error) {

@@ -1,30 +1,147 @@
+import type { Locale } from "../../i18n/config";
+import { riyadhDateKey } from "../reports/model";
+
 /**
- * Worker work reports (user decision 2026-12-07, following the Follow-up
- * prototype's Worker Evaluation): a Worker records a completed job with one
- * photo; Follow-up approves or rejects it once. The decision is final.
+ * Worker tasks (work reports). User decisions 2026-12-07 (record work with a
+ * photo, Follow-up approves or rejects once) and 2026-12-09 (start → finish
+ * workflow, task types, per-type photo minimums, handover inspection, voice
+ * descriptions). Schema: migrations 20261207090000 and 20261209100000.
+ *
+ * in_progress → pending (finished, waiting for review) → approved | rejected;
+ * in_progress → cancelled. Reports recorded before 2026-12-09 have no start
+ * time, no type, and one photo.
  */
 
 export const DIFFICULTIES = ["easy", "medium", "hard"] as const;
 export type Difficulty = (typeof DIFFICULTIES)[number];
 
-export const WORK_STATUSES = ["pending", "approved", "rejected"] as const;
-export type WorkStatus = (typeof WORK_STATUSES)[number];
+/**
+ * Built-in task types. Photography and inspection are part of these tasks,
+ * not types of their own (user decision). Since 2026-12-09 the Admin can add
+ * more types ("Tasks and Evaluations"); every type, built-in or added, is a
+ * row of `worker_task_types` (migration 20261209140000).
+ */
+export const TASK_TYPES = ["standard_wash", "deep_wash", "vehicle_pickup", "vehicle_delivery", "vehicle_transfer", "refueling", "other"] as const;
+export type BuiltinTaskType = (typeof TASK_TYPES)[number];
+/** A built-in type or a type added by the Admin (`custom_<32 hex>`). */
+export type TaskType = string;
 
-export type WorkDecision = Exclude<WorkStatus, "pending">;
+const CUSTOM_TASK_TYPE = /^custom_[0-9a-f]{32}$/;
+
+export function isBuiltinTaskType(value: string): value is BuiltinTaskType {
+  return (TASK_TYPES as readonly string[]).includes(value);
+}
+
+/** A well-formed task type key (built-in or added); whether it exists is checked by the server. */
+export function isTaskTypeKey(value: unknown): value is TaskType {
+  return typeof value === "string" && (isBuiltinTaskType(value) || CUSTOM_TASK_TYPE.test(value));
+}
+
+/** Names of a type added by the Admin, one per language (entered by hand, user decision 2026-12-09). */
+export type TaskTypeNames = Readonly<Record<Locale, string>>;
+export const TASK_TYPE_NAME_MIN = 2;
+export const TASK_TYPE_NAME_MAX = 60;
+
+/**
+ * Fewest photos a task needs on each side: "before" (taken at start) and
+ * "after" (taken at finish). 0 = optional. Set per type (user decision
+ * 2026-12-09): built-in types use MIN_PHOTOS on both sides, types added by
+ * the Admin have their own; a task keeps the values it started with.
+ */
+export type PhotoMinimums = Readonly<{ before: number; after: number }>;
+
+/** A task type as Workers choose it: built-in types have no stored names (translated in the app). */
+export type TaskTypeOption = Readonly<{ key: TaskType; names: TaskTypeNames | null; minPhotos: PhotoMinimums }>;
+
+/** Display name: the app's translation for built-in types, the Admin's name in this language for added ones. */
+export function taskTypeName(key: TaskType, names: TaskTypeNames | null | undefined, locale: Locale, builtinNames: Readonly<Record<BuiltinTaskType, string>>): string {
+  if (isBuiltinTaskType(key)) return builtinNames[key];
+  return names?.[locale] ?? names?.ar ?? "—";
+}
+
+/**
+ * Photos needed on EACH side of a task, before (taken at start) and after
+ * (taken at finish): 10 means 10 before + 10 after (user decision 2026-12-09).
+ * Mirror of SQL `worker_task_min_photos`. 0 = optional; types added by the
+ * Admin are optional.
+ */
+export const MIN_PHOTOS: Readonly<Record<BuiltinTaskType, number>> = {
+  deep_wash: 10,
+  vehicle_pickup: 10,
+  vehicle_delivery: 10,
+  standard_wash: 5,
+  vehicle_transfer: 4,
+  refueling: 1,
+  other: 0,
+};
+export function minPhotos(type: TaskType | null): number {
+  return type !== null && isBuiltinTaskType(type) ? MIN_PHOTOS[type] : 0;
+}
+/** Default minimums of a type when none are stored (reports recorded before per-type minimums). */
+export function defaultPhotoMinimums(type: TaskType | null): PhotoMinimums {
+  const min = minPhotos(type);
+  return { before: min, after: min };
+}
+
+export type PhotoRuleCopy = Readonly<{ photoRule: string; photoRuleBeforeOnly: string; photoRuleAfterOnly: string; photoOptional: string }>;
+/** The photo rule as a sentence: both sides, one side only, or optional. */
+export function photoRuleText(min: PhotoMinimums, copy: PhotoRuleCopy, fill: (template: string, values: Record<string, string | number>) => string): string {
+  if (min.before > 0 && min.after > 0) return fill(copy.photoRule, { before: min.before, after: min.after, total: min.before + min.after });
+  if (min.before > 0) return fill(copy.photoRuleBeforeOnly, { count: min.before });
+  if (min.after > 0) return fill(copy.photoRuleAfterOnly, { count: min.after });
+  return copy.photoOptional;
+}
+/** Most photos per side (before / after). */
+export const MAX_PHOTOS = 20;
+export const PHOTO_PHASES = ["before", "after"] as const;
+export type PhotoPhase = (typeof PHOTO_PHASES)[number];
+/** Other Workers who took part in a task (same branch only). */
+export const MAX_PARTICIPANTS = 10;
+/** Car-wash staff who took part, by name (they have no accounts). */
+export const MAX_CAR_WASH_NAMES = 10;
+export const CAR_WASH_NAME_MAX = 80;
+
+/** Vehicle handover: these types also record an inspection when finished. */
+export const HANDOVER_TYPES: readonly BuiltinTaskType[] = ["vehicle_pickup", "vehicle_delivery"];
+export function isHandover(type: TaskType | null): boolean {
+  return type !== null && (HANDOVER_TYPES as readonly string[]).includes(type);
+}
+/** Built-in types other than "other" are done on a vehicle; for types added by the Admin it is optional. */
+export function needsVehicle(type: TaskType): boolean {
+  return isBuiltinTaskType(type) && type !== "other";
+}
+
+export const FUEL_LEVELS = ["empty", "quarter", "half", "three_quarters", "full"] as const;
+export type FuelLevel = (typeof FUEL_LEVELS)[number];
+export const CONDITION_ITEMS = ["exterior", "interior", "tires", "lights", "glass"] as const;
+export type ConditionItem = (typeof CONDITION_ITEMS)[number];
+export type ConditionValue = "ok" | "issue";
+export type Inspection = Readonly<{ odometerKm: number; fuelLevel: FuelLevel; condition: Readonly<Record<ConditionItem, ConditionValue>>; damageNotes: string | null }>;
+
+export const WORK_STATUSES = ["in_progress", "pending", "approved", "rejected", "cancelled"] as const;
+export type WorkStatus = (typeof WORK_STATUSES)[number];
+/** Finished tasks: the ones Follow-up sees and that count as done. */
+export const SUBMITTED_STATUSES = ["pending", "approved", "rejected"] as const satisfies readonly WorkStatus[];
+
+export type WorkDecision = "approved" | "rejected";
 
 export const TITLE_MAX = 150;
 export const NOTES_MAX = 1000;
 export const REVIEW_NOTE_MAX = 500;
-export const DURATION_MAX_MINUTES = 24 * 60;
-/** How far back a job may be dated. */
-export const COMPLETED_MAX_AGE_DAYS = 30;
-/** Clock-skew allowance for "completed at" (the database allows 5 minutes). */
-const FUTURE_ALLOWANCE_MS = 2 * 60_000;
+export const DAMAGE_NOTES_MAX = 1000;
+export const ODOMETER_MAX = 2_000_000;
+/** Longest duration stored (the database allows 7 days). */
+export const DURATION_MAX_MINUTES = 7 * 24 * 60;
+export const VOICE_MAX_BYTES = 5 * 1024 * 1024;
+export const VOICE_MAX_SECONDS = 180;
 
-export type WorkError = "invalidTitle" | "invalidDifficulty" | "invalidDuration" | "invalidCompletedAt" | "invalidNotes" | "invalidVehicle" | "invalidFile" | "tooLarge" | "forbidden" | "failed";
+export type WorkError =
+  | "invalidTaskType" | "invalidVehicle" | "vehicleRequired" | "invalidDifficulty" | "invalidTitle" | "descriptionRequired"
+  | "invalidVoice" | "voiceTooLarge" | "alreadyActive" | "invalidParticipants" | "invalidCarWash" | "invalidPlate" | "invalidBranch"
+  | "invalidFile" | "tooLarge" | "tooManyPhotos" | "beforePhotosRequired" | "photosRequired"
+  | "invalidOdometer" | "invalidFuel" | "invalidCondition" | "invalidDamageNotes" | "invalidNotes"
+  | "notFound" | "notActive" | "forbidden" | "failed";
 export type ReviewError = "invalid" | "notFound" | "alreadyReviewed" | "ownWork" | "forbidden" | "failed";
-
-export type WorkInput = Readonly<{ title: string; difficulty: Difficulty; durationMinutes: number; completedAt: string; notes: string | null; vehicleId: string | null }>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -32,46 +149,96 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+/** Value of the vehicle field meaning "add a vehicle" (plate and branch typed in the form). */
+export const NEW_VEHICLE = "new";
+
+/** A vehicle the Worker adds from the Start form; reused if the plate is already registered. */
+export type NewVehicle = Readonly<{ plate: string; branchId: string }>;
+
+export type StartInput = Readonly<{ taskType: TaskType; vehicleId: string | null; newVehicle: NewVehicle | null; difficulty: Difficulty; title: string | null; participantIds: string[]; carWashNames: string[] }>;
+
+/** A car-wash staff name as stored: trimmed and single-spaced (mirror of SQL `worker_car_wash_names_valid`). */
+export function normalizeCarWashName(value: unknown): string {
+  return text(value).replace(/\s+/g, " ");
+}
+
+/** Same normalization as maintenance cards and the SQL (`upper(btrim(regexp_replace(plate, '\s+', ' ')))`). */
+export function normalizeVehiclePlate(value: unknown): string {
+  return text(value).replace(/\s+/g, " ").toUpperCase();
+}
+
 /**
- * Validates the Worker's form. `completedAt` is a Saudi-time
- * `datetime-local` value (YYYY-MM-DDTHH:mm); it may not be in the future or
- * more than COMPLETED_MAX_AGE_DAYS old.
+ * Validates the "Start" form. Work performed is a written description or a
+ * voice recording (`hasVoice`; the recording itself is checked separately).
  */
-export function parseWorkInput(raw: Readonly<Record<string, unknown>>, now: number): { ok: true; value: WorkInput } | { ok: false; error: WorkError } {
-  const title = text(raw.title).replace(/\s+/g, " ");
-  if (title.length < 2 || title.length > TITLE_MAX) return { ok: false, error: "invalidTitle" };
+export function parseStartInput(raw: Readonly<Record<string, unknown>>, hasVoice: boolean): { ok: true; value: StartInput } | { ok: false; error: WorkError } {
+  const type = text(raw.taskType);
+  if (!isTaskTypeKey(type)) return { ok: false, error: "invalidTaskType" };
+
+  const rawVehicle = text(raw.vehicleId);
+  let newVehicle: NewVehicle | null = null;
+  if (rawVehicle === NEW_VEHICLE) {
+    const plate = normalizeVehiclePlate(raw.newPlate);
+    if (plate.length < 2 || plate.length > 20) return { ok: false, error: "invalidPlate" };
+    const branchId = text(raw.newBranchId).toLowerCase();
+    if (!UUID.test(branchId)) return { ok: false, error: "invalidBranch" };
+    newVehicle = { plate, branchId };
+  }
+  const vehicleId = newVehicle ? "" : rawVehicle;
+  if (vehicleId && !UUID.test(vehicleId)) return { ok: false, error: "invalidVehicle" };
+  if (!vehicleId && !newVehicle && needsVehicle(type)) return { ok: false, error: "vehicleRequired" };
 
   const difficulty = text(raw.difficulty);
   if (!(DIFFICULTIES as readonly string[]).includes(difficulty)) return { ok: false, error: "invalidDifficulty" };
 
-  const durationText = text(raw.durationMinutes);
-  const durationMinutes = Number(durationText);
-  if (!/^\d{1,4}$/.test(durationText) || !Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > DURATION_MAX_MINUTES) {
-    return { ok: false, error: "invalidDuration" };
-  }
+  const title = text(raw.title).replace(/\s+/g, " ");
+  if (title && (title.length < 2 || title.length > TITLE_MAX)) return { ok: false, error: "invalidTitle" };
+  if (!title && !hasVoice) return { ok: false, error: "descriptionRequired" };
 
-  const local = text(raw.completedAt);
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(local);
-  if (!match) return { ok: false, error: "invalidCompletedAt" };
-  const [, y, mo, d, h, mi] = match.map(Number);
-  // Saudi time is UTC+3 all year.
-  const completed = Date.UTC(y, mo - 1, d, h - 3, mi);
-  const check = new Date(Date.UTC(y, mo - 1, d, h, mi));
-  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d || h > 23 || mi > 59) {
-    return { ok: false, error: "invalidCompletedAt" };
-  }
-  if (completed > now + FUTURE_ALLOWANCE_MS || completed < now - COMPLETED_MAX_AGE_DAYS * 86_400_000) return { ok: false, error: "invalidCompletedAt" };
+  const rawParticipants = Array.isArray(raw.participantIds) ? raw.participantIds : [];
+  const participantIds = [...new Set(rawParticipants.map((value) => text(value).toLowerCase()).filter(Boolean))];
+  if (participantIds.length > MAX_PARTICIPANTS || participantIds.some((id) => !UUID.test(id))) return { ok: false, error: "invalidParticipants" };
 
+  const rawCarWash = Array.isArray(raw.carWashNames) ? raw.carWashNames : [];
+  const carWashNames = [...new Set(rawCarWash.map(normalizeCarWashName).filter(Boolean))];
+  if (carWashNames.length > MAX_CAR_WASH_NAMES || carWashNames.some((name) => name.length < 2 || name.length > CAR_WASH_NAME_MAX)) return { ok: false, error: "invalidCarWash" };
+
+  return { ok: true, value: { taskType: type, vehicleId: vehicleId ? vehicleId.toLowerCase() : null, newVehicle, difficulty: difficulty as Difficulty, title: title || null, participantIds, carWashNames } };
+}
+
+export type FinishInput = Readonly<{ notes: string | null; inspection: Inspection | null }>;
+
+/** Validates the "Finish" form; handover types need the full inspection. */
+export function parseFinishInput(raw: Readonly<Record<string, unknown>>, taskType: TaskType | null): { ok: true; value: FinishInput } | { ok: false; error: WorkError } {
   const notes = text(raw.notes);
   if (notes.length > NOTES_MAX) return { ok: false, error: "invalidNotes" };
+  if (!isHandover(taskType)) return { ok: true, value: { notes: notes || null, inspection: null } };
 
-  const vehicleId = text(raw.vehicleId);
-  if (vehicleId && !UUID.test(vehicleId)) return { ok: false, error: "invalidVehicle" };
+  const odometerText = text(raw.odometerKm);
+  const odometerKm = Number(odometerText);
+  if (!/^\d{1,7}$/.test(odometerText) || odometerKm > ODOMETER_MAX) return { ok: false, error: "invalidOdometer" };
 
-  return {
-    ok: true,
-    value: { title, difficulty: difficulty as Difficulty, durationMinutes, completedAt: new Date(completed).toISOString(), notes: notes || null, vehicleId: vehicleId ? vehicleId.toLowerCase() : null },
-  };
+  const fuelLevel = text(raw.fuelLevel);
+  if (!(FUEL_LEVELS as readonly string[]).includes(fuelLevel)) return { ok: false, error: "invalidFuel" };
+
+  const source = (raw.condition && typeof raw.condition === "object" ? raw.condition : {}) as Record<string, unknown>;
+  const condition = {} as Record<ConditionItem, ConditionValue>;
+  for (const item of CONDITION_ITEMS) {
+    const value = source[item];
+    if (value !== "ok" && value !== "issue") return { ok: false, error: "invalidCondition" };
+    condition[item] = value;
+  }
+
+  const damageNotes = text(raw.damageNotes);
+  if (damageNotes.length > DAMAGE_NOTES_MAX) return { ok: false, error: "invalidDamageNotes" };
+
+  return { ok: true, value: { notes: notes || null, inspection: { odometerKm, fuelLevel: fuelLevel as FuelLevel, condition, damageNotes: damageNotes || null } } };
+}
+
+/** Whole minutes from start to finish, at least 1, at most DURATION_MAX_MINUTES. */
+export function durationMinutes(startedAt: string, finishedAt: number): number {
+  const minutes = Math.ceil((finishedAt - Date.parse(startedAt)) / 60_000);
+  return Math.min(DURATION_MAX_MINUTES, Math.max(1, Number.isFinite(minutes) ? minutes : 1));
 }
 
 export function parseDecision(value: unknown): WorkDecision | null {
@@ -90,10 +257,20 @@ export function parseReviewNote(value: unknown): { ok: true; value: string | nul
 export type WorkReport = Readonly<{
   id: string;
   workerId: string;
-  title: string;
+  /** Written description; null when the work was described by voice. */
+  title: string | null;
+  /** null for reports recorded before task types existed. */
+  taskType: TaskType | null;
+  /** Photos needed per side, as set for the type when the task started. */
+  minPhotos: PhotoMinimums;
+  /** For a type added by the Admin, its names when the task started (later renames never change them); null for built-in types. */
+  taskTypeNames: TaskTypeNames | null;
   difficulty: Difficulty;
-  durationMinutes: number;
-  completedAt: string;
+  /** null for reports recorded before the start/finish workflow. */
+  startedAt: string | null;
+  /** null while in progress or cancelled. */
+  durationMinutes: number | null;
+  completedAt: string | null;
   notes: string | null;
   vehicle: string | null;
   status: WorkStatus;
@@ -101,7 +278,15 @@ export type WorkReport = Readonly<{
   reviewedBy: string | null;
   reviewedAt: string | null;
   createdAt: string;
-  photoUrl: string | null;
+  /** Short-lived signed URLs, oldest first: before the work (taken at start) and after it. Older reports have one "after" photo. */
+  beforePhotoUrls: string[];
+  afterPhotoUrls: string[];
+  /** Names of the other Workers who took part. */
+  participants: string[];
+  /** Car-wash staff who took part, by name. */
+  carWashParticipants: string[];
+  voiceUrl: string | null;
+  inspection: Inspection | null;
 }>;
 
 export type WorkerSummary = Readonly<{ id: string; name: string; branch: string | null; pending: number; total: number }>;
@@ -118,4 +303,68 @@ export function sortForReview(reports: readonly WorkReport[]): WorkReport[] {
 /** Workers with work waiting first, then by name. */
 export function sortWorkers(workers: readonly WorkerSummary[], locale: string): WorkerSummary[] {
   return [...workers].sort((a, b) => Number(b.pending > 0) - Number(a.pending > 0) || b.pending - a.pending || a.name.localeCompare(b.name, locale));
+}
+
+/** Everyone who took part besides the task's Worker: fellow Workers, then car-wash staff labelled with `carWashLabel` ("{name} · car wash"). */
+export function participantNames(report: Pick<WorkReport, "participants" | "carWashParticipants">, carWashLabel: string): string[] {
+  return [...report.participants, ...report.carWashParticipants.map((name) => carWashLabel.replace("{name}", name))];
+}
+
+/** When a task happened: its finish, else its start, else when it was recorded. */
+export function taskTime(report: WorkReport): string {
+  return report.completedAt ?? report.startedAt ?? report.createdAt;
+}
+
+export function isSubmitted(status: WorkStatus): boolean {
+  return (SUBMITTED_STATUSES as readonly string[]).includes(status);
+}
+
+/** Worker dashboard figures, each from the Worker's own reports in the database. */
+export type WorkerDashboardData = Readonly<{
+  /** Today's tasks (Saudi day): in progress and finished today, newest first, each once. */
+  today: WorkReport[];
+  /** Tasks finished today. */
+  completedToday: number;
+  /** Minutes of work finished today. */
+  minutesToday: number;
+  /** All-time counts by status. */
+  counts: Readonly<Record<WorkStatus, number>>;
+}>;
+
+/**
+ * Today's tasks without duplicates (by id), in progress first, then newest;
+ * counts and minutes include only tasks finished today.
+ */
+export function summarizeToday(reports: readonly WorkReport[], now: number): { today: WorkReport[]; completedToday: number; minutesToday: number } {
+  const todayKey = riyadhDateKey(now);
+  const unique = [...new Map(reports.filter((report) => report.status !== "cancelled").map((report) => [report.id, report])).values()]
+    .sort((a, b) => Number(b.status === "in_progress") - Number(a.status === "in_progress") || Date.parse(taskTime(b)) - Date.parse(taskTime(a)));
+  const finished = unique.filter((report) => isSubmitted(report.status) && report.completedAt && riyadhDateKey(Date.parse(report.completedAt)) === todayKey);
+  return { today: unique, completedToday: finished.length, minutesToday: finished.reduce((sum, report) => sum + (report.durationMinutes ?? 0), 0) };
+}
+
+export type WorkDay = Readonly<{ key: string; when: "today" | "yesterday" | "earlier"; reports: WorkReport[] }>;
+
+/** Groups reports by the Saudi day they happened (`taskTime`), newest day and newest task first; each report once. */
+export function groupByDay(reports: readonly WorkReport[], now: number): WorkDay[] {
+  const today = riyadhDateKey(now);
+  const yesterday = riyadhDateKey(now - 86_400_000);
+  const days = new Map<string, WorkReport[]>();
+  const unique = [...new Map(reports.map((report) => [report.id, report])).values()].sort((a, b) => Date.parse(taskTime(b)) - Date.parse(taskTime(a)));
+  for (const report of unique) {
+    const key = riyadhDateKey(Date.parse(taskTime(report)));
+    days.set(key, [...(days.get(key) ?? []), report]);
+  }
+  return [...days.entries()]
+    .sort(([a], [b]) => (a < b ? 1 : -1))
+    .map(([key, list]) => ({ key, when: key === today ? "today" : key === yesterday ? "yesterday" : "earlier", reports: list }));
+}
+
+/** Voice recording type from the file's own bytes; null when not a supported audio file. */
+export function detectVoiceType(bytes: Uint8Array): { contentType: "audio/webm" | "audio/ogg" | "audio/mp4" | "audio/mpeg"; extension: string } | null {
+  if (bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) return { contentType: "audio/webm", extension: "webm" };
+  if (bytes.length >= 4 && String.fromCharCode(...bytes.slice(0, 4)) === "OggS") return { contentType: "audio/ogg", extension: "ogg" };
+  if (bytes.length >= 8 && String.fromCharCode(...bytes.slice(4, 8)) === "ftyp") return { contentType: "audio/mp4", extension: "m4a" };
+  if (bytes.length >= 3 && (String.fromCharCode(...bytes.slice(0, 3)) === "ID3" || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0))) return { contentType: "audio/mpeg", extension: "mp3" };
+  return null;
 }

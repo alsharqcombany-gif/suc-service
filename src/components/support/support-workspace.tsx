@@ -6,6 +6,7 @@ import { changeSupportTicket, fetchSupportTicket, fetchSupportTickets } from "@/
 import { PHOTO_MAX_BYTES } from "@/features/photos/model";
 import {
   availableStatuses,
+  canCreateTicket,
   canReply,
   DESCRIPTION_MAX,
   isOwner,
@@ -17,7 +18,6 @@ import {
   SUPPORT_STATUSES,
   type SupportAttachment,
   type SupportError,
-  type SupportPerson,
   type SupportStatus,
   type SupportTicketDetail,
   type SupportTicketSummary,
@@ -29,7 +29,7 @@ import type { SystemRoleKey } from "@/lib/roles";
 
 export type SupportState =
   | { kind: "error"; reason: "forbidden" | "notConfigured" | "unavailable" }
-  | { kind: "ready"; tickets: SupportTicketSummary[]; staff: SupportPerson[] };
+  | { kind: "ready"; tickets: SupportTicketSummary[] };
 
 type Props = Readonly<{
   locale: Locale;
@@ -106,10 +106,11 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
   const copy = messages.supportPage;
   const ready = state.kind === "ready";
   const [tickets, setTickets] = useState<SupportTicketSummary[]>(ready ? state.tickets : []);
-  const staff = ready ? state.staff : [];
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<TicketFilter>(canManage ? "active" : "all");
-  const [pane, setPane] = useState<Pane>(ready ? { kind: "new" } : { kind: "none" });
+  // The support desk handles tickets and never files one, so it starts on "select a ticket".
+  const canCreate = ready && canCreateTicket({ id: currentUserId, manage: canManage });
+  const [pane, setPane] = useState<Pane>(canCreate ? { kind: "new" } : { kind: "none" });
   const [detail, setDetail] = useState<Detail | null>(null);
   const requestRef = useRef(0);
   const detailRef = useRef<HTMLElement>(null);
@@ -120,10 +121,11 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
   const ticketNumber = (number: number) => copy.ticketNumber.replace("{number}", numberFormat.format(number));
   const errorText = (error: SupportError) => copy.errors[error];
 
-  const filters: TicketFilter[] = canManage ? ["active", "mine", "unassigned", "finished", "all"] : ["all", "active", "finished"];
+  // One support person: no "assigned to me" / "unassigned" filters.
+  const filters: TicketFilter[] = canManage ? ["active", "finished", "all"] : ["all", "active", "finished"];
   const visible = useMemo(
-    () => tickets.filter((ticket) => matchesTicketFilter(ticket, filter, currentUserId) && matchesTicketSearch(ticket, query)),
-    [tickets, filter, query, currentUserId],
+    () => tickets.filter((ticket) => matchesTicketFilter(ticket, filter) && matchesTicketSearch(ticket, query)),
+    [tickets, filter, query],
   );
   const unreadCount = tickets.filter((ticket) => ticket.unread).length;
   const ticketCounts = {
@@ -230,7 +232,7 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
         messages={messages}
         showControls={false}
         showHeaderImage={false}
-        action={ready ? (
+        action={canCreate ? (
           <button className="btn primary" type="button" onClick={startNewTicket}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
             {copy.newTicket}
@@ -271,7 +273,7 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
             </label>
             <div className="chip-group" role="group" aria-label={copy.filtersLabel}>
               {filters.map((key) => {
-                const count = tickets.filter((ticket) => matchesTicketFilter(ticket, key, currentUserId)).length;
+                const count = tickets.filter((ticket) => matchesTicketFilter(ticket, key)).length;
                 return (
                   <button key={key} type="button" className="chip" aria-pressed={filter === key} onClick={() => setFilter(key)} disabled={!ready}>
                     {copy.filters[key]}<b>{numberFormat.format(count)}</b>
@@ -304,7 +306,6 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
                       <span className="support-ticket-meta">
                         <span>{ticketNumber(ticket.number)}</span>
                         {canManage ? <span>{ticket.createdByName}{roleLabel(ticket.createdByRole) ? ` · ${roleLabel(ticket.createdByRole)}` : ""}</span> : null}
-                        {canManage ? <span>{ticket.assignedToName ?? copy.unassigned}</span> : null}
                       </span>
                       <span className="support-ticket-badges">
                         <span className={`status sm ${STATUS_TONE[ticket.status]}`}>{copy.statuses[ticket.status]}</span>
@@ -319,7 +320,7 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
         </aside>
 
         <section ref={detailRef} className="panel communications-thread-panel support-detail-panel" aria-labelledby="support-detail-title">
-          {pane.kind === "new" ? (
+          {pane.kind === "new" && canCreate ? (
             <NewTicketForm
               messages={messages}
               onCancel={() => setPane({ kind: "none" })}
@@ -328,7 +329,7 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
                 setPane({ kind: "ticket", id: created.ticket.id });
                 syncUrl(created.ticket.id);
                 showDetail(created);
-                setFilter((current) => (matchesTicketFilter(created.ticket, current, currentUserId) ? current : "all"));
+                setFilter((current) => (matchesTicketFilter(created.ticket, current) ? current : "all"));
               }}
             />
           ) : pane.kind === "ticket" && detail?.status === "ready" ? (
@@ -339,7 +340,6 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
               data={detail.data}
               currentUserId={currentUserId}
               canManage={canManage}
-              staff={staff}
               dateFormat={dateFormat}
               ticketNumber={ticketNumber}
               roleLabel={roleLabel}
@@ -368,8 +368,8 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
                 ) : (
                   <>
                     <strong>{copy.noTicketTitle}</strong>
-                    <p>{copy.noTicketDescription}</p>
-                    {ready ? <button className="btn secondary" type="button" onClick={startNewTicket}>{copy.newTicket}</button> : null}
+                    <p>{canManage ? copy.noTicketDescriptionManage : copy.noTicketDescription}</p>
+                    {canCreate ? <button className="btn secondary" type="button" onClick={startNewTicket}>{copy.newTicket}</button> : null}
                   </>
                 )}
               </div>
@@ -506,13 +506,12 @@ function AttachmentGrid({ attachments, messages }: Readonly<{ attachments: Suppo
   );
 }
 
-function TicketDetail({ locale, messages, data, currentUserId, canManage, staff, dateFormat, ticketNumber, roleLabel, errorText, onUpdated }: Readonly<{
+function TicketDetail({ locale, messages, data, currentUserId, canManage, dateFormat, ticketNumber, roleLabel, errorText, onUpdated }: Readonly<{
   locale: Locale;
   messages: Messages;
   data: SupportTicketDetail;
   currentUserId: string;
   canManage: boolean;
-  staff: SupportPerson[];
   dateFormat: Intl.DateTimeFormat;
   ticketNumber: (number: number) => string;
   roleLabel: (role: string | null) => string | null;
@@ -542,7 +541,7 @@ function TicketDetail({ locale, messages, data, currentUserId, canManage, staff,
   const byMessage = (messageId: string | null) => attachments.filter((attachment) => attachment.messageId === messageId);
   const nameOf = (authorId: string, name: string) => (authorId === currentUserId ? copy.you : name);
 
-  function change(update: { status?: SupportStatus; assignedTo?: string | null }) {
+  function change(update: { status: SupportStatus }) {
     setConfirmClose(false);
     startUpdating(async () => {
       const result = await changeSupportTicket(ticket.id, update).catch(() => ({ ok: false as const, error: "failed" as const }));
@@ -589,7 +588,6 @@ function TicketDetail({ locale, messages, data, currentUserId, canManage, staff,
             <span>{ticketNumber(ticket.number)}</span>
             <span>{copy.requester}: {nameOf(ticket.createdBy, ticket.createdByName)}{roleLabel(ticket.createdByRole) ? ` · ${roleLabel(ticket.createdByRole)}` : ""}</span>
             <span>{copy.createdAt}: <time dateTime={ticket.createdAt} suppressHydrationWarning>{dateFormat.format(new Date(ticket.createdAt))}</time></span>
-            <span>{copy.assignee}: {ticket.assignedTo ? nameOf(ticket.assignedTo, ticket.assignedToName ?? "—") : copy.unassigned}</span>
           </p>
         </div>
         <span className={`status ${STATUS_TONE[ticket.status]}`}>{copy.statuses[ticket.status]}</span>
@@ -602,15 +600,6 @@ function TicketDetail({ locale, messages, data, currentUserId, canManage, staff,
             <select className="input" value={ticket.status} disabled={busy} onChange={(event) => change({ status: event.currentTarget.value as SupportStatus })}>
               {SUPPORT_STATUSES.map((status) => (
                 <option key={status} value={status} disabled={status !== ticket.status && !statuses.includes(status)}>{copy.statuses[status]}</option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span className="field-label">{copy.assignLabel}</span>
-            <select className="input" value={ticket.assignedTo ?? ""} disabled={busy} onChange={(event) => change({ assignedTo: event.currentTarget.value || null })}>
-              <option value="">{copy.unassigned}</option>
-              {staff.map((person) => (
-                <option key={person.id} value={person.id}>{person.id === currentUserId ? `${person.name} (${copy.you})` : person.name}{roleLabel(person.role) ? ` · ${roleLabel(person.role)}` : ""}</option>
               ))}
             </select>
           </label>

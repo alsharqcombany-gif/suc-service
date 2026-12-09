@@ -1,7 +1,13 @@
 import "server-only";
 import { authorize } from "@/features/auth/session";
+import { hasPermission } from "@/features/auth/permissions";
 import { displayNames } from "@/features/tracking/server";
+import { listBranchAssignments, loadBranchTeam, reportAssignmentError, type BranchTeamMember } from "@/features/assignments/server";
+import type { AssignedTask } from "@/features/assignments/model";
+import { listTaskTypeOptions, reportWorkError } from "@/features/work/server";
+import type { TaskTypeOption } from "@/features/work/model";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { loadRatings, type PersonRating } from "./profiles";
 
 /**
  * Vehicles and team of one branch for the Admin branch page. `vehicles` and
@@ -9,7 +15,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
  * `branches:manage` itself and then reads with the server client.
  */
 
-export type BranchVehicleCard = Readonly<{ number: number; stage: string; priority: string; dueAt: string | null }>;
+export type BranchVehicleCard = Readonly<{ number: number; stage: string; priority: string; dueAt: string | null; centerName: string | null }>;
 
 export type BranchVehicle = Readonly<{
   id: string;
@@ -21,12 +27,24 @@ export type BranchVehicle = Readonly<{
   card: BranchVehicleCard | null;
 }>;
 
-export type BranchTeamMember = Readonly<{ id: string; name: string; branchSupervisor: boolean; vehicles: number }>;
+export type { BranchTeamMember };
 
-export type BranchDetail = Readonly<{ vehicles: BranchVehicle[]; team: BranchTeamMember[] }>;
+/**
+ * `assignments` and `taskTypes` are loaded only for `tasks:assign` (null
+ * otherwise, or when they could not be loaded).
+ */
+export type BranchDetail = Readonly<{
+  vehicles: BranchVehicle[];
+  team: BranchTeamMember[];
+  /** Worker ratings by team member id (average of rated tasks); members without one are absent. */
+  ratings: Readonly<Record<string, PersonRating>>;
+  canAssign: boolean;
+  assignments: AssignedTask[] | null;
+  taskTypes: TaskTypeOption[] | null;
+}>;
 
 type VehicleRow = { id: string; plate_number: string; description: string | null; status: string; supervisor_id: string | null; updated_at: string };
-type CardRow = { vehicle_id: string; card_number: number; stage: string; priority: string; due_at: string | null };
+type CardRow = { vehicle_id: string; card_number: number; stage: string; priority: string; due_at: string | null; center: { name: string } | null };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -44,28 +62,34 @@ export async function loadBranchDetail(branchId: string): Promise<{ ok: true; de
     const vehicleRows = (vehicles.data ?? []) as VehicleRow[];
     const cards = vehicleRows.length === 0 ? { data: [], error: null } : await client
       .from("maintenance_cards")
-      .select("vehicle_id,card_number,stage,priority,due_at")
+      .select("vehicle_id,card_number,stage,priority,due_at,center:maintenance_centers(name)")
       .in("vehicle_id", vehicleRows.map((row) => row.id))
       .eq("status", "open");
     if (cards.error) throw new Error(`branch cards failed (${cards.error.code})`);
-    const cardByVehicle = new Map(((cards.data ?? []) as CardRow[]).map((row) => [row.vehicle_id, row]));
+    const cardByVehicle = new Map(((cards.data ?? []) as unknown as CardRow[]).map((row) => [row.vehicle_id, row]));
 
     const branchSupervisor = (branch.data as { supervisor_id: string | null } | null)?.supervisor_id ?? null;
-    const ids = [...new Set([branchSupervisor, ...vehicleRows.map((row) => row.supervisor_id)].filter((id): id is string => id !== null))];
-    const names = await displayNames(client, ids);
+    const supervisorIds = [...new Set(vehicleRows.map((row) => row.supervisor_id).filter((id): id is string => id !== null))];
+    const canAssign = hasPermission(auth.user.role, "tasks:assign");
+    // Team: supervisors of the branch and its vehicles, plus Supervisors, Workers, and Drivers of this branch (2026-12-09).
+    const [names, team, assignments, taskTypes] = await Promise.all([
+      displayNames(client, supervisorIds),
+      loadBranchTeam(client, branchId, { branch: branchSupervisor, vehicles: vehicleRows.map((row) => row.supervisor_id) }),
+      canAssign ? listBranchAssignments(branchId).catch((error: unknown) => { reportAssignmentError("branchList", error); return null; }) : Promise.resolve(null),
+      canAssign ? listTaskTypeOptions().catch((error: unknown) => { reportWorkError("types", error); return null; }) : Promise.resolve(null),
+    ]);
     const name = (id: string | null) => (id ? names.get(id)?.name ?? "—" : null);
-
-    const team = ids.map((id) => ({
-      id,
-      name: name(id) ?? "—",
-      branchSupervisor: id === branchSupervisor,
-      vehicles: vehicleRows.filter((row) => row.supervisor_id === id).length,
-    })).sort((a, b) => Number(b.branchSupervisor) - Number(a.branchSupervisor) || b.vehicles - a.vehicles);
+    const workerIds = team.filter((member) => member.role === "worker").map((member) => member.id);
+    const ratings = Object.fromEntries(await loadRatings(client, workerIds));
 
     return {
       ok: true,
       detail: {
         team,
+        ratings,
+        canAssign,
+        assignments,
+        taskTypes,
         vehicles: vehicleRows.map((row) => {
           const card = cardByVehicle.get(row.id);
           return {
@@ -75,7 +99,7 @@ export async function loadBranchDetail(branchId: string): Promise<{ ok: true; de
             status: row.status,
             supervisor: name(row.supervisor_id),
             updatedAt: row.updated_at,
-            card: card ? { number: card.card_number, stage: card.stage, priority: card.priority, dueAt: card.due_at } : null,
+            card: card ? { number: card.card_number, stage: card.stage, priority: card.priority, dueAt: card.due_at, centerName: card.center?.name ?? null } : null,
           };
         }),
       },

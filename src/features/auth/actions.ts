@@ -12,14 +12,13 @@ import bcrypt from "bcryptjs";
 import { lookupLoginEmail, lookupPendingRequestHash } from "../registration/supabase";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { recordLoginFailure, recordLoginSuccess, recordLogout } from "./audit-events";
+import { rememberChoice } from "./remember-me";
 import { requestOrigin } from "./request-origin";
 import { getRoleHomePath, loginPath, safeNextPath } from "./routes";
 import { authorize, effectiveRoleOf, getCurrentUser } from "./session";
 
 /** `email` is echoed back so the form keeps it after a failed attempt; passwords never are. */
 export type AuthFormState = Readonly<{ error?: AuthErrorCode; status?: "sent"; email?: string }> | undefined;
-
-const REMEMBER_ME_MAX_AGE = 400 * 24 * 60 * 60;
 
 function readLocale(formData: FormData): Locale {
   const value = formData.get("locale");
@@ -29,19 +28,6 @@ function readLocale(formData: FormData): Locale {
 function readString(formData: FormData, name: string): string {
   const value = formData.get(name);
   return typeof value === "string" ? value : "";
-}
-
-async function rememberChoice(persist: boolean) {
-  const cookieStore = await cookies();
-  const secure = process.env.NODE_ENV === "production";
-  cookieStore.set(REMEMBER_ME_COOKIE, persist ? "1" : "0", {
-    path: "/",
-    sameSite: "lax",
-    secure,
-    // Readable by the browser client so token refreshes keep the same policy.
-    httpOnly: false,
-    ...(persist ? { maxAge: REMEMBER_ME_MAX_AGE } : {}),
-  });
 }
 
 export async function signIn(_state: AuthFormState, formData: FormData): Promise<AuthFormState> {

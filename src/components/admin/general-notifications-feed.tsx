@@ -67,6 +67,8 @@ function NotificationIcon({ category }: Readonly<{ category: keyof Messages["not
       return <><path d="M4 5h16v11H8l-4 4z" /><path d="M8 9h8M8 12h5" /></>;
     case "support":
       return <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01" /></>;
+    case "tasks":
+      return <><path d="M9 4h6v3H9zM7 5H5v16h14V5h-2" /><path d="m9 14 2 2 4-4" /></>;
     case "approvals":
       return <><path d="M7 3h7l5 5v13H7zM14 3v6h5" /><path d="m10 15 2 2 4-4" /></>;
   }

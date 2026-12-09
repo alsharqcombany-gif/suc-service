@@ -102,7 +102,12 @@ describe("registration input validation", () => {
     for (const input of ["0501234567", "501234567", "+966501234567", "00966501234567", "966501234567", "050 123 4567", "+966 (50) 123-4567"]) {
       assert.equal(normalizePhone(input), "+966501234567", input);
     }
-    for (const input of ["123", "05012345", "abc", "+0123456789", "0".repeat(40)]) assert.equal(normalizePhone(input), null, input);
+    // Egypt (temporary test region): local and international forms meet in E.164.
+    for (const input of ["01153987654", "0115 398 7654", "201153987654", "+201153987654", "00201153987654"]) {
+      assert.equal(normalizePhone(input), "+201153987654", input);
+    }
+    for (const input of ["123", "05012345", "abc", "+0123456789", "0".repeat(40), "01353987654", "0115398765"]) assert.equal(normalizePhone(input), null, input);
+    assert.deepEqual(parseLoginIdentifier("01153987654"), { identifier: "01153987654", phone: "+201153987654" });
     assert.deepEqual(parseLoginIdentifier(" Sara@Example.com "), { identifier: "sara@example.com", phone: null });
     assert.deepEqual(parseLoginIdentifier("0501234567"), { identifier: "0501234567", phone: "+966501234567" });
     assert.deepEqual(parseLoginIdentifier("EMP1001"), { identifier: "emp1001", phone: null });

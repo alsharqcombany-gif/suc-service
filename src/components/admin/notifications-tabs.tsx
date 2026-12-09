@@ -30,7 +30,7 @@ type Props = Readonly<{
   title?: string;
   description?: string;
   /** Section whose Communications and Support pages items open ("admin" by default). */
-  linkSection?: "admin" | "followup" | "supervisor";
+  linkSection?: "admin" | "followup" | "supervisor" | "field";
 }>;
 
 export function NotificationsTabs({
@@ -112,6 +112,11 @@ export function NotificationsTabs({
       return;
     }
     if (!item.read) markAsRead(item.id);
+    // An assigned task opens the assignee's dashboard, where its Start / Complete buttons are.
+    if (item.source === "direct" && item.category === "tasks") {
+      router.push("/");
+      return;
+    }
     if (item.source === "support") {
       const ref = parseFeedId(item.id);
       if (ref && ref.source === "support") router.push(`/support?ticket=${encodeURIComponent(ref.id)}`);

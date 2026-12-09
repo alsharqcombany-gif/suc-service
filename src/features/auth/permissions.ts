@@ -30,7 +30,7 @@ export const PERMISSIONS = [
    * Admin, Follow-up Department, and Maintenance Supervisor (and Developer).
    */
   "communications:manage",
-  /** Send this account's own GPS points and tracking status (Maintenance Supervisor field tracking). */
+  /** Send this account's own GPS points and tracking status (Maintenance Supervisor and, since 2026-12-09, Worker field tracking). */
   "tracking:report",
   /** View live field tracking and detection events, and edit branch/center geofences. */
   "tracking:manage",
@@ -62,7 +62,11 @@ export const PERMISSIONS = [
   "maintenance:manage",
   /** Workshop directory: list and rate workshops, add workshops, edit those the account added or whose branch it supervises. */
   "workshops:manage",
-  /** My Trips: the account's own trips and the trips of vehicles it supervises; start and end its own trips. */
+  /**
+   * My Trips: the account's own trips and the trips of vehicles it supervises;
+   * start and end its own trips. Worker (since 2026-12-09): own trips only, any
+   * vehicle, no maintenance-card link (decided by the absence of `maintenance:manage`).
+   */
   "trips:own",
   /**
    * Read-only fleet monitoring across every branch: vehicles, maintenance
@@ -88,6 +92,26 @@ export const PERMISSIONS = [
   "work:submit",
   /** Review Workers' recorded work: approve or reject each report once (final). */
   "work:review",
+  /**
+   * Evaluation cards (Admin profile → Performance evaluations): set, change,
+   * or remove the 1–5 rating a Worker receives when Follow-up approves a task
+   * of each type. Changes never alter ratings already received.
+   */
+  "evaluations:manage",
+  /**
+   * Excellence & evaluation dashboard: the daily ranking and the monthly top 3
+   * of the Workers of the caller's own branch (server-held
+   * `app_metadata.branch_id`), never another branch's.
+   */
+  "excellence:view",
+  /**
+   * Task assignment (branch page, 2026-12-09): assign a task to a
+   * Maintenance Supervisor, Worker, or Driver of a branch team and see every
+   * task's status.
+   */
+  "tasks:assign",
+  /** Tasks assigned to oneself (as responsible or backup): see them and move them new → in progress → completed. */
+  "tasks:assigned",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -101,11 +125,11 @@ export type Permission = (typeof PERMISSIONS)[number];
  * honored only for the designated account (see `resolveEffectiveRole`).
  */
 export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permission[]>> = {
-  admin: ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "support:manage", "reports:view", "reports:financial", "notifications:operational"],
+  admin: ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign"],
   followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "fleet:view", "saved:use", "notifications:operational", "work:review"],
-  supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own", "notifications:own"],
-  worker: ["dashboard:worker", "support:use", "work:submit"],
-  driver: ["dashboard:driver", "support:use"],
+  supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own", "notifications:own", "tasks:assigned"],
+  worker: ["dashboard:worker", "support:use", "work:submit", "trips:own", "tracking:report", "excellence:view", "notifications:own", "tasks:assigned"],
+  driver: ["dashboard:driver", "support:use", "notifications:own", "tasks:assigned"],
   developer: PERMISSIONS,
 };
 

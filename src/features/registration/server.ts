@@ -52,7 +52,7 @@ function getRegistrationService(): RegistrationService {
   });
 }
 
-export { getRegistrationService };
+export { getRegistrationService, reportError as reportRegistrationError };
 
 export async function clientIp(): Promise<string | null> {
   return getAuditRequestContext(await headers()).ipAddress ?? null;

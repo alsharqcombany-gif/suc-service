@@ -1,0 +1,74 @@
+import { notFound, redirect } from "next/navigation";
+import { AppShell } from "@/components/layout/app-shell";
+import { DashboardHeader } from "@/components/layout/dashboard-header";
+import { MyTripsPage } from "@/components/fleet/pages";
+import { WorkerWorkContent } from "@/components/worker/worker-work-content";
+import { ExcellencePage } from "@/components/excellence/excellence-page";
+import { NotificationsTabs } from "@/components/admin/notifications-tabs";
+import { canReadFeed, loadFeedFor, reportNotificationError } from "@/features/notifications/server";
+import { hasPermission } from "@/features/auth/permissions";
+import { fieldNavigation, FIELD_PAGE_KEYS, type FieldPageKey } from "@/features/field/dashboard";
+import { getRoleHomePath } from "@/features/auth/routes";
+import { requireUser } from "@/features/auth/session";
+import { getMessages } from "@/i18n/dictionaries";
+import { getDirection, isLocale } from "@/i18n/config";
+import { isFieldRole } from "@/lib/roles";
+
+export default async function FieldSectionPage({ params }: { params: Promise<{ locale: string; section: string }> }) {
+  const { locale: localeValue, section } = await params;
+  if (!isLocale(localeValue) || !FIELD_PAGE_KEYS.includes(section as FieldPageKey)) notFound();
+  const page = section as FieldPageKey;
+  if (page === "dashboard" || page === "support") notFound();
+
+  const user = await requireUser(localeValue);
+  if (!isFieldRole(user.role)) redirect(getRoleHomePath(localeValue, user.role));
+  if (!fieldNavigation(user.role, user.role).includes(page)) redirect(getRoleHomePath(localeValue, user.role));
+  const messages = await getMessages(localeValue);
+  const title = messages.navigation.fieldPages[page];
+  // Worker and Driver notifications (2026-12-09): notifications addressed to them, e.g. assigned tasks.
+  const canReadNotifications = page === "notifications" && user.role !== null && canReadFeed(user.role);
+  const feed = canReadNotifications && user.role
+    ? await loadFeedFor({ id: user.id, role: user.role }).catch((error: unknown) => { reportNotificationError("fieldPage", error); return null; })
+    : null;
+
+  return (
+    <AppShell locale={localeValue} messages={messages} activeRole={user.role} activeFieldPage={page} user={user}>
+      {page === "work" ? (
+        // My work: renders its own header with the add-task button.
+        <WorkerWorkContent locale={localeValue} messages={messages} userId={user.id} branchId={user.branchId} />
+      ) : page === "excellence" ? (
+        // لوحة التميز والتقييم (2026-12-09): replaces the empty "نقاط التميز والتقييم" page at the same route.
+        <ExcellencePage locale={localeValue} messages={messages} user={user} />
+      ) : page === "trips" && hasPermission(user.role, "trips:own") ? (
+        // Worker trips (2026-12-09): the shared My Trips page with "+ New trip", location, and camera.
+        <MyTripsPage locale={localeValue} messages={messages} user={user} />
+      ) : canReadNotifications ? (
+        <NotificationsTabs
+          direction={getDirection(localeValue)}
+          locale={localeValue}
+          initialFeed={feed}
+          initialFeedFailed={feed === null}
+          tabListLabel={title}
+          operationalLabel={messages.notificationsCenter.operationalTitle}
+          urgentLabel={messages.notificationsCenter.urgentLabel}
+          accountRequestsLabel={messages.accountReview.title}
+          notificationsMessages={messages}
+          showAccounts={false}
+          title={title}
+          description={messages.assignments.notificationsDescription}
+          linkSection="field"
+        />
+      ) : (
+        <>
+          <DashboardHeader title={title} description={messages.dashboard.noDataDescription} messages={messages} showControls={false} showHeaderImage={false} />
+          <section className="panel" aria-labelledby="field-empty-title">
+            <div className="empty-state centered">
+              <strong id="field-empty-title">{messages.dashboard.noDataTitle}</strong>
+              <p>{messages.dashboard.noDataDescription}</p>
+            </div>
+          </section>
+        </>
+      )}
+    </AppShell>
+  );
+}

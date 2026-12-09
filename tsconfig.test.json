@@ -32,6 +32,8 @@
     "src/features/registration/service.ts",
     "src/features/registration/memory.ts",
     "src/features/registration/registration.test.ts",
+    "src/features/registration/device.ts",
+    "src/features/registration/device.test.ts",
     "src/data/branch-directory.ts",
     "src/features/branches/model.ts",
     "src/features/branches/model.test.ts",
@@ -65,7 +67,13 @@
     "src/features/saved/model.ts",
     "src/features/saved/model.test.ts",
     "src/features/work/model.ts",
-    "src/features/work/model.test.ts"
+    "src/features/work/model.test.ts",
+    "src/features/field/dashboard.ts",
+    "src/features/field/dashboard.test.ts",
+    "src/features/excellence/model.ts",
+    "src/features/excellence/model.test.ts",
+    "src/features/assignments/model.ts",
+    "src/features/assignments/model.test.ts"
   ],
   "exclude": [
     "src/features/audit/server.ts"

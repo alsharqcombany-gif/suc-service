@@ -258,6 +258,12 @@
   .suc-ds .table-cards .status { max-width: 100%; white-space: normal; text-align: start; }
   .suc-ds .table-cards > table > tbody > tr > td.cell-action { position: absolute; top: 8px; inset-inline-end: 8px; }
 
+  /* Excellence ranking cards: the employee is the card title, the rank sits in the corner. */
+  .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-rank { position: absolute; top: 14px; inset-inline-end: 14px; grid-column: auto; padding: 0; border: 0; }
+  .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-rank::before { content: none; }
+  .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-employee { grid-column: 1 / -1; padding-bottom: 12px; padding-inline-end: 52px; border-bottom: 1px solid var(--suc-color-border-faint); }
+  .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-employee::before { content: none; }
+
   /* Dialogs open as bottom sheets. */
   .suc-ds dialog.modal-card {
     width: 100%;
@@ -279,4 +285,14 @@
 
 @media (prefers-reduced-motion: reduce) {
   .suc-ds :is(.sidebar, .sidebar-backdrop, .mobile-menu-button, .sidebar-close) { transition: none; animation: none; }
+}
+
+/* Admin branch cards and team member profile on phones. */
+@media (max-width: 760px) {
+  .suc-ds .branch-vehicle-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .suc-ds .branch-entity-list { padding: 12px; }
+  .suc-ds .branch-profile-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .suc-ds .branch-profile-hero { gap: 11px; padding: 16px 16px 0; }
+  .suc-ds .branch-profile-avatar { width: 50px; height: 50px; }
+  .suc-ds .branch-profile-hero h2 { font-size: 19px; }
 }

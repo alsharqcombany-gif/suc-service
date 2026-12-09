@@ -13,6 +13,7 @@ import {
   type RegistrationFieldError,
   type RegistrationReviewError,
 } from "./model";
+import { APPROVAL_HANDOFF_TTL_MS, REJECTION_NOTICE_TTL_MS, type DeviceRegistrationStatus } from "./device";
 
 /* ---------- Ports ---------- */
 
@@ -28,8 +29,8 @@ export type StoredRegistrationRequest = Readonly<{
   createdAt: string;
 }>;
 
-/** A claimed request carries the password hash; listings never do. */
-export type ClaimedRegistrationRequest = StoredRegistrationRequest & Readonly<{ passwordHash: string }>;
+/** A claimed request carries the password hash and device token hash; listings never do. */
+export type ClaimedRegistrationRequest = StoredRegistrationRequest & Readonly<{ passwordHash: string; deviceTokenHash: string | null }>;
 
 /**
  * Persistence for `registration_requests`. Every method that changes state must
@@ -48,6 +49,8 @@ export interface RegistrationRepository {
     passwordHash: string;
     requestedRole: RequestableRole;
     locale: Locale;
+    /** SHA-256 of the submitting browser's device cookie (see `device.ts`); null when none. */
+    deviceTokenHash: string | null;
     now: Date;
   }): Promise<{ status: "created"; username: string } | { status: "duplicate" }>;
   /** Open requests (pending or being approved), oldest first, without password hashes. */
@@ -61,8 +64,22 @@ export interface RegistrationRepository {
   release(id: string, reviewerId: string): Promise<void>;
   /** Deletes a request claimed by this reviewer (after the account exists). */
   deleteClaimed(id: string, reviewerId: string): Promise<void>;
-  /** Deletes a `pending` request. Returns false if it was not pending (missing, or being approved). */
-  deletePending(id: string): Promise<boolean>;
+  /**
+   * Deletes a `pending` request and returns its device token hash. Null if it
+   * was not pending (missing, or being approved).
+   */
+  deletePending(id: string): Promise<{ deviceTokenHash: string | null } | null>;
+  /** Stores the decision for the applicant's device (`registration_handoffs`; no personal data). */
+  recordDecision(input: { tokenHash: string; outcome: "approved" | "rejected"; userId: string | null; now: Date; expiresAt: Date }): Promise<void>;
+  /** The decision or open request for a device token hash, as of `now`. */
+  deviceStatus(tokenHash: string, now: Date): Promise<DeviceRegistrationStatus>;
+  /**
+   * Atomically marks an unexpired, unconsumed approval as used and returns its
+   * account id. Exactly one caller ever gets it; everyone else gets null.
+   */
+  consumeApproval(tokenHash: string, now: Date): Promise<string | null>;
+  /** Removes a rejection once the applicant has seen it. */
+  deleteRejection(tokenHash: string): Promise<void>;
   /** Fixed-window rate limit; true when within the limit. */
   rateLimitHit(bucket: string, limit: number, windowSeconds: number): Promise<boolean>;
 }
@@ -133,6 +150,14 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
     }
   }
 
+  async function recordDecisionSafely(input: Parameters<RegistrationRepository["recordDecision"]>[0]) {
+    try {
+      await repository.recordDecision(input);
+    } catch (error) {
+      onError("recordDecision", error);
+    }
+  }
+
   async function withinLimit(kind: keyof typeof RATE_LIMITS, value: string) {
     return repository.rateLimitHit(rateLimitBucket(kind, value), RATE_LIMITS[kind].limit, RATE_LIMITS[kind].windowSeconds);
   }
@@ -145,6 +170,7 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
     async submit(
       raw: { fullName: string; contact: string; password: string; confirmPassword: string; requestedRole: string; locale: string },
       client: { ip: string | null },
+      device: { tokenHash: string | null } = { tokenHash: null },
     ): Promise<SubmitResult> {
       const parsed = validateRegistrationInput(raw);
       if (!parsed.ok) return { ok: false, error: parsed.error };
@@ -166,6 +192,7 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
           passwordHash,
           requestedRole: input.requestedRole,
           locale: input.locale,
+          deviceTokenHash: device.tokenHash,
           now: clock(),
         });
         return { ok: true, username: inserted.status === "created" ? inserted.username : null };
@@ -196,7 +223,7 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
       const entity = { type: "approval", id: decision.requestId } as const;
 
       if (decision.action === "reject") {
-        let deleted: boolean;
+        let deleted: { deviceTokenHash: string | null } | null;
         try {
           deleted = await repository.deletePending(decision.requestId);
         } catch (error) {
@@ -204,6 +231,11 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
           return { ok: false, error: "failed" };
         }
         if (!deleted) return { ok: false, error: "notPending" };
+        if (deleted.deviceTokenHash) {
+          const now = clock();
+          // Best effort: without it the device just stops waiting and shows the generic page.
+          await recordDecisionSafely({ tokenHash: deleted.deviceTokenHash, outcome: "rejected", userId: null, now, expiresAt: new Date(now.getTime() + REJECTION_NOTICE_TTL_MS) });
+        }
         // Only ids and the outcome: the applicant's personal data and password hash are gone and not copied here.
         await safeAudit({ action: "approval.rejected", actor, outcome: "success", entity, metadata: { kind: "registration_request" } });
         return { ok: true, outcome: "rejected" };
@@ -251,6 +283,12 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
         return { ok: false, error: "failed" };
       }
 
+      // Before the request row is deleted, so the device always finds one or the other.
+      // Best effort: without it the applicant signs in normally with their password.
+      if (request.deviceTokenHash) {
+        await recordDecisionSafely({ tokenHash: request.deviceTokenHash, outcome: "approved", userId, now, expiresAt: new Date(now.getTime() + APPROVAL_HANDOFF_TTL_MS) });
+      }
+
       try {
         // Removes the personal data and the password hash from the queue.
         await repository.deleteClaimed(request.id, reviewer.id);
@@ -269,6 +307,22 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
         metadata: { kind: "registration_request", userId },
       });
       return { ok: true, outcome: "approved" };
+    },
+
+    /* ---------- The applicant's device (token hash from the device cookie; see `device.ts`) ---------- */
+
+    /** Status of the request this device submitted. */
+    deviceStatus(tokenHash: string): Promise<DeviceRegistrationStatus> {
+      return repository.deviceStatus(tokenHash, clock());
+    },
+
+    /** Single use: the approved account id the first time, null afterwards or once expired. */
+    consumeApproval(tokenHash: string): Promise<string | null> {
+      return repository.consumeApproval(tokenHash, clock());
+    },
+
+    acknowledgeRejection(tokenHash: string): Promise<void> {
+      return repository.deleteRejection(tokenHash);
     },
   };
 }

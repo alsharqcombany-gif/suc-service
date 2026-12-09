@@ -1,0 +1,48 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fieldNavigation, fieldPanels } from "./dashboard";
+import { toInternalPath } from "../auth/clean-routes";
+import { FIELD_ROLE_KEYS, isFieldRole, ROLE_KEYS } from "../../lib/roles";
+
+test("field roles: exactly Worker and Driver", () => {
+  assert.deepEqual([...FIELD_ROLE_KEYS], ["worker", "driver"]);
+  for (const role of ROLE_KEYS) assert.equal(isFieldRole(role), role === "worker" || role === "driver", role);
+  assert.equal(isFieldRole(null), false);
+  assert.equal(isFieldRole(undefined), false);
+});
+
+test("field navigation: Worker and Driver get their own sidebar pages", () => {
+  assert.deepEqual(fieldNavigation("worker", "worker"), ["dashboard", "work", "excellence", "trips", "notifications", "support"]);
+  assert.deepEqual(fieldNavigation("driver", "driver"), ["dashboard", "trips", "vehicle", "notifications", "support"]);
+});
+
+test("field navigation: no role sees another field dashboard or pages it lacks permission for", () => {
+  assert.deepEqual(fieldNavigation("driver", "worker"), ["support"]);
+  assert.deepEqual(fieldNavigation("worker", "driver"), ["support"]);
+  assert.deepEqual(fieldNavigation("worker", null), []);
+});
+
+test("field panels: the work-report panel belongs to the Worker dashboard only", () => {
+  assert.deepEqual(fieldPanels("worker", "worker"), ["work-reports"]);
+  assert.deepEqual(fieldPanels("driver", "driver"), []);
+  // Developer sees the Worker's panels on the Worker dashboard, never on the Driver's.
+  assert.deepEqual(fieldPanels("worker", "developer"), ["work-reports"]);
+  assert.deepEqual(fieldPanels("driver", "developer"), []);
+  // Viewers without `work:submit` never get it.
+  for (const viewer of ["admin", "followup", "supervisor", "driver", null] as const) {
+    assert.deepEqual(fieldPanels("worker", viewer), [], String(viewer));
+  }
+});
+
+test("field routes: role pages resolve to the field tree while support stays shared", () => {
+  for (const role of FIELD_ROLE_KEYS) {
+    assert.equal(toInternalPath("/", "ar", role), "/ar");
+    assert.equal(toInternalPath("/support", "ar", role), "/ar/support");
+    assert.equal(toInternalPath("/trips", "ar", role), "/ar/field/trips");
+    assert.equal(toInternalPath("/notifications", "ar", role), "/ar/field/notifications");
+    assert.equal(toInternalPath("/account/profile", "en", role), "/en/account/profile");
+    // Other roles' sections still go to their owner, whose server check sends field roles home.
+    assert.equal(toInternalPath("/worker-evaluation", "ar", role), "/ar/followup/worker-evaluation");
+    assert.equal(toInternalPath("/maintenance-cards", "ar", role), "/ar/supervisor/maintenance-cards");
+  }
+});

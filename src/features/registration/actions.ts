@@ -1,11 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { AuthErrorCode } from "@/features/auth/errors";
 import { authorize } from "@/features/auth/session";
 import { defaultLocale, getLocalizedPath, isLocale, type Locale } from "@/i18n/config";
 import { parseRegistrationDecision, type RegistrationReviewError } from "./model";
+import { deviceCookieOptions, deviceTokenHash, newDeviceToken, REGISTRATION_DEVICE_COOKIE } from "./device";
 import { clientIp, getRegistrationService } from "./server";
 
 function read(formData: FormData, name: string): string {
@@ -33,19 +35,26 @@ export async function submitRegistrationRequest(_state: RegistrationFormState, f
   const locale = readLocale(formData);
   const values = { fullName: read(formData, "fullName"), contact: read(formData, "contact"), requestedRole: read(formData, "requestedRole") };
 
+  // This browser's link to the request (only its hash is stored); see `device.ts`.
+  const deviceToken = newDeviceToken();
   let result;
   try {
     result = await getRegistrationService().submit(
       { ...values, password: read(formData, "password"), confirmPassword: read(formData, "confirmPassword"), locale },
       { ip: await clientIp() },
+      { tokenHash: deviceTokenHash(deviceToken) },
     );
   } catch {
     return { error: "unavailable", values };
   }
   if (!result.ok) return { error: result.error, values };
+  // Only a stored request is remembered. A contact that already has an account or
+  // request gets the same page but no device link, so the response reveals nothing
+  // and the account owner is not kept away from sign-in.
+  if (result.username) (await cookies()).set(REGISTRATION_DEVICE_COOKIE, deviceToken, deviceCookieOptions(process.env.NODE_ENV === "production"));
   const pending = getLocalizedPath(locale, "register-pending");
-  // The assigned employee ID is shown on the next page so the applicant can sign in with it once approved.
-  redirect(result.username ? `${pending}?id=${encodeURIComponent(result.username)}` : pending);
+  // The assigned employee ID is never shown to the applicant (user decision 2026-12-08); they sign in with their email or mobile number.
+  redirect(pending);
 }
 
 /* ---------- Admin: approve or reject ---------- */

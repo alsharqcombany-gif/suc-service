@@ -7,7 +7,9 @@ import { saveBranch, setBranchActive, type BranchFormState } from "@/features/br
 import type { BranchFormError } from "@/features/branches/model";
 import type { Messages } from "@/i18n/types";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
+import { useSearchParams } from "next/navigation";
 import { BranchDetailWorkspace } from "@/components/admin/branch-detail-workspace";
+import { branchHref } from "@/components/admin/branch-people";
 
 type BranchDirectoryContextValue = Readonly<{
   rows: readonly BranchDirectoryRow[];
@@ -34,7 +36,8 @@ type ProviderProps = Readonly<{
 export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, centers, children }: ProviderProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingBranch, setEditingBranch] = useState<BranchDirectoryRow | null>(null);
-  const [activeBranchId, setActiveBranchId] = useState<string | null>(null);
+  // The open branch lives in the URL (`?branch=`), so profile pages can link back to it and Back/Forward work.
+  const activeBranchId = useSearchParams().get("branch");
   const [clientError, setClientError] = useState("");
   // Closes the dialog once the server confirms the save; the action revalidates the page data.
   const [saveState, saveAction, savePending] = useActionState(async (previous: BranchFormState, formData: FormData) => {
@@ -79,7 +82,8 @@ export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, 
   }
 
   function openBranchPage(branch: BranchDirectoryRow) {
-    setActiveBranchId(branch.id);
+    window.history.pushState(null, "", branchHref(branch.id));
+    window.scrollTo(0, 0);
   }
 
   function toggleBranchActive(branch: BranchDirectoryRow) {
@@ -125,7 +129,7 @@ export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, 
           branch={activeBranch}
           locale={locale}
           messages={messages}
-          onBack={() => setActiveBranchId(null)}
+          onBack={() => window.history.pushState(null, "", "/branches")}
         />
       ) : (
         <>

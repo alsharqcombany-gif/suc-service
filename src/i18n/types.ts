@@ -6,10 +6,14 @@ import type { BranchFormError } from "@/features/branches/model";
 import type { BranchStatus } from "@/data/branch-directory";
 import type { SupportError, SupportStatus, TicketFilter } from "@/features/support/model";
 import type { AdminPageKey, DeveloperPageKey, FollowupPageKey, SupervisorPageKey } from "@/i18n/config";
+import type { FieldPageKey } from "@/features/field/dashboard";
 import type { DashboardKey, SystemRoleKey } from "@/lib/roles";
 import type { fleet as fleetSource } from "@/i18n/messages/fleet/ar";
 import type { monitor as monitorSource } from "@/i18n/messages/monitor/ar";
 import type { supervisor as supervisorSource } from "@/i18n/messages/supervisor/ar";
+import type { excellence as excellenceSource } from "@/i18n/messages/excellence/ar";
+import type { assignments as assignmentsSource } from "@/i18n/messages/assignments/ar";
+import type { branchProfiles as branchProfilesSource } from "@/i18n/messages/branch-profiles/ar";
 
 /** Maintenance cards, workshops, and My Trips strings; the Arabic dictionary defines the keys. */
 export type FleetMessages = typeof fleetSource;
@@ -17,9 +21,15 @@ export type FleetMessages = typeof fleetSource;
 export type MonitorMessages = typeof monitorSource;
 /** Maintenance Supervisor dashboard, sidebar counters, and notifications; the Arabic dictionary defines the keys. */
 export type SupervisorMessages = typeof supervisorSource;
+/** Excellence & evaluation dashboard and evaluation cards; the Arabic dictionary defines the keys. */
+export type ExcellenceMessages = typeof excellenceSource;
+/** Assigned tasks (Admin branch page and assignee dashboards); the Arabic dictionary defines the keys. */
+export type AssignmentMessages = typeof assignmentsSource;
+/** Admin branch page cards and team member / vehicle profiles; the Arabic dictionary defines the keys. */
+export type BranchProfileMessages = typeof branchProfilesSource;
 
 export type AuthFieldKey = "email" | "password";
-export type NotificationCategory = "maintenance" | "workshop" | "parts" | "trips" | "approvals" | "messages" | "support";
+export type NotificationCategory = "maintenance" | "workshop" | "parts" | "trips" | "approvals" | "messages" | "support" | "tasks";
 export type NotificationPeriod = "today" | "yesterday" | "earlier";
 export type NotificationPriority = "normal" | "urgent";
 
@@ -28,6 +38,9 @@ export type Messages = {
   fleet: FleetMessages;
   monitor: MonitorMessages;
   supervisor: SupervisorMessages;
+  excellence: ExcellenceMessages;
+  assignments: AssignmentMessages;
+  branchProfiles: BranchProfileMessages;
   adminDashboardMetrics: readonly {
     label: string;
     unit?: string;
@@ -66,6 +79,7 @@ export type Messages = {
     followupPages: Record<FollowupPageKey, string>;
     supervisorPages: Record<SupervisorPageKey | "dashboard", string>;
     developerPages: Record<DeveloperPageKey, string>;
+    fieldPages: Record<FieldPageKey, string>;
     roles: Record<SystemRoleKey, string>;
     hideSidebar: string;
     showSidebar: string;
@@ -171,7 +185,14 @@ export type Messages = {
     chooseRole: string;
     pendingTitle: string;
     pendingDescription: string;
-    assignedUsername: string;
+    pendingWaiting: string;
+    pendingApprovedTitle: string;
+    pendingSigningIn: string;
+    pendingRejectedTitle: string;
+    pendingRejectedDescription: string;
+    pendingAutoSignInFailed: string;
+    pendingCheckFailed: string;
+    pendingContinueToLogin: string;
     approvedTitle: string;
     profileTitle: string;
     profileDescription: string;
@@ -180,6 +201,7 @@ export type Messages = {
     profileEdit: string;
     profileEditTitle: string;
     profileEditDescription: string;
+    profileBranchLocked: string;
     profileBranchReselect: string;
     profileSave: string;
     profileCancel: string;
@@ -769,6 +791,7 @@ export type Messages = {
     detailLoadError: string;
     noTicketTitle: string;
     noTicketDescription: string;
+    noTicketDescriptionManage: string;
     newTitle: string;
     newDescription: string;
     subjectLabel: string;

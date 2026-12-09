@@ -2,12 +2,18 @@ import type { Messages } from "@/i18n/types";
 import { fleet } from "@/i18n/messages/fleet/ur";
 import { monitor } from "@/i18n/messages/monitor/ur";
 import { supervisor } from "@/i18n/messages/supervisor/ur";
+import { excellence } from "@/i18n/messages/excellence/ur";
+import { assignments } from "@/i18n/messages/assignments/ur";
+import { branchProfiles } from "@/i18n/messages/branch-profiles/ur";
 
 export const messages: Messages = {
   appName: "SUC Services",
   fleet,
   monitor,
   supervisor,
+  excellence,
+  assignments,
+  branchProfiles,
   adminDashboardMetrics: [
     { label: "رجسٹر میں گاڑیاں", details: ["برانچیں", "ورکشاپس میں"] },
     { label: "کھلے مینٹیننس کارڈز", details: ["کل", "تاخیر شدہ"] },
@@ -81,6 +87,7 @@ export const messages: Messages = {
       support: "تکنیکی معاونت",
     },
     developerPages: { overview: "جائزہ", users: "سسٹم اکاؤنٹس", activity: "سائن اِن اور سرگرمی" },
+    fieldPages: { dashboard: "صفحۂ اول", work: "میرا کام", excellence: "نمایاں کارکردگی کا بورڈ", trips: "میرے سفر", vehicle: "میری گاڑی", notifications: "اطلاعات", support: "تکنیکی معاونت" },
     roles: {
       admin: "ایڈمن",
       followup: "فالو اَپ شعبہ",
@@ -280,7 +287,14 @@ export const messages: Messages = {
     chooseRole: "جس کردار کے لیے درخواست دے رہے ہیں اسے منتخب کریں",
     pendingTitle: "درخواست جائزے کے لیے بھیج دی گئی",
     pendingDescription: "آپ کی درخواست منتظم کو بھیج دی گئی ہے اور منظوری کی منتظر ہے۔",
-    assignedUsername: "آپ کا صارف نام (ملازم آئی ڈی):",
+    pendingWaiting: "یہ صفحہ آپ کی درخواست کی حالت خود بخود چیک کرتا ہے۔ منظوری ملتے ہی اس ڈیوائس پر آپ سائن ان ہو کر اپنے ڈیش بورڈ پر پہنچ جائیں گے۔",
+    pendingApprovedTitle: "آپ کی درخواست منظور ہو گئی",
+    pendingSigningIn: "آپ کو سائن ان کیا جا رہا ہے اور ڈیش بورڈ کھولا جا رہا ہے…",
+    pendingRejectedTitle: "آپ کی درخواست منظور نہیں ہوئی",
+    pendingRejectedDescription: "منتظم نے یہ رجسٹریشن درخواست مسترد کر دی اور اس کی تفصیلات حذف کر دی گئیں۔ اس درخواست سے آپ ایپلیکیشن استعمال نہیں کر سکتے۔ اگر آپ کو لگتا ہے کہ یہ غلطی ہے تو انتظامیہ سے رابطہ کریں۔",
+    pendingAutoSignInFailed: "ہم آپ کو خود بخود سائن ان نہیں کر سکے۔ آپ کا اکاؤنٹ تیار ہے: اپنے ای میل یا موبائل نمبر اور پاس ورڈ سے سائن ان کریں۔",
+    pendingCheckFailed: "ابھی آپ کی درخواست چیک نہیں ہو سکی۔ ہم خود بخود دوبارہ کوشش کریں گے۔",
+    pendingContinueToLogin: "سائن ان پر جائیں",
     approvedTitle: "اکاؤنٹ منظور ہو گیا",
     profileTitle: "پروفائل کی معلومات مکمل کریں",
     profileDescription: "اکاؤنٹ فعال کرنے کے لیے مطلوبہ ذاتی معلومات مکمل کریں۔",
@@ -289,6 +303,7 @@ export const messages: Messages = {
     profileEdit: "ترمیم",
     profileEditTitle: "پروفائل میں ترمیم",
     profileEditDescription: "اپنی معلومات اپ ڈیٹ کریں، پھر تبدیلیاں محفوظ کریں۔",
+    profileBranchLocked: "برانچ ایک بار طے ہونے کے بعد تبدیل نہیں کی جا سکتی۔ دوسری برانچ میں منتقلی کے لیے انتظامیہ سے رابطہ کریں۔",
     profileBranchReselect: "آپ کی محفوظ برانچ «{branch}» اب فہرست میں نہیں ہے۔ اپنی موجودہ برانچ منتخب کریں۔",
     profileSave: "تبدیلیاں محفوظ کریں",
     profileCancel: "منسوخ کریں",
@@ -531,12 +546,12 @@ export const messages: Messages = {
   },
   fieldAccess: {
     dialogTitle: "مقام اور کیمرے کی اجازت دیں",
-    dialogDescription: "مینٹیننس سپروائزر کے فیلڈ کام کے لیے براؤزر کی دو اجازتیں درکار ہیں۔ آپ انہیں کسی بھی وقت براؤزر کی ترتیبات میں بند کر سکتے ہیں۔",
+    dialogDescription: "فیلڈ کام کے لیے براؤزر کی دو اجازتیں درکار ہیں۔ آپ انہیں کسی بھی وقت براؤزر کی ترتیبات میں بند کر سکتے ہیں۔",
     locationTitle: "مقام (GPS)",
-    locationDescription: "صرف سپروائزر صفحات کھلے ہونے پر، ان کے لیے استعمال ہوتا ہے:",
+    locationDescription: "صرف سسٹم کے صفحات کھلے ہونے پر، ان کے لیے استعمال ہوتا ہے:",
     locationFeatures: ["مقام کی براہِ راست ٹریکنگ", "رکنے کی شناخت", "رکنے کے دورانیے کی نگرانی", "راستے سے انحراف کی شناخت", "برانچوں اور ورکشاپس کے لیے جیوفینسنگ", "GPS سگنل کھونے کی شناخت"],
     cameraTitle: "کیمرا",
-    cameraDescription: "مینٹیننس کی تصاویر لینے اور انہیں مینٹیننس کارڈ پر اپ لوڈ کرنے کے لیے۔",
+    cameraDescription: "دستاویزی اور مینٹیننس تصاویر کے لیے، اور جاری سفر کے دوران لائیو کیمرے کے لیے۔",
     backgroundNote: "براؤزر پس منظر میں ٹریکنگ کی اجازت نہیں دیتے: صفحہ بند یا چھپا ہونے پر ٹریکنگ رک جاتی ہے اور واپس آنے پر دوبارہ شروع ہوتی ہے۔",
     allow: "اجازت دیں اور فعال کریں",
     notNow: "ابھی نہیں",
@@ -843,7 +858,7 @@ export const messages: Messages = {
   },
   supportPage: {
     description: "مسئلہ رپورٹ کریں، اسکرین شاٹس منسلک کریں، اور حل ہونے تک اپنے ٹکٹس دیکھیں۔",
-    descriptionManage: "سسٹم کے تمام معاونت ٹکٹس: تفویض کریں، جواب دیں اور حل کریں۔",
+    descriptionManage: "سسٹم کے تمام معاونت ٹکٹس: جواب دیں اور حل کریں۔",
     newTicket: "نیا ٹکٹ",
     sourcePending: "معاونت ڈیٹا سورس زیرِ التوا",
     listTitle: "ٹکٹس",
@@ -870,6 +885,7 @@ export const messages: Messages = {
     detailLoadError: "یہ ٹکٹ لوڈ نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
     noTicketTitle: "ایک ٹکٹ منتخب کریں",
     noTicketDescription: "گفتگو دیکھنے کے لیے فہرست سے ٹکٹ منتخب کریں، یا نیا ٹکٹ بنائیں۔",
+    noTicketDescriptionManage: "گفتگو دیکھنے، جواب دینے اور حالت بدلنے کے لیے فہرست سے ٹکٹ منتخب کریں۔",
     newTitle: "نیا معاونت ٹکٹ",
     newDescription: "مسئلہ واضح طور پر بیان کریں۔ آپ اسکرین شاٹس یا تصاویر منسلک کر سکتے ہیں۔",
     subjectLabel: "موضوع",
@@ -908,7 +924,7 @@ export const messages: Messages = {
     closedNotice: "یہ ٹکٹ بند ہے۔ مزید مدد کے لیے نیا ٹکٹ بنائیں۔",
     closedNoticeManage: "یہ ٹکٹ بند ہے۔ جواب دینے کے لیے اس کی حالت بدلیں۔",
     viewAll: "تکنیکی معاونت کھولیں",
-    filters: { all: "تمام", active: "فعال", mine: "مجھے تفویض", unassigned: "غیر تفویض شدہ", finished: "حل اور بند" },
+    filters: { all: "تمام", active: "فعال", finished: "حل اور بند" },
     statuses: { open: "کھلا", in_progress: "زیرِ کارروائی", resolved: "حل شدہ", closed: "بند" },
     errors: { forbidden: "آپ کو اس کارروائی کی اجازت نہیں۔", notFound: "یہ ٹکٹ موجود نہیں یا آپ اس تک رسائی نہیں رکھتے۔", invalid: "اندراجات چیک کریں: موضوع (2–200 حروف) اور تفصیل یا جواب (4000 حروف تک) ضروری ہیں۔", invalidFile: "صرف JPG، PNG یا WebP تصاویر منسلک کی جا سکتی ہیں۔", tooLarge: "ہر تصویر 5 MB یا اس سے کم ہونی چاہیے۔", tooManyFiles: "آپ ایک وقت میں زیادہ سے زیادہ 4 تصاویر منسلک کر سکتے ہیں۔", conflict: "اس دوران ٹکٹ تبدیل ہو گیا۔ موجودہ حالت دیکھیں اور دوبارہ کوشش کریں۔", notConfigured: "ڈیٹا بیس میں تکنیکی معاونت ابھی سیٹ نہیں۔", failed: "خرابی ہوئی۔ دوبارہ کوشش کریں۔" },
   },
@@ -946,7 +962,7 @@ export const messages: Messages = {
       submit: "اکاؤنٹ کی درخواست بھیجیں",
       previewNextStep: "درخواست کی حیثیت کی اسکرین دیکھیں",
       backToLogin: "سائن اِن پر واپس جائیں",
-      note: "اپنا صارف نام محفوظ رکھیں۔ منتظم کی منظوری کے بعد اس سے، یا اپنے ای میل یا موبائل نمبر سے، منتخب کردہ پاس ورڈ کے ساتھ سائن ان کریں۔ ای میل یا SMS سے کسی تصدیق کی ضرورت نہیں۔",
+      note: "منتظم کی منظوری کے بعد، درج کردہ ای میل یا موبائل نمبر اور منتخب کردہ پاس ورڈ کے ساتھ سائن ان کریں۔ ای میل یا SMS سے کسی تصدیق کی ضرورت نہیں۔",
       approvalNote: "ای میل یا موبائل نمبر صرف رابطے کے لیے ہے۔ سسٹم آپ کا صارف نام خود دیتا ہے۔ منتظم کی منظوری سے پہلے کوئی اکاؤنٹ نہیں بنتا، اور آپ کا کردار منتظم طے کرتا ہے۔ کوئی تصدیقی پیغام نہیں بھیجا جاتا۔",
     },
     login: {
@@ -1022,7 +1038,7 @@ export const messages: Messages = {
     urgentLabel: "فوری",
     urgentDescription: "فوری توجہ کے متقاضی انتباہات۔",
     stateLabels: { read: "پڑھی گئی", unread: "غیر پڑھی گئی" },
-    categories: { maintenance: "مینٹیننس", workshop: "ورکشاپس", parts: "پرزے", trips: "ٹرپس", approvals: "منظوریاں", messages: "پیغامات", support: "تکنیکی معاونت" },
+    categories: { maintenance: "مینٹیننس", workshop: "ورکشاپس", parts: "پرزے", trips: "ٹرپس", approvals: "منظوریاں", messages: "پیغامات", support: "تکنیکی معاونت", tasks: "تفویض کردہ کام" },
     periods: { today: "آج", yesterday: "کل", earlier: "پہلے" },
     emptyTitle: "کوئی اطلاع نہیں",
     emptyDescription: "نئے پیغامات اور 4 دن سے بغیر اپڈیٹ کھلے ٹکٹ یہاں دکھائی دیں گے۔",

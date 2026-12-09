@@ -28,6 +28,12 @@ export type CurrentUser = Readonly<{
   name: string | null;
   role: SystemRoleKey | null;
   profile: AccountProfile | null;
+  /**
+   * The account's branch as held by the server (`app_metadata.branch_id`,
+   * which users cannot change). Use this, never `profile.branchId`, to scope
+   * branch data. null until the profile names a branch.
+   */
+  branchId: string | null;
   permissions: readonly Permission[];
 }>;
 
@@ -43,6 +49,15 @@ export function effectiveRoleOf(user: { email?: string | null; app_metadata?: un
   return resolveEffectiveRole(user, process.env.DEVELOPER_EMAIL);
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The server-held branch id from Supabase `app_metadata` (written only by the server), or null. */
+export function serverBranchId(appMetadata: unknown): string | null {
+  if (!appMetadata || typeof appMetadata !== "object") return null;
+  const value = (appMetadata as Record<string, unknown>).branch_id;
+  return typeof value === "string" && UUID.test(value) ? value.toLowerCase() : null;
+}
+
 /** The authenticated user, or null. Memoized per render pass. */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const supabase = await createSupabaseServerClient();
@@ -52,14 +67,18 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const role = effectiveRoleOf(data.user);
   const fullName = data.user.user_metadata?.full_name;
   const name = typeof fullName === "string" && fullName.trim() ? fullName.trim() : null;
+  // The Auth phone, else the mobile number the account registered with (set by the server at approval).
+  const contactPhone = data.user.app_metadata?.contact_phone;
+  const phone = [data.user.phone, contactPhone].find((value): value is string => typeof value === "string" && value.trim() !== "")?.trim() ?? null;
   return {
     id: data.user.id,
     // Internal sign-in addresses (accounts registered without an email) are never shown.
     email: isInternalEmail(data.user.email) ? null : (data.user.email ?? null),
-    phone: typeof data.user.phone === "string" && data.user.phone.trim() ? data.user.phone.trim() : null,
+    phone,
     name,
     role,
     profile: readAccountProfile(data.user.user_metadata),
+    branchId: serverBranchId(data.user.app_metadata),
     permissions: permissionsForRole(role),
   };
 });

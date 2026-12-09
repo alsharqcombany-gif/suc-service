@@ -22,15 +22,16 @@ import {
   type DeveloperPageKey,
 } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
-import type { SystemRoleKey } from "@/lib/roles";
+import { isFieldRole, type SystemRoleKey } from "@/lib/roles";
 import { signOut } from "@/features/auth/actions";
-import { accessibleDashboards } from "@/features/auth/permissions";
+import { fieldNavigation, type FieldPageKey } from "@/features/field/dashboard";
 import { getRoleHomePath, getSupportPath } from "@/features/auth/routes";
 import { fetchSupportUnreadCount } from "@/features/support/actions";
 import { fetchSupervisorNavCounts, type SupervisorNavCounts } from "@/features/maintenance/nav-actions";
 import type { CurrentUser } from "@/features/auth/session";
 import { AuthSessionListener } from "@/components/auth/auth-session-listener";
 import { FieldAccessProvider } from "@/components/supervisor/field-tracking";
+import { hasPermission } from "@/features/auth/permissions";
 
 type AppShellProps = Readonly<{
   children: ReactNode;
@@ -42,8 +43,8 @@ type AppShellProps = Readonly<{
   activeSupervisorPage?: SupervisorPageKey | "dashboard";
   activeDeveloperPage?: DeveloperPageKey;
   activeProfile?: boolean;
-  /** The shared Technical Support page (Worker and Driver). */
-  activeSupport?: boolean;
+  /** Active page of the shared field-staff dashboard (Worker and Driver). */
+  activeFieldPage?: FieldPageKey;
   /** Server-verified user. Navigation only mirrors server permissions; it does not enforce them. */
   user: CurrentUser;
 }>;
@@ -98,6 +99,16 @@ function DeveloperNavigationIcon({ page }: Readonly<{ page: DeveloperPageKey }>)
   if (page === "users") return <><path d="M16 20v-1.5a4.5 4.5 0 0 0-4.5-4.5h-3A4.5 4.5 0 0 0 4 18.5V20" /><circle cx="10" cy="7" r="4" /><path d="M20 20v-1.5a4.5 4.5 0 0 0-3-4.25M16 3.2a4 4 0 0 1 0 7.6" /></>;
   if (page === "activity") return <><path d="M3 12h4l3-8 4 16 3-8h4" /></>;
   return <><rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="13" y="3" width="8" height="5" rx="1.5" /><rect x="13" y="10" width="8" height="11" rx="1.5" /><rect x="3" y="13" width="8" height="8" rx="1.5" /></>;
+}
+
+function FieldNavigationIcon({ page }: Readonly<{ page: FieldPageKey }>) {
+  if (page === "work") return <><path d="M8 6h13M8 12h13M8 18h13" /><path d="m3 6 1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2" /></>;
+  if (page === "excellence") return <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z" />;
+  if (page === "trips") return <><path d="M4 19 20 5M5 5h5v5M19 19h-5v-5" /><circle cx="5" cy="19" r="2" /><circle cx="19" cy="5" r="2" /></>;
+  if (page === "vehicle") return <><path d="M3 13h18l-2-6H5l-2 6Z" /><path d="M5 13v5h2m10 0h2v-5M7 18h10" /><circle cx="7" cy="15" r="1" /><circle cx="17" cy="15" r="1" /></>;
+  if (page === "notifications") return <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>;
+  if (page === "support") return <><path d="M4 13v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="12" width="4" height="7" rx="2" /><rect x="17" y="12" width="4" height="7" rx="2" /><path d="M17 19a5 3 0 0 1-5 3h-2" /></>;
+  return <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>;
 }
 
 const SUPPORT_BADGE_REFRESH_MS = 60_000;
@@ -158,7 +169,7 @@ function NavCount({ value, label, alert = false }: Readonly<{ value: number | nu
   return <span className={`nav-badge${alert ? " alert" : ""}`} aria-label={label.replace("{count}", String(value))}>{value > 99 ? "99+" : value}</span>;
 }
 
-export function AppShell({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeSupport = false, user }: AppShellProps) {
+export function AppShell({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeFieldPage, user }: AppShellProps) {
   const currentRole = activeRole ?? user.role ?? "followup";
   const supportUnread = useSupportUnreadCount(user.permissions.includes("support:use"));
   const supervisorCounts = useSupervisorNavCounts(user.role === "supervisor");
@@ -174,15 +185,17 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
     }
   };
   const profileBranch = user.profile?.branch?.trim() || null;
+  const fieldRole = isFieldRole(user.role) ? user.role : null;
   const supportBadge = supportUnread > 0 ? (
     <span className="nav-badge alert" aria-label={messages.supportPage.unreadCount.replace("{count}", String(supportUnread))}>{supportUnread}</span>
   ) : null;
-  // Worker and Driver have no section navigation; Developer has its own console navigation.
-  const onSupportPage = activeSupport
+  // Worker and Driver share the field navigation; Developer has its own console navigation.
+  const onSupportPage = activeFieldPage === "support"
     || (activeRole === "admin" && activeAdminPage === "support")
     || (activeRole === "followup" && activeFollowupPage === "support")
     || (activeRole === "supervisor" && activeSupervisorPage === "support")
     || (user.role === "developer" && activeAdminPage === "support");
+  const onDeveloperNotifications = user.role === "developer" && activeAdminPage === "notifications" && !activeDeveloperPage;
   const [mobileOpen, setMobileOpen] = useState(false);
   const [desktopClosed, setDesktopClosed] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
@@ -298,6 +311,11 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
                 </Link>
               );
             })}
+            {/* Ticket notifications (new tickets and replies) reach the Developer through the shared feed. */}
+            <Link className={onDeveloperNotifications ? "active" : ""} href={getAdminPagePath(locale, "notifications")} aria-current={onDeveloperNotifications ? "page" : undefined} onClick={() => setMobileOpen(false)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page="notifications" /></svg>
+              {messages.navigation.adminPages.notifications}
+            </Link>
             <Link className={onSupportPage ? "active" : ""} href={getSupportPath(locale, user.role)} aria-current={onSupportPage ? "page" : undefined} onClick={() => setMobileOpen(false)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page="support" /></svg>
               {messages.navigation.adminPages.support}{supportBadge}
@@ -334,34 +352,17 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
                 {supervisorNavCount(page)}
               </Link>
             );
-          }) : [...accessibleDashboards(user.role).map((role) => {
-            const isActive = !onSupportPage && role === currentRole;
-            const href = getRoleHomePath(locale, role);
+          }) : fieldRole ? fieldNavigation(fieldRole, fieldRole).map((page) => {
+            const isActive = !activeProfile && activeFieldPage === page;
+            const href = page === "dashboard" ? getRoleHomePath(locale, fieldRole) : page === "support" ? getSupportPath(locale, fieldRole) : `/${page === "vehicle" ? "vehicle" : page}`;
             return (
-              <Link
-            className={!activeProfile && isActive ? "active" : ""}
-                href={href}
-            aria-current={!activeProfile && isActive ? "page" : undefined}
-                key={role}
-                onClick={() => setMobileOpen(false)}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page="dashboard" /></svg>
-                {messages.navigation.roles[role]}
+              <Link className={isActive ? "active" : ""} href={href} aria-current={isActive ? "page" : undefined} key={page} onClick={() => setMobileOpen(false)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><FieldNavigationIcon page={page} /></svg>
+                {messages.navigation.fieldPages[page]}
+                {page === "support" ? supportBadge : null}
               </Link>
             );
-          }), user.role && user.permissions.includes("support:use") ? (
-            <Link
-              className={!activeProfile && onSupportPage ? "active" : ""}
-              href={getSupportPath(locale, user.role)}
-              aria-current={!activeProfile && onSupportPage ? "page" : undefined}
-              key="support"
-              onClick={() => setMobileOpen(false)}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page="support" /></svg>
-              {messages.navigation.adminPages.support}
-              {supportBadge}
-            </Link>
-          ) : null]}
+          }) : null}
         </nav>
 
         <div className="profile sidebar-profile" role="group" aria-label={user.name ?? messages.navigation.roles[user.role ?? currentRole]}>
@@ -404,8 +405,8 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
 
       <div className="workspace" inert={drawerOpen}>
         <main>
-          {/* Field tracking runs on every Maintenance Supervisor page (and for the Developer while viewing one). */}
-          {user.role === "supervisor" || (user.role === "developer" && currentRole === "supervisor")
+          {/* Field tracking (location and camera) runs on every page of a role that reports its location: Maintenance Supervisor and, since 2026-12-09, Worker (and for the Developer while viewing either). */}
+          {(user.role === "developer" ? currentRole === "supervisor" || currentRole === "worker" : hasPermission(user.role, "tracking:report"))
             ? <FieldAccessProvider messages={messages} userId={user.id}>{children}</FieldAccessProvider>
             : children}
         </main>

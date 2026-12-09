@@ -18,7 +18,8 @@ type Props = Readonly<{
   initialPhone?: string | null;
   branchOptions: BranchOptionsResult;
   /** Edit mode (profile page): prefilled from the saved profile, with Save and Cancel. */
-  edit?: Readonly<{ profile: AccountProfile; cancelHref: string }>;
+  /** `lockedBranch`: the branch cannot be changed (every role except Admin); shown read-only, ignored by the server. */
+  edit?: Readonly<{ profile: AccountProfile; cancelHref: string; lockedBranch?: boolean }>;
 }>;
 
 /** The saved branch's id: its stored id, or (older profiles) the active branch with the same name. */
@@ -38,16 +39,17 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
   const [nationality, setNationality] = useState(saved?.nationality ?? "");
   const [address, setAddress] = useState(saved?.address ?? "");
   const [city, setCity] = useState(saved?.city ?? "");
-  const [branch, setBranch] = useState(() => initialBranchId(saved, branchOptions));
+  const locked = edit?.lockedBranch === true;
+  const [branch, setBranch] = useState(() => (locked ? "locked" : initialBranchId(saved, branchOptions)));
   const [shift, setShift] = useState(saved?.shift ?? "");
   // An older profile whose branch is no longer an active branch must pick its current branch again.
-  const staleBranch = saved && branchOptions.ok && !initialBranchId(saved, branchOptions) ? saved.branch : null;
+  const staleBranch = !locked && saved && branchOptions.ok && !initialBranchId(saved, branchOptions) ? saved.branch : null;
   const shiftChoices = [copy.shiftOptions.morning, copy.shiftOptions.evening, copy.shiftOptions.both];
   // A shift saved in another language stays selectable so editing other fields does not lose it.
   const savedShiftChoice = saved && !shiftChoices.includes(saved.shift) ? saved.shift : null;
   const error = state?.error;
   const hasBranchOptions = branchOptions.ok && branchOptions.options.length > 0;
-  const branchNotice = !branchOptions.ok ? copy.branchesUnavailable : branchOptions.options.length === 0 ? copy.noBranches : "";
+  const branchNotice = locked ? "" : !branchOptions.ok ? copy.branchesUnavailable : branchOptions.options.length === 0 ? copy.noBranches : "";
   const parsedAge = Number(age);
   const phoneDigits = phone.replace(/\D/g, "").length;
   const validPhoneFormat = /^\+?[0-9\s().-]+$/.test(phone);
@@ -56,7 +58,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
   const continueLabel = locale === "ar" ? "أكمل" : locale === "hi" ? "आगे बढ़ें" : locale === "ur" ? "جاری رکھیں" : "Continue";
 
   return (
-    <form className={edit ? "form-stack account-profile-edit-form" : "form-stack"} action={action} aria-describedby={error ? "profile-error" : undefined}>
+    <form className={edit ? "form-stack account-profile-edit-form account-profile-form" : "form-stack account-profile-form"} action={action} aria-describedby={error ? "profile-error" : undefined}>
       {error && <AuthNotice tone="danger" id="profile-error">{copy.profileErrors[error]}</AuthNotice>}
       <input type="hidden" name="locale" value={locale} />
       <label className="field">
@@ -65,7 +67,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
       </label>
       <label className="field">
         <span className="field-label">{copy.phone}</span>
-        <input className="input" type="tel" name="phone" autoComplete="tel" inputMode="tel" maxLength={24} placeholder={copy.phonePlaceholder} value={phone} onChange={(event) => setPhone(event.currentTarget.value)} required />
+        <input className={initialPhone ? "input account-profile-phone-locked" : "input"} type="tel" name="phone" autoComplete={initialPhone ? "off" : "tel"} inputMode="tel" maxLength={24} placeholder={copy.phonePlaceholder} value={phone} onChange={(event) => setPhone(event.currentTarget.value)} readOnly={Boolean(initialPhone)} required />
       </label>
       <label className="field">
         <span className="field-label">{copy.nationality}</span>
@@ -81,10 +83,15 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
       </label>
       <label className="field">
         <span className="field-label">{copy.branch}</span>
-        <select className="input" name="branch" value={branch} onChange={(event) => setBranch(event.currentTarget.value)} required disabled={!hasBranchOptions} aria-describedby={[branchNotice && "profile-branch-notice", staleBranch && !branch && "profile-branch-reselect"].filter(Boolean).join(" ") || undefined}>
+        {locked && saved ? (
+          <>
+            <input className="input" type="text" value={saved.branch} readOnly aria-describedby="profile-branch-locked" />
+            <span className="hint" id="profile-branch-locked">{copy.profileBranchLocked}</span>
+          </>
+        ) : <select className="input" name="branch" value={branch} onChange={(event) => setBranch(event.currentTarget.value)} required disabled={!hasBranchOptions} aria-describedby={[branchNotice && "profile-branch-notice", staleBranch && !branch && "profile-branch-reselect"].filter(Boolean).join(" ") || undefined}>
           <option value="" disabled>{copy.branchPlaceholder}</option>
           {branchOptions.ok ? branchOptions.options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>) : null}
-        </select>
+        </select>}
         {staleBranch && !branch ? <span className="hint" id="profile-branch-reselect">{copy.profileBranchReselect.replace("{branch}", staleBranch)}</span> : null}
       </label>
       {branchNotice ? <AuthNotice tone="danger" id="profile-branch-notice">{branchNotice}</AuthNotice> : null}

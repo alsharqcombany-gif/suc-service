@@ -27,7 +27,10 @@ type Row = {
   locale: string;
   created_at: string;
   password_hash?: string;
+  device_token_hash?: string | null;
 };
+
+const HANDOFFS = "registration_handoffs";
 
 function toRequest(row: Row): StoredRegistrationRequest | null {
   if ((row.status !== "pending" && row.status !== "approving") || !isRequestableRole(row.requested_role)) return null;
@@ -78,6 +81,7 @@ export function createSupabaseRegistrationRepository(client: SupabaseClient): Re
           password_hash: input.passwordHash,
           requested_role: input.requestedRole,
           locale: input.locale,
+          device_token_hash: input.deviceTokenHash,
           created_at: input.now.toISOString(),
         })
         .select("username")
@@ -99,12 +103,12 @@ export function createSupabaseRegistrationRepository(client: SupabaseClient): Re
         .eq("id", id)
         // Pending, or an abandoned claim.
         .or(`status.eq.pending,and(status.eq.approving,claimed_at.lt."${staleBefore.toISOString()}")`)
-        .select(`${COLUMNS},password_hash`);
+        .select(`${COLUMNS},password_hash,device_token_hash`);
       if (error) throw new StoreError("claim", error.code);
       const rows = (data ?? []) as Row[];
       if (rows.length !== 1 || !rows[0].password_hash) return null;
       const request = toRequest(rows[0]);
-      return request ? ({ ...request, passwordHash: rows[0].password_hash } satisfies ClaimedRegistrationRequest) : null;
+      return request ? ({ ...request, passwordHash: rows[0].password_hash, deviceTokenHash: rows[0].device_token_hash ?? null } satisfies ClaimedRegistrationRequest) : null;
     },
 
     async release(id, reviewerId) {
@@ -122,9 +126,54 @@ export function createSupabaseRegistrationRepository(client: SupabaseClient): Re
     },
 
     async deletePending(id) {
-      const { data, error } = await table().delete().eq("id", id).eq("status", "pending").select("id");
+      const { data, error } = await table().delete().eq("id", id).eq("status", "pending").select("id,device_token_hash");
       if (error) throw new StoreError("deletePending", error.code);
-      return (data ?? []).length === 1;
+      const rows = (data ?? []) as { device_token_hash: string | null }[];
+      return rows.length === 1 ? { deviceTokenHash: rows[0].device_token_hash ?? null } : null;
+    },
+
+    async recordDecision({ tokenHash, outcome, userId, now, expiresAt }) {
+      const { error } = await client.from(HANDOFFS).insert({
+        token_hash: tokenHash,
+        outcome,
+        user_id: userId,
+        decided_at: now.toISOString(),
+        expires_at: expiresAt.toISOString(),
+      });
+      if (error) throw new StoreError("recordDecision", error.code);
+    },
+
+    async deviceStatus(tokenHash, now) {
+      const handoff = await client.from(HANDOFFS).select("outcome,expires_at,consumed_at").eq("token_hash", tokenHash).maybeSingle();
+      if (handoff.error) throw new StoreError("deviceStatus", handoff.error.code);
+      const row = handoff.data as { outcome: string; expires_at: string; consumed_at: string | null } | null;
+      if (row && Date.parse(row.expires_at) > now.getTime()) {
+        if (row.outcome === "rejected") return "rejected";
+        return row.consumed_at === null ? "approved" : "none";
+      }
+      const open = await table().select("id").eq("device_token_hash", tokenHash).limit(1);
+      if (open.error) throw new StoreError("deviceStatus", open.error.code);
+      return (open.data ?? []).length === 1 ? "pending" : "none";
+    },
+
+    async consumeApproval(tokenHash, now) {
+      // One conditional UPDATE: concurrent callers cannot both match `consumed_at IS NULL`.
+      const { data, error } = await client
+        .from(HANDOFFS)
+        .update({ consumed_at: now.toISOString() })
+        .eq("token_hash", tokenHash)
+        .eq("outcome", "approved")
+        .is("consumed_at", null)
+        .gt("expires_at", now.toISOString())
+        .select("user_id");
+      if (error) throw new StoreError("consumeApproval", error.code);
+      const rows = (data ?? []) as { user_id: string | null }[];
+      return rows.length === 1 ? rows[0].user_id : null;
+    },
+
+    async deleteRejection(tokenHash) {
+      const { error } = await client.from(HANDOFFS).delete().eq("token_hash", tokenHash).eq("outcome", "rejected");
+      if (error) throw new StoreError("deleteRejection", error.code);
     },
 
     async rateLimitHit(bucket, limit, windowSeconds) {

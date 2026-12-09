@@ -6,7 +6,7 @@ import { detectPhotoType, PHOTO_MAX_BYTES, type PhotoType } from "@/features/pho
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { SystemRoleKey } from "@/lib/roles";
 import {
-  canAssign,
+  canCreateTicket,
   canChangeStatus,
   canReply,
   canViewTicket,
@@ -89,11 +89,6 @@ async function loadDirectory(client: Client): Promise<Directory> {
   return new Map(data.users.map((user) => [user.id, personOf(user)]));
 }
 
-/** Accounts a ticket can be assigned to (Admin and the designated Developer). */
-function staffOf(directory: Directory): SupportPerson[] {
-  return [...directory.values()].filter((person) => person.manage).map(({ id, name, role }) => ({ id, name, role }));
-}
-
 // ── Rows ────────────────────────────────────────────────────────────────────
 
 const TICKET_COLUMNS = "id,ticket_number,subject,description,status,created_by,assigned_to,closed_at,created_at,updated_at,last_message_at,last_message_by";
@@ -139,7 +134,7 @@ function toSummary(row: TicketRow, directory: Directory, actor: SupportActor, la
     assignedToName: row.assigned_to ? (directory.get(row.assigned_to)?.name ?? "—") : null,
     createdAt: row.created_at,
     activityAt: last.at,
-    unread: isUnread(actor, { createdBy: row.created_by, assignedTo: row.assigned_to, activityAt: last.at, activityBy: last.by }, lastReadAt),
+    unread: isUnread(actor, { createdBy: row.created_by, activityAt: last.at, activityBy: last.by }, lastReadAt),
   };
 }
 
@@ -167,10 +162,9 @@ async function markRead(client: Client, userId: string, row: TicketRow) {
 }
 
 /** The tickets this reader may see: all for support, otherwise their own. */
-async function fetchVisibleTickets(client: Client, actor: SupportActor, onlyConcerning = false): Promise<TicketRow[]> {
+async function fetchVisibleTickets(client: Client, actor: SupportActor): Promise<TicketRow[]> {
   let query = client.from("support_tickets").select(TICKET_COLUMNS).order("updated_at", { ascending: false }).limit(LIST_LIMIT);
   if (!actor.manage) query = query.eq("created_by", actor.id);
-  else if (onlyConcerning) query = query.or(`assigned_to.is.null,assigned_to.eq.${actor.id},created_by.eq.${actor.id}`);
   const { data, error } = await query;
   if (error) throw new SupportStoreError("list", error.code);
   return (data ?? []) as TicketRow[];
@@ -178,27 +172,26 @@ async function fetchVisibleTickets(client: Client, actor: SupportActor, onlyConc
 
 // ── Reads ───────────────────────────────────────────────────────────────────
 
-export type SupportWorkspaceData = Readonly<{ tickets: SupportTicketSummary[]; staff: SupportPerson[] }>;
+export type SupportWorkspaceData = Readonly<{ tickets: SupportTicketSummary[] }>;
 
-/** The reader's ticket list, and (for support) the accounts tickets can be assigned to. */
+/** The reader's ticket list. */
 export async function loadSupportWorkspace(actor: SupportActor): Promise<SupportWorkspaceData> {
   const client = createSupabaseAdminClient();
   const [rows, directory] = await Promise.all([fetchVisibleTickets(client, actor), loadDirectory(client)]);
   const reads = await readMarks(client, actor.id, rows.map((row) => row.id));
   return {
     tickets: rows.map((row) => toSummary(row, directory, actor, reads.get(row.id) ?? null)),
-    staff: actor.manage ? staffOf(directory) : [],
   };
 }
 
 /** Tickets with activity the reader has not seen (sidebar badge, notifications). */
 export async function loadUnreadTickets(actor: SupportActor): Promise<SupportTicketSummary[]> {
   const client = createSupabaseAdminClient();
-  const rows = await fetchVisibleTickets(client, actor, true);
+  const rows = await fetchVisibleTickets(client, actor);
   const reads = await readMarks(client, actor.id, rows.map((row) => row.id));
   const unreadRows = rows.filter((row) => {
     const last = activity(row);
-    return isUnread(actor, { createdBy: row.created_by, assignedTo: row.assigned_to, activityAt: last.at, activityBy: last.by }, reads.get(row.id) ?? null);
+    return isUnread(actor, { createdBy: row.created_by, activityAt: last.at, activityBy: last.by }, reads.get(row.id) ?? null);
   });
   if (unreadRows.length === 0) return [];
   const directory = await loadDirectory(client);
@@ -208,13 +201,13 @@ export async function loadUnreadTickets(actor: SupportActor): Promise<SupportTic
 export type SupportFeedTicket = SupportTicketSummary & Readonly<{ isNew: boolean }>;
 
 /**
- * Tickets that concern the reader (support: assigned to them or unassigned;
- * everyone: their own) with activity by someone else since `since`, read or
+ * Tickets that concern the reader (support: every ticket; everyone else:
+ * their own) with activity by someone else since `since`, read or
  * not. `isNew`: nothing has happened since another account created it.
  */
 export async function loadTicketFeed(actor: SupportActor, since: string): Promise<SupportFeedTicket[]> {
   const client = createSupabaseAdminClient();
-  const rows = (await fetchVisibleTickets(client, actor, true)).filter((row) => {
+  const rows = (await fetchVisibleTickets(client, actor)).filter((row) => {
     const last = activity(row);
     return last.by !== actor.id && Date.parse(last.at) >= Date.parse(since);
   });
@@ -331,6 +324,7 @@ export type SupportWriteResult = { ok: true; detail: SupportTicketDetail } | { o
 
 /** Creates a ticket owned by the actor, with optional images. All or nothing. */
 export async function createTicket(actor: SupportActor, input: { subject: string; description: string; images: readonly ValidatedImage[] }): Promise<SupportWriteResult> {
+  if (!canCreateTicket(actor)) return { ok: false, error: "forbidden" };
   const client = createSupabaseAdminClient();
   const { data, error } = await client
     .from("support_tickets")
@@ -413,31 +407,18 @@ export async function replyToTicket(actor: SupportActor, ticketId: string, input
   return { ok: true, detail: await buildDetail(client, updated, actor, await loadDirectory(client)) };
 }
 
-export type TicketChange = Readonly<{ status?: SupportStatus; assignedTo?: string | null }>;
+export type TicketChange = Readonly<{ status: SupportStatus }>;
 
-/** Changes the status and/or the assignee, each checked against the actor's rights. */
+/** Changes the status, checked against the actor's rights. Tickets are not assigned (one support person). */
 export async function updateTicket(actor: SupportActor, ticketId: string, change: TicketChange): Promise<SupportWriteResult> {
   const client = createSupabaseAdminClient();
   const row = await fetchTicket(client, ticketId);
   if (!row || !canViewTicket(actor, access(row))) return { ok: false, error: "notFound" };
   const directory = await loadDirectory(client);
 
-  if (change.assignedTo !== undefined) {
-    if (!canAssign(actor)) return { ok: false, error: "forbidden" };
-    if (change.assignedTo !== null && directory.get(change.assignedTo)?.manage !== true) return { ok: false, error: "invalid" };
-    if (change.assignedTo !== row.assigned_to) {
-      const { data, error } = await client.from("support_tickets").update({ assigned_to: change.assignedTo }).eq("id", row.id).select("id");
-      if (error) throw new SupportStoreError("assign", error.code);
-      if ((data ?? []).length !== 1) return { ok: false, error: "notFound" };
-      await recordEvent(client, { ticketId: row.id, authorId: actor.id, kind: "assignment", assignedTo: change.assignedTo });
-    }
-  }
-
-  if (change.status !== undefined) {
-    const current = access(row).status;
-    if (!canChangeStatus(actor, access(row), change.status)) return { ok: false, error: change.status === current ? "conflict" : "forbidden" };
-    if (!(await transition(client, row.id, actor.id, current, change.status))) return { ok: false, error: "conflict" };
-  }
+  const current = access(row).status;
+  if (!canChangeStatus(actor, access(row), change.status)) return { ok: false, error: change.status === current ? "conflict" : "forbidden" };
+  if (!(await transition(client, row.id, actor.id, current, change.status))) return { ok: false, error: "conflict" };
 
   const updated = (await fetchTicket(client, row.id)) ?? row;
   await markRead(client, actor.id, updated);

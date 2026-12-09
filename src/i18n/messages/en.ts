@@ -2,12 +2,18 @@ import type { Messages } from "@/i18n/types";
 import { fleet } from "@/i18n/messages/fleet/en";
 import { monitor } from "@/i18n/messages/monitor/en";
 import { supervisor } from "@/i18n/messages/supervisor/en";
+import { excellence } from "@/i18n/messages/excellence/en";
+import { assignments } from "@/i18n/messages/assignments/en";
+import { branchProfiles } from "@/i18n/messages/branch-profiles/en";
 
 export const messages: Messages = {
   appName: "SUC Services",
   fleet,
   monitor,
   supervisor,
+  excellence,
+  assignments,
+  branchProfiles,
   adminDashboardMetrics: [
     { label: "Vehicles in registry", details: ["Branches", "In workshops"] },
     { label: "Open maintenance cards", details: ["Total", "Overdue"] },
@@ -81,6 +87,7 @@ export const messages: Messages = {
       support: "Technical support",
     },
     developerPages: { overview: "Overview", users: "System accounts", activity: "Sign-in & activity" },
+    fieldPages: { dashboard: "Home", work: "My work", excellence: "Excellence & evaluation", trips: "My trips", vehicle: "My vehicle", notifications: "Notifications", support: "Technical support" },
     roles: {
       admin: "Admin",
       followup: "Follow-up Department",
@@ -280,7 +287,14 @@ export const messages: Messages = {
     chooseRole: "Choose the role you are applying for",
     pendingTitle: "Request sent for review",
     pendingDescription: "Your request was sent to the administrator and is waiting for approval.",
-    assignedUsername: "Your username (employee ID):",
+    pendingWaiting: "This page checks your request automatically. Once it is approved, you will be signed in and taken to your dashboard on this device.",
+    pendingApprovedTitle: "Your request was approved",
+    pendingSigningIn: "Signing you in and opening your dashboard…",
+    pendingRejectedTitle: "Your request was not approved",
+    pendingRejectedDescription: "The administrator rejected this registration request and its details were deleted. You cannot access the application with it. Contact the administration if you think this is a mistake.",
+    pendingAutoSignInFailed: "We could not sign you in automatically. Your account is ready: sign in with your email or mobile number and password.",
+    pendingCheckFailed: "We could not check your request right now. We will try again automatically.",
+    pendingContinueToLogin: "Continue to sign in",
     approvedTitle: "Account approved",
     profileTitle: "Complete your profile",
     profileDescription: "Complete the required personal details to activate your account.",
@@ -289,6 +303,7 @@ export const messages: Messages = {
     profileEdit: "Edit",
     profileEditTitle: "Edit profile",
     profileEditDescription: "Update your details, then save your changes.",
+    profileBranchLocked: "Your branch cannot be changed once set. Contact the administration to move to another branch.",
     profileBranchReselect: "Your saved branch “{branch}” is no longer listed. Choose your current branch.",
     profileSave: "Save changes",
     profileCancel: "Cancel",
@@ -531,12 +546,12 @@ export const messages: Messages = {
   },
   fieldAccess: {
     dialogTitle: "Allow location and camera",
-    dialogDescription: "Maintenance Supervisor field work needs two browser permissions. You can turn them off at any time in your browser settings.",
+    dialogDescription: "Field work needs two browser permissions. You can turn them off at any time in your browser settings.",
     locationTitle: "Location (GPS)",
-    locationDescription: "Used only while Supervisor pages are open, for:",
+    locationDescription: "Used only while system pages are open, for:",
     locationFeatures: ["Real-time location tracking", "Stop detection", "Stop duration monitoring", "Route deviation detection", "Geofencing for branches and workshops", "GPS signal loss detection"],
     cameraTitle: "Camera",
-    cameraDescription: "To capture maintenance photos and upload them to a maintenance card.",
+    cameraDescription: "For documentation and maintenance photos, and the live camera during an active trip.",
     backgroundNote: "Browsers do not allow background tracking: tracking pauses when the page is closed or hidden and resumes when you return.",
     allow: "Allow and enable",
     notNow: "Not now",
@@ -843,7 +858,7 @@ export const messages: Messages = {
   },
   supportPage: {
     description: "Report a problem, attach screenshots, and follow your tickets until they are resolved.",
-    descriptionManage: "Every support ticket in the system: assign, respond, and resolve.",
+    descriptionManage: "Every support ticket in the system: respond and resolve.",
     newTicket: "New ticket",
     sourcePending: "Support data source pending",
     listTitle: "Tickets",
@@ -870,6 +885,7 @@ export const messages: Messages = {
     detailLoadError: "Could not load this ticket. Try again.",
     noTicketTitle: "Select a ticket",
     noTicketDescription: "Choose a ticket from the list to see its conversation, or create a new one.",
+    noTicketDescriptionManage: "Choose a ticket from the list to see its conversation, reply, and update its status.",
     newTitle: "New support ticket",
     newDescription: "Describe the problem clearly. You can attach screenshots or photos.",
     subjectLabel: "Subject",
@@ -908,7 +924,7 @@ export const messages: Messages = {
     closedNotice: "This ticket is closed. Create a new ticket if you need more help.",
     closedNoticeManage: "This ticket is closed. Change its status to reply.",
     viewAll: "Open technical support",
-    filters: { all: "All", active: "Active", mine: "Assigned to me", unassigned: "Unassigned", finished: "Resolved & closed" },
+    filters: { all: "All", active: "Active", finished: "Resolved & closed" },
     statuses: { open: "Open", in_progress: "In progress", resolved: "Resolved", closed: "Closed" },
     errors: { forbidden: "You do not have permission for this action.", notFound: "This ticket does not exist or you cannot access it.", invalid: "Check the entries: a subject (2–200 characters) and a description or reply (up to 4000 characters) are required.", invalidFile: "Only JPG, PNG, or WebP images can be attached.", tooLarge: "Each image must be 5 MB or smaller.", tooManyFiles: "You can attach up to 4 images at a time.", conflict: "The ticket was changed in the meantime. Review its current status and try again.", notConfigured: "Technical support is not set up in the database yet.", failed: "Something went wrong. Try again." },
   },
@@ -946,7 +962,7 @@ export const messages: Messages = {
       submit: "Submit account request",
       previewNextStep: "Preview the request status screen",
       backToLogin: "Back to sign in",
-      note: "Keep your username. Once an administrator approves your request, sign in with it, or with your email or mobile number, and the password you chose. Nothing needs to be confirmed by email or SMS.",
+      note: "Once an administrator approves your request, sign in with the email or mobile number you entered and the password you chose. Nothing needs to be confirmed by email or SMS.",
       approvalNote: "The email or mobile number is for contact only. The system assigns your username. No account is created until an administrator approves your request, and the administrator decides your role. No confirmation messages are sent.",
     },
     login: {
@@ -1022,7 +1038,7 @@ export const messages: Messages = {
     urgentLabel: "Urgent",
     urgentDescription: "Urgent alerts that need attention.",
     stateLabels: { read: "Read", unread: "Unread" },
-    categories: { maintenance: "Maintenance", workshop: "Workshops", parts: "Parts", trips: "Trips", approvals: "Approvals", messages: "Messages", support: "Technical support" },
+    categories: { maintenance: "Maintenance", workshop: "Workshops", parts: "Parts", trips: "Trips", approvals: "Approvals", messages: "Messages", support: "Technical support", tasks: "Assigned tasks" },
     periods: { today: "Today", yesterday: "Yesterday", earlier: "Earlier" },
     emptyTitle: "No notifications",
     emptyDescription: "New messages and tickets open for 4 days without an update appear here.",

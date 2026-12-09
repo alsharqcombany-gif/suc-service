@@ -24,7 +24,7 @@ export async function SupportPage({ locale, messages, user, title, initialTicket
   let state: Parameters<typeof SupportWorkspace>[0]["state"];
   try {
     const data = await loadSupportWorkspace(actor);
-    state = { kind: "ready", tickets: data.tickets, staff: data.staff };
+    state = { kind: "ready", tickets: data.tickets };
   } catch (error) {
     reportSupportError("page", error);
     const reason = supportErrorFrom(error);

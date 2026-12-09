@@ -9,7 +9,7 @@ import type { NotificationCategory, NotificationPeriod, NotificationPriority } f
  *     for `STALE_TICKET_DAYS`,
  *   - notifications addressed to the reader,
  *   - support tickets with activity the reader has not seen (new tickets and
- *     replies; for support: tickets assigned to them or not assigned yet).
+ *     replies; for support: every ticket, as there is one support person).
  * Field-tracking movement and signal changes are not notifications; they are
  * on the live Trips page.
  */

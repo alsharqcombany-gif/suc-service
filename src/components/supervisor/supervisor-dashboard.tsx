@@ -22,6 +22,8 @@ type Props = Readonly<{
   generatedAt: string;
   /** Field work (trip, GPS, photos), kept below the maintenance overview. */
   fieldPanel?: ReactNode;
+  /** Tasks assigned to the Supervisor from the branch page (إسناد مهمة). */
+  assignedPanel?: ReactNode;
 }>;
 
 const TABLE_PREVIEW = 6;
@@ -42,7 +44,7 @@ const ALERT_TONE: Record<CardAlert["kind"], string> = {
 };
 
 /** Maintenance Supervisor dashboard (design: prime-branch-design/Maintenance Officer, #dashboard). Every figure comes from the supervisor's own data. */
-export function SupervisorDashboard({ locale, messages, cards, workshops, generatedAt, fieldPanel }: Props) {
+export function SupervisorDashboard({ locale, messages, cards, workshops, generatedAt, fieldPanel, assignedPanel }: Props) {
   const copy = messages.supervisor.dashboard;
   const fleet = messages.fleet;
   const router = useRouter();
@@ -307,6 +309,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
         </article>
       </section>
 
+      {assignedPanel}
       {fieldPanel ? <section className="content-grid" aria-label={messages.fieldPanel.title}>{fieldPanel}</section> : null}
     </>
   );

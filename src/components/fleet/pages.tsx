@@ -1,15 +1,17 @@
 import "server-only";
 import Link from "next/link";
-import { hasPermission, type Permission } from "@/features/auth/permissions";
+import { hasPermission, permissionsForRole, type Permission } from "@/features/auth/permissions";
 import type { CurrentUser } from "@/features/auth/session";
 import { loadCardDetail, loadCardsWorkspace, listBranchOptions, listCenterOptions, reportMaintenanceError, type Actor } from "@/features/maintenance/server";
 import { loadWorkshop, loadWorkshops, reportWorkshopError } from "@/features/workshops/server";
+import { tripScopeOf } from "@/features/trips/model";
 import { loadMyTrips, reportTripsError } from "@/features/trips/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { CardDetailView } from "./card-detail";
 import { CardsWorkspace } from "./cards-workspace";
+import { WorkerTrips } from "@/components/worker/worker-trips";
 import { MyTripsWorkspace } from "./my-trips-workspace";
 import { WorkshopDetailView } from "./workshop-detail";
 import { WorkshopsWorkspace } from "./workshops-workspace";
@@ -133,7 +135,10 @@ export async function WorkshopDetailPage({ locale, messages, user, workshopId }:
 
 export async function MyTripsPage({ locale, messages, user }: Base) {
   if (!allowed(user, "trips:own")) return <Forbidden messages={messages} />;
-  const result = await attempt((error) => reportTripsError("page", error), () => loadMyTrips(actorOf(user)));
+  const scope = tripScopeOf(permissionsForRole(user.role));
+  const result = await attempt((error) => reportTripsError("page", error), () => loadMyTrips(actorOf(user), undefined, scope));
   if (!result) return <LoadError messages={messages} href={`/trips`} />;
+  // Worker (scope "own"): the trip log from the Worker prototype.
+  if (scope === "own") return <WorkerTrips locale={locale} messages={messages} data={result.value} />;
   return <MyTripsWorkspace locale={locale} messages={messages} data={result.value} canStart={allowed(user, "tracking:report")} />;
 }

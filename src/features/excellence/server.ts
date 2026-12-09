@@ -1,0 +1,162 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
+import { serverBranchId } from "@/features/auth/session";
+import { isBuiltinTaskType, type PhotoMinimums, type TaskType, type TaskTypeNames, type WorkStatus } from "@/features/work/model";
+import { buildExcellenceBoard, riyadhMonthWindow, sortTaskTypeCards, type BranchWorker, type ExcellenceBoard, type RankingTask, type RatingError, type TaskTypeCard } from "./model";
+
+/**
+ * Task types and their ratings (`worker_task_types`) and the branch
+ * excellence board. Server-only tables (migrations 20261209120000, 20261209140000). Callers authorize
+ * `evaluations:manage` (ratings) or `excellence:view` (board, always for the
+ * caller's own server-held branch).
+ */
+
+export class ExcellenceStoreError extends Error {
+  readonly code: string | undefined;
+  constructor(operation: string, code: string | undefined) {
+    super(`excellence ${operation} failed (${code ?? "unknown"})`);
+    this.name = "ExcellenceStoreError";
+    this.code = code;
+  }
+}
+
+export function reportExcellenceError(source: string, error: unknown) {
+  console.error(JSON.stringify({
+    level: "error",
+    source: `excellence:${source}`,
+    errorName: error instanceof Error ? error.name : "unknown",
+    message: error instanceof Error ? error.message.slice(0, 200) : undefined,
+  }));
+}
+
+// ── Tasks and Evaluations ───────────────────────────────────────────────────
+
+type TypeRow = { key: TaskType; builtin: boolean; names: TaskTypeNames | null; rating: number | null; hidden: boolean; min_photos_before: number; min_photos_after: number; created_at: string; updated_at: string };
+
+/** Every task type, built-in first, with its rating and visibility (`evaluations:manage`). */
+export async function listTaskTypeCards(): Promise<TaskTypeCard[]> {
+  const { data, error } = await createSupabaseAdminClient().from("worker_task_types").select("key,builtin,names,rating,hidden,min_photos_before,min_photos_after,created_at,updated_at").limit(500);
+  if (error) throw new ExcellenceStoreError("types", error.code);
+  return sortTaskTypeCards((data ?? []) as TypeRow[], (row) => row.created_at)
+    .map((row) => ({ key: row.key, builtin: row.builtin, names: row.names, rating: row.rating, hidden: row.hidden, minPhotos: { before: row.min_photos_before, after: row.min_photos_after }, updatedAt: row.updated_at }));
+}
+
+/**
+ * Changes a type's rating (null clears it; added types always keep one).
+ * Ratings already received keep their value.
+ */
+export async function saveTaskRating(adminId: string, taskType: TaskType, rating: number | null): Promise<{ ok: true } | { ok: false; error: RatingError }> {
+  const client = createSupabaseAdminClient();
+  if (rating === null && !isBuiltinTaskType(taskType)) return { ok: false, error: "invalidRating" };
+  const { data, error } = await client.from("worker_task_types").update({ rating, updated_by: adminId }).eq("key", taskType).select("key");
+  if (error) throw new ExcellenceStoreError("saveRating", error.code);
+  return (data ?? []).length > 0 ? { ok: true } : { ok: false, error: "notFound" };
+}
+
+/**
+ * Changes the four names and the photo minimums of a type added by the Admin.
+ * Tasks already started keep the names and minimums they started with.
+ */
+export async function updateAddedTaskType(adminId: string, taskType: TaskType, names: TaskTypeNames, photos: PhotoMinimums): Promise<{ ok: true } | { ok: false; error: RatingError }> {
+  if (isBuiltinTaskType(taskType)) return { ok: false, error: "builtin" };
+  const { data, error } = await createSupabaseAdminClient().from("worker_task_types")
+    .update({ names, min_photos_before: photos.before, min_photos_after: photos.after, updated_by: adminId }).eq("key", taskType).eq("builtin", false).select("key");
+  if (error) {
+    if (error.code === "23514") return { ok: false, error: "invalidNames" };
+    throw new ExcellenceStoreError("rename", error.code);
+  }
+  return (data ?? []).length > 0 ? { ok: true } : { ok: false, error: "notFound" };
+}
+
+/** Adds a task type that Workers can choose right away. */
+export async function createTaskType(adminId: string, names: TaskTypeNames, rating: number, photos: PhotoMinimums): Promise<{ ok: true; key: TaskType } | { ok: false; error: RatingError }> {
+  const key = `custom_${randomUUID().replaceAll("-", "")}`;
+  const { error } = await createSupabaseAdminClient().from("worker_task_types")
+    .insert({ key, builtin: false, names, rating, hidden: false, min_photos_before: photos.before, min_photos_after: photos.after, created_by: adminId, updated_by: adminId });
+  if (error) {
+    if (error.code === "23514") return { ok: false, error: "invalidNames" };
+    throw new ExcellenceStoreError("createType", error.code);
+  }
+  return { ok: true, key };
+}
+
+/** Hides a type from Workers or shows it again; past tasks keep their type. */
+export async function setTaskTypeHidden(adminId: string, taskType: TaskType, hidden: boolean): Promise<{ ok: true } | { ok: false; error: RatingError }> {
+  const { data, error } = await createSupabaseAdminClient().from("worker_task_types").update({ hidden, updated_by: adminId }).eq("key", taskType).select("key");
+  if (error) throw new ExcellenceStoreError("hideType", error.code);
+  return (data ?? []).length > 0 ? { ok: true } : { ok: false, error: "notFound" };
+}
+
+/** Deletes a type added by the Admin that no task uses (the database refuses otherwise). */
+export async function deleteTaskType(taskType: TaskType): Promise<{ ok: true } | { ok: false; error: RatingError }> {
+  if (isBuiltinTaskType(taskType)) return { ok: false, error: "builtin" };
+  const { data, error } = await createSupabaseAdminClient().from("worker_task_types").delete().eq("key", taskType).eq("builtin", false).select("key");
+  if (error) {
+    if (error.code === "23503") return { ok: false, error: "inUse" };
+    throw new ExcellenceStoreError("deleteType", error.code);
+  }
+  return (data ?? []).length > 0 ? { ok: true } : { ok: false, error: "notFound" };
+}
+
+// ── Branch board ────────────────────────────────────────────────────────────
+
+type AuthUser = { id: string; app_metadata?: Record<string, unknown>; user_metadata?: Record<string, unknown> };
+
+function nameOf(user: AuthUser): string {
+  const fullName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
+  const username = typeof user.app_metadata?.username === "string" ? user.app_metadata.username : "";
+  return fullName || username || "—";
+}
+
+/** Worker accounts whose server-held branch is `branchId`. */
+export async function listBranchWorkers(branchId: string): Promise<BranchWorker[]> {
+  const { data, error } = await createSupabaseAdminClient().auth.admin.listUsers({ page: 1, perPage: 1000 });
+  if (error) throw new ExcellenceStoreError("users", error.code);
+  return (data.users as AuthUser[])
+    .filter((user) => resolveRoleFromAppMetadata(user.app_metadata) === "worker" && serverBranchId(user.app_metadata) === branchId)
+    .map((user) => ({ id: user.id, name: nameOf(user) }));
+}
+
+const PAGE = 1000;
+/** Safety bound on one branch's finished tasks in a month. */
+const MAX_MONTH_TASKS = 100_000;
+
+export type BranchExcellence = Readonly<{ branchName: string | null; board: ExcellenceBoard; updatedAt: number }>;
+
+/**
+ * The board of one branch: its Workers, their tasks finished this month
+ * (Riyadh) and their tasks in progress. Only that branch's Workers are read.
+ */
+export async function loadBranchExcellence(branchId: string, now: number, locale: string): Promise<BranchExcellence> {
+  const client = createSupabaseAdminClient();
+  const [workers, branch] = await Promise.all([
+    listBranchWorkers(branchId),
+    client.from("branches").select("name").eq("id", branchId).maybeSingle(),
+  ]);
+  if (branch.error) throw new ExcellenceStoreError("branch", branch.error.code);
+  const branchName = (branch.data as { name: string } | null)?.name ?? null;
+  if (workers.length === 0) return { branchName, board: { daily: [], topMonthly: [] }, updatedAt: now };
+
+  const ids = workers.map((worker) => worker.id);
+  const month = riyadhMonthWindow(now);
+  type Row = { worker_id: string; status: WorkStatus; completed_at: string | null; rating: number | null };
+  // Read in pages: the API returns at most 1000 rows per request.
+  const finishedRows: Row[] = [];
+  for (let from = 0; from < MAX_MONTH_TASKS; from += PAGE) {
+    const page = await client.from("worker_work_reports").select("worker_id,status,completed_at,rating").in("worker_id", ids)
+      .in("status", ["pending", "approved", "rejected"])
+      .gte("completed_at", new Date(month.start).toISOString()).lt("completed_at", new Date(month.end).toISOString())
+      .order("id").range(from, from + PAGE - 1);
+    if (page.error) throw new ExcellenceStoreError("finished", page.error.code);
+    finishedRows.push(...((page.data ?? []) as Row[]));
+    if ((page.data ?? []).length < PAGE) break;
+  }
+  // At most one task in progress per Worker (unique index).
+  const active = await client.from("worker_work_reports").select("worker_id,status,completed_at,rating").in("worker_id", ids).eq("status", "in_progress").limit(PAGE);
+  if (active.error) throw new ExcellenceStoreError("active", active.error.code);
+  const tasks: RankingTask[] = [...finishedRows, ...((active.data ?? []) as Row[])]
+    .map((row) => ({ workerId: row.worker_id, status: row.status, completedAt: row.completed_at, rating: row.rating }));
+  return { branchName, board: buildExcellenceBoard({ workers, tasks, now, locale }), updatedAt: now };
+}

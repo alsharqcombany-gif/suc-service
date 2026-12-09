@@ -4,7 +4,7 @@ import { authorize } from "@/features/auth/session";
 import { isUuid } from "@/features/maintenance/model";
 import { noteTripStarted, reportMaintenanceError } from "@/features/maintenance/server";
 import { endTrip } from "@/features/tracking/server";
-import { parseExpectedArrival } from "./model";
+import { parseExpectedArrival, tripScopeOf } from "./model";
 import { reportTripsError, startMyTrip, type StartTripError } from "./server";
 
 export type MyTripActionResult = Readonly<{ ok: true } | { ok: false; error: StartTripError | "forbidden" | "arrival" }>;
@@ -30,7 +30,7 @@ export async function startOwnTrip(input: unknown): Promise<MyTripActionResult> 
   if (expectedArrivalAt === undefined) return { ok: false, error: "arrival" };
   const actor = { id: auth.user.id, unrestricted: auth.user.role === "developer" };
   try {
-    const result = await startMyTrip(actor, { type: destination.type, id: destination.id }, { lat: origin.lat, lng: origin.lng }, { vehicleId, cardId, expectedArrivalAt });
+    const result = await startMyTrip(actor, { type: destination.type, id: destination.id }, { lat: origin.lat, lng: origin.lng }, { vehicleId, cardId, expectedArrivalAt }, tripScopeOf(auth.user.permissions));
     if (!result.ok) return result;
     if (result.cardId && auth.user.permissions.includes("maintenance:manage")) {
       try {

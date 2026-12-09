@@ -11,6 +11,9 @@ type Props = Readonly<{
   closeLabel: string;
   wide?: boolean;
   busy?: boolean;
+  /** Optional round icon beside the title (header layout). */
+  icon?: ReactNode;
+  className?: string;
   children: ReactNode;
 }>;
 
@@ -19,7 +22,7 @@ type Props = Readonly<{
  * in on open and back to the trigger on close; Escape and the backdrop close
  * it unless a save is in progress.
  */
-export function FleetModal({ open, onClose, titleId, title, description, closeLabel, wide, busy, children }: Props) {
+export function FleetModal({ open, onClose, titleId, title, description, closeLabel, wide, busy, icon, className, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const trigger = useRef<Element | null>(null);
 
@@ -43,14 +46,26 @@ export function FleetModal({ open, onClose, titleId, title, description, closeLa
   return (
     <dialog
       ref={ref}
-      className={`modal-card fleet-modal${wide ? " fleet-modal-wide" : ""}`}
+      className={`modal-card fleet-modal${wide ? " fleet-modal-wide" : ""}${className ? ` ${className}` : ""}`}
       aria-labelledby={titleId}
       onCancel={(event) => { event.preventDefault(); requestClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) requestClose(); }}
     >
       <button className="icon-btn subtle modal-close" type="button" aria-label={closeLabel} onClick={requestClose} disabled={busy}>×</button>
-      <h2 id={titleId}>{title}</h2>
-      {description ? <p>{description}</p> : null}
+      {icon ? (
+        <header className="modal-head">
+          <span className="modal-head-icon" aria-hidden="true">{icon}</span>
+          <div>
+            <h2 id={titleId}>{title}</h2>
+            {description ? <p>{description}</p> : null}
+          </div>
+        </header>
+      ) : (
+        <>
+          <h2 id={titleId}>{title}</h2>
+          {description ? <p>{description}</p> : null}
+        </>
+      )}
       {open ? children : null}
     </dialog>
   );

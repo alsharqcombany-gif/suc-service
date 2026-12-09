@@ -2,12 +2,18 @@ import type { Messages } from "@/i18n/types";
 import { fleet } from "@/i18n/messages/fleet/ar";
 import { monitor } from "@/i18n/messages/monitor/ar";
 import { supervisor } from "@/i18n/messages/supervisor/ar";
+import { excellence } from "@/i18n/messages/excellence/ar";
+import { assignments } from "@/i18n/messages/assignments/ar";
+import { branchProfiles } from "@/i18n/messages/branch-profiles/ar";
 
 export const messages: Messages = {
   appName: "SUC Services",
   fleet,
   monitor,
   supervisor,
+  excellence,
+  assignments,
+  branchProfiles,
   adminDashboardMetrics: [
     { label: "المركبات في السجل", details: ["الفروع", "داخل الورش"] },
     { label: "بطاقات صيانة مفتوحة", details: ["الإجمالي", "متأخرة"] },
@@ -81,6 +87,7 @@ export const messages: Messages = {
       support: "الدعم الفني",
     },
     developerPages: { overview: "نظرة عامة", users: "حسابات النظام", activity: "سجل الدخول والنشاط" },
+    fieldPages: { dashboard: "الرئيسية", work: "أعمالي", excellence: "لوحة التميز والتقييم", trips: "رحلاتي", vehicle: "المركبة", notifications: "الإشعارات", support: "الدعم الفني" },
     roles: {
       admin: "مدير النظام",
       followup: "قسم المتابعة",
@@ -280,7 +287,14 @@ export const messages: Messages = {
     chooseRole: "اختر الدور الذي تتقدم إليه",
     pendingTitle: "أُرسل طلبك للمراجعة",
     pendingDescription: "وصل طلبك إلى مسؤول النظام وهو بانتظار الموافقة.",
-    assignedUsername: "اسم المستخدم (الرقم الوظيفي) المخصّص لك:",
+    pendingWaiting: "هذه الصفحة تتحقق من حالة طلبك تلقائيًا. عند الموافقة سيتم تسجيل دخولك وفتح لوحتك مباشرة على هذا الجهاز.",
+    pendingApprovedTitle: "تمت الموافقة على طلبك",
+    pendingSigningIn: "جارٍ تسجيل دخولك وفتح لوحتك…",
+    pendingRejectedTitle: "لم تتم الموافقة على طلبك",
+    pendingRejectedDescription: "رفض مسؤول النظام طلب التسجيل وحُذفت بياناته. لا يمكنك الدخول إلى التطبيق بهذا الطلب. تواصل مع الإدارة إذا كنت تعتقد أن ذلك خطأ.",
+    pendingAutoSignInFailed: "تعذّر تسجيل دخولك تلقائيًا. حسابك جاهز: سجّل الدخول بالبريد الإلكتروني أو رقم الجوال وكلمة المرور.",
+    pendingCheckFailed: "تعذّر التحقق من حالة الطلب الآن. سنعيد المحاولة تلقائيًا.",
+    pendingContinueToLogin: "الانتقال إلى تسجيل الدخول",
     approvedTitle: "تمت الموافقة على الحساب",
     profileTitle: "استكمال بيانات الملف الشخصي",
     profileDescription: "أكمل بياناتك الشخصية المطلوبة لتفعيل حسابك.",
@@ -289,6 +303,7 @@ export const messages: Messages = {
     profileEdit: "تعديل",
     profileEditTitle: "تعديل الملف الشخصي",
     profileEditDescription: "حدّث بياناتك ثم احفظ التغييرات.",
+    profileBranchLocked: "لا يمكن تغيير الفرع بعد تحديده. تواصل مع الإدارة لنقلك إلى فرع آخر.",
     profileBranchReselect: "الفرع المحفوظ «{branch}» لم يعد في القائمة. اختر فرعك الحالي.",
     profileSave: "حفظ التغييرات",
     profileCancel: "إلغاء",
@@ -531,12 +546,12 @@ export const messages: Messages = {
   },
   fieldAccess: {
     dialogTitle: "السماح للموقع والكاميرا",
-    dialogDescription: "يحتاج عمل مشرف الصيانة الميداني إلى إذنين من المتصفح. يمكنك إيقافهما في أي وقت من إعدادات المتصفح.",
+    dialogDescription: "يحتاج العمل الميداني إلى إذنين من المتصفح. يمكنك إيقافهما في أي وقت من إعدادات المتصفح.",
     locationTitle: "الموقع (GPS)",
-    locationDescription: "يُستخدم أثناء فتح صفحات المشرف فقط، لتشغيل:",
+    locationDescription: "يُستخدم أثناء فتح صفحات النظام فقط، لتشغيل:",
     locationFeatures: ["التتبع المباشر للموقع", "اكتشاف التوقف", "مراقبة مدة التوقف", "اكتشاف الانحراف عن المسار", "السياج الجغرافي للفروع والورش", "اكتشاف فقدان إشارة GPS"],
     cameraTitle: "الكاميرا",
-    cameraDescription: "لالتقاط صور الصيانة ورفعها على بطاقة الصيانة.",
+    cameraDescription: "لصور التوثيق والصيانة، وللبث المباشر من الكاميرا أثناء الرحلة الجارية.",
     backgroundNote: "لا تسمح المتصفحات بالتتبع في الخلفية: يتوقف التتبع مؤقتًا عند إغلاق الصفحة أو إخفائها ويُستأنف عند العودة إليها.",
     allow: "موافقة وتفعيل",
     notNow: "ليس الآن",
@@ -843,7 +858,7 @@ export const messages: Messages = {
   },
   supportPage: {
     description: "أبلغ عن مشكلة، وأرفق لقطات الشاشة، وتابع تذاكرك حتى حلّها.",
-    descriptionManage: "جميع تذاكر الدعم الفني في النظام: الإسناد والرد والحل.",
+    descriptionManage: "جميع تذاكر الدعم الفني في النظام: الرد والحل.",
     newTicket: "تذكرة جديدة",
     sourcePending: "بانتظار ربط مصدر الدعم الفني",
     listTitle: "التذاكر",
@@ -870,6 +885,7 @@ export const messages: Messages = {
     detailLoadError: "تعذّر تحميل هذه التذكرة. حاول مرة أخرى.",
     noTicketTitle: "اختر تذكرة",
     noTicketDescription: "اختر تذكرة من القائمة لعرض محادثتها، أو أنشئ تذكرة جديدة.",
+    noTicketDescriptionManage: "اختر تذكرة من القائمة لعرض محادثتها والرد عليها وتحديث حالتها.",
     newTitle: "تذكرة دعم فني جديدة",
     newDescription: "صف المشكلة بوضوح. يمكنك إرفاق لقطات شاشة أو صور.",
     subjectLabel: "الموضوع",
@@ -908,7 +924,7 @@ export const messages: Messages = {
     closedNotice: "هذه التذكرة مغلقة. أنشئ تذكرة جديدة إذا احتجت إلى مساعدة إضافية.",
     closedNoticeManage: "هذه التذكرة مغلقة. غيّر حالتها للرد عليها.",
     viewAll: "فتح الدعم الفني",
-    filters: { all: "الكل", active: "النشطة", mine: "المسندة إليّ", unassigned: "غير المسندة", finished: "المحلولة والمغلقة" },
+    filters: { all: "الكل", active: "النشطة", finished: "المحلولة والمغلقة" },
     statuses: { open: "مفتوحة", in_progress: "قيد المعالجة", resolved: "محلولة", closed: "مغلقة" },
     errors: { forbidden: "ليست لديك صلاحية لتنفيذ هذا الإجراء.", notFound: "هذه التذكرة غير موجودة أو لا يمكنك الوصول إليها.", invalid: "تحقق من المدخلات: الموضوع مطلوب (2–200 حرف) والوصف أو الرد مطلوب (حتى 4000 حرف).", invalidFile: "يمكن إرفاق صور JPG أو PNG أو WebP فقط.", tooLarge: "يجب ألا يتجاوز حجم كل صورة 5 ميجابايت.", tooManyFiles: "يمكنك إرفاق 4 صور كحد أقصى في كل مرة.", conflict: "تغيّرت التذكرة في الأثناء. راجع حالتها الحالية وحاول مرة أخرى.", notConfigured: "لم يُجهَّز الدعم الفني في قاعدة البيانات بعد.", failed: "حدث خطأ. حاول مرة أخرى." },
   },
@@ -946,7 +962,7 @@ export const messages: Messages = {
       submit: "إرسال طلب إنشاء الحساب",
       previewNextStep: "معاينة حالة الطلب بعد التسجيل",
       backToLogin: "العودة إلى تسجيل الدخول",
-      note: "احتفظ باسم المستخدم. بعد موافقة مسؤول النظام سجّل الدخول به أو بالبريد الإلكتروني أو رقم الجوال، مع كلمة المرور التي اخترتها. لا حاجة لأي تأكيد بالبريد أو الرسائل.",
+      note: "بعد موافقة مسؤول النظام سجّل الدخول بالبريد الإلكتروني أو رقم الجوال الذي أدخلته، مع كلمة المرور التي اخترتها. لا حاجة لأي تأكيد بالبريد أو الرسائل.",
       approvalNote: "البريد الإلكتروني أو رقم الجوال للتواصل فقط. يُخصّص النظام اسم المستخدم تلقائيًا. لا يُنشأ أي حساب قبل موافقة مسؤول النظام، وهو من يحدد دورك. لا تُرسل أي رسائل تأكيد.",
     },
     login: {
@@ -1022,7 +1038,7 @@ export const messages: Messages = {
     urgentLabel: "عاجل",
     urgentDescription: "تنبيهات عاجلة تتطلب الانتباه.",
     stateLabels: { read: "مقروء", unread: "غير مقروء" },
-    categories: { maintenance: "الصيانة", workshop: "الورش", parts: "قطع الغيار", trips: "الرحلات", approvals: "الاعتمادات", messages: "الرسائل", support: "الدعم الفني" },
+    categories: { maintenance: "الصيانة", workshop: "الورش", parts: "قطع الغيار", trips: "الرحلات", approvals: "الاعتمادات", messages: "الرسائل", support: "الدعم الفني", tasks: "المهام المسندة" },
     periods: { today: "اليوم", yesterday: "أمس", earlier: "سابقًا" },
     emptyTitle: "لا توجد إشعارات",
     emptyDescription: "تظهر هنا الرسائل الجديدة والتذاكر المفتوحة منذ 4 أيام دون تحديث.",

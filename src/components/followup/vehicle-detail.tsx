@@ -11,12 +11,26 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { SaveToggle } from "./save-toggle";
 
-type Props = Readonly<{ locale: Locale; messages: Messages; detail: VehicleDetail; showMoney: boolean; canMessage: boolean }>;
+type Props = Readonly<{
+  locale: Locale;
+  messages: Messages;
+  detail: VehicleDetail;
+  showMoney: boolean;
+  canMessage: boolean;
+  /** Where "back" goes; Follow-up's vehicle register by default. */
+  back?: Readonly<{ href: string; label: string }>;
+  /** Link to a card's page, or null where the viewer has no card page (Admin branch profile). */
+  cardHref?: ((cardId: string) => string) | null;
+  /** Bookmarks need `saved:use`. */
+  canSave?: boolean;
+}>;
 
 const STATUS_TONE = { operational: "tone-success", in_maintenance: "tone-info", needs_follow_up: "tone-warning" } as const;
 
-/** Follow-up vehicle record: details, maintenance history, supervisor, activity, and trips (read-only). */
-export function VehicleDetailView({ locale, messages, detail, showMoney, canMessage }: Props) {
+const followupCardHref = (cardId: string) => `/cards/${cardId}`;
+
+/** Vehicle record (Follow-up, and Admin from a branch): details, maintenance history, supervisor, activity, and trips (read-only). */
+export function VehicleDetailView({ locale, messages, detail, showMoney, canMessage, back, cardHref = followupCardHref, canSave = true }: Props) {
   const copy = messages.monitor.vehicleDetail;
   const fleet = messages.fleet;
   const router = useRouter();
@@ -28,6 +42,7 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, canMess
   const statusLabel = vehicle.late ? messages.monitor.vehicles.late : fleet.vehicleStatuses[vehicle.status];
   const statusTone = vehicle.late ? "tone-danger" : STATUS_TONE[vehicle.status];
   const columns = Object.entries(copy.maintenanceColumns).filter(([key]) => showMoney || key !== "estimate").map(([, label]) => label);
+  const backLink = back ?? { href: "/vehicles", label: copy.back };
 
   const info: [string, string][] = [
     [copy.info.plate, vehicle.plate],
@@ -43,15 +58,15 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, canMess
     <>
       <section className="page-heading fleet-detail-head" aria-labelledby="monitor-vehicle-title">
         <div>
-          <Link className="back-link" href={`/vehicles`}>← {copy.back}</Link>
+          <Link className="back-link" href={backLink.href}>← {backLink.label}</Link>
           <h1 id="monitor-vehicle-title">{vehicle.plate} <span className={`status sm ${statusTone}`}>{statusLabel}</span></h1>
           <p>{[vehicle.description, vehicle.branchName].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="page-heading-actions">
-          {vehicle.openCardId && vehicle.openCardNumber !== null ? (
-            <Link className="btn primary" href={`/cards/${vehicle.openCardId}`}>{fill(copy.openCard, { code: cardCode(vehicle.openCardNumber) })}</Link>
+          {vehicle.openCardId && vehicle.openCardNumber !== null && cardHref ? (
+            <Link className="btn primary" href={cardHref(vehicle.openCardId)}>{fill(copy.openCard, { code: cardCode(vehicle.openCardNumber) })}</Link>
           ) : null}
-          <SaveToggle kind="vehicle" id={vehicle.id} initial={vehicle.saved} messages={messages} onError={toast.show} />
+          {canSave ? <SaveToggle kind="vehicle" id={vehicle.id} initial={vehicle.saved} messages={messages} onError={toast.show} /> : null}
           <a className="btn" href="#monitor-vehicle-trips">{copy.tripsLink}</a>
         </div>
       </section>
@@ -75,18 +90,18 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, canMess
                   <thead><tr>{columns.map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
                   <tbody>
                     {cards.map((card) => {
-                      const href = `/cards/${card.id}`;
+                      const href = cardHref ? cardHref(card.id) : null;
                       const late = isPastDue(card, now);
                       return (
-                        <tr key={card.id} className="is-clickable" onClick={() => router.push(href)}>
-                          <td><span className="cell-primary"><Link href={href} onClick={(event) => event.stopPropagation()}><strong>{cardCode(card.number)}</strong></Link><small>{card.title}</small></span></td>
+                        <tr key={card.id} className={href ? "is-clickable" : undefined} onClick={href ? () => router.push(href) : undefined}>
+                          <td><span className="cell-primary">{href ? <Link href={href} onClick={(event) => event.stopPropagation()}><strong>{cardCode(card.number)}</strong></Link> : <strong>{cardCode(card.number)}</strong>}<small>{card.title}</small></span></td>
                           <td data-label={columns[1]}><span className={`status xs no-dot ${FAULT_TONE[card.faultType]}`}>{fleet.faultTypes[card.faultType]}</span></td>
                           <td data-label={columns[2]}><span className={`status sm ${PRIORITY_TONE[card.priority]}`}>{fleet.priorities[card.priority]}</span></td>
                           <td data-label={columns[3]}><span className={`status sm ${STAGE_TONE[card.stage]}`}>{fleet.stages[card.stage]}</span></td>
                           <td data-label={columns[4]}>{card.centerName ?? "—"}</td>
                           <td className={late ? "cell-overdue" : undefined} data-label={columns[5]}>{format.date(card.dueAt)}</td>
                           {showMoney ? <td className="num" data-label={columns[6]}>{format.money(card.estimatedCost)}</td> : null}
-                          <td className="cell-action"><SaveToggle kind="maintenance_card" id={card.id} initial={savedCards.has(card.id)} messages={messages} compact onError={toast.show} /></td>
+                          {canSave ? <td className="cell-action"><SaveToggle kind="maintenance_card" id={card.id} initial={savedCards.has(card.id)} messages={messages} compact onError={toast.show} /></td> : null}
                         </tr>
                       );
                     })}

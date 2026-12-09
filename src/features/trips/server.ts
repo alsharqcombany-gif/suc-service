@@ -11,7 +11,12 @@ import { estimateArrival, tripStatus, type MyTrip } from "./model";
  * My Trips: the signed-in account's own trips (it traveled) and the trips of
  * vehicles it supervises (directly or through a branch it supervises).
  * Callers authorize `trips:own` first.
+ *
+ * Scope "own" (Worker, user decision 2026-12-09: a Worker may drive a vehicle
+ * to pick up a client or go somewhere): only the account's own trips, any
+ * vehicle may be linked, and no maintenance card.
  */
+export type TripScope = "supervised" | "own";
 
 type Client = SupabaseClient;
 
@@ -79,16 +84,17 @@ export type MyTripsData = Readonly<{
   generatedAt: string;
 }>;
 
-export async function loadMyTrips(actor: Actor, now: number = Date.now()): Promise<MyTripsData> {
+export async function loadMyTrips(actor: Actor, now: number = Date.now(), scope: TripScope = "supervised"): Promise<MyTripsData> {
   const client = createSupabaseAdminClient();
-  const vehicleIds = await supervisedVehicleIds(client, actor);
+  // "own": no supervised vehicles, so only the account's own trips are listed.
+  const vehicleIds = scope === "own" ? [] : await supervisedVehicleIds(client, actor);
 
   let query = client.from("trips").select(TRIP_COLUMNS).order("created_at", { ascending: false }).limit(500);
   if (vehicleIds !== null) {
     query = vehicleIds.length > 0 ? query.or(`driver_id.eq.${actor.id},vehicle_id.in.(${vehicleIds.join(",")})`) : query.eq("driver_id", actor.id);
   }
   let vehicleQuery = client.from("vehicles").select("id,plate_number,description,status").order("plate_number").limit(1000);
-  if (vehicleIds !== null) vehicleQuery = vehicleIds.length > 0 ? vehicleQuery.in("id", vehicleIds) : vehicleQuery.eq("id", "00000000-0000-0000-0000-000000000000");
+  if (vehicleIds !== null && scope === "supervised") vehicleQuery = vehicleIds.length > 0 ? vehicleQuery.in("id", vehicleIds) : vehicleQuery.eq("id", "00000000-0000-0000-0000-000000000000");
   const [trips, branches, zones, vehicles] = await Promise.all([
     query,
     client.from("branches").select("id,name").order("name").limit(1000),
@@ -159,7 +165,7 @@ export async function loadMyTrips(actor: Actor, now: number = Date.now()): Promi
   // Open cards of supervised vehicles, to link a trip to the card it serves.
   let cardQuery = client.from("maintenance_cards").select("id,card_number,vehicle_id,maintenance_center_id").eq("status", "open").order("card_number", { ascending: false }).limit(1000);
   if (vehicleIds !== null) cardQuery = vehicleIds.length > 0 ? cardQuery.in("vehicle_id", vehicleIds) : cardQuery.eq("vehicle_id", "00000000-0000-0000-0000-000000000000");
-  const cards = await cardQuery;
+  const cards = scope === "own" ? { data: [], error: null } : await cardQuery;
   if (cards.error) throw new TripsStoreError("cards", cards.error.code);
 
   const usedBranches = new Set(list.map((trip) => trip.branchId).filter(Boolean));
@@ -188,8 +194,10 @@ export async function startMyTrip(
   destination: { type: "branch" | "center"; id: string },
   origin: LatLng,
   links: { vehicleId: string | null; cardId: string | null; expectedArrivalAt: string | null },
+  scope: TripScope = "supervised",
 ): Promise<{ ok: true; tripNumber: number | null; cardId: string | null } | { ok: false; error: StartTripError }> {
   const client = createSupabaseAdminClient();
+  if (scope === "own" && links.cardId) return { ok: false, error: "card" };
   let vehicleId = links.vehicleId;
   if (links.cardId) {
     const { data, error } = await client.from("maintenance_cards").select("vehicle_id,status").eq("id", links.cardId).maybeSingle();
@@ -199,7 +207,8 @@ export async function startMyTrip(
     vehicleId = card.vehicle_id;
   }
   if (vehicleId) {
-    const allowed = await supervisedVehicleIds(client, actor);
+    // "own" may link any existing vehicle.
+    const allowed = scope === "own" ? null : await supervisedVehicleIds(client, actor);
     if (allowed !== null && !allowed.includes(vehicleId)) return { ok: false, error: links.cardId ? "card" : "vehicle" };
     if (allowed === null) {
       const exists = await client.from("vehicles").select("id").eq("id", vehicleId).maybeSingle();

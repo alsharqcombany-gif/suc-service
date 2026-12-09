@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateArrival, filterTrips, parseExpectedArrival, tripStats, tripStatus, type MyTrip } from "./model";
+import { estimateArrival, filterTrips, parseExpectedArrival, tripScopeOf, tripStats, tripStatus, type MyTrip } from "./model";
 
 const now = Date.parse("2026-12-06T10:00:00Z");
 
@@ -37,4 +37,9 @@ test("filters and stats", () => {
   assert.deepEqual(filterTrips(trips, { query: "tr-2003", status: "", branchId: "" }).map((t) => t.id), ["3"]);
   assert.deepEqual(filterTrips(trips, { query: "", status: "", branchId: "b2" }).map((t) => t.id), ["2"]);
   assert.deepEqual(tripStats(trips), { active: 1, late: 1, onRoad: 2, completed: 1 });
+});
+
+test("tripScopeOf: card managers see supervised trips; others only their own", () => {
+  assert.equal(tripScopeOf(["trips:own", "tracking:report", "maintenance:manage"]), "supervised");
+  assert.equal(tripScopeOf(["trips:own", "tracking:report", "work:submit"]), "own");
 });

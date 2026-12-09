@@ -15,6 +15,18 @@ export const DASHBOARD_KEYS = ["admin", "followup", "supervisor", "worker", "dri
 export type DashboardKey = (typeof DASHBOARD_KEYS)[number];
 
 /**
+ * Field-staff roles that share one dashboard: the same layout, sidebar, and
+ * pages, with role-specific content chosen in `features/field/dashboard.ts`.
+ */
+export const FIELD_ROLE_KEYS = ["worker", "driver"] as const satisfies readonly DashboardKey[];
+
+export type FieldRoleKey = (typeof FIELD_ROLE_KEYS)[number];
+
+export function isFieldRole(value: string | null | undefined): value is FieldRoleKey {
+  return FIELD_ROLE_KEYS.some((role) => role === value);
+}
+
+/**
  * `developer` is the protected system-level role for the system developer and
  * technical support. It has a dedicated system console and can open every
  * business dashboard. Exactly one account may hold it (see `npm run create-developer`).

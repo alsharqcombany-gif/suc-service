@@ -1,7 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
   DEVELOPER_DASHBOARD_PREFIX,
+  isAddressBarNavigation,
   isPublicPath,
+  isSignedOutPage,
+  opensFromAddressBar,
   LOCALE_COOKIE,
   LOCALE_COOKIE_MAX_AGE,
   localeInPath,
@@ -12,6 +15,7 @@ import {
 } from "@/features/auth/clean-routes";
 import { loginPath } from "@/features/auth/routes";
 import { getLocalizedPath, type Locale } from "@/i18n/config";
+import { REGISTRATION_DEVICE_COOKIE } from "@/features/registration/device";
 import { updateSupabaseSession, withSessionCookies } from "@/lib/supabase/proxy";
 
 const startSeenCookie = "suc-start-seen";
@@ -41,14 +45,36 @@ export async function proxy(request: NextRequest) {
   // Old bookmarks and internal paths (`/ar/…`, `/ar/roles/followup`, `/admin/…`).
   if (needsCleanRedirect(pathname)) return redirectTo(`${toCleanPath(pathname, session.role)}${search}`);
 
+  // A device waiting on a registration request sees only the pending page until
+  // the decision; the page checks the request itself on the server. The cookie
+  // grants nothing (it is not a session), so API routes stay closed to it too.
+  const waitingDevice = request.cookies.has(REGISTRATION_DEVICE_COOKIE);
+  const pendingPath = getLocalizedPath(locale, "register-pending");
+  if (waitingDevice && !session.userId && pathname !== pendingPath) return redirectTo(pendingPath);
+
+  // A typed, pasted, or bookmarked address opens only the dashboard (user
+  // decision 2026-12-08); links, refresh, and back/forward inside the app are
+  // unaffected. Navigation rule, not access control: pages still authorize.
+  const fromAddressBar = isAddressBarNavigation(request.headers);
+
   if (!session.userId) {
     if (pathname === "/") return redirectTo(getLocalizedPath(locale, request.cookies.has(startSeenCookie) ? "login" : "start"));
     if (!isPublicPath(pathname)) {
       return redirectTo(loginPath(locale, {
-        next: `${pathname}${search}`,
+        // A typed address is not resumed after sign-in.
+        next: fromAddressBar ? undefined : `${pathname}${search}`,
         error: session.hadSessionCookie ? "sessionExpired" : undefined,
       }));
     }
+    if (fromAddressBar && request.nextUrl.searchParams.has("next")) {
+      const params = new URLSearchParams(search);
+      params.delete("next");
+      const query = params.toString();
+      return redirectTo(`${pathname}${query ? `?${query}` : ""}`);
+    }
+  } else if (session.role) {
+    // Without a role the account is sent to sign-in with a notice, so it is left alone here.
+    if (isSignedOutPage(pathname) || (fromAddressBar && !opensFromAddressBar(pathname))) return redirectTo("/");
   }
 
   // Business dashboards other than the user's own are a Developer-only view; `/` is everyone's dashboard.
@@ -67,6 +93,8 @@ export async function proxy(request: NextRequest) {
       maxAge: 60 * 60 * 24 * 365,
     });
   }
+  // Signed in (approval completed, or another account): the device link is obsolete.
+  if (waitingDevice && session.userId) response.cookies.delete(REGISTRATION_DEVICE_COOKIE);
 
   return response;
 }

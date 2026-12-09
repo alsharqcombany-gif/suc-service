@@ -84,3 +84,12 @@ export function parseExpectedArrival(value: unknown, now: number): string | null
   if (!Number.isFinite(ms) || ms <= now || ms > now + 7 * 24 * 3_600_000) return undefined;
   return new Date(ms).toISOString();
 }
+
+/**
+ * Which trips and links an account gets on My Trips: accounts that manage
+ * maintenance cards see their supervised vehicles' trips; others (Worker)
+ * see only their own trips, may link any vehicle, and never a card.
+ */
+export function tripScopeOf(permissions: readonly string[]): "supervised" | "own" {
+  return permissions.includes("maintenance:manage") ? "supervised" : "own";
+}

@@ -15,7 +15,7 @@ import {
   ROLE_PERMISSIONS,
 } from "./permissions";
 import { getRoleHomePath, getSupportPath, loginPath, safeNextPath } from "./routes";
-import { isPublicPath, localeFromAcceptLanguage, needsCleanRedirect, resolveLocale, toCleanPath, toInternalPath } from "./clean-routes";
+import { isAddressBarNavigation, isPublicPath, isSignedOutPage, localeFromAcceptLanguage, needsCleanRedirect, opensFromAddressBar, resolveLocale, toCleanPath, toInternalPath } from "./clean-routes";
 
 function fakeJwt(payload: object): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -33,7 +33,7 @@ describe("roles and permissions", () => {
   });
 
   it("limits every business role to its own dashboard (existing five roles unchanged)", () => {
-    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "support:manage", "reports:view", "reports:financial", "notifications:operational"]);
+    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign"]);
     for (const role of DASHBOARD_KEYS) {
       assert.deepEqual(accessibleDashboards(role), [role]);
       for (const other of DASHBOARD_KEYS) {
@@ -51,9 +51,25 @@ describe("roles and permissions", () => {
   it("limits field tracking reports and maintenance photos to Maintenance Supervisor (and Developer)", () => {
     for (const role of ROLE_KEYS) {
       const allowed = role === "supervisor" || role === "developer";
-      assert.equal(hasPermission(role, "tracking:report"), allowed, role);
+      // Workers report their location for their own trips since 2026-12-09.
+      assert.equal(hasPermission(role, "tracking:report"), allowed || role === "worker", role);
       assert.equal(hasPermission(role, "maintenance-photos:upload"), allowed, role);
       assert.equal(hasPermission(role, "tracking:manage"), ["admin", "followup", "developer"].includes(role), role);
+      assert.equal(hasPermission(role, "trips:own"), ["supervisor", "worker", "developer"].includes(role), role);
+    }
+  });
+
+  it("limits evaluation cards to Admin and the excellence dashboard to Workers (2026-12-09)", () => {
+    for (const role of ROLE_KEYS) {
+      assert.equal(hasPermission(role, "evaluations:manage"), role === "admin" || role === "developer", role);
+      assert.equal(hasPermission(role, "excellence:view"), role === "worker" || role === "developer", role);
+    }
+  });
+
+  it("lets only Admin assign tasks and Supervisor, Worker, and Driver receive them (2026-12-09)", () => {
+    for (const role of ROLE_KEYS) {
+      assert.equal(hasPermission(role, "tasks:assign"), role === "admin" || role === "developer", role);
+      assert.equal(hasPermission(role, "tasks:assigned"), ["supervisor", "worker", "driver", "developer"].includes(role), role);
     }
   });
 
@@ -65,7 +81,7 @@ describe("roles and permissions", () => {
       assert.equal(hasPermission(role, "work:review"), followup, role);
       assert.equal(hasPermission(role, "work:submit"), role === "worker" || role === "developer", role);
       assert.equal(hasPermission(role, "notifications:operational"), ["admin", "followup", "developer"].includes(role), role);
-      assert.equal(hasPermission(role, "notifications:own"), ["supervisor", "developer"].includes(role), role);
+      assert.equal(hasPermission(role, "notifications:own"), ["supervisor", "worker", "driver", "developer"].includes(role), role);
       // Follow-up never edits cards or workshops and never sees money.
       if (role === "followup") {
         for (const permission of ["maintenance:manage", "workshops:manage", "reports:financial", "accounts:review"] as const) assert.equal(hasPermission(role, permission), false, permission);
@@ -76,7 +92,7 @@ describe("roles and permissions", () => {
   it("gives every role its own technical support, and the support desk to Admin and Developer only", () => {
     for (const role of ROLE_KEYS) {
       assert.equal(hasPermission(role, "support:use"), true, role);
-      assert.equal(hasPermission(role, "support:manage"), role === "admin" || role === "developer", role);
+      assert.equal(hasPermission(role, "support:manage"), role === "developer", role);
     }
     assert.equal(hasPermission(null, "support:use"), false);
   });
@@ -211,6 +227,28 @@ describe("clean routes", () => {
     for (const path of ["/", "/trips", "/login", "/dashboards/admin", "/account/profile"]) {
       assert.equal(needsCleanRedirect(path), false, path);
     }
+  });
+
+  it("recognizes address-bar navigations from Fetch Metadata only", () => {
+    const headers = (values: Record<string, string>) => ({ get: (name: string) => values[name] ?? null });
+    assert.equal(isAddressBarNavigation(headers({ "sec-fetch-site": "none", "sec-fetch-mode": "navigate" })), true);
+    // App links, refresh, and back/forward are same-origin; RSC fetches are not navigations.
+    assert.equal(isAddressBarNavigation(headers({ "sec-fetch-site": "same-origin", "sec-fetch-mode": "navigate" })), false);
+    assert.equal(isAddressBarNavigation(headers({ "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate" })), false);
+    assert.equal(isAddressBarNavigation(headers({ "sec-fetch-site": "none", "sec-fetch-mode": "cors" })), false);
+    assert.equal(isAddressBarNavigation(headers({})), false);
+  });
+
+  it("lets typed addresses open only the dashboard and the pages it or email links redirect to", () => {
+    for (const path of ["/", "/account/profile", "/account/profile/", "/reset-password"]) assert.equal(opensFromAddressBar(path), true, path);
+    for (const path of ["/trips", "/trips/abc", "/support", "/notifications", "/dashboards/admin", "/account", "/login"]) {
+      assert.equal(opensFromAddressBar(path), false, path);
+    }
+  });
+
+  it("treats sign-in pages, but not password reset, as signed-out only", () => {
+    for (const path of ["/start", "/login", "/forgot-password", "/register", "/register/pending"]) assert.equal(isSignedOutPage(path), true, path);
+    for (const path of ["/", "/reset-password", "/account/profile", "/login/extra", "/trips"]) assert.equal(isSignedOutPage(path), false, path);
   });
 
   it("resolves the language from the saved cookie, then the browser, then Arabic", () => {

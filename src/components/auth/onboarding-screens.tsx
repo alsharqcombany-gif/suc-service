@@ -1,32 +1,56 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { AuthScreen } from "@/components/auth/auth-screen";
 import type { AccountProfile } from "@/features/auth/profile";
+import { loginPath } from "@/features/auth/routes";
 import { getLocalizedPath, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { SystemRoleKey } from "@/lib/roles";
-import { loginPath } from "@/features/auth/routes";
 import { AccountProfileForm, type BranchOptionsResult } from "./account-profile-form";
 import { AuthNotice } from "./auth-notice";
+import { RegistrationDeviceWatcher } from "./registration-device-watcher";
+import { dismissRegistrationNotice } from "@/features/registration/device-actions";
+import type { DeviceRegistrationStatus } from "@/features/registration/device";
 
 type OnboardingScreenProps = Readonly<{ locale: Locale; messages: Messages }>;
 
-/** Shown after submission: no account exists until Admin approves the request. */
-export function RegistrationPendingScreen({ locale, messages, username }: OnboardingScreenProps & Readonly<{ username: string | null }>) {
+/**
+ * The pending registration page. `status` is read on the server from this
+ * browser's device cookie: null when the browser has none (the generic page).
+ */
+export function RegistrationPendingScreen({ locale, messages, status }: OnboardingScreenProps & Readonly<{ status: DeviceRegistrationStatus | null }>) {
   const copy = messages.onboarding;
   const auth = messages.auth;
 
+  if (status === "rejected") {
+    return (
+      <AuthScreen locale={locale} messages={messages} title={copy.pendingRejectedTitle} description={copy.pendingRejectedDescription} cardClassName="registration-pending-card">
+        <form className="form-actions registration-pending-actions" action={dismissRegistrationNotice}>
+          <input type="hidden" name="locale" value={locale} />
+          <button className="btn primary" type="submit">{copy.pendingContinueToLogin}</button>
+        </form>
+      </AuthScreen>
+    );
+  }
+
+  if (status !== null) {
+    // Pending, approved (signing in), or unknown (the watcher clears it and reloads).
+    return (
+      <AuthScreen
+        locale={locale}
+        messages={messages}
+        title={status === "approved" ? copy.pendingApprovedTitle : copy.pendingTitle}
+        description={status === "approved" ? copy.pendingSigningIn : copy.pendingDescription}
+        cardClassName="registration-pending-card"
+      >
+        <RegistrationDeviceWatcher initialStatus={status} messages={messages} loginHref={loginPath(locale)} />
+      </AuthScreen>
+    );
+  }
+
   return (
-    <AuthScreen locale={locale} messages={messages} title={copy.pendingTitle} description={copy.pendingDescription}>
-      {username && (
-        <p className="notice tone-success" role="status">
-          {copy.assignedUsername} <strong dir="ltr">{username}</strong>
-        </p>
-      )}
-      <p className="notice tone-info" role="note">{auth.registration.note}</p>
-      <div className="form-actions">
-        <Link className="btn primary" href={loginPath(locale)}>{auth.registration.backToLogin}</Link>
-        <Link className="btn secondary" href={getLocalizedPath(locale, "register")}>{copy.backToRegister}</Link>
-      </div>
+    <AuthScreen locale={locale} messages={messages} title={copy.pendingTitle} description={copy.pendingDescription} cardClassName="registration-pending-card">
+      <p className="notice tone-info registration-pending-note" role="note">{auth.registration.note}</p>
     </AuthScreen>
   );
 }
@@ -42,9 +66,13 @@ type AccountProfileScreenProps = OnboardingScreenProps & Readonly<{
   editing?: boolean;
   /** Completed profile: confirm a successful save. */
   saved?: boolean;
+  /** Completed profile: the branch can no longer be changed (every role except Admin). */
+  branchLocked?: boolean;
+  /** Admin: the "Performance evaluations" section (evaluation cards), rendered by the page. */
+  evaluations?: ReactNode;
 }>;
 
-export function AccountProfileScreen({ locale, messages, role, profile, name, email, phone, branchOptions, editing = false, saved = false }: AccountProfileScreenProps) {
+export function AccountProfileScreen({ locale, messages, role, profile, name, email, phone, branchOptions, editing = false, saved = false, branchLocked = false, evaluations }: AccountProfileScreenProps) {
   const copy = messages.onboarding;
   if (!profile) {
     return (
@@ -88,7 +116,7 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
             <header className="panel-head">
               <span className="panel-title-group"><h2 className="panel-title" id="profile-edit-title">{copy.profileEditTitle}</h2><span className="panel-subtitle">{copy.profileEditDescription}</span></span>
             </header>
-            <AccountProfileForm locale={locale} messages={messages} branchOptions={branchOptions ?? { ok: false }} edit={{ profile, cancelHref: profilePath }} />
+            <AccountProfileForm locale={locale} messages={messages} branchOptions={branchOptions ?? { ok: false }} edit={{ profile, cancelHref: profilePath, lockedBranch: branchLocked }} />
           </section>
         ) : (
         <details className="panel account-profile-info" open>
@@ -97,16 +125,7 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
         </details>
         )}
       </div>
-      {role === "admin" && (
-        <section className="panel account-profile-add-card" aria-label={locale === "ar" ? "بطاقات التقييم" : "Evaluation cards"}>
-          <header className="panel-head"><h2 className="panel-title">{locale === "ar" ? "تقييمات الأداء" : locale === "hi" ? "प्रदर्शन मूल्यांकन" : locale === "ur" ? "کارکرد کی جانچ" : "Performance evaluations"}</h2></header>
-          <div className="account-profile-add-card-body">
-            <button className="btn secondary account-profile-add-card-button" type="button">
-              <span aria-hidden="true">＋</span>{locale === "ar" ? "إضافة كارد" : "Add a card"}
-            </button>
-          </div>
-        </section>
-      )}
+      {evaluations}
     </section>
   );
 }

@@ -8,12 +8,12 @@ import { fill, formatters } from "@/components/fleet/format";
 import { FleetModal } from "@/components/fleet/modal";
 import { useToast } from "@/components/fleet/toast";
 import { reviewWorkReport } from "@/features/work/actions";
-import { REVIEW_NOTE_MAX, sortForReview, sortWorkers, type WorkDecision, type WorkerSummary, type WorkReport } from "@/features/work/model";
+import { CONDITION_ITEMS, participantNames, REVIEW_NOTE_MAX, sortForReview, sortWorkers, taskTypeName, type WorkDecision, type WorkerSummary, type WorkReport, type WorkStatus } from "@/features/work/model";
 import type { WorkerReports } from "@/features/work/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
-const STATUS_TONE = { pending: "tone-warning", approved: "tone-success", rejected: "tone-danger" } as const;
+const STATUS_TONE: Readonly<Record<WorkStatus, string>> = { in_progress: "tone-info", pending: "tone-warning", approved: "tone-success", rejected: "tone-danger", cancelled: "tone-neutral" };
 
 function initials(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0)).join(" ") || "?";
@@ -63,6 +63,7 @@ type Pending = Readonly<{ report: WorkReport; decision: WorkDecision }>;
 /** One Worker's jobs: photo, facts, and a one-time approve/reject decision with an optional note. */
 export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ locale: Locale; messages: Messages; data: WorkerReports; generatedAt: string }>) {
   const copy = messages.monitor.review;
+  const work = messages.monitor.work;
   const router = useRouter();
   const toast = useToast();
   const format = formatters(locale);
@@ -113,11 +114,11 @@ export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ l
               <article className="panel worker-task-card" key={report.id}>
                 <header className="worker-task-card-head">
                   <div>
-                    <h2>{report.title}</h2>
+                    <h2>{report.title ?? (report.taskType ? taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes) : work.voiceDescription)}</h2>
                     <small>{[data.worker.name, report.vehicle, data.worker.branch].filter(Boolean).join(" · ")}</small>
                   </div>
                   <div className="worker-task-card-controls">
-                    <span className={`status sm ${STATUS_TONE[report.status]}`}>{copy.statuses[report.status]}</span>
+                    <span className={`status sm ${STATUS_TONE[report.status]}`}>{work.statuses[report.status]}</span>
                     <button
                       type="button"
                       className="icon-btn sm"
@@ -132,25 +133,55 @@ export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ l
                   </div>
                 </header>
                 <div className="worker-task-card-body" id={bodyId} hidden={isCollapsed}>
-                  {report.photoUrl ? (
-                    <a href={report.photoUrl} target="_blank" rel="noreferrer">
-                      {/* Signed, short-lived Storage URL; next/image optimization does not apply. */}
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={report.photoUrl} alt={fill(copy.photoAlt, { title: report.title })} loading="lazy" />
-                    </a>
+                  {report.beforePhotoUrls.length + report.afterPhotoUrls.length > 0 ? (
+                    <div className="worker-task-photo-sides">
+                      {([["before", report.beforePhotoUrls, copy.facts.beforePhotos], ["after", report.afterPhotoUrls, copy.facts.afterPhotos]] as const).map(([phase, urls, label]) => urls.length > 0 ? (
+                        <section key={phase} aria-label={`${label} · ${fill(work.photosCount, { count: format.number(urls.length) })}`}>
+                          <small className="worker-task-photo-side">{label} · {format.number(urls.length)}</small>
+                          <div className="worker-task-photos">
+                            {urls.map((url, index) => (
+                              <a key={url} href={url} target="_blank" rel="noreferrer">
+                                {/* Signed, short-lived Storage URL; next/image optimization does not apply. */}
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={url} alt={`${label} ${index + 1}`} loading="lazy" />
+                              </a>
+                            ))}
+                          </div>
+                        </section>
+                      ) : null)}
+                    </div>
                   ) : <div className="empty-state centered">{copy.noPhoto}</div>}
                   <div className="worker-task-card-info">
                     <dl className="info-grid">
+                      <div><dt>{copy.facts.taskType}</dt><dd>{report.taskType ? taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes) : "—"}</dd></div>
                       <div><dt>{copy.facts.vehicle}</dt><dd>{report.vehicle ?? "—"}</dd></div>
                       <div><dt>{copy.facts.difficulty}</dt><dd>{messages.monitor.difficulties[report.difficulty]}</dd></div>
-                      <div><dt>{copy.facts.duration}</dt><dd>{fill(messages.monitor.durationValue, { minutes: format.number(report.durationMinutes) })}</dd></div>
+                      {report.startedAt ? <div><dt>{copy.facts.startedAt}</dt><dd>{format.dateTime(report.startedAt)}</dd></div> : null}
+                      <div><dt>{copy.facts.duration}</dt><dd>{report.durationMinutes ? fill(messages.monitor.durationValue, { minutes: format.number(report.durationMinutes) }) : "—"}</dd></div>
+                      <div><dt>{copy.facts.beforePhotos}</dt><dd>{format.number(report.beforePhotoUrls.length)}</dd></div>
+                      <div><dt>{copy.facts.afterPhotos}</dt><dd>{format.number(report.afterPhotoUrls.length)}</dd></div>
+                      <div><dt>{copy.facts.participants}</dt><dd>{participantNames(report, messages.monitor.work.carWashChip).length > 0 ? new Intl.ListFormat(locale).format(participantNames(report, messages.monitor.work.carWashChip)) : "—"}</dd></div>
                       <div><dt>{copy.facts.completedAt}</dt><dd>{format.dateTime(report.completedAt)}</dd></div>
                       <div><dt>{copy.facts.submittedAt}</dt><dd>{format.ago(report.createdAt, now)}</dd></div>
                     </dl>
+                    {report.voiceUrl ? <div className="fleet-note-box"><b>{copy.facts.voice}</b><audio className="work-voice" controls preload="none" src={report.voiceUrl} /></div> : null}
+                    {report.inspection ? (
+                      <div className="fleet-note-box">
+                        <b>{work.inspection.title}</b>
+                        <dl className="info-grid">
+                          <div><dt>{work.inspection.odometer}</dt><dd>{format.number(report.inspection.odometerKm)}</dd></div>
+                          <div><dt>{work.inspection.fuel}</dt><dd>{work.inspection.fuelLevels[report.inspection.fuelLevel]}</dd></div>
+                          {CONDITION_ITEMS.map((item) => (
+                            <div key={item}><dt>{work.inspection.items[item]}</dt><dd>{report.inspection?.condition[item] === "issue" ? work.inspection.issue : work.inspection.ok}</dd></div>
+                          ))}
+                        </dl>
+                        {report.inspection.damageNotes ? <p><b>{work.inspection.damageNotes}:</b> {report.inspection.damageNotes}</p> : null}
+                      </div>
+                    ) : null}
                     {report.notes ? <div className="fleet-note-box"><b>{copy.workerNotes}</b><p>{report.notes}</p></div> : null}
                     {decided ? (
                       <div className="fleet-note-box">
-                        <b>{fill(copy.decidedBy, { decision: copy.statuses[report.status], name: report.reviewedBy ?? "—", time: format.dateTime(report.reviewedAt) })}</b>
+                        <b>{fill(copy.decidedBy, { decision: work.statuses[report.status], name: report.reviewedBy ?? "—", time: format.dateTime(report.reviewedAt) })}</b>
                         {report.reviewNote ? <p>{report.reviewNote}</p> : null}
                       </div>
                     ) : (

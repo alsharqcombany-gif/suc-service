@@ -4,10 +4,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { defaultLocale, getLocalizedPath, isLocale } from "@/i18n/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getRoleHomePath } from "./routes";
-import { authorize } from "./session";
-import { parseAccountProfile, type ProfileError } from "./profile";
+import { authorize, effectiveRoleOf, serverBranchId } from "./session";
+import { parseAccountProfile, readAccountProfile, type ProfileError } from "./profile";
 import { loadBranchOptions } from "@/features/branches/server";
+import { isInternalEmail } from "@/features/registration/model";
+import type { User } from "@supabase/supabase-js";
 
 export type ProfileFormState = Readonly<{ error?: ProfileError }> | undefined;
 
@@ -16,38 +19,81 @@ function read(formData: FormData, name: string): string {
   return typeof value === "string" ? value : "";
 }
 
-/** Validates the submitted profile and stores it in the user's own Auth metadata. */
+/**
+ * The branch an account can no longer change (user decision 2026-12-09): every
+ * role except Admin keeps the branch it first chose. The server-held branch
+ * wins; profiles completed before it existed fall back to their stored id.
+ */
+function lockedBranchIdOf(user: Pick<User, "email" | "app_metadata" | "user_metadata">): string | null {
+  if (effectiveRoleOf(user) === "admin") return null;
+  return serverBranchId(user.app_metadata) ?? serverBranchId({ branch_id: readAccountProfile(user.user_metadata)?.branchId });
+}
+
+/**
+ * Validates the submitted profile and stores it in the user's own Auth
+ * metadata, and the branch in server-held `app_metadata.branch_id`, which
+ * scopes branch data (users cannot write app_metadata).
+ */
 async function persistProfile(formData: FormData): Promise<ProfileFormState> {
+  let supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
+  let user: User;
+  let registeredPhone: string | null = null;
+  try {
+    supabase = await createSupabaseServerClient();
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data.user) return { error: "forbidden" };
+    user = data.user;
+  } catch {
+    return { error: "failed" };
+  }
+  const contactPhone = user.app_metadata?.contact_phone;
+  if (isInternalEmail(user.email) && typeof contactPhone === "string" && contactPhone.trim()) {
+    registeredPhone = contactPhone.trim();
+  }
+
+  const lockedBranchId = lockedBranchIdOf(user);
   const parsed = parseAccountProfile({
     age: read(formData, "age"),
-    phone: read(formData, "phone"),
+    phone: registeredPhone ?? read(formData, "phone"),
     nationality: read(formData, "nationality"),
     address: read(formData, "address"),
     city: read(formData, "city"),
-    branch: read(formData, "branch"),
+    // A locked branch ignores whatever the form sent.
+    branch: lockedBranchId ?? read(formData, "branch"),
     shift: read(formData, "shift"),
   });
   if ("error" in parsed) return { error: parsed.error };
 
-  // The form submits a branch id; only an active branch from the database is accepted.
-  const branches = await loadBranchOptions();
-  if (!branches.ok) return { error: "failed" };
-  const branch = branches.options.find((option) => option.id === parsed.profile.branch);
+  let branch: { id: string; name: string } | undefined;
+  if (lockedBranchId) {
+    // The kept branch, even if it was deactivated since.
+    const { data, error } = await createSupabaseAdminClient().from("branches").select("id,name").eq("id", lockedBranchId).maybeSingle();
+    if (error) return { error: "failed" };
+    branch = (data as { id: string; name: string } | null) ?? undefined;
+  } else {
+    // The form submits a branch id; only an active branch from the database is accepted.
+    const branches = await loadBranchOptions();
+    if (!branches.ok) return { error: "failed" };
+    branch = branches.options.find((option) => option.id === parsed.profile.branch);
+  }
   if (!branch) return { error: "invalidBranch" };
   const profile = { ...parsed.profile, branch: branch.name, branchId: branch.id };
 
   try {
-    const supabase = await createSupabaseServerClient();
-    const { data, error: getUserError } = await supabase.auth.getUser();
-    if (getUserError || !data.user) return { error: "forbidden" };
-
-    const existingMetadata = data.user.user_metadata && typeof data.user.user_metadata === "object"
-      ? data.user.user_metadata
+    const existingMetadata = user.user_metadata && typeof user.user_metadata === "object"
+      ? user.user_metadata
       : {};
     const { error } = await supabase.auth.updateUser({
       data: { ...existingMetadata, profile },
     });
     if (error) return { error: "failed" };
+    if (serverBranchId(user.app_metadata) !== branch.id) {
+      // app_metadata keys are merged; the role and other keys are kept.
+      const admin = await createSupabaseAdminClient().auth.admin.updateUserById(user.id, { app_metadata: { branch_id: branch.id } });
+      if (admin.error) return { error: "failed" };
+      // New tokens carry the branch (Realtime authorization reads it from the JWT).
+      await supabase.auth.refreshSession();
+    }
   } catch {
     return { error: "failed" };
   }

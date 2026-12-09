@@ -8,6 +8,8 @@ type DashboardHeaderProps = Readonly<{
   messages: Messages;
   showControls?: boolean;
   showHeaderImage?: boolean;
+  /** Short header without the image height; defaults to on when controls are hidden. */
+  compact?: boolean;
   notificationsHref?: string;
   notificationCount?: number;
   action?: ReactNode;
@@ -17,12 +19,12 @@ type DashboardHeaderProps = Readonly<{
   search?: ReactNode;
 }>;
 
-export function DashboardHeader({ title, description, messages, showControls = true, showHeaderImage = true, notificationsHref, notificationCount, action, filters, search }: DashboardHeaderProps) {
+export function DashboardHeader({ title, description, messages, showControls = true, showHeaderImage = true, compact = !showControls, notificationsHref, notificationCount, action, filters, search }: DashboardHeaderProps) {
   const controls = messages.headerControls;
   const headerClassName = [
     "intro",
     !showHeaderImage && "intro--no-image",
-    !showControls && "intro--compact",
+    compact && "intro--compact",
     action && "intro--has-action",
   ].filter(Boolean).join(" ");
 

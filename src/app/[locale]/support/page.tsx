@@ -6,9 +6,10 @@ import { requireUser } from "@/features/auth/session";
 import { isTicketId } from "@/features/support/model";
 import { getMessages } from "@/i18n/dictionaries";
 import { isLocale } from "@/i18n/config";
+import { isFieldRole } from "@/lib/roles";
 
 /**
- * Technical Support for roles without a section navigation (Worker, Driver).
+ * Technical Support page of the shared field dashboard (Worker, Driver).
  * For the other roles the proxy serves `/support` from their own section
  * navigation; if they reach this page anyway they are sent to their dashboard
  * (redirecting to `/support` again could loop).
@@ -20,12 +21,12 @@ export default async function SupportRoute({ params, searchParams }: { params: P
 
   const ticketId = typeof ticket === "string" && isTicketId(ticket) ? ticket : undefined;
   const user = await requireUser(localeParam, { permission: "support:use", returnTo: "/support" });
-  if (user.role !== "worker" && user.role !== "driver") redirect(getRoleHomePath(localeParam, user.role));
+  if (!isFieldRole(user.role)) redirect(getRoleHomePath(localeParam, user.role));
 
   const messages = await getMessages(localeParam);
   const title = messages.navigation.adminPages.support;
   return (
-    <AppShell locale={localeParam} messages={messages} activeRole={user.role} activeSupport user={user}>
+    <AppShell locale={localeParam} messages={messages} activeRole={user.role} activeFieldPage="support" user={user}>
       <SupportPage locale={localeParam} messages={messages} user={user} title={title} initialTicketId={ticketId} />
     </AppShell>
   );

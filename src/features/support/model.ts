@@ -1,9 +1,11 @@
 /**
  * Technical Support rules (pure, no I/O), shared by the server code and the page.
  *
- * Roles: every account holds `support:use` (its own tickets only); Admin and
- * Developer hold `support:manage` (every ticket: assign, respond, change
- * status). The server applies these rules before every read and write; the
+ * Roles: every account holds `support:use` (its own tickets only); only the
+ * Developer holds `support:manage` (every ticket: respond, change status). Admin lost it on 2026-12-09 (user decision) and is a requester.
+ * The Developer is the only support person, so tickets are not assigned:
+ * every ticket is the support desk's (user decision 2026-12-09). Assignment
+ * events recorded earlier still show in the timeline. The server applies these rules before every read and write; the
  * page uses them only to decide which controls to show.
  *
  * Statuses: open → in_progress → resolved → closed.
@@ -129,8 +131,9 @@ export function availableStatuses(actor: SupportActor, ticket: TicketAccess): Su
   return SUPPORT_STATUSES.filter((status) => canChangeStatus(actor, ticket, status));
 }
 
-export function canAssign(actor: SupportActor): boolean {
-  return actor.manage;
+/** Only requesters open tickets; the support desk handles them and never files one to itself. */
+export function canCreateTicket(actor: SupportActor): boolean {
+  return !actor.manage;
 }
 
 /** Status after a reply: support picks up an open ticket; the requester reopens a resolved one. */
@@ -148,17 +151,16 @@ export function isFinishedStatus(status: SupportStatus): boolean {
 
 /**
  * Unread for this reader: the latest activity is someone else's and came after
- * the reader last opened the ticket. Support members see unread activity only
- * on tickets assigned to them or not assigned yet (plus their own tickets).
+ * the reader last opened the ticket. The support desk is concerned by every
+ * ticket; anyone else by their own.
  */
 export function isUnread(
   reader: SupportActor,
-  ticket: Readonly<{ createdBy: string; assignedTo: string | null; activityAt: string; activityBy: string | null }>,
+  ticket: Readonly<{ createdBy: string; activityAt: string; activityBy: string | null }>,
   lastReadAt: string | null,
 ): boolean {
   if (ticket.activityBy === reader.id) return false;
-  const concerned = ticket.createdBy === reader.id || (reader.manage && (ticket.assignedTo === null || ticket.assignedTo === reader.id));
-  if (!concerned) return false;
+  if (!canViewTicket(reader, ticket)) return false;
   return lastReadAt === null || Date.parse(ticket.activityAt) > Date.parse(lastReadAt);
 }
 
@@ -169,14 +171,12 @@ export function matchesTicketSearch(ticket: Pick<SupportTicketSummary, "subject"
   return [ticket.subject, ticket.createdByName, String(ticket.number)].some((field) => field.normalize("NFKC").toLocaleLowerCase().includes(needle));
 }
 
-export type TicketFilter = "all" | "active" | "mine" | "unassigned" | "finished";
+export type TicketFilter = "all" | "active" | "finished";
 
-export function matchesTicketFilter(ticket: Pick<SupportTicketSummary, "status" | "assignedTo">, filter: TicketFilter, readerId: string): boolean {
+export function matchesTicketFilter(ticket: Pick<SupportTicketSummary, "status">, filter: TicketFilter): boolean {
   switch (filter) {
     case "all": return true;
     case "active": return ticket.status === "open" || ticket.status === "in_progress";
     case "finished": return isFinishedStatus(ticket.status);
-    case "mine": return ticket.assignedTo === readerId;
-    case "unassigned": return ticket.assignedTo === null && !isFinishedStatus(ticket.status);
   }
 }

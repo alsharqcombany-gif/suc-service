@@ -99,6 +99,55 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
     { label: text.stats.completed, value: stats.completed, icon: "M5 12l4 4L19 6", tone: "tone-success" },
   ];
 
+  const startForm = (
+    <form className="fleet-filters" onSubmit={start} aria-busy={pending || undefined}>
+      <label className="field compact">
+        {text.destination}
+        <select className="select" name="destination" required defaultValue="">
+          <option value="" disabled>{text.chooseDestination}</option>
+          <optgroup label={text.branchGroup}>
+            {data.start.destinations.filter((zone) => zone.type === "branch").map((zone) => <option key={zone.id} value={`branch:${zone.id}`}>{zone.name}</option>)}
+          </optgroup>
+          <optgroup label={text.centerGroup}>
+            {data.start.destinations.filter((zone) => zone.type === "center").map((zone) => <option key={zone.id} value={`center:${zone.id}`}>{zone.name}</option>)}
+          </optgroup>
+        </select>
+      </label>
+      <label className="field compact">
+        {text.vehicle}
+        <select className="select" value={vehicleId} onChange={(event) => { setVehicleId(event.currentTarget.value); setCardId(""); }}>
+          <option value="">{text.noVehicle}</option>
+          {data.start.vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.plate}{vehicle.description ? ` · ${vehicle.description}` : ""}</option>)}
+        </select>
+      </label>
+      <label className="field compact">
+        {text.card}
+        <select className="select" value={cardId} onChange={(event) => {
+          const value = event.currentTarget.value;
+          setCardId(value);
+          const card = data.start.cards.find((option) => option.id === value);
+          if (card) setVehicleId(card.vehicleId);
+        }}>
+          <option value="">{text.noCard}</option>
+          {cards.map((card) => {
+            const plate = data.start.vehicles.find((vehicle) => vehicle.id === card.vehicleId)?.plate;
+            return <option key={card.id} value={card.id}>MC-{card.number}{plate ? ` · ${plate}` : ""}</option>;
+          })}
+        </select>
+      </label>
+      <label className="field compact">
+        {text.expectedArrival}
+        <input className="input" name="expectedArrival" type="datetime-local" aria-describedby="fleet-arrival-hint" />
+      </label>
+      <div className="fleet-filter-action">
+        <button type="submit" className="btn primary" disabled={pending || !access?.fix} aria-busy={pending || undefined}>{pending ? copy.common.saving : text.start}</button>
+      </div>
+      <p className="hint fleet-form-hint" id="fleet-arrival-hint">
+        {text.expectedArrivalHint} {text.cardAdvanceNote} {!access?.fix ? text.locating : ""}
+      </p>
+    </form>
+  );
+
   return (
     <>
       <DashboardHeader
@@ -129,54 +178,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
             <p className="notice tone-info fleet-panel-note">{text.activeNote} · TR-{activeTrip.number} → {activeTrip.destination ?? "—"}</p>
           ) : data.start.destinations.length === 0 ? (
             <p className="notice fleet-panel-note">{text.noDestinations}</p>
-          ) : (
-            <form className="fleet-filters" onSubmit={start} aria-busy={pending || undefined}>
-              <label className="field compact">
-                {text.destination}
-                <select className="select" name="destination" required defaultValue="">
-                  <option value="" disabled>{text.chooseDestination}</option>
-                  <optgroup label={text.branchGroup}>
-                    {data.start.destinations.filter((zone) => zone.type === "branch").map((zone) => <option key={zone.id} value={`branch:${zone.id}`}>{zone.name}</option>)}
-                  </optgroup>
-                  <optgroup label={text.centerGroup}>
-                    {data.start.destinations.filter((zone) => zone.type === "center").map((zone) => <option key={zone.id} value={`center:${zone.id}`}>{zone.name}</option>)}
-                  </optgroup>
-                </select>
-              </label>
-              <label className="field compact">
-                {text.vehicle}
-                <select className="select" value={vehicleId} onChange={(event) => { setVehicleId(event.currentTarget.value); setCardId(""); }}>
-                  <option value="">{text.noVehicle}</option>
-                  {data.start.vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.plate}{vehicle.description ? ` · ${vehicle.description}` : ""}</option>)}
-                </select>
-              </label>
-              <label className="field compact">
-                {text.card}
-                <select className="select" value={cardId} onChange={(event) => {
-                  const value = event.currentTarget.value;
-                  setCardId(value);
-                  const card = data.start.cards.find((option) => option.id === value);
-                  if (card) setVehicleId(card.vehicleId);
-                }}>
-                  <option value="">{text.noCard}</option>
-                  {cards.map((card) => {
-                    const plate = data.start.vehicles.find((vehicle) => vehicle.id === card.vehicleId)?.plate;
-                    return <option key={card.id} value={card.id}>MC-{card.number}{plate ? ` · ${plate}` : ""}</option>;
-                  })}
-                </select>
-              </label>
-              <label className="field compact">
-                {text.expectedArrival}
-                <input className="input" name="expectedArrival" type="datetime-local" aria-describedby="fleet-arrival-hint" />
-              </label>
-              <div className="fleet-filter-action">
-                <button type="submit" className="btn primary" disabled={pending || !access?.fix} aria-busy={pending || undefined}>{pending ? copy.common.saving : text.start}</button>
-              </div>
-              <p className="hint fleet-form-hint" id="fleet-arrival-hint">
-                {text.expectedArrivalHint} {text.cardAdvanceNote} {!access?.fix ? text.locating : ""}
-              </p>
-            </form>
-          )}
+          ) : startForm}
           {error ? <p className="notice tone-danger fleet-panel-note" role="alert">{error}</p> : null}
         </article>
       ) : null}

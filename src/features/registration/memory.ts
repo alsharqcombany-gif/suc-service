@@ -12,12 +12,16 @@ import type { AccountGateway, ClaimedRegistrationRequest, RegistrationRepository
 
 type Row = {
   -readonly [K in keyof StoredRegistrationRequest]: StoredRegistrationRequest[K];
-} & { passwordHash: string; claimedBy: string | null; claimedAt: Date | null };
+} & { passwordHash: string; deviceTokenHash: string | null; claimedBy: string | null; claimedAt: Date | null };
+
+type Handoff = { outcome: "approved" | "rejected"; userId: string | null; expiresAt: Date; consumedAt: Date | null };
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 export class InMemoryRegistrationRepository implements RegistrationRepository {
   readonly rows = new Map<string, Row>();
+  readonly handoffs = new Map<string, Handoff>();
+  failNextDecision = false;
   readonly #rateLimits = new Map<string, { start: number; hits: number }>();
   failNextInsert = false;
   #nextEmployeeId = 1001;
@@ -41,6 +45,7 @@ export class InMemoryRegistrationRepository implements RegistrationRepository {
       email: input.email,
       phone: input.phone,
       passwordHash: input.passwordHash,
+      deviceTokenHash: input.deviceTokenHash,
       requestedRole: input.requestedRole,
       locale: input.locale,
       createdAt: input.now.toISOString(),
@@ -98,9 +103,43 @@ export class InMemoryRegistrationRepository implements RegistrationRepository {
   async deletePending(id: string) {
     await tick();
     const row = this.rows.get(id);
-    if (!row || row.status !== "pending") return false;
+    if (!row || row.status !== "pending") return null;
     this.rows.delete(id);
-    return true;
+    return { deviceTokenHash: row.deviceTokenHash };
+  }
+
+  async recordDecision(input: Parameters<RegistrationRepository["recordDecision"]>[0]) {
+    await tick();
+    if (this.failNextDecision) {
+      this.failNextDecision = false;
+      throw new Error("decision failed");
+    }
+    if (this.handoffs.has(input.tokenHash)) throw new Error("duplicate handoff");
+    this.handoffs.set(input.tokenHash, { outcome: input.outcome, userId: input.userId, expiresAt: input.expiresAt, consumedAt: null });
+  }
+
+  async deviceStatus(tokenHash: string, now: Date) {
+    await tick();
+    const handoff = this.handoffs.get(tokenHash);
+    if (handoff && handoff.expiresAt > now) {
+      if (handoff.outcome === "rejected") return "rejected" as const;
+      if (handoff.consumedAt === null) return "approved" as const;
+      return "none" as const;
+    }
+    return [...this.rows.values()].some((row) => row.deviceTokenHash === tokenHash) ? ("pending" as const) : ("none" as const);
+  }
+
+  async consumeApproval(tokenHash: string, now: Date) {
+    await tick();
+    const handoff = this.handoffs.get(tokenHash);
+    if (!handoff || handoff.outcome !== "approved" || handoff.consumedAt !== null || handoff.expiresAt <= now) return null;
+    handoff.consumedAt = now;
+    return handoff.userId;
+  }
+
+  async deleteRejection(tokenHash: string) {
+    await tick();
+    if (this.handoffs.get(tokenHash)?.outcome === "rejected") this.handoffs.delete(tokenHash);
   }
 
   async rateLimitHit(bucket: string, limit: number, windowSeconds: number) {
