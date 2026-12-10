@@ -32,6 +32,7 @@ export type MyTrip = Readonly<{
   travelerId: string;
   traveler: string;
   isMine: boolean;
+  vehicleId: string | null;
   plate: string | null;
   vehicleDescription: string | null;
   vehicleStatus: string | null;
@@ -44,10 +45,25 @@ export type MyTrip = Readonly<{
   startedAt: string | null;
   endedAt: string | null;
   expectedArrivalAt: string | null;
+  /** Odometer at departure / arrival (Driver trips, 2026-12-10); null when not recorded. */
+  startOdometerKm: number | null;
+  endOdometerKm: number | null;
+  /** The assigned task this trip serves, if it was started from one. */
+  assignedTaskId: string | null;
   status: TripStatus;
   remainingM: number | null;
   speedMps: number | null;
   estimatedArrivalAt: string | null;
+}>;
+
+/** An open task assigned to the Driver that carries a vehicle: a trip can be started from it. */
+export type TripAssignment = Readonly<{
+  taskId: string;
+  description: string;
+  vehicleId: string;
+  plate: string | null;
+  vehicleDescription: string | null;
+  cardNumber: number | null;
 }>;
 
 export type TripFilters = Readonly<{ query: string; status: string; branchId: string }>;
@@ -85,11 +101,72 @@ export function parseExpectedArrival(value: unknown, now: number): string | null
   return new Date(ms).toISOString();
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A trip destination as sent by a start form, validated in shape only (the server checks it exists / is in region). */
+export type ParsedTripDestination =
+  | Readonly<{ type: "branch" | "center"; id: string }>
+  | Readonly<{ type: "point"; lat: number; lng: number; name: string }>;
+
+export const DESTINATION_NAME_MAX = 200;
+
+/**
+ * A geofenced branch/workshop `{ type, id }`, or (Driver, 2026-12-10) a place
+ * picked on the map `{ type: "point", lat, lng, name }` with a required name.
+ * Returns null when malformed.
+ */
+export function parseTripDestination(value: unknown): ParsedTripDestination | null {
+  if (!value || typeof value !== "object") return null;
+  const source = value as Record<string, unknown>;
+  if (source.type === "branch" || source.type === "center") {
+    return typeof source.id === "string" && UUID.test(source.id) ? { type: source.type, id: source.id.toLowerCase() } : null;
+  }
+  if (source.type !== "point") return null;
+  const { lat, lng } = source;
+  if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  const name = typeof source.name === "string" ? source.name.replace(/\s+/g, " ").trim() : "";
+  if (name.length < 1 || name.length > DESTINATION_NAME_MAX) return null;
+  return { type: "point", lat, lng, name };
+}
+
 /**
  * Which trips and links an account gets on My Trips: accounts that manage
  * maintenance cards see their supervised vehicles' trips; others (Worker)
  * see only their own trips, may link any vehicle, and never a card.
+ *
+ * Driver (user decisions 2026-12-10): own trips only; a vehicle is required,
+ * either typed by plate (registered in the Driver's branch when unknown) or
+ * the vehicle of a task assigned to them (which may also carry a maintenance
+ * card); odometer readings are required at departure and arrival; the
+ * destination may be a place picked on the map.
  */
-export function tripScopeOf(permissions: readonly string[]): "supervised" | "own" {
-  return permissions.includes("maintenance:manage") ? "supervised" : "own";
+export type TripScopeKind = "supervised" | "own" | "driver";
+
+export function tripScopeOf(permissions: readonly string[], role?: string | null): TripScopeKind {
+  if (permissions.includes("maintenance:manage")) return "supervised";
+  return role === "driver" ? "driver" : "own";
+}
+
+/** Whether trips in this scope need a vehicle and odometer readings. */
+export function requiresOdometer(scope: TripScopeKind): boolean {
+  return scope === "driver";
+}
+
+export const ODOMETER_MAX_KM = 9_999_999;
+
+/** A whole-kilometre odometer reading (0–9,999,999); null when empty, undefined when invalid. */
+export function parseOdometer(value: unknown): number | null | undefined {
+  if (value === null || value === undefined) return null;
+  const text = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim().replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[,\u066C\s]/g, "") : null;
+  if (text === null) return undefined;
+  if (text === "") return null;
+  if (!/^\d{1,7}$/.test(text)) return undefined;
+  const km = Number(text);
+  return km <= ODOMETER_MAX_KM ? km : undefined;
+}
+
+/** Distance driven on one trip from its odometer readings; null when either is missing. */
+export function tripDistanceKm(trip: Readonly<{ startOdometerKm: number | null; endOdometerKm: number | null }>): number | null {
+  return trip.startOdometerKm !== null && trip.endOdometerKm !== null ? Math.max(0, trip.endOdometerKm - trip.startOdometerKm) : null;
 }

@@ -87,3 +87,9 @@ export function feedPeriod(at: number, now: number): NotificationPeriod {
 export function sortFeed(items: readonly FeedItem[]): FeedItem[] {
   return [...items].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt) || a.id.localeCompare(b.id));
 }
+
+/** Unread items of a feed: all, urgent, and stalled maintenance cards (dashboard "open alerts"). */
+export function feedSummary(items: readonly FeedItem[]): Readonly<{ unread: number; urgent: number; stalled: number }> {
+  const unread = items.filter((item) => !item.read);
+  return { unread: unread.length, urgent: unread.filter((item) => item.priority === "urgent").length, stalled: unread.filter((item) => item.source === "card").length };
+}

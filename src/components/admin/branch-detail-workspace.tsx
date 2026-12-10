@@ -168,6 +168,7 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
           open={assigning}
           branchId={branch.id}
           team={loaded.team}
+          vehicles={loaded.vehicles}
           taskTypes={loaded.taskTypes}
           locale={locale}
           messages={messages}

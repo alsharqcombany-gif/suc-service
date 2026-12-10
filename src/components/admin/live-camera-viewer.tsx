@@ -14,7 +14,8 @@ import type { Messages } from "@/i18n/types";
  * Leaving or hiding the page leaves the channel. Frames are shown, never stored.
  */
 
-type Props = Readonly<{ userId: string; name: string; locale: Locale; messages: Messages }>;
+/** `roleName`: the traveler's role label (Supervisor, Worker, Driver) for the panel wording. */
+type Props = Readonly<{ userId: string; name: string; roleName: string; locale: Locale; messages: Messages }>;
 
 const TONES: Record<FeedStatus, string> = {
   connecting: "tone-neutral",
@@ -25,7 +26,7 @@ const TONES: Record<FeedStatus, string> = {
   error: "tone-danger",
 };
 
-export function LiveCameraViewer({ userId, name, locale, messages }: Props) {
+export function LiveCameraViewer({ userId, name, roleName, locale, messages }: Props) {
   const copy = messages.liveCamera;
   const [visible, setVisible] = useState(true);
   const [subscribed, setSubscribed] = useState(false);
@@ -92,8 +93,8 @@ export function LiveCameraViewer({ userId, name, locale, messages }: Props) {
   const status = feedStatus({ subscribed, failed, publishers, lastFrameAt: frame?.receivedAt ?? null, now });
   // Keep the last image only while the device is still connected.
   const image = status === "live" || status === "stale" ? frame?.image ?? null : null;
-  const description = status === "offline" ? copy.offlineDescription
-    : status === "waiting" ? copy.waitingDescription
+  const description = status === "offline" ? copy.offlineDescription.replace("{role}", roleName)
+    : status === "waiting" ? copy.waitingDescription.replace("{role}", roleName)
       : status === "stale" ? copy.staleDescription
         : status === "error" ? copy.errorDescription
           : null;
@@ -102,7 +103,7 @@ export function LiveCameraViewer({ userId, name, locale, messages }: Props) {
     <section className="panel" aria-labelledby="trip-detail-camera-title">
       <header className="panel-head">
         <div className="panel-title">
-          <h2 id="trip-detail-camera-title">{copy.title}</h2>
+          <h2 id="trip-detail-camera-title">{copy.title.replace("{role}", roleName)}</h2>
           <p>{copy.description}</p>
         </div>
         <span className={`status ${TONES[status]}`} role="status" aria-live="polite">{copy.statuses[status]}</span>

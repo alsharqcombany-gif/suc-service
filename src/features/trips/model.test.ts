@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateArrival, filterTrips, parseExpectedArrival, tripScopeOf, tripStats, tripStatus, type MyTrip } from "./model";
+import { estimateArrival, filterTrips, parseExpectedArrival, parseOdometer, parseTripDestination, requiresOdometer, tripDistanceKm, tripScopeOf, tripStats, tripStatus, type MyTrip } from "./model";
 
 const now = Date.parse("2026-12-06T10:00:00Z");
 
@@ -27,7 +27,7 @@ test("expected arrival is Saudi time and within the next seven days", () => {
 });
 
 test("filters and stats", () => {
-  const base: MyTrip = { id: "1", number: 2001, travelerId: "u1", traveler: "أحمد", isMine: true, plate: "ABC 1", vehicleDescription: null, vehicleStatus: null, cardId: null, cardNumber: null, origin: null, destination: "جدة", branchId: "b1", branchName: "جدة", startedAt: null, endedAt: null, expectedArrivalAt: null, status: "active", remainingM: null, speedMps: null, estimatedArrivalAt: null };
+  const base: MyTrip = { id: "1", number: 2001, travelerId: "u1", traveler: "أحمد", isMine: true, vehicleId: null, plate: "ABC 1", vehicleDescription: null, vehicleStatus: null, cardId: null, cardNumber: null, origin: null, destination: "جدة", branchId: "b1", branchName: "جدة", startedAt: null, endedAt: null, expectedArrivalAt: null, startOdometerKm: null, endOdometerKm: null, assignedTaskId: null, status: "active", remainingM: null, speedMps: null, estimatedArrivalAt: null };
   const trips: MyTrip[] = [
     base,
     { ...base, id: "2", number: 2002, traveler: "سعيد", plate: "XYZ 9", status: "late", branchId: "b2", cardNumber: 1005 },
@@ -42,4 +42,47 @@ test("filters and stats", () => {
 test("tripScopeOf: card managers see supervised trips; others only their own", () => {
   assert.equal(tripScopeOf(["trips:own", "tracking:report", "maintenance:manage"]), "supervised");
   assert.equal(tripScopeOf(["trips:own", "tracking:report", "work:submit"]), "own");
+});
+
+test("tripScopeOf: Drivers get the driver scope (2026-12-10)", () => {
+  assert.equal(tripScopeOf(["trips:own", "tracking:report"], "driver"), "driver");
+  assert.equal(tripScopeOf(["trips:own", "tracking:report"], "worker"), "own");
+  // Card managers stay "supervised" whatever the role (Developer).
+  assert.equal(tripScopeOf(["trips:own", "maintenance:manage"], "developer"), "supervised");
+  assert.equal(requiresOdometer("driver"), true);
+  assert.equal(requiresOdometer("own"), false);
+});
+
+test("parseOdometer: whole kilometres 0–9,999,999, Arabic digits and separators accepted", () => {
+  assert.equal(parseOdometer("267810"), 267810);
+  assert.equal(parseOdometer(" 267,810 "), 267810);
+  assert.equal(parseOdometer("٢٦٧٨١٠"), 267810);
+  assert.equal(parseOdometer(0), 0);
+  assert.equal(parseOdometer(""), null);
+  assert.equal(parseOdometer(undefined), null);
+  assert.equal(parseOdometer("12.5"), undefined);
+  assert.equal(parseOdometer("-1"), undefined);
+  assert.equal(parseOdometer("10000000"), undefined);
+  assert.equal(parseOdometer({}), undefined);
+});
+
+test("tripDistanceKm needs both readings", () => {
+  assert.equal(tripDistanceKm({ startOdometerKm: 100, endOdometerKm: 142 }), 42);
+  assert.equal(tripDistanceKm({ startOdometerKm: 100, endOdometerKm: null }), null);
+  assert.equal(tripDistanceKm({ startOdometerKm: null, endOdometerKm: 5 }), null);
+});
+
+test("destination: a geofenced zone or a named map point", () => {
+  const id = "4F6C1E1A-1C2B-4C3D-8E9F-0A1B2C3D4E5F";
+  assert.deepEqual(parseTripDestination({ type: "branch", id }), { type: "branch", id: id.toLowerCase() });
+  assert.deepEqual(parseTripDestination({ type: "center", id: id.toLowerCase() }), { type: "center", id: id.toLowerCase() });
+  assert.equal(parseTripDestination({ type: "branch", id: "x" }), null);
+  assert.deepEqual(parseTripDestination({ type: "point", lat: 24.7, lng: 46.7, name: "  مستودع   العميل " }), { type: "point", lat: 24.7, lng: 46.7, name: "مستودع العميل" });
+  assert.equal(parseTripDestination({ type: "point", lat: 24.7, lng: 46.7, name: "  " }), null);
+  assert.equal(parseTripDestination({ type: "point", lat: 24.7, lng: 46.7, name: "x".repeat(201) }), null);
+  assert.equal(parseTripDestination({ type: "point", lat: "24.7", lng: 46.7, name: "A" }), null);
+  assert.equal(parseTripDestination({ type: "point", lat: Number.NaN, lng: 46.7, name: "A" }), null);
+  assert.equal(parseTripDestination({ type: "point", lat: 95, lng: 46.7, name: "A" }), null);
+  assert.equal(parseTripDestination({ type: "address", name: "A" }), null);
+  assert.equal(parseTripDestination(null), null);
 });

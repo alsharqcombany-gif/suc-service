@@ -2,6 +2,9 @@ import { notFound, redirect } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { MyTripsPage } from "@/components/fleet/pages";
+import { DriverVehicleView } from "@/components/driver/driver-vehicle";
+import { loadDriverVehicle } from "@/features/driver/server";
+import { reportTripsError } from "@/features/trips/server";
 import { WorkerWorkContent } from "@/components/worker/worker-work-content";
 import { ExcellencePage } from "@/components/excellence/excellence-page";
 import { NotificationsTabs } from "@/components/admin/notifications-tabs";
@@ -14,8 +17,11 @@ import { getMessages } from "@/i18n/dictionaries";
 import { getDirection, isLocale } from "@/i18n/config";
 import { isFieldRole } from "@/lib/roles";
 
-export default async function FieldSectionPage({ params }: { params: Promise<{ locale: string; section: string }> }) {
+export default async function FieldSectionPage({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { locale: localeValue, section } = await params;
+  const query = await searchParams;
+  // Driver: /trips?task={id} pre-selects an assigned task to start its trip (the server re-checks the task).
+  const taskId = typeof query.task === "string" && /^[0-9a-f-]{36}$/i.test(query.task) ? query.task.toLowerCase() : undefined;
   if (!isLocale(localeValue) || !FIELD_PAGE_KEYS.includes(section as FieldPageKey)) notFound();
   const page = section as FieldPageKey;
   if (page === "dashboard" || page === "support") notFound();
@@ -27,6 +33,10 @@ export default async function FieldSectionPage({ params }: { params: Promise<{ l
   const title = messages.navigation.fieldPages[page];
   // Worker and Driver notifications (2026-12-09): notifications addressed to them, e.g. assigned tasks.
   const canReadNotifications = page === "notifications" && user.role !== null && canReadFeed(user.role);
+  // Driver vehicle page (2026-12-10): undefined = loading failed.
+  const vehicle = page === "vehicle" && hasPermission(user.role, "trips:own")
+    ? await loadDriverVehicle({ id: user.id, unrestricted: false }, user.branchId).catch((error: unknown) => { reportTripsError("driverVehicle", error); return undefined; })
+    : undefined;
   const feed = canReadNotifications && user.role
     ? await loadFeedFor({ id: user.id, role: user.role }).catch((error: unknown) => { reportNotificationError("fieldPage", error); return null; })
     : null;
@@ -40,8 +50,10 @@ export default async function FieldSectionPage({ params }: { params: Promise<{ l
         // لوحة التميز والتقييم (2026-12-09): replaces the empty "نقاط التميز والتقييم" page at the same route.
         <ExcellencePage locale={localeValue} messages={messages} user={user} />
       ) : page === "trips" && hasPermission(user.role, "trips:own") ? (
-        // Worker trips (2026-12-09): the shared My Trips page with "+ New trip", location, and camera.
-        <MyTripsPage locale={localeValue} messages={messages} user={user} />
+        // Worker trips (2026-12-09) and Driver trips (2026-12-10): the shared My Trips page; Drivers get the start/end form with odometer.
+        <MyTripsPage locale={localeValue} messages={messages} user={user} taskId={taskId} />
+      ) : page === "vehicle" && hasPermission(user.role, "trips:own") ? (
+        <DriverVehicleView locale={localeValue} messages={messages} vehicle={vehicle} />
       ) : canReadNotifications ? (
         <NotificationsTabs
           direction={getDirection(localeValue)}

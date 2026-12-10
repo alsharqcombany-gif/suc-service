@@ -137,6 +137,10 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
     });
   }
 
+  // The traveler's own role (Supervisor, Worker, Driver), never assumed (2026-12-10).
+  const roleName = person.role ? messages.navigation.roles[person.role] : copy.person;
+  const mapTitle = copy.mapTitle.replace("{role}", roleName);
+
   return (
     <div className="trip-detail">
       <div className="trip-detail-top">
@@ -150,7 +154,7 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
 
       <section className="panel trip-detail-summary" aria-label={copy.heading.replace("{name}", person.name)}>
         <div className="trip-detail-row">
-          <InfoCard icon="person" label={copy.person} value={person.branch ? `${person.name} · ${person.branch}` : person.name} />
+          <InfoCard icon="person" label={roleName} value={person.branch ? `${person.name} · ${person.branch}` : person.name} />
           <InfoCard icon="phone" label={copy.phone} value={data.phone ? <bdi dir="ltr">{data.phone}</bdi> : copy.notRegistered} />
           <InfoCard icon="vehicle" label={copy.vehicle} value={data.vehicle ?? copy.noVehicle} />
           <InfoCard icon="pin" label={copy.route} value={person.tripDestination ? `${live.tripStart} ← ${person.tripDestination}` : copy.noTrip} />
@@ -182,26 +186,26 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
         <section className="panel trip-detail-map-panel" aria-labelledby="trip-detail-map-title">
           <header className="panel-head">
             <div className="panel-title">
-              <h2 id="trip-detail-map-title">{copy.mapTitle}</h2>
+              <h2 id="trip-detail-map-title">{mapTitle}</h2>
               <p>{route ? copy.mapDescription : copy.mapDescriptionNoTrip}</p>
             </div>
             <span className={`status ${tone}`}>{person.deviated ? live.deviated : person.status === "active" ? copy.live : live.statuses[person.status]}</span>
           </header>
           <div className="trip-detail-map">
-            <TripDetailMap label={copy.mapTitle} name={person.name} destinationLabel={destination} current={current} path={data.path} route={route ? { start: route.start, end: route.end } : null} tone={tone} />
+            <TripDetailMap label={mapTitle} name={person.name} destinationLabel={destination} current={current} path={data.path} route={route ? { start: route.start, end: route.end } : null} tone={tone} />
           </div>
           {diagnostics ? <StoredPathStats stats={data.pathStats} copy={messages.gpsDiagnostics} /> : null}
         </section>
 
         <div className="trip-detail-side">
-          <LiveCameraViewer userId={userId} name={person.name} locale={locale} messages={messages} />
+          <LiveCameraViewer userId={userId} name={person.name} roleName={roleName} locale={locale} messages={messages} />
 
           {photos && photos.length > 0 ? (
             <section className="panel" aria-labelledby="trip-detail-photos-title">
               <header className="panel-head">
                 <div className="panel-title">
                   <h2 id="trip-detail-photos-title">{messages.liveCamera.recentPhotos}</h2>
-                  <p>{copy.photosDescription}</p>
+                  <p>{copy.photosDescription.replace("{role}", roleName)}</p>
                 </div>
                 <span className="status tone-brand">{copy.photosCount.replace("{count}", String(photos.length))}</span>
               </header>

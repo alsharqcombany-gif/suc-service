@@ -6,7 +6,11 @@ import { savedIds } from "@/features/saved/server";
 import { displayNames } from "@/features/tracking/server";
 import { loadWorkshop, loadWorkshops, type WorkshopDetail, type WorkshopsWorkspace } from "@/features/workshops/server";
 import { buildVehicleRows, withoutMoney, type VehicleRecord, type VehicleRow, type VehicleStatus } from "./model";
-import { DASHBOARD_PERIODS, type DashboardCard, type DashboardCenter, type DashboardEvent, type DashboardVehicle } from "./dashboard";
+import { DASHBOARD_PERIODS, recentEvents, type DashboardCard, type DashboardCenter, type DashboardEvent, type DashboardVehicle } from "./dashboard";
+import { cardEscalation, escalationInputOf, UPDATE_REQUEST_EVENT, type EscalationReason, type EscalationState } from "./escalation";
+import { adminDashboardSummary, adminFinancialSummary, type AdminDashboardSummary, type AdminFinancialSummary } from "./admin-dashboard";
+import { authorize } from "@/features/auth/session";
+import { hasPermission } from "@/features/auth/permissions";
 
 /**
  * Follow-up fleet monitoring: read-only views of every branch's vehicles,
@@ -146,7 +150,15 @@ export async function loadVehicleDetail(viewer: Viewer, vehicleId: string, now: 
   };
 }
 
-export type MonitorCard = Readonly<{ card: CardDetail; saved: boolean; branches: BranchOption[]; centers: CenterOption[]; generatedAt: string }>;
+export type MonitorCard = Readonly<{
+  card: CardDetail;
+  saved: boolean;
+  branches: BranchOption[];
+  centers: CenterOption[];
+  generatedAt: string;
+  /** Where the card stands in the late-card escalation (Follow-up "Request update"). */
+  escalation: EscalationState;
+}>;
 
 export async function loadMonitorCard(viewer: Viewer, cardId: string): Promise<MonitorCard | null> {
   const client = createSupabaseAdminClient();
@@ -158,7 +170,11 @@ export async function loadMonitorCard(viewer: Viewer, cardId: string): Promise<M
   ]);
   if (!card) return null;
   const visible: CardDetail = viewer.showMoney ? card : { ...withoutMoney(card), paid: 0 };
-  return { card: visible, saved: saved.has(cardId), branches, centers, generatedAt: new Date().toISOString() };
+  const now = Date.now();
+  return {
+    card: visible, saved: saved.has(cardId), branches, centers, generatedAt: new Date(now).toISOString(),
+    escalation: cardEscalation(escalationInputOf(card, card.events), now),
+  };
 }
 
 export function loadMonitorWorkshops(viewer: Viewer): Promise<WorkshopsWorkspace> {
@@ -226,5 +242,142 @@ export async function loadFollowupDashboard(viewer: Viewer, now: number = Date.n
     centers: centers.map(({ id, name, branchId }) => ({ id, name, branchId })),
     branches,
     generatedAt: new Date(now).toISOString(),
+  };
+}
+
+export type AdminDashboardData = Readonly<{
+  summary: AdminDashboardSummary;
+  /** Null when the viewer lacks `reports:financial`: no money is loaded at all. */
+  financial: AdminFinancialSummary | null;
+  /** Card events of the last 30 days, newest first (at most ADMIN_ACTIVITY_LIMIT). */
+  events: DashboardEvent[];
+  /** Open cards escalated to the Admin (late supervisor and Follow-up), longest-escalated first; null when they could not be read. */
+  escalations: EscalatedCard[] | null;
+  generatedAt: string;
+}>;
+
+const ADMIN_ACTIVITY_LIMIT = 8;
+/** Upper bound for the events of open cards read to evaluate escalations. */
+const ESCALATION_EVENT_LIMIT = 10000;
+
+export type EscalatedCard = Readonly<{
+  cardId: string;
+  cardNumber: number;
+  plate: string;
+  vehicleId: string;
+  branchId: string;
+  branchName: string;
+  supervisorName: string | null;
+  reason: EscalationReason;
+  /** When the card was escalated, when the supervisor became late, and the Follow-up request (if any). */
+  since: string;
+  lateSince: string | null;
+  requestedAt: string | null;
+  requestedBy: string | null;
+}>;
+
+/**
+ * Open cards escalated to the Admin. Reads every event of the open cards, so
+ * activity older than the dashboard's activity window still counts.
+ */
+async function loadEscalations(data: FollowupDashboardData, now: number): Promise<{ escalated: EscalatedCard[]; supervisorLate: Set<string> }> {
+  const open = data.cards.filter((card) => card.stage !== "closed");
+  if (open.length === 0) return { escalated: [], supervisorLate: new Set() };
+  const client = createSupabaseAdminClient();
+  type Row = { card_id: string; kind: string; actor_id: string | null; created_at: string };
+  const rows: Row[] = [];
+  const ids = open.map((card) => card.id);
+  // Chunked so the id list stays well inside URL limits.
+  for (let index = 0; index < ids.length; index += 200) {
+    const { data: page, error, count } = await client.from("maintenance_card_events")
+      .select("card_id,kind,actor_id,created_at", { count: "exact" })
+      .in("card_id", ids.slice(index, index + 200))
+      .limit(ESCALATION_EVENT_LIMIT);
+    if (error) throw new MonitorStoreError("escalation events", error.code);
+    const list = (page ?? []) as Row[];
+    if ((count ?? 0) > list.length) throw new MonitorStoreError("escalation events", "incomplete");
+    rows.push(...list);
+  }
+  const byCard = new Map<string, Row[]>();
+  for (const row of rows) byCard.set(row.card_id, [...(byCard.get(row.card_id) ?? []), row]);
+  const vehicleById = new Map(data.vehicles.map((vehicle) => [vehicle.id, vehicle]));
+
+  // Every state but "on track" means the supervisor is (or was) late on that card.
+  const supervisorLate = new Set<string>();
+  const escalated = open.flatMap((card) => {
+    const events = byCard.get(card.id) ?? [];
+    const state = cardEscalation(escalationInputOf(card, events.map((event) => ({ kind: event.kind, createdAt: event.created_at }))), now);
+    if (state.status !== "on_track") supervisorLate.add(card.vehicleId);
+    if (state.status !== "escalated") return [];
+    const request = state.requestedAt === null ? undefined : events.find((event) => event.kind === UPDATE_REQUEST_EVENT && Date.parse(event.created_at) === Date.parse(state.requestedAt!));
+    const item: { card: DashboardCard; state: Extract<EscalationState, { status: "escalated" }>; requesterId: string | null } = { card, state, requesterId: request?.actor_id ?? null };
+    return [item];
+  });
+  const names = await displayNames(client, [...new Set(escalated.map((item) => item.requesterId).filter((id): id is string => id !== null))]);
+  const list = escalated
+    .map(({ card, state, requesterId }): EscalatedCard => {
+      const vehicle = vehicleById.get(card.vehicleId);
+      return {
+        cardId: card.id, cardNumber: card.number, plate: vehicle?.plate ?? "—", vehicleId: card.vehicleId,
+        branchId: card.branchId, branchName: vehicle?.branchName ?? "—", supervisorName: vehicle?.supervisorName ?? null,
+        reason: state.reason, since: state.since, lateSince: state.lateSince, requestedAt: state.requestedAt,
+        requestedBy: requesterId ? names.get(requesterId)?.name ?? null : null,
+      };
+    })
+    .sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
+  return { escalated: list, supervisorLate };
+}
+
+/** "Request update" (Follow-up). The caller authorizes `maintenance:request-update`. */
+export async function requestCardUpdate(actorId: string, cardId: string, note: string | null): Promise<"ok" | "not_found" | "closed" | "already_requested" | "invalid"> {
+  const { error } = await createSupabaseAdminClient().rpc("maintenance_card_request_update", { p_card: cardId, p_actor: actorId, p_note: note });
+  if (!error) return "ok";
+  const known = /suc:(not_found|closed|already_requested|invalid)/.exec(error.message ?? "")?.[1];
+  if (known) return known as "not_found" | "closed" | "already_requested" | "invalid";
+  throw new MonitorStoreError("request update", error.code);
+}
+/** Upper bound for the money query; a larger result fails rather than showing partial totals. */
+const MONEY_ROW_LIMIT = 10000;
+
+/**
+ * The Admin dashboard: every branch's fleet, cards, workshops, and recent card
+ * events, summarized on the server (only the figures reach the page).
+ * Authorizes `reports:view` itself; money is selected only for
+ * `reports:financial` holders. Returns null when the caller is not allowed.
+ */
+export async function loadAdminDashboard(now: number = Date.now()): Promise<AdminDashboardData | null> {
+  const auth = await authorize("reports:view");
+  if (!auth.ok) return null;
+  const includeFinancial = hasPermission(auth.user.role, "reports:financial");
+  const [data, money] = await Promise.all([
+    loadFollowupDashboard({ id: auth.user.id, showMoney: false }, now),
+    includeFinancial
+      ? createSupabaseAdminClient().from("maintenance_cards").select("branch_id,vehicle_id,estimated_cost_sar,paid_sar", { count: "exact" }).limit(MONEY_ROW_LIMIT)
+      : Promise.resolve(null),
+  ]);
+  let financial: AdminFinancialSummary | null = null;
+  if (money) {
+    if (money.error) throw new MonitorStoreError("money", money.error.code);
+    type MoneyRow = { branch_id: string; vehicle_id: string; estimated_cost_sar: number | string | null; paid_sar: number | string | null };
+    const rows = (money.data ?? []) as MoneyRow[];
+    if ((money.count ?? 0) > rows.length) throw new MonitorStoreError("money", "incomplete");
+    financial = adminFinancialSummary(rows.map((row) => ({
+      branchId: row.branch_id,
+      vehicleId: row.vehicle_id,
+      estimatedCostSar: row.estimated_cost_sar === null ? null : Number(row.estimated_cost_sar),
+      paidSar: Number(row.paid_sar ?? 0),
+    })));
+  }
+  // Escalations fail on their own: the rest of the dashboard still shows.
+  const escalation = await loadEscalations(data, now).catch((error: unknown) => { reportMonitorError("escalations", error); return null; });
+  return {
+    escalations: escalation?.escalated ?? null,
+    summary: adminDashboardSummary({
+      vehicles: data.vehicles, cards: data.cards, centers: data.centers, branches: data.branches, now,
+      supervisorLateVehicleIds: escalation?.supervisorLate,
+    }),
+    financial,
+    events: recentEvents(data.events, { branchId: "", period: 30 }, now).slice(0, ADMIN_ACTIVITY_LIMIT),
+    generatedAt: data.generatedAt,
   };
 }

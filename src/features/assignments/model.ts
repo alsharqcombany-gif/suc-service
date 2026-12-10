@@ -8,6 +8,12 @@ import { isTaskTypeKey, type TaskType, type TaskTypeNames } from "../work/model"
  * statuses new → in_progress → completed, moved forward by the responsible or
  * backup person; shown on their dashboard and as a notification. Schema:
  * migration 20261209180000.
+ *
+ * Vehicles (user decisions 2026-12-10, migration 20261210170000): the Admin
+ * may add an optional vehicle of the branch when the responsible person is a
+ * Driver; a Maintenance Supervisor assigns a Driver of their own branch only
+ * from an open maintenance card in scope (the task carries that card's
+ * vehicle and the card). The Driver starts the trip from the task.
  */
 
 export const ASSIGNMENT_STATUSES = ["new", "in_progress", "completed"] as const;
@@ -20,11 +26,11 @@ export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number];
 export const DESCRIPTION_MIN = 2;
 export const DESCRIPTION_MAX = 1000;
 
-export type AssignmentError = "invalidDescription" | "invalidTaskType" | "invalidAssignee" | "invalidBackup" | "notTeamMember" | "notFound" | "notAllowed" | "alreadyMoved" | "forbidden" | "failed";
+export type AssignmentError = "invalidDescription" | "invalidTaskType" | "invalidAssignee" | "invalidBackup" | "invalidVehicle" | "cardClosed" | "noBranch" | "notTeamMember" | "notFound" | "notAllowed" | "alreadyMoved" | "forbidden" | "failed";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type AssignmentInput = Readonly<{ branchId: string; assigneeId: string; backupId: string | null; taskType: TaskType | null; description: string }>;
+export type AssignmentInput = Readonly<{ branchId: string; assigneeId: string; backupId: string | null; taskType: TaskType | null; description: string; vehicleId: string | null }>;
 
 /** Validates the assign form; whether both people are on the branch team is checked by the server. */
 export function parseAssignmentInput(raw: Readonly<Record<string, unknown>>): { ok: true; value: AssignmentInput } | { ok: false; error: AssignmentError } {
@@ -37,9 +43,31 @@ export function parseAssignmentInput(raw: Readonly<Record<string, unknown>>): { 
   if (backupRaw && (!UUID.test(backupRaw) || backupRaw === assigneeId)) return { ok: false, error: "invalidBackup" };
   const typeRaw = text(raw.taskType);
   if (typeRaw && !isTaskTypeKey(typeRaw)) return { ok: false, error: "invalidTaskType" };
-  const description = text(raw.description).replace(/[ \t]+/g, " ");
-  if (description.length < DESCRIPTION_MIN || description.length > DESCRIPTION_MAX) return { ok: false, error: "invalidDescription" };
-  return { ok: true, value: { branchId, assigneeId, backupId: backupRaw || null, taskType: typeRaw || null, description } };
+  const vehicleRaw = text(raw.vehicleId).toLowerCase();
+  if (vehicleRaw && !UUID.test(vehicleRaw)) return { ok: false, error: "invalidVehicle" };
+  const description = parseDescription(raw.description);
+  if (description === null) return { ok: false, error: "invalidDescription" };
+  return { ok: true, value: { branchId, assigneeId, backupId: backupRaw || null, taskType: typeRaw || null, description, vehicleId: vehicleRaw || null } };
+}
+
+/** A task description: trimmed, inner spaces collapsed, 2–1000 characters; null when invalid. */
+export function parseDescription(value: unknown): string | null {
+  const description = (typeof value === "string" ? value.trim() : "").replace(/[ \t]+/g, " ");
+  return description.length < DESCRIPTION_MIN || description.length > DESCRIPTION_MAX ? null : description;
+}
+
+export type TransportInput = Readonly<{ cardId: string; driverId: string; description: string }>;
+
+/** Validates the Supervisor's "assign a driver" form; the card scope and the driver's branch are checked by the server. */
+export function parseTransportInput(raw: Readonly<Record<string, unknown>>): { ok: true; value: TransportInput } | { ok: false; error: AssignmentError } {
+  const text = (value: unknown) => (typeof value === "string" ? value.trim().toLowerCase() : "");
+  const cardId = text(raw.cardId);
+  if (!UUID.test(cardId)) return { ok: false, error: "notFound" };
+  const driverId = text(raw.driverId);
+  if (!UUID.test(driverId)) return { ok: false, error: "invalidAssignee" };
+  const description = parseDescription(raw.description);
+  if (description === null) return { ok: false, error: "invalidDescription" };
+  return { ok: true, value: { cardId, driverId, description } };
 }
 
 /** The next status, or null when the task is completed. */
@@ -71,6 +99,11 @@ export type AssignedTask = Readonly<{
   startedBy: string | null;
   completedAt: string | null;
   completedBy: string | null;
+  /** The vehicle the task is about (Driver tasks), with its plate; null when none. */
+  vehicleId: string | null;
+  plate: string | null;
+  /** The maintenance card behind a Supervisor's transport task. */
+  cardNumber: number | null;
 }>;
 
 /** Open tasks first (new, then in progress), each oldest first; completed tasks after, newest first. */

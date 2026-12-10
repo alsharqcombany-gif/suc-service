@@ -34,12 +34,14 @@ const FIELD_PAGES: Readonly<Record<FieldPageKey, Gate>> = {
   support: { permission: "support:use" },
 };
 
-export const FIELD_PANEL_KEYS = ["work-reports"] as const;
+export const FIELD_PANEL_KEYS = ["work-reports", "driver-trips"] as const;
 export type FieldPanelKey = (typeof FIELD_PANEL_KEYS)[number];
 
 const FIELD_PANELS: Readonly<Record<FieldPanelKey, Gate>> = {
   /** Worker dashboard body: own task summary, today's tasks, assigned tasks, and the add-task (log completed work) dialog. */
   "work-reports": { permission: "work:submit", dashboards: ["worker"] },
+  /** Driver dashboard body (2026-12-10): trip summary, assigned tasks with "Start trip", ongoing trip, history. */
+  "driver-trips": { permission: "trips:own", dashboards: ["driver"] },
 };
 
 function allowed(gate: Gate, dashboard: FieldRoleKey, viewer: SystemRoleKey | null): boolean {

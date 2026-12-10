@@ -11,6 +11,7 @@ import { cardCode, EMPTY_FILTERS, filterCards, type CardSummary } from "@/featur
 import type { WorkshopSummary } from "@/features/workshops/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
 
 type Props = Readonly<{
   locale: Locale;
@@ -132,6 +133,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
         <Link className="intro-notification" href="/notifications" aria-label={copy.notifications} title={copy.notifications}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></svg>
         </Link>
+        <HeaderLocaleSwitcher label={messages.common.languageLabel} locale={locale} />
       </div>
     </div>
   );

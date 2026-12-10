@@ -5,6 +5,9 @@ import type { CurrentUser } from "@/features/auth/session";
 import { loadCardDetail, loadCardsWorkspace, listBranchOptions, listCenterOptions, reportMaintenanceError, type Actor } from "@/features/maintenance/server";
 import { loadWorkshop, loadWorkshops, reportWorkshopError } from "@/features/workshops/server";
 import { tripScopeOf } from "@/features/trips/model";
+import { listBranchDrivers, reportAssignmentError } from "@/features/assignments/server";
+import { AssignDriverButton } from "@/components/assignments/transport-dialog";
+import { DriverTrips } from "@/components/driver/driver-trips";
 import { loadMyTrips, reportTripsError } from "@/features/trips/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { Locale } from "@/i18n/config";
@@ -87,6 +90,11 @@ export async function CardDetailPage({ locale, messages, user, cardId }: Base & 
   });
   if (!result) return <LoadError messages={messages} href={`/maintenance-cards/${cardId}`} />;
   const { card, branches, centers, generatedAt } = result.value;
+  // Driver transport (2026-12-10): only from an open card; Drivers of the supervisor's own branch.
+  const canTransport = card !== null && card.stage !== "closed" && allowed(user, "tasks:assign-transport");
+  const drivers = canTransport
+    ? await listBranchDrivers(user.branchId).catch((error: unknown) => { reportAssignmentError("drivers", error); return null; })
+    : null;
   if (!card) {
     return (
       <Message
@@ -105,6 +113,16 @@ export async function CardDetailPage({ locale, messages, user, cardId }: Base & 
       centers={centers}
       generatedAt={generatedAt}
       canUploadPhotos={allowed(user, "maintenance-photos:upload")}
+      actions={canTransport ? (
+        <AssignDriverButton
+          cardId={card.id}
+          cardNumber={card.number}
+          plate={card.plate}
+          drivers={drivers}
+          messages={messages}
+          defaultPurpose={card.stage === "detected" || card.stage === "to_workshop" ? "toWorkshop" : "fromWorkshop"}
+        />
+      ) : undefined}
     />
   );
 }
@@ -133,11 +151,13 @@ export async function WorkshopDetailPage({ locale, messages, user, workshopId }:
   return <WorkshopDetailView locale={locale} messages={messages} detail={detail} generatedAt={generatedAt} />;
 }
 
-export async function MyTripsPage({ locale, messages, user }: Base) {
+export async function MyTripsPage({ locale, messages, user, taskId }: Base & Readonly<{ taskId?: string }>) {
   if (!allowed(user, "trips:own")) return <Forbidden messages={messages} />;
-  const scope = tripScopeOf(permissionsForRole(user.role));
-  const result = await attempt((error) => reportTripsError("page", error), () => loadMyTrips(actorOf(user), undefined, scope));
+  const scope = tripScopeOf(permissionsForRole(user.role), user.role);
+  const result = await attempt((error) => reportTripsError("page", error), () => loadMyTrips(actorOf(user), undefined, scope, user.branchId));
   if (!result) return <LoadError messages={messages} href={`/trips`} />;
+  // Driver: start with vehicle and odometer (from an assigned task or a branch vehicle), end with the arrival reading.
+  if (scope === "driver") return <DriverTrips locale={locale} messages={messages} data={result.value} initialTaskId={taskId ?? null} />;
   // Worker (scope "own"): the trip log from the Worker prototype.
   if (scope === "own") return <WorkerTrips locale={locale} messages={messages} data={result.value} />;
   return <MyTripsWorkspace locale={locale} messages={messages} data={result.value} canStart={allowed(user, "tracking:report")} />;

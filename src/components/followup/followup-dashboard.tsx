@@ -21,6 +21,7 @@ import {
 import type { FollowupDashboardData } from "@/features/monitor/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
 
 /** Unread operational notifications of the viewer (all branches); null when they could not be loaded. */
 export type FeedSummary = Readonly<{ unread: number; urgent: number; stalled: number }>;
@@ -166,14 +167,15 @@ export function FollowupDashboard({ locale, messages, data, feed, initialBranch,
           </button>
         </label>
       </div>
-      {links.notifications ? (
-        <div className="intro-icon-group">
+      <div className="intro-icon-group">
+        {links.notifications ? (
           <Link className="intro-notification" href={links.notifications} aria-label={feed && feed.unread ? fill(copy.unread, { count: n(feed.unread) }) : copy.notifications} title={copy.notifications}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></svg>
             {feed && feed.unread ? <i aria-hidden="true">{feed.unread > 99 ? "99+" : n(feed.unread)}</i> : null}
           </Link>
-        </div>
-      ) : null}
+        ) : null}
+        <HeaderLocaleSwitcher label={messages.common.languageLabel} locale={locale} />
+      </div>
     </div>
   );
 

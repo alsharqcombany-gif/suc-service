@@ -126,8 +126,8 @@ test("Maintenance Supervisor holds the module permissions; other business roles 
   for (const permission of ["maintenance:manage", "workshops:manage", "trips:own"] as const) {
     assert.equal(hasPermission("supervisor", permission), true);
     assert.equal(hasPermission("developer", permission), true);
-    // Workers hold trips:own for their own trips since 2026-12-09.
-    const others = permission === "trips:own" ? (["admin", "followup", "driver"] as const) : (["admin", "followup", "worker", "driver"] as const);
+    // Workers (2026-12-09) and Drivers (2026-12-10) hold trips:own for their own trips.
+    const others = permission === "trips:own" ? (["admin", "followup"] as const) : (["admin", "followup", "worker", "driver"] as const);
     for (const role of others) assert.equal(ROLE_PERMISSIONS[role].includes(permission), false, `${role} ${permission}`);
   }
 });

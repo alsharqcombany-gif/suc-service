@@ -22,12 +22,12 @@ test("field navigation: no role sees another field dashboard or pages it lacks p
   assert.deepEqual(fieldNavigation("worker", null), []);
 });
 
-test("field panels: the work-report panel belongs to the Worker dashboard only", () => {
+test("field panels: work reports belong to the Worker dashboard, driver trips to the Driver dashboard", () => {
   assert.deepEqual(fieldPanels("worker", "worker"), ["work-reports"]);
-  assert.deepEqual(fieldPanels("driver", "driver"), []);
-  // Developer sees the Worker's panels on the Worker dashboard, never on the Driver's.
+  assert.deepEqual(fieldPanels("driver", "driver"), ["driver-trips"]);
+  // Developer sees each dashboard's own panels, never the other role's.
   assert.deepEqual(fieldPanels("worker", "developer"), ["work-reports"]);
-  assert.deepEqual(fieldPanels("driver", "developer"), []);
+  assert.deepEqual(fieldPanels("driver", "developer"), ["driver-trips"]);
   // Viewers without `work:submit` never get it.
   for (const viewer of ["admin", "followup", "supervisor", "driver", null] as const) {
     assert.deepEqual(fieldPanels("worker", viewer), [], String(viewer));

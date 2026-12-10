@@ -100,6 +100,9 @@ export type ReportCard = Readonly<{
   openedAt: number;
   closedAt: number | null;
   dueAt: number | null;
+  /** Who opened / closed the card (monthly employee report). */
+  openedBy?: string | null;
+  closedBy?: string | null;
   /** Present only when financial data was loaded. */
   estimatedCostSar?: number | null;
   paidSar?: number;
@@ -112,7 +115,7 @@ export type ReportTrip = Readonly<{
   startedAt: number | null;
   endedAt: number | null;
 }>;
-export type ReportTask = Readonly<{ branchId: string; completedAt: number }>;
+export type ReportTask = Readonly<{ branchId: string; completedAt: number; completedBy?: string | null }>;
 
 export type ReportInput = Readonly<{
   range: ReportRange;
@@ -178,13 +181,16 @@ export type BranchDailyReport = Readonly<{
   totals: ReportTotals;
   /** Trips with neither a branch nor a vehicle branch: not attributable, so not counted. */
   unattributedTrips: number;
+  /** Distinct people with a trip in progress at some point in the range, per branch and across the listed branches. */
+  peopleWithTrips: Readonly<Record<string, number>>;
+  peopleWithTripsTotal: number;
 }>;
 
 function money(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function sumFinancials(cards: readonly ReportCard[]): ReportFinancials {
+export function sumFinancials(cards: readonly ReportCard[]): ReportFinancials {
   let estimate = 0;
   let outstanding = 0;
   let paid = 0;
@@ -265,6 +271,20 @@ export function buildBranchDailyReport(input: ReportInput): BranchDailyReport {
     }
   }
 
+  const rangeOpen = riyadhDayStart(range.from)!;
+  const rangeClose = riyadhDayStart(range.to)! + DAY_MS;
+  const peopleWithTrips: Record<string, number> = {};
+  const everyone = new Set<string>();
+  for (const branch of branches) {
+    const people = new Set(
+      (tripsByBranch.get(branch.id) ?? [])
+        .filter((trip) => trip.startedAt !== null && trip.startedAt < rangeClose && (trip.endedAt === null || trip.endedAt >= rangeOpen))
+        .map((trip) => trip.driverId),
+    );
+    peopleWithTrips[branch.id] = people.size;
+    people.forEach((person) => everyone.add(person));
+  }
+
   const latestRows = rows.filter((row) => row.date === range.to);
   const sum = (pick: (row: ReportRow) => number, source: readonly ReportRow[] = rows) => source.reduce((total, row) => total + pick(row), 0);
   const branchIds = new Set(branches.map((branch) => branch.id));
@@ -275,6 +295,8 @@ export function buildBranchDailyReport(input: ReportInput): BranchDailyReport {
     range: { from: range.from, to: range.to },
     rows,
     unattributedTrips,
+    peopleWithTrips,
+    peopleWithTripsTotal: everyone.size,
     totals: {
       completedTrips: sum((row) => row.completedTrips),
       startedTrips: sum((row) => row.startedTrips),
@@ -390,4 +412,369 @@ export function sortRows(rows: readonly ReportRow[], sort: ReportSort, locale: s
     if (left.date !== right.date) return left.date < right.date ? 1 : -1;
     return collator.compare(left.branchName, right.branchName);
   });
+}
+
+// ── Months (the page reports one calendar month at a time) ─────────────────
+
+const MONTH_KEY = /^(\d{4})-(\d{2})$/;
+/** Earliest month offered: nothing in the system predates it. */
+const EARLIEST_MONTH = "2026-01";
+
+export function currentMonthKey(now: number): string {
+  return riyadhDateKey(now).slice(0, 7);
+}
+
+/** A valid YYYY-MM month no later than the current one (Riyadh); otherwise the current month. */
+export function parseMonthKey(value: unknown, now: number): string {
+  const current = currentMonthKey(now);
+  if (typeof value !== "string") return current;
+  const match = MONTH_KEY.exec(value);
+  if (!match || Number(match[2]) < 1 || Number(match[2]) > 12) return current;
+  if (value > current) return current;
+  return value < EARLIEST_MONTH ? EARLIEST_MONTH : value;
+}
+
+export function shiftMonth(key: string, delta: number): string {
+  const [year, month] = key.split("-").map(Number);
+  const index = year * 12 + (month - 1) + delta;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
+}
+
+export function isEarliestMonth(key: string): boolean {
+  return key <= EARLIEST_MONTH;
+}
+
+/** The month's days, ending today for the current month. */
+export function monthRange(key: string, now: number): ReportRange {
+  const from = `${key}-01`;
+  const last = addDays(`${shiftMonth(key, 1)}-01`, -1);
+  const today = riyadhDateKey(now);
+  return { from, to: last < today ? last : today };
+}
+
+/** Months from the earliest offered to the current one, newest first. */
+export function selectableMonths(now: number): string[] {
+  const months: string[] = [];
+  for (let key = currentMonthKey(now); key >= EARLIEST_MONTH; key = shiftMonth(key, -1)) months.push(key);
+  return months;
+}
+
+// ── Monthly employee report (Employees tab) ────────────────────────────────
+
+/** Business roles covered by the employee report; Admin and Developer are not staff. */
+export const EMPLOYEE_ROLES = ["supervisor", "worker", "driver", "followup"] as const;
+export type EmployeeRole = (typeof EMPLOYEE_ROLES)[number];
+
+export function isEmployeeRole(value: unknown): value is EmployeeRole {
+  return typeof value === "string" && (EMPLOYEE_ROLES as readonly string[]).includes(value);
+}
+
+/** An employee account; `branchId` is the server-held branch (null when none is set). */
+export type ReportEmployee = Readonly<{ id: string; name: string; role: EmployeeRole; branchId: string | null }>;
+/** A Worker task finished during the month. */
+export type ReportWorkerTask = Readonly<{ workerId: string; status: "pending" | "approved" | "rejected"; rating: number | null }>;
+/** An assigned task completed during the month. */
+export type ReportAssignedTask = Readonly<{ branchId: string; completedBy: string | null; completedAt: number }>;
+
+export type EmployeeMonthRow = Readonly<{
+  id: string;
+  name: string;
+  role: EmployeeRole;
+  branchId: string | null;
+  branchName: string | null;
+  // Trips the person made (as driver or tracked field staff)
+  tripsStarted: number;
+  tripsCompleted: number;
+  /** Time on trips within the month, in hours (one decimal); an open trip counts until now. */
+  tripHours: number;
+  // Maintenance cards and tasks
+  cardsOpened: number;
+  cardsClosed: number;
+  maintenanceTasks: number;
+  // Worker work reports (finished = pending or approved, as in the excellence rankings)
+  workFinished: number;
+  workApproved: number;
+  workPending: number;
+  workRejected: number;
+  /** Average rating of the month's approved, rated tasks (one decimal); null when none. */
+  rating: number | null;
+  assignedCompleted: number;
+}>;
+
+export type EmployeeReportInput = Readonly<{
+  range: ReportRange;
+  now: number;
+  locale: string;
+  employees: readonly ReportEmployee[];
+  branches: readonly ReportBranch[];
+  trips: readonly ReportTrip[];
+  cards: readonly ReportCard[];
+  tasks: readonly ReportTask[];
+  workerTasks: readonly ReportWorkerTask[];
+  assigned: readonly ReportAssignedTask[];
+}>;
+
+const roundTo1 = (value: number) => Math.round(value * 10) / 10;
+
+/** One row per employee for the month; sorted by branch, then role, then name. */
+export function buildEmployeeMonthRows(input: EmployeeReportInput): EmployeeMonthRow[] {
+  const start = riyadhDayStart(input.range.from)!;
+  const end = Math.min(riyadhDayStart(input.range.to)! + DAY_MS, input.now);
+  const branchName = new Map(input.branches.map((branch) => [branch.id, branch.name]));
+  const tripsBy = groupBy(input.trips, (trip) => trip.driverId);
+  const workBy = groupBy(input.workerTasks, (task) => task.workerId);
+  const count = <T>(items: readonly T[], test: (item: T) => boolean) => items.reduce((total, item) => total + (test(item) ? 1 : 0), 0);
+
+  const rows = input.employees.map((employee): EmployeeMonthRow => {
+    const trips = tripsBy.get(employee.id) ?? [];
+    const work = workBy.get(employee.id) ?? [];
+    const ratings = work.filter((task) => task.status === "approved" && task.rating !== null).map((task) => task.rating!);
+    const tripMs = trips.reduce((total, trip) => {
+      if (trip.startedAt === null) return total;
+      const from = Math.max(trip.startedAt, start);
+      const to = Math.min(trip.endedAt ?? input.now, end);
+      return total + Math.max(0, to - from);
+    }, 0);
+    return {
+      id: employee.id,
+      name: employee.name,
+      role: employee.role,
+      branchId: employee.branchId,
+      branchName: employee.branchId ? branchName.get(employee.branchId) ?? null : null,
+      tripsStarted: count(trips, (trip) => within(trip.startedAt, start, end)),
+      tripsCompleted: count(trips, (trip) => within(trip.endedAt, start, end)),
+      tripHours: roundTo1(tripMs / (60 * 60 * 1000)),
+      cardsOpened: count(input.cards, (card) => card.openedBy === employee.id && within(card.openedAt, start, end)),
+      cardsClosed: count(input.cards, (card) => card.closedBy === employee.id && within(card.closedAt, start, end)),
+      maintenanceTasks: count(input.tasks, (task) => task.completedBy === employee.id && within(task.completedAt, start, end)),
+      workFinished: count(work, (task) => task.status === "pending" || task.status === "approved"),
+      workApproved: count(work, (task) => task.status === "approved"),
+      workPending: count(work, (task) => task.status === "pending"),
+      workRejected: count(work, (task) => task.status === "rejected"),
+      rating: ratings.length ? roundTo1(ratings.reduce((total, value) => total + value, 0) / ratings.length) : null,
+      assignedCompleted: count(input.assigned, (task) => task.completedBy === employee.id && within(task.completedAt, start, end)),
+    };
+  });
+
+  const collator = new Intl.Collator(input.locale);
+  return rows.sort((a, b) =>
+    (a.branchName === null ? 1 : 0) - (b.branchName === null ? 1 : 0)
+    || collator.compare(a.branchName ?? "", b.branchName ?? "")
+    || EMPLOYEE_ROLES.indexOf(a.role) - EMPLOYEE_ROLES.indexOf(b.role)
+    || collator.compare(a.name, b.name)
+    || a.id.localeCompare(b.id));
+}
+
+/** Workers with approved tasks this month: most approved first, then higher rating (the monthly ranking rule). */
+export function topWorkers(rows: readonly EmployeeMonthRow[], limit: number, locale: string): EmployeeMonthRow[] {
+  return rows
+    .filter((row) => row.role === "worker" && row.workApproved > 0)
+    .sort((a, b) => b.workApproved - a.workApproved || (b.rating ?? -1) - (a.rating ?? -1) || a.name.localeCompare(b.name, locale))
+    .slice(0, limit);
+}
+
+// ── Monthly branch report (Branches tab) ───────────────────────────────────
+
+export type BranchMonthFigures = Readonly<{
+  // Fleet at the end of the month (or now for the current month), vehicle's current branch
+  totalVehicles: number;
+  operationalVehicles: number;
+  vehiclesInMaintenance: number;
+  vehiclesWithOverdueCards: number;
+  // Maintenance, card's branch
+  openCards: number;
+  cardsOpened: number;
+  cardsClosed: number;
+  tasksCompleted: number;
+  // Trips
+  tripsStarted: number;
+  completedTrips: number;
+  peopleWithTrips: number;
+  // Staff, by each employee's server-held branch
+  employees: number;
+  workFinished: number;
+  workApproved: number;
+  assignedCompleted: number;
+  /** Cards opened during the month. */
+  financial: ReportFinancials | null;
+}>;
+
+export type BranchMonthRow = BranchMonthFigures & Readonly<{ branchId: string; branchName: string }>;
+export type BranchMonthSummary = Readonly<{ rows: BranchMonthRow[]; totals: BranchMonthFigures }>;
+
+function addFinancials(rows: readonly (ReportFinancials | null)[]): ReportFinancials | null {
+  const present = rows.filter((row): row is ReportFinancials => row !== null);
+  if (present.length === 0) return null;
+  const sumOf = (pick: (row: ReportFinancials) => number | null) => {
+    const values = present.map(pick).filter((value): value is number => value !== null);
+    return values.length ? money(values.reduce((total, value) => total + value, 0)) : null;
+  };
+  return {
+    estimatedCostSar: sumOf((row) => row.estimatedCostSar),
+    paidToDateSar: sumOf((row) => row.paidToDateSar) ?? 0,
+    outstandingSar: sumOf((row) => row.outstandingSar),
+    cardsWithoutEstimate: present.reduce((total, row) => total + row.cardsWithoutEstimate, 0),
+  };
+}
+
+/** Every figure per branch for the report's month, plus totals across the listed branches. */
+export function summarizeBranchMonth(input: Readonly<{
+  report: BranchDailyReport;
+  includeFinancial: boolean;
+  employees: readonly EmployeeMonthRow[];
+  assigned: readonly ReportAssignedTask[];
+}>): BranchMonthSummary {
+  const { report, includeFinancial } = input;
+  const byBranch = groupBy(report.rows, (row) => row.branchId);
+  const staffBy = groupBy(input.employees, (row) => row.branchId ?? undefined);
+  const assignedBy = groupBy(input.assigned, (task) => task.branchId);
+  const rows: BranchMonthRow[] = [...byBranch.values()].map((days) => {
+    const last = days.find((row) => row.date === report.range.to) ?? days[days.length - 1];
+    const staff = staffBy.get(last.branchId) ?? [];
+    const daySum = (pick: (row: ReportRow) => number) => days.reduce((total, row) => total + pick(row), 0);
+    return {
+      branchId: last.branchId,
+      branchName: last.branchName,
+      totalVehicles: last.totalVehicles,
+      operationalVehicles: last.operationalVehicles,
+      vehiclesInMaintenance: last.vehiclesInMaintenance,
+      vehiclesWithOverdueCards: last.vehiclesWithOverdueCards,
+      openCards: last.openCards,
+      cardsOpened: daySum((row) => row.cardsOpened),
+      cardsClosed: daySum((row) => row.cardsClosed),
+      tasksCompleted: daySum((row) => row.tasksCompleted),
+      tripsStarted: daySum((row) => row.startedTrips),
+      completedTrips: daySum((row) => row.completedTrips),
+      peopleWithTrips: report.peopleWithTrips[last.branchId] ?? 0,
+      employees: staff.length,
+      workFinished: staff.reduce((total, row) => total + row.workFinished, 0),
+      workApproved: staff.reduce((total, row) => total + row.workApproved, 0),
+      assignedCompleted: (assignedBy.get(last.branchId) ?? []).length,
+      financial: includeFinancial ? addFinancials(days.map((row) => row.financial)) : null,
+    };
+  });
+  const sum = (pick: (row: BranchMonthRow) => number) => rows.reduce((total, row) => total + pick(row), 0);
+  return {
+    rows,
+    totals: {
+      totalVehicles: sum((row) => row.totalVehicles),
+      operationalVehicles: sum((row) => row.operationalVehicles),
+      vehiclesInMaintenance: sum((row) => row.vehiclesInMaintenance),
+      vehiclesWithOverdueCards: sum((row) => row.vehiclesWithOverdueCards),
+      openCards: sum((row) => row.openCards),
+      cardsOpened: sum((row) => row.cardsOpened),
+      cardsClosed: sum((row) => row.cardsClosed),
+      tasksCompleted: sum((row) => row.tasksCompleted),
+      tripsStarted: sum((row) => row.tripsStarted),
+      completedTrips: sum((row) => row.completedTrips),
+      // A person can travel for several branches: count each person once.
+      peopleWithTrips: report.peopleWithTripsTotal,
+      employees: sum((row) => row.employees),
+      workFinished: sum((row) => row.workFinished),
+      workApproved: sum((row) => row.workApproved),
+      assignedCompleted: sum((row) => row.assignedCompleted),
+      financial: includeFinancial ? addFinancials(rows.map((row) => row.financial)) : null,
+    },
+  };
+}
+
+// ── Page state (tab, month, filters) carried in the URL ────────────────────
+
+export const REPORT_TABS = ["overview", "employees"] as const;
+export type ReportTab = (typeof REPORT_TABS)[number];
+export const DEFAULT_REPORT_TAB: ReportTab = "overview";
+
+export function isReportTab(value: unknown): value is ReportTab {
+  return typeof value === "string" && (REPORT_TABS as readonly string[]).includes(value);
+}
+
+export function reportsHref(state: Readonly<{ tab: ReportTab; month: string; branch?: string | null; focus?: ReportFocus; role?: EmployeeRole | null }>): string {
+  const params = new URLSearchParams({ tab: state.tab, month: state.month });
+  if (state.branch) params.set("branch", state.branch);
+  if (state.role) params.set("role", state.role);
+  if (state.focus && state.focus !== "general") params.set("focus", state.focus);
+  return `/reports?${params.toString()}`;
+}
+
+/** "December 2026" in the page's language. */
+export function formatMonthKey(key: string, locale: string): string {
+  const [year, month] = key.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(Date.UTC(year, month - 1, 15));
+}
+
+export type DayMonthRow = Readonly<{
+  date: string;
+  /** False for days after today (or with no rows yet): shown empty. */
+  recorded: boolean;
+  totalVehicles: number;
+  operationalVehicles: number;
+  vehiclesInMaintenance: number;
+  vehiclesWithOverdueCards: number;
+  openCards: number;
+  cardsOpened: number;
+  cardsClosed: number;
+  tasksCompleted: number;
+  startedTrips: number;
+  completedTrips: number;
+  /** Summed per branch: a driver with trips in two branches that day counts twice. */
+  driversWithTrips: number;
+  financial: ReportFinancials | null;
+  /** Outstanding on cards opened from the 1st through this day; null before any card has an estimate. */
+  runningOutstandingSar: number | null;
+}>;
+
+export type DayMonthSummary = Readonly<{
+  rows: DayMonthRow[];
+  /** Flows summed over the month; fleet figures from the last recorded day. */
+  totals: Omit<DayMonthRow, "date" | "recorded" | "runningOutstandingSar">;
+}>;
+
+/** Every day of the month, in order, with the listed branches added together. */
+export function summarizeMonthDays(rows: readonly ReportRow[], month: string): DayMonthSummary {
+  const byDay = groupBy(rows, (row) => row.date);
+  const last = addDays(`${shiftMonth(month, 1)}-01`, -1);
+  const sum = (items: readonly ReportRow[], pick: (row: ReportRow) => number) => items.reduce((total, row) => total + pick(row), 0);
+  let running: number | null = null;
+  const days: DayMonthRow[] = daysInRange({ from: `${month}-01`, to: last }).map((date) => {
+    const items = byDay.get(date) ?? [];
+    const financial = addFinancials(items.map((row) => row.financial));
+    if (financial?.outstandingSar != null) running = money((running ?? 0) + financial.outstandingSar);
+    return {
+      date,
+      recorded: items.length > 0,
+      totalVehicles: sum(items, (row) => row.totalVehicles),
+      operationalVehicles: sum(items, (row) => row.operationalVehicles),
+      vehiclesInMaintenance: sum(items, (row) => row.vehiclesInMaintenance),
+      vehiclesWithOverdueCards: sum(items, (row) => row.vehiclesWithOverdueCards),
+      openCards: sum(items, (row) => row.openCards),
+      cardsOpened: sum(items, (row) => row.cardsOpened),
+      cardsClosed: sum(items, (row) => row.cardsClosed),
+      tasksCompleted: sum(items, (row) => row.tasksCompleted),
+      startedTrips: sum(items, (row) => row.startedTrips),
+      completedTrips: sum(items, (row) => row.completedTrips),
+      driversWithTrips: sum(items, (row) => row.driversWithTrips),
+      financial,
+      runningOutstandingSar: items.length > 0 ? running : null,
+    };
+  });
+  const recorded = days.filter((day) => day.recorded);
+  const latest = recorded.at(-1);
+  const flow = (pick: (day: DayMonthRow) => number) => recorded.reduce((total, day) => total + pick(day), 0);
+  return {
+    rows: days,
+    totals: {
+      totalVehicles: latest?.totalVehicles ?? 0,
+      operationalVehicles: latest?.operationalVehicles ?? 0,
+      vehiclesInMaintenance: latest?.vehiclesInMaintenance ?? 0,
+      vehiclesWithOverdueCards: latest?.vehiclesWithOverdueCards ?? 0,
+      openCards: latest?.openCards ?? 0,
+      cardsOpened: flow((day) => day.cardsOpened),
+      cardsClosed: flow((day) => day.cardsClosed),
+      tasksCompleted: flow((day) => day.tasksCompleted),
+      startedTrips: flow((day) => day.startedTrips),
+      completedTrips: flow((day) => day.completedTrips),
+      driversWithTrips: flow((day) => day.driversWithTrips),
+      financial: addFinancials(recorded.map((day) => day.financial)),
+    },
+  };
 }

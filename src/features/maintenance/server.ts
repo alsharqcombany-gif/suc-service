@@ -499,6 +499,14 @@ export async function completeTask(actor: Actor, cardId: string, taskId: string)
   return { ok: true, value: undefined };
 }
 
+/**
+ * A Driver's trip for a card (started from a supervisor's transport task)
+ * only adds the card history entry: card stages stay with the supervisor.
+ */
+export async function noteDriverTripStarted(driverId: string, cardId: string, tripNumber: number | null): Promise<void> {
+  await recordEvent(createSupabaseAdminClient(), cardId, driverId, "trip_started", tripNumber === null ? null : `TR-${tripNumber}`);
+}
+
 /** Called after a trip linked to a card starts: records it, and moves a just-detected card to "on the way to the workshop". */
 export async function noteTripStarted(actor: Actor, cardId: string, tripNumber: number | null): Promise<void> {
   const client = createSupabaseAdminClient();

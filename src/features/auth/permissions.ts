@@ -74,6 +74,12 @@ export const PERMISSIONS = [
    * callers that also hold `reports:financial`.
    */
   "fleet:view",
+  /**
+   * "Request update" on a late maintenance card (Follow-up Department, user
+   * decision 2026-12-10). Notifies the vehicle's supervisor and starts the
+   * response deadline; see `features/monitor/escalation.ts`.
+   */
+  "maintenance:request-update",
   /** Bookmark vehicles and maintenance cards and list them on the Saved page (own bookmarks only). */
   "saved:use",
   /**
@@ -112,6 +118,13 @@ export const PERMISSIONS = [
   "tasks:assign",
   /** Tasks assigned to oneself (as responsible or backup): see them and move them new → in progress → completed. */
   "tasks:assigned",
+  /**
+   * Driver transport (Maintenance Supervisor, 2026-12-10): from an open
+   * maintenance card in the supervisor's scope, assign a Driver of the
+   * supervisor's own branch to move that card's vehicle (to the workshop or
+   * back). The task carries the vehicle and the card.
+   */
+  "tasks:assign-transport",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -126,10 +139,11 @@ export type Permission = (typeof PERMISSIONS)[number];
  */
 export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permission[]>> = {
   admin: ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign"],
-  followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "fleet:view", "saved:use", "notifications:operational", "work:review"],
-  supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own", "notifications:own", "tasks:assigned"],
+  followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "fleet:view", "maintenance:request-update", "saved:use", "notifications:operational", "work:review"],
+  supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own", "notifications:own", "tasks:assigned", "tasks:assign-transport"],
   worker: ["dashboard:worker", "support:use", "work:submit", "trips:own", "tracking:report", "excellence:view", "notifications:own", "tasks:assigned"],
-  driver: ["dashboard:driver", "support:use", "notifications:own", "tasks:assigned"],
+  // Driver trips (user decision 2026-12-10): same concept as Worker, plus required odometer readings and a vehicle.
+  driver: ["dashboard:driver", "support:use", "trips:own", "tracking:report", "notifications:own", "tasks:assigned"],
   developer: PERMISSIONS,
 };
 

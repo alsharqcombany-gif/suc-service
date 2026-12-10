@@ -4,7 +4,8 @@ import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { serverBranchId } from "@/features/auth/session";
 import { displayNames } from "@/features/tracking/server";
 import type { TaskType, TaskTypeNames } from "@/features/work/model";
-import { ASSIGNABLE_ROLES, nextStatus, sortAssignments, type AssignableRole, type AssignedTask, type AssignmentError, type AssignmentInput, type AssignmentStatus } from "./model";
+import { cardInScope, type Actor } from "@/features/maintenance/server";
+import { ASSIGNABLE_ROLES, nextStatus, sortAssignments, type AssignableRole, type AssignedTask, type AssignmentError, type AssignmentInput, type AssignmentStatus, type TransportInput } from "./model";
 
 /**
  * Assigned tasks (server-only table `assigned_tasks`, migration
@@ -100,9 +101,12 @@ type TaskRow = {
   id: string; branch_id: string; task_type: TaskType | null; task_type_names: TaskTypeNames | null; description: string;
   assignee_id: string; backup_id: string | null; status: AssignmentStatus; created_by: string; created_at: string;
   started_at: string | null; started_by: string | null; completed_at: string | null; completed_by: string | null;
+  vehicle_id: string | null;
   branch: { name: string } | null;
+  vehicle: { plate_number: string } | null;
+  card: { card_number: number | string } | null;
 };
-const TASK_COLUMNS = "id,branch_id,task_type,task_type_names,description,assignee_id,backup_id,status,created_by,created_at,started_at,started_by,completed_at,completed_by,branch:branches(name)";
+const TASK_COLUMNS = "id,branch_id,task_type,task_type_names,description,assignee_id,backup_id,status,created_by,created_at,started_at,started_by,completed_at,completed_by,vehicle_id,branch:branches(name),vehicle:vehicles(plate_number),card:maintenance_cards(card_number)";
 
 async function toTasks(client: Client, rows: readonly TaskRow[]): Promise<AssignedTask[]> {
   const people = new Set<string>();
@@ -127,6 +131,9 @@ async function toTasks(client: Client, rows: readonly TaskRow[]): Promise<Assign
     startedBy: name(row.started_by),
     completedAt: row.completed_at,
     completedBy: name(row.completed_by),
+    vehicleId: row.vehicle_id,
+    plate: row.vehicle?.plate_number ?? null,
+    cardNumber: row.card ? Number(row.card.card_number) : null,
   })));
 }
 
@@ -165,6 +172,13 @@ export async function createAssignment(adminId: string, input: AssignmentInput):
   const eligible = new Set(team.filter((member) => member.role !== null).map((member) => member.id));
   if (!eligible.has(input.assigneeId)) return { ok: false, error: "notTeamMember" };
   if (input.backupId && !eligible.has(input.backupId)) return { ok: false, error: "invalidBackup" };
+  if (input.vehicleId) {
+    // A vehicle (2026-12-10) is for tasks whose responsible person is a Driver, and must belong to the branch.
+    if (team.find((member) => member.id === input.assigneeId)?.role !== "driver") return { ok: false, error: "invalidVehicle" };
+    const vehicle = await client.from("vehicles").select("id").eq("id", input.vehicleId).eq("branch_id", input.branchId).maybeSingle();
+    if (vehicle.error) throw new AssignmentStoreError("vehicle", vehicle.error.code);
+    if (!vehicle.data) return { ok: false, error: "invalidVehicle" };
+  }
   if (input.taskType) {
     const type = await client.from("worker_task_types").select("hidden").eq("key", input.taskType).maybeSingle();
     if (type.error) throw new AssignmentStoreError("type", type.error.code);
@@ -177,6 +191,7 @@ export async function createAssignment(adminId: string, input: AssignmentInput):
     description: input.description,
     assignee_id: input.assigneeId,
     backup_id: input.backupId,
+    vehicle_id: input.vehicleId,
     created_by: adminId,
   }).select("id").single();
   if (error || !data) {
@@ -184,18 +199,73 @@ export async function createAssignment(adminId: string, input: AssignmentInput):
     throw new AssignmentStoreError("create", error?.code);
   }
   const id = (data as { id: string }).id;
+  await notifyAssignees(client, id, input.description, [input.assigneeId, ...(input.backupId ? [input.backupId] : [])]);
+  return { ok: true, id };
+}
 
-  const recipients = [input.assigneeId, ...(input.backupId ? [input.backupId] : [])];
+/** Tells the responsible and backup person about a new task; a failed notification never undoes the task. */
+async function notifyAssignees(client: Client, id: string, description: string, recipients: readonly string[]) {
   const notify = await client.from("notifications").insert(recipients.map((recipient) => ({
     recipient_id: recipient,
     category: "tasks",
     priority: "normal",
-    title: input.description.slice(0, 200),
+    title: description.slice(0, 200),
     body: null,
     entity_type: "assigned_task",
     entity_id: id,
   })));
   if (notify.error) reportAssignmentError("notify", new AssignmentStoreError("notify", notify.error.code));
+}
+
+export type TransportDriver = Readonly<{ id: string; name: string }>;
+
+/** Driver accounts whose server-held branch is `branchId` (the Supervisor's own branch). */
+export async function listBranchDrivers(branchId: string | null): Promise<TransportDriver[]> {
+  if (!branchId) return [];
+  const client = createSupabaseAdminClient();
+  const { data, error } = await client.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  if (error) throw new AssignmentStoreError("users", error.code);
+  return (data.users as AuthUser[])
+    .filter((user) => assignableRole(user) === "driver" && serverBranchId(user.app_metadata) === branchId)
+    .map((user) => ({ id: user.id, name: nameOf(user) }))
+    .sort((a, b) => a.name.localeCompare(b.name, "ar"));
+}
+
+/**
+ * A Maintenance Supervisor assigns a Driver to move a card's vehicle (user
+ * decision 2026-12-10: only from an open maintenance card, for example to the
+ * workshop or back). The card must be open and in the supervisor's scope; the
+ * Driver must belong to the supervisor's own server-held branch. The task's
+ * branch is that branch, so the Admin sees it on the branch page too.
+ */
+export async function createTransportAssignment(actor: Actor, actorBranchId: string | null, input: TransportInput): Promise<{ ok: true; id: string } | { ok: false; error: AssignmentError }> {
+  if (!actorBranchId) return { ok: false, error: "noBranch" };
+  const client = createSupabaseAdminClient();
+  if (!(await cardInScope(client, actor, input.cardId))) return { ok: false, error: "notFound" };
+  const card = await client.from("maintenance_cards").select("vehicle_id,status").eq("id", input.cardId).maybeSingle();
+  if (card.error) throw new AssignmentStoreError("card", card.error.code);
+  const row = card.data as { vehicle_id: string; status: string } | null;
+  if (!row) return { ok: false, error: "notFound" };
+  if (row.status !== "open") return { ok: false, error: "cardClosed" };
+  const drivers = await listBranchDrivers(actorBranchId);
+  if (!drivers.some((driver) => driver.id === input.driverId)) return { ok: false, error: "notTeamMember" };
+
+  const { data, error } = await client.from("assigned_tasks").insert({
+    branch_id: actorBranchId,
+    task_type: null,
+    description: input.description,
+    assignee_id: input.driverId,
+    backup_id: null,
+    vehicle_id: row.vehicle_id,
+    maintenance_card_id: input.cardId,
+    created_by: actor.id,
+  }).select("id").single();
+  if (error || !data) {
+    if (error?.code === "23514" || error?.code === "23503") return { ok: false, error: "failed" };
+    throw new AssignmentStoreError("transport", error?.code);
+  }
+  const id = (data as { id: string }).id;
+  await notifyAssignees(client, id, input.description, [input.driverId]);
   return { ok: true, id };
 }
 

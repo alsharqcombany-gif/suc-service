@@ -10,11 +10,13 @@ import type { CurrentUser } from "@/features/auth/session";
 import { loadFollowupDashboard, loadMonitorCard, loadMonitorWorkshop, loadMonitorWorkshops, loadVehicleDetail, loadVehiclesWorkspace, reportMonitorError, type Viewer } from "@/features/monitor/server";
 import { parsePeriod } from "@/features/monitor/dashboard";
 import { loadFeedFor, reportNotificationError } from "@/features/notifications/server";
+import { feedSummary } from "@/features/notifications/model";
 import { FollowupDashboard, type FeedSummary } from "./followup-dashboard";
 import { listSaved, reportSavedError } from "@/features/saved/server";
 import { listWorkers, loadWorkerReports, reportWorkError } from "@/features/work/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { RequestUpdate } from "./request-update";
 import { SaveToggle } from "./save-toggle";
 import { SavedWorkspace } from "./saved-workspace";
 import { VehicleDetailView } from "./vehicle-detail";
@@ -93,10 +95,7 @@ export async function FollowupDashboardPage({ locale, messages, user, branch, pe
     attempt((error) => reportMonitorError("dashboard", error), () => loadFollowupDashboard(viewerOf(user))),
     canNotify && role !== null
       ? loadFeedFor({ id: user.id, role }).then(
-        (value): FeedSummary => {
-          const unread = value.items.filter((item) => !item.read);
-          return { unread: unread.length, urgent: unread.filter((item) => item.priority === "urgent").length, stalled: unread.filter((item) => item.source === "card").length };
-        },
+        (value): FeedSummary => feedSummary(value.items),
         (error: unknown) => { reportNotificationError("dashboard", error); return null; },
       )
       : Promise.resolve(null),
@@ -151,7 +150,7 @@ export async function MonitorCardPage({ locale, messages, user, cardId }: Base &
       />
     );
   }
-  const { card, saved, branches, centers, generatedAt } = result.value;
+  const { card, saved, branches, centers, generatedAt, escalation } = result.value;
   return (
     <CardDetailView
       locale={locale}
@@ -163,6 +162,9 @@ export async function MonitorCardPage({ locale, messages, user, cardId }: Base &
       canUploadPhotos={false}
       view={fleetViewOf(user)}
       actions={allowed(user, "saved:use") ? <SaveToggle kind="maintenance_card" id={card.id} initial={saved} messages={messages} /> : null}
+      notice={allowed(user, "maintenance:request-update")
+        ? <RequestUpdate locale={locale} messages={messages} cardId={card.id} stage={card.stage} escalation={escalation} />
+        : null}
     />
   );
 }

@@ -1,6 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
+import type { SystemRoleKey } from "@/lib/roles";
 import { TRACKING_CONFIG } from "./config";
 import { initialState, liveStatus, processReport, type DeviceStatus, type EngineState, type EventKind, type LiveStatus, type LocationError, type PlannedRoute, type TrackingEvent, type Zone } from "./engine";
 import { cleanTrackWithStats, distanceM, isInServiceRegion, type LatLng, type TrackStats } from "./geo";
@@ -269,18 +271,38 @@ export async function ingestReport(userId: string, payload: ReportPayload, recei
 
 export type TripError = "invalid" | "noGeofence" | "alreadyActive" | "outsideRegion" | "failed";
 
+/** Where a started trip goes: a geofenced branch or workshop, or (Driver) a named place picked on the map. */
+export type TripDestination =
+  | Readonly<{ type: Zone["type"]; id: string }>
+  | Readonly<{ type: "point"; lat: number; lng: number; name: string }>;
+
 /**
  * Optional links for a trip (My Trips): the vehicle moved, the maintenance
  * card it serves, and the expected arrival. Callers validate the scope.
  */
-export type TripLinks = Readonly<{ vehicleId: string | null; cardId: string | null; expectedArrivalAt: string | null }>;
+export type TripLinks = Readonly<{
+  vehicleId: string | null;
+  cardId: string | null;
+  expectedArrivalAt: string | null;
+  /** Driver trips (2026-12-10): the odometer at departure and the assigned task the trip serves. */
+  startOdometerKm?: number | null;
+  assignedTaskId?: string | null;
+}>;
 
-export async function startTrip(userId: string, destination: { type: Zone["type"]; id: string }, origin: LatLng, links?: TripLinks): Promise<{ ok: true; tripNumber: number | null } | { ok: false; error: TripError }> {
+export async function startTrip(userId: string, destination: TripDestination, origin: LatLng, links?: TripLinks): Promise<{ ok: true; tripNumber: number | null } | { ok: false; error: TripError }> {
   if (!isInServiceRegion(origin)) return { ok: false, error: "outsideRegion" };
   const client = createSupabaseAdminClient();
   const zones = activeZones(await fetchZoneRecords(client));
-  const zone = zones.find((candidate) => candidate.type === destination.type && candidate.id === destination.id);
-  if (!zone) return { ok: false, error: "noGeofence" };
+  let target: { name: string; lat: number; lng: number; branchId: string | null; centerId: string | null };
+  if (destination.type === "point") {
+    // A place picked on the map (Driver): no geofence; the route line still ends here. Callers check the region first.
+    if (!isInServiceRegion(destination)) return { ok: false, error: "invalid" };
+    target = { name: destination.name, lat: Math.round(destination.lat * 1e6) / 1e6, lng: Math.round(destination.lng * 1e6) / 1e6, branchId: null, centerId: null };
+  } else {
+    const zone = zones.find((candidate) => candidate.type === destination.type && candidate.id === destination.id);
+    if (!zone) return { ok: false, error: "noGeofence" };
+    target = { name: zone.name, lat: zone.lat, lng: zone.lng, branchId: destination.type === "branch" ? zone.id : null, centerId: destination.type === "center" ? zone.id : null };
+  }
   // The start is named after the geofence the traveler is in, if any.
   const startZone = zones.find((candidate) => distanceM(origin, candidate) <= candidate.radiusM);
   const { data, error } = await client.from("trips").insert({
@@ -288,16 +310,18 @@ export async function startTrip(userId: string, destination: { type: Zone["type"
     vehicle_id: links?.vehicleId ?? null,
     maintenance_card_id: links?.cardId ?? null,
     expected_arrival_at: links?.expectedArrivalAt ?? null,
-    branch_id: destination.type === "branch" ? zone.id : null,
+    start_odometer_km: links?.startOdometerKm ?? null,
+    assigned_task_id: links?.assignedTaskId ?? null,
+    branch_id: target.branchId,
     origin: startZone ? startZone.name.slice(0, 200) : null,
-    destination: zone.name.slice(0, 200),
+    destination: target.name.slice(0, 200),
     started_at: new Date().toISOString(),
     origin_latitude: Math.round(origin.lat * 1e6) / 1e6,
     origin_longitude: Math.round(origin.lng * 1e6) / 1e6,
-    destination_latitude: zone.lat,
-    destination_longitude: zone.lng,
-    destination_branch_id: destination.type === "branch" ? zone.id : null,
-    destination_center_id: destination.type === "center" ? zone.id : null,
+    destination_latitude: target.lat,
+    destination_longitude: target.lng,
+    destination_branch_id: target.branchId,
+    destination_center_id: target.centerId,
   }).select("trip_number").single();
   if (error?.code === "23505") return { ok: false, error: "alreadyActive" };
   if (error) throw new TrackingStoreError("startTrip", error.code);
@@ -363,9 +387,10 @@ export async function endCardTrips(cardId: string): Promise<number> {
   return drivers.length;
 }
 
-export async function endTrip(userId: string): Promise<void> {
+export async function endTrip(userId: string, endOdometerKm: number | null = null): Promise<void> {
   const client = createSupabaseAdminClient();
-  const { error } = await client.from("trips").update({ ended_at: new Date().toISOString() }).eq("driver_id", userId).is("ended_at", null);
+  const patch = endOdometerKm === null ? { ended_at: new Date().toISOString() } : { ended_at: new Date().toISOString(), end_odometer_km: endOdometerKm };
+  const { error } = await client.from("trips").update(patch).eq("driver_id", userId).is("ended_at", null);
   if (error) throw new TrackingStoreError("endTrip", error.code);
   // The next report recomputes deviation; clear the flag now so the map is not stale.
   const { error: stateError } = await client.from("tracking_state").update({ deviated: false }).eq("user_id", userId);
@@ -408,6 +433,8 @@ export type LivePerson = Readonly<{
   tripDestination: string | null;
   /** Branch from the account profile (free text), for filtering. */
   branch: string | null;
+  /** The traveler's system role (Supervisor, Worker, Driver, …), shown instead of assuming "supervisor" (2026-12-10). */
+  role: SystemRoleKey | null;
   /** Speed of the latest point in the last 10 minutes, km/h. */
   speedKmh: number | null;
   /** Active trip's start and destination points, when both are known. */
@@ -429,7 +456,7 @@ export type LiveTracking = Readonly<{ people: LivePerson[]; events: LiveEvent[];
 
 type EventRow = { id: number; user_id: string; kind: EventKind; occurred_at: string; zone_name: string | null; duration_s: number | null; distance_m: number | null };
 
-type Person = { name: string; branch: string | null };
+type Person = { name: string; branch: string | null; role: SystemRoleKey | null };
 
 type AuthUserMeta = { user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> };
 
@@ -439,7 +466,8 @@ function personOf(user: AuthUserMeta): Person {
   // The first-login profile is stored in user_metadata.profile (see features/auth/profile-actions.ts).
   const profile = user.user_metadata?.profile as { branch?: unknown } | undefined;
   const branch = typeof profile?.branch === "string" ? profile.branch.trim() : "";
-  return { name: fullName || username || "—", branch: branch || null };
+  // Display only: the role label for trip pages. Authorization never reads it from here.
+  return { name: fullName || username || "—", branch: branch || null, role: resolveRoleFromAppMetadata(user.app_metadata) };
 }
 
 export async function displayNames(client: SupabaseClient, ids: readonly string[]): Promise<Map<string, Person>> {
@@ -520,6 +548,7 @@ export async function loadLiveTracking(now: number = Date.now()): Promise<LiveTr
       insideZones: state.insideZones.flatMap((key) => zoneNames.get(key) ?? []),
       tripDestination: tripByUser.get(row.user_id)?.destination ?? null,
       branch: names.get(row.user_id)?.branch ?? null,
+      role: names.get(row.user_id)?.role ?? null,
       speedKmh: (() => { const mps = speedByUser.get(row.user_id); return mps === null || mps === undefined ? null : Math.round(mps * 3.6); })(),
       tripRoute: tripByUser.get(row.user_id)?.route ?? null,
     };

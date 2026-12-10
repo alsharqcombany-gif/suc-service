@@ -83,7 +83,7 @@ export function GpsTrackingWorkspace({ messages, locale, initial, canView, trips
   const needle = query.trim().toLocaleLowerCase();
   const visible = people.filter((person) => (!statusFilter || person.status === statusFilter)
     && (!branchFilter || person.branch === branchFilter)
-    && (!needle || [person.name, person.branch, person.tripDestination].some((field) => field?.toLocaleLowerCase().includes(needle))));
+    && (!needle || [person.name, person.branch, person.tripDestination, person.role ? messages.navigation.roles[person.role] : null].some((field) => field?.toLocaleLowerCase().includes(needle))));
   const tone = (status: string) => status === "active" || status === "stationary" ? "tone-success" : status === "signal_lost" || status === "gps_off" || status === "connection_lost" ? "tone-warning" : status === "denied" ? "tone-danger" : "tone-neutral";
   const personTone = (person: LivePerson) => person.deviated ? "tone-danger" : tone(person.status);
   const describe = (person: LivePerson) => [
@@ -181,6 +181,7 @@ export function GpsTrackingWorkspace({ messages, locale, initial, canView, trips
                             </span>
                             <span className="trip-live-copy">
                               <strong>{person.branch ? `${person.name} · ${person.branch}` : person.name}</strong>
+                              {person.role ? <small>{messages.navigation.roles[person.role]}</small> : null}
                               <small>{person.tripDestination ? `${live.tripStart} ← ${person.tripDestination}` : live.noTrip}</small>
                             </span>
                             <span className={`status ${personTone(person)}`}>{person.deviated ? live.deviated : live.statuses[person.status]}</span>

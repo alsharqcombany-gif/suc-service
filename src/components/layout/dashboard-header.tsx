@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Messages } from "@/i18n/types";
+import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
 
 type DashboardHeaderProps = Readonly<{
   title: string;
@@ -111,6 +112,7 @@ export function DashboardHeader({ title, description, messages, showControls = t
             </svg>
             <i aria-hidden="true">8</i>
           </button>}
+          <HeaderLocaleSwitcher label={messages.common.languageLabel} />
         </div>
       </div>}
     </section>

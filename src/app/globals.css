@@ -45,6 +45,15 @@ body:has(.auth-page) { background: var(--suc-color-canvas); }
 .locale-picker .locale-select:focus { outline: 0; box-shadow: none; }
 .locale-picker .locale-chevron { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
+/* Dashboard header language chip, beside the notification bell. The native
+   select covers the chip so keyboard, screen-reader and touch use still work. */
+.suc-ds .intro-icon-group > .intro-locale { position: relative; height: 34px; display: inline-flex; align-items: center; gap: 2px; padding: 0 6px; color: var(--suc-color-brand-2); cursor: pointer; direction: ltr; }
+.suc-ds .intro-icon-group > .intro-locale:hover { background: #f2f5fb; }
+.suc-ds .intro-icon-group > .intro-locale:focus-within { border-radius: var(--suc-radius-xs); box-shadow: var(--suc-focus-ring); }
+.suc-ds .intro-locale-code { font: var(--suc-weight-semibold) 11px/1 var(--suc-font-body); letter-spacing: .04em; }
+.suc-ds .intro-icon-group > .intro-locale svg { width: 12px; height: 12px; }
+.suc-ds .intro-locale select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; cursor: pointer; font-size: 16px; }
+
 .auth-page { min-height: 100vh; display: flex; flex-direction: column; background: var(--suc-color-canvas); }
 .intro.intro--no-image::before { display: none; }
 .intro.intro--compact { min-height: 0; margin-bottom: var(--suc-layout-stack-gap); padding-block: var(--suc-layout-stack-gap); }
@@ -89,11 +98,6 @@ body:has(.auth-page) { background: var(--suc-color-canvas); }
 .admin-dashboard-activity-empty { flex: 1; display: grid; place-content: center; min-height: 180px; }
 .admin-report-panel { min-width: 0; display: flex; flex-direction: column; }
 .admin-report-periods { flex: none; }
-.admin-report-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--suc-layout-section-gap); margin: var(--suc-layout-stack-gap) 0 0; padding: 0 var(--suc-layout-stack-gap); list-style: none; }
-.admin-report-legend li { display: inline-flex; align-items: center; gap: calc(var(--suc-layout-stack-gap) / 4); color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); }
-.admin-report-legend li::before { width: var(--suc-radius-xs); height: var(--suc-radius-xs); border-radius: var(--suc-radius-round); background: var(--suc-color-accent); content: ""; }
-.admin-report-legend li:nth-child(2)::before { background: var(--suc-color-warning); }
-.admin-report-legend li:nth-child(3)::before { background: var(--suc-color-danger); }
 .admin-report-chart { position: relative; display: grid; flex: 1; place-items: center; min-width: 0; padding: var(--suc-layout-stack-gap); }
 .admin-report-chart--bars { aspect-ratio: 1.7; }
 .admin-report-chart--fleet { aspect-ratio: 1.05; }
@@ -103,6 +107,44 @@ body:has(.auth-page) { background: var(--suc-color-canvas); }
 .admin-report-chart > p { position: relative; display: grid; justify-items: center; gap: calc(var(--suc-layout-stack-gap) / 4); width: min(100%, var(--suc-layout-sidebar)); margin: 0; padding: var(--suc-layout-stack-gap); border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-tile); background: var(--suc-color-surface); text-align: center; }
 .admin-report-chart > p strong { color: var(--suc-color-text); font-size: var(--suc-text-body); }
 .admin-report-chart > p span { color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); }
+/* Follow-up "Request update" on a card, and the Admin escalations list. */
+.request-update { display: grid; gap: calc(var(--suc-layout-stack-gap) / 2); margin-top: var(--suc-layout-stack-gap); }
+.request-update-status { margin: 0; padding: calc(var(--suc-layout-stack-gap) / 2) var(--suc-layout-stack-gap); border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-tile); font-size: var(--suc-text-body); }
+.request-update-status.tone-warning { border-color: var(--suc-tone-warning-border); background: var(--suc-tone-warning-bg); color: var(--suc-tone-warning-text); }
+.request-update-status.tone-danger { border-color: var(--suc-tone-danger-border); background: var(--suc-tone-danger-bg); color: var(--suc-tone-danger-text); }
+.request-update-status.tone-success { border-color: var(--suc-tone-success-border); background: var(--suc-tone-success-bg); color: var(--suc-tone-success-text); }
+.request-update > .btn { justify-self: start; }
+.request-update-form { display: grid; gap: calc(var(--suc-layout-stack-gap) / 2); max-width: 560px; }
+.request-update-form label { color: var(--suc-color-text-secondary); font-size: var(--suc-text-label); }
+.request-update-actions { display: flex; gap: calc(var(--suc-layout-stack-gap) / 2); }
+.admin-escalation-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.admin-escalation-list li { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: flex-start; gap: var(--suc-layout-stack-gap); padding: var(--suc-layout-stack-gap); border-bottom: 1px solid var(--suc-color-border-faint); }
+.admin-escalation-list li:last-child { border-bottom: 0; }
+.admin-escalation-list a { display: grid; gap: calc(var(--suc-layout-stack-gap) / 4); min-width: 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.admin-escalation-list strong, .admin-escalation-list small { min-width: 0; overflow-wrap: anywhere; }
+.admin-escalation-list .status { max-width: 100%; }
+.admin-escalation-list a:hover strong { color: var(--suc-color-accent); }
+.admin-escalation-list small { color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); }
+/* Live charts: bars (completion by branch) and the fleet status pie (Admin prototype). */
+.admin-report-chart--fleet { align-content: center; gap: var(--suc-layout-stack-gap); }
+.admin-report-legend { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--suc-layout-stack-gap) / 2) var(--suc-layout-stack-gap); margin: 0; padding: 0; list-style: none; }
+.admin-report-legend li { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-pill); background: var(--suc-color-surface); color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); white-space: nowrap; }
+.admin-report-legend li::before { width: 8px; height: 8px; border-radius: var(--suc-radius-round); background: var(--suc-color-chart-operational); content: ""; }
+.admin-report-legend li.admin-report-legend--in-shop::before { background: var(--suc-color-chart-in-shop); }
+.admin-report-legend li.admin-report-legend--attention::before { background: var(--suc-color-chart-attention); }
+.admin-report-chart--fleet > svg.admin-report-pie { position: relative; inset: auto; width: min(100%, 360px); height: auto; aspect-ratio: 1; stroke: none; filter: drop-shadow(var(--suc-shadow-chart)); }
+.admin-report-pie .admin-report-slice { stroke: none; }
+.admin-report-pie .admin-report-slice--operational { fill: var(--suc-color-chart-operational); }
+.admin-report-pie .admin-report-slice--in-shop { fill: var(--suc-color-chart-in-shop); }
+.admin-report-pie .admin-report-slice--attention { fill: var(--suc-color-chart-attention); }
+.admin-report-chart .admin-report-pie-value { fill: var(--suc-color-text-on-brand); font-size: 17px; font-weight: 800; stroke: none; }
+.admin-report-chart > svg.admin-report-plot { inset: 0; width: 100%; height: 100%; overflow: visible; }
+.admin-report-chart text { fill: var(--suc-color-text-secondary); stroke: none; font-size: var(--suc-text-label); font-family: inherit; }
+.admin-report-chart .admin-report-tick { fill: var(--suc-color-text-tertiary); }
+.admin-report-chart .admin-report-bar { fill: var(--suc-color-accent); stroke: none; }
+.admin-report-chart .admin-report-value { fill: var(--suc-color-text-emphasis); font-weight: 700; }
+.admin-report-chart .admin-report-value--empty { fill: var(--suc-color-text-tertiary); }
+.admin-report-chart .admin-report-label { font-size: var(--suc-text-caption); }
 .suc-ds .intro.intro--has-action .intro-content { width: 100%; align-items: stretch; }
 .suc-ds .intro-heading-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .suc-ds .intro-heading-row h1 { min-width: 0; }
@@ -156,6 +198,10 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .auth-switch a { color: var(--suc-color-accent); font-weight: var(--suc-weight-semibold); }
 
 /* The reference shell is RTL. Mirror its physical shell edges for LTR locales. */
+/* The header image bleeds 80px past the header (design-system .intro::before). Clip it at the
+   workspace so the page never scrolls sideways; in RTL that overflow was scrollable and a reload
+   after a language switch restored a sideways scroll position. `clip` keeps sticky elements working. */
+.suc-ds .workspace { overflow-x: clip; }
 [dir="ltr"] .suc-ds .sidebar { inset: 0 auto 0 0; border-left: 0; border-right: 2px solid var(--suc-color-on-brand-fill-strong); }
 [dir="ltr"] .suc-ds .workspace { margin-right: 0; margin-left: var(--suc-layout-sidebar); }
 [dir="ltr"] .suc-ds .sidebar-toggle { right: auto; left: calc(var(--suc-layout-sidebar) - 18px); }
@@ -911,6 +957,8 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
   .communications-thread-panel { min-height: 480px; }
   .support-manage { grid-template-columns: minmax(0, 1fr); }
   .support-detail-head { flex-wrap: wrap; }
+  .admin-escalation-list li { grid-template-columns: minmax(0, 1fr); }
+  .admin-escalation-list .status { justify-self: start; }
   .gps-tracking-layout { height: auto; min-height: 0; grid-template-columns: minmax(0, 1fr); }
   .gps-map-panel { grid-row: 1; height: 52vh; min-height: 360px; }
   .gps-people-panel { grid-row: 2; min-height: 260px; }
@@ -922,11 +970,12 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .reports-layout { display: grid; gap: var(--suc-layout-grid-gap); }
 .suc-ds .reports-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: var(--suc-layout-grid-gap); }
 .suc-ds .reports-toolbar { display: grid; flex: 2 1 760px; min-width: 0; gap: 4px; }
-.suc-ds .reports-toolbar .reports-filters { flex-wrap: nowrap; gap: 8px; padding: 0; }
-.suc-ds .reports-toolbar .reports-filters .field { flex: 1 1 0; min-width: 112px; }
+.suc-ds .reports-toolbar .reports-filters { flex-wrap: nowrap; gap: 12px; padding: 0; }
+.suc-ds .reports-toolbar .reports-filters .field { flex: 1 1 0; min-width: 150px; }
 .suc-ds .reports-toolbar .reports-filters-hint, .suc-ds .reports-toolbar .reports-notice { margin: 0; }
 .suc-ds .reports-filters .field { min-width: 150px; }
-.suc-ds .reports-filters :is(input, select) { min-height: 40px; padding: 0 10px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-input); background: var(--suc-color-surface); color: var(--suc-color-text); font: inherit; font-size: var(--suc-text-control); }
+.suc-ds .reports-filters :is(input, select) { width: 100%; min-height: var(--suc-control-height); padding: 0 12px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-control); background: var(--suc-color-surface); color: var(--suc-color-text); font: var(--suc-weight-medium) var(--suc-text-control) var(--suc-font-body); transition: border-color var(--suc-duration-fast), box-shadow var(--suc-duration-fast); }
+.suc-ds .reports-filters :is(input, select):focus-visible { border-color: var(--suc-color-focus-border); outline: 0; box-shadow: var(--suc-focus-ring); }
 .suc-ds .reports-filters-hint { flex-basis: 100%; margin: 0; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-caption); }
 .suc-ds .reports-notice { margin: 0 var(--suc-layout-grid-gap) var(--suc-layout-grid-gap); color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); }
 .suc-ds .reports-summary { display: grid; gap: 12px; }
@@ -959,14 +1008,55 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .reports-archive-copy strong { color: var(--suc-color-text-emphasis); font-weight: var(--suc-weight-bold); }
 .suc-ds .reports-archive-copy small { margin-top: 4px; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-caption); }
 .suc-ds .reports-archive-row .btn { white-space: nowrap; }
+/* Monthly reports: month bar, tabs, and the monthly branch and Worker tables. */
+.suc-ds .reports-month-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.suc-ds .reports-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.suc-ds .reports-download { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.suc-ds .reports-download-notice { color: var(--suc-tone-danger-text); font-size: 11px; }
+.suc-ds .reports-download-button { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.suc-ds .reports-download-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.suc-ds .reports-month-step { width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-control); background: var(--suc-color-surface); color: var(--suc-color-text-emphasis); }
+.suc-ds a.reports-month-step:hover { background: var(--suc-color-accent-soft); }
+.suc-ds .reports-month-step[aria-disabled="true"] { color: var(--suc-color-text-placeholder); background: var(--suc-color-surface-sunken); }
+.suc-ds .reports-month-step svg, .suc-ds .reports-month-picker svg, .suc-ds .reports-tabs svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+[dir="rtl"] .suc-ds .reports-month-step svg { transform: scaleX(-1); }
+.suc-ds .reports-month-picker { position: relative; min-width: 180px; height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 0 16px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-control); background: var(--suc-color-surface); color: var(--suc-color-text-emphasis); font-weight: var(--suc-weight-bold); cursor: pointer; }
+.suc-ds .reports-month-picker svg { color: var(--suc-color-brand-2); }
+.suc-ds .reports-month-picker:focus-within { border-color: var(--suc-color-focus-border); box-shadow: var(--suc-focus-ring); }
+.suc-ds .reports-month-picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; cursor: pointer; font-size: 16px; }
+.suc-ds .reports-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.suc-ds .reports-tabs a { min-height: 42px; display: inline-flex; align-items: center; gap: 8px; padding: 0 22px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-md); background: var(--suc-color-surface); color: var(--suc-color-text-secondary); font-weight: var(--suc-weight-semibold); }
+.suc-ds .reports-tabs a:hover { background: var(--suc-color-accent-soft); color: var(--suc-color-text-emphasis); }
+.suc-ds .reports-tabs a.is-active { border-color: var(--suc-color-brand-2); background: var(--suc-color-brand-2); color: #fff; }
+.suc-ds .reports-month-table :is(.reports-index, .reports-index-cell) { width: 48px; color: var(--suc-color-text-tertiary); text-align: center; }
+.suc-ds .reports-month-table tbody th.reports-name-cell { color: var(--suc-color-brand-2); font-weight: var(--suc-weight-bold); text-align: start; }
+.suc-ds .reports-month-table tfoot :is(th, td) { border-top: 2px solid var(--suc-color-border-strong); background: var(--suc-color-surface-sunken); color: var(--suc-color-text-emphasis); font-weight: var(--suc-weight-bold); }
+.suc-ds .reports-month-table tfoot th { text-align: start; }
+.suc-ds .reports-month-table .reports-group-row th { height: auto; padding-block: 8px; color: var(--suc-color-text-emphasis); font-weight: var(--suc-weight-bold); text-align: center; }
+.suc-ds .reports-month-table td .status { white-space: nowrap; }
+.suc-ds .reports-days-table tbody th.reports-day-cell { text-align: start; white-space: nowrap; vertical-align: middle; }
+.suc-ds .reports-day-label { display: inline-flex; align-items: center; gap: 8px; }
+.suc-ds .reports-day-cell strong { min-width: 52px; color: var(--suc-color-text-emphasis); font-weight: var(--suc-weight-bold); }
+.suc-ds .reports-day-cell small { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-cell-secondary); font-weight: normal; }
+.suc-ds .reports-days-table tbody tr:nth-child(even) :is(th, td) { background: var(--suc-color-surface-sunken); }
+.suc-ds .reports-days-table tbody tr.is-today :is(th, td) { background: var(--suc-color-accent-soft); }
+.suc-ds .reports-days-table tbody tr.is-today th.reports-day-cell { border-inline-start: 3px solid var(--suc-color-brand-2); }
+.suc-ds .reports-days-table tbody tr.is-upcoming :is(th, td) { color: var(--suc-color-text-tertiary); }
+.suc-ds .reports-fit-table { table-layout: auto; }
+.suc-ds .reports-fit-table thead th { height: auto; padding: 8px 6px; font-size: 11px; line-height: 1.35; white-space: normal; vertical-align: bottom; }
+.suc-ds .reports-fit-table .reports-group-row th { padding-block: 6px; font-size: 12px; vertical-align: middle; }
+.suc-ds .reports-fit-table :is(tbody, tfoot) :is(th, td) { height: 40px; padding: 4px 6px; font-size: 13px; }
+.suc-ds .reports-days-table .reports-day-cell strong { min-width: 0; }
+.suc-ds .reports-days-table .reports-day-label { gap: 6px; }
+.suc-ds .reports-fit-table :is(thead, tbody, tfoot) :is(th, td).num, .suc-ds .reports-fit-table .reports-group-row th { text-align: center; }
+.suc-ds .reports-fit-table :is(.reports-name-cell, td:not(.num)) { white-space: normal; }
+.suc-ds .reports-fit-table td.reports-na { color: var(--suc-color-text-tertiary); font-weight: normal; }
 @media (max-width: 760px) { .suc-ds .reports-summary :is(.reports-summary-operations, .reports-summary-financial) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) {
   .suc-ds .reports-toolbar { flex-basis: 100%; }
-  .suc-ds .reports-toolbar .reports-filters { flex-wrap: wrap; }
+  .suc-ds .reports-toolbar .reports-filters { flex-wrap: wrap; padding: 0; }
   .suc-ds .reports-toolbar .reports-filters .field { flex: 1 1 100%; min-width: 0; }
-  .suc-ds .reports-toolbar .reports-filters .btn { width: 100%; }
   .suc-ds .reports-filters .field { flex: 1 1 100%; }
-  .suc-ds .reports-filters .btn { width: 100%; }
   .suc-ds .reports-archive-row { grid-template-columns: minmax(0, 1fr) auto; }
   .suc-ds .reports-archive-row .btn { grid-column: 1 / -1; justify-self: start; }
 }
@@ -989,6 +1079,13 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 
 .suc-ds .fleet-modal { width: min(460px, 100%); max-height: min(92vh, 860px); overflow-y: auto; }
 .suc-ds .fleet-modal-wide { width: min(760px, 100%); }
+/* Driver "Add trip" dialog (2026-12-10): no corner close button (Cancel and Escape close it), centred actions, destination map. */
+.suc-ds .driver-trip-modal { width: min(560px, 100%); }
+.suc-ds .driver-trip-modal > .modal-close { display: none; }
+.suc-ds .driver-trip-actions { justify-content: center; }
+.suc-ds .driver-trip-locating { text-align: center; }
+.suc-ds .driver-destination-map { height: 240px; direction: ltr; overflow: hidden; border: 1px solid var(--suc-color-border-faint); border-radius: var(--suc-radius-md); background: var(--suc-color-surface-note); }
+.suc-ds .driver-map-start { stroke: #fff; fill: var(--suc-color-accent); fill-opacity: 1; }
 .suc-ds .fleet-form { display: grid; gap: 14px; margin-top: 14px; }
 .suc-ds .fleet-form-section { display: grid; gap: 12px; margin: 0; padding: 14px; border: 1px solid var(--suc-color-border-faint); border-radius: var(--suc-radius-md); }
 .suc-ds .fleet-form-section legend { padding-inline: 6px; color: var(--suc-color-accent); font-size: var(--suc-text-label); font-weight: var(--suc-weight-bold); }

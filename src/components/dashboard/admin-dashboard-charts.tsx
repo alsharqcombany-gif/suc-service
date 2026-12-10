@@ -1,0 +1,172 @@
+"use client";
+
+import { useState } from "react";
+import { fill } from "@/components/fleet/format";
+import { COMPLETION_PERIODS, type AdminDashboardSummary, type CompletionPeriod } from "@/features/monitor/admin-dashboard";
+import { getDirection, type Locale } from "@/i18n/config";
+import type { Messages } from "@/i18n/types";
+
+type Props = Readonly<{
+  locale: Locale;
+  messages: Messages;
+  /** Null when the data could not be loaded: the charts show their empty state. */
+  summary: AdminDashboardSummary | null;
+}>;
+
+// Bar chart geometry (SVG user units).
+const WIDTH = 800;
+const HEIGHT = 420;
+// The value axis sits on the reading-start side; the plot takes the rest.
+const AXIS_GUTTER = 72;
+const EDGE = 24;
+const PLOT_TOP = 36;
+const PLOT_BOTTOM = 280;
+const TICKS = [0, 25, 50, 75, 100];
+// Pie geometry (prototype: a full pie, clockwise from 12 o'clock, percentages inside the slices).
+const CENTER = 150;
+const RADIUS = 140;
+const LABEL_RADIUS = RADIUS * 0.6;
+/** Slices smaller than this share get no inner label (it would not fit); the legend still shows them. */
+const MIN_LABEL_SHARE = 0.06;
+const FLEET_KEYS = ["operational", "in-shop", "attention"] as const;
+
+/** Point on the circle at a share of a full turn, clockwise from the top. */
+function pointAt(share: number, radius: number): [number, number] {
+  const angle = share * 2 * Math.PI;
+  return [CENTER + radius * Math.sin(angle), CENTER - radius * Math.cos(angle)];
+}
+
+function NoData({ messages }: Readonly<{ messages: Messages }>) {
+  const reports = messages.adminDashboardReports;
+  return <p><strong>{reports.noDataTitle}</strong><span>{reports.noDataDescription}</span></p>;
+}
+
+export function AdminDashboardCharts({ locale, messages, summary }: Props) {
+  const reports = messages.adminDashboardReports;
+  const [period, setPeriod] = useState<CompletionPeriod>("month");
+  const number = new Intl.NumberFormat(locale);
+  const pct = (value: number) => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(value / 100);
+  const rtl = getDirection(locale) === "rtl";
+
+  const rows = summary?.completion[period] ?? [];
+  const hasCards = rows.some((row) => row.handled > 0);
+  const plotStart = rtl ? EDGE : AXIS_GUTTER;
+  const plotEnd = rtl ? WIDTH - AXIS_GUTTER : WIDTH - EDGE;
+  const step = rows.length ? (plotEnd - plotStart) / rows.length : 0;
+  const barWidth = Math.min(36, step * 0.6);
+  // Reading order: the first branch sits at the reading-start edge.
+  const centerOf = (index: number) => (rtl ? plotEnd - step * (index + 0.5) : plotStart + step * (index + 0.5));
+  const yOf = (rate: number) => PLOT_BOTTOM - (rate / 100) * (PLOT_BOTTOM - PLOT_TOP);
+  const axisX = rtl ? plotEnd + 8 : plotStart - 8;
+
+  const fleet = summary?.fleetStatus;
+  const fleetValues = fleet ? [fleet.operational, fleet.inMaintenance, fleet.needsFollowUp] : [0, 0, 0];
+  const fleetTotal = fleetValues.reduce((sum, value) => sum + value, 0);
+  let start = 0;
+  const slices = fleetValues.map((value, index) => {
+    const share = fleetTotal ? value / fleetTotal : 0;
+    const slice = { key: FLEET_KEYS[index], value, share, start, percent: Math.round(share * 100) };
+    start += share;
+    return slice;
+  });
+  const fleetLabel = reports.fleetStatuses.map((status, index) => `${status} ${number.format(fleetValues[index])} (${pct(slices[index].percent)})`).join("، ");
+
+  return (
+    <section className="content-grid admin-dashboard-reports" aria-label={messages.navigation.adminPages.reports}>
+      <article className="panel admin-report-panel">
+        <header className="panel-head">
+          <div className="panel-title">
+            <h2>{reports.branchCompletionTitle}</h2>
+            <p>{reports.branchCompletionDescription} · {reports.periods[COMPLETION_PERIODS.indexOf(period)]}</p>
+          </div>
+          <div className="segmented admin-report-periods" role="group" aria-label={reports.periodsLabel}>
+            {COMPLETION_PERIODS.map((key, index) => (
+              <button type="button" key={key} aria-pressed={key === period} className={key === period ? "selected" : undefined} onClick={() => setPeriod(key)} disabled={!summary}>
+                {reports.periods[index]}
+              </button>
+            ))}
+          </div>
+        </header>
+        <div
+          className="admin-report-chart admin-report-chart--bars"
+          role="img"
+          aria-label={hasCards
+            ? `${reports.branchCompletionTitle}: ${rows.map((row) => `${row.name} ${row.rate === null ? reports.completionNoCards : pct(row.rate)}`).join("، ")}`
+            : `${reports.branchCompletionTitle}: ${reports.noDataTitle}`}
+        >
+          <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true" className={hasCards ? "admin-report-plot" : undefined}>
+            {TICKS.map((tick) => (
+              <g key={tick}>
+                <path className={tick === 0 ? "admin-report-axis" : undefined} d={`M${plotStart} ${yOf(tick)}H${plotEnd}`} />
+                {hasCards ? <text className="admin-report-tick" x={axisX} y={yOf(tick) + 4} direction="ltr" textAnchor={rtl ? "start" : "end"}>{pct(tick)}</text> : null}
+              </g>
+            ))}
+            {hasCards ? rows.map((row, index) => {
+              const x = centerOf(index);
+              const labelY = PLOT_BOTTOM + 14;
+              return (
+                <g key={row.branchId}>
+                  <title>{`${row.name}: ${row.rate === null ? reports.completionNoCards : `${pct(row.rate)} · ${fill(reports.completionDetail, { completed: number.format(row.completed), handled: number.format(row.handled) })}`}`}</title>
+                  {row.rate !== null ? (
+                    <>
+                      <rect className="admin-report-bar" x={x - barWidth / 2} y={yOf(row.rate)} width={barWidth} height={Math.max(PLOT_BOTTOM - yOf(row.rate), 0)} rx={6} />
+                      <text className="admin-report-value" x={x} y={yOf(row.rate) - 8} textAnchor="middle">{pct(row.rate)}</text>
+                    </>
+                  ) : (
+                    <text className="admin-report-value admin-report-value--empty" x={x} y={PLOT_BOTTOM - 8} textAnchor="middle">—</text>
+                  )}
+                  <text className="admin-report-label" x={x} y={labelY} textAnchor="end" transform={`rotate(${rtl ? 45 : -45} ${x} ${labelY})`}>
+                    {row.name.length > 18 ? `${row.name.slice(0, 17)}…` : row.name}
+                  </text>
+                </g>
+              );
+            }) : null}
+          </svg>
+          {hasCards ? null : <NoData messages={messages} />}
+        </div>
+      </article>
+
+      <article className="panel admin-report-panel">
+        <header className="panel-head">
+          <div className="panel-title">
+            <h2>{reports.fleetStatusTitle}</h2>
+            <p>{reports.fleetStatusDescription}</p>
+          </div>
+          {fleetTotal ? <span className="status sm tone-info">{fill(reports.fleetTotal, { count: number.format(fleetTotal) })}</span> : null}
+        </header>
+        <div className="admin-report-chart admin-report-chart--fleet" role="img" aria-label={`${reports.fleetStatusTitle}: ${fleetTotal ? fleetLabel : reports.noDataTitle}`}>
+          {fleetTotal ? (
+            <>
+              <ul className="admin-report-legend" aria-hidden="true">
+                {reports.fleetStatuses.map((status, index) => (
+                  <li key={status} className={`admin-report-legend--${FLEET_KEYS[index]}`}>{status} · {pct(slices[index].percent)}</li>
+                ))}
+              </ul>
+              <svg viewBox="0 0 300 300" aria-hidden="true" className="admin-report-pie">
+                {slices.map((slice) => {
+                  if (slice.share <= 0) return null;
+                  const className = `admin-report-slice admin-report-slice--${slice.key}`;
+                  if (slice.share >= 1) return <circle key={slice.key} className={className} cx={CENTER} cy={CENTER} r={RADIUS} />;
+                  const [x1, y1] = pointAt(slice.start, RADIUS);
+                  const [x2, y2] = pointAt(slice.start + slice.share, RADIUS);
+                  const large = slice.share > 0.5 ? 1 : 0;
+                  return <path key={slice.key} className={className} d={`M${CENTER} ${CENTER}L${x1} ${y1}A${RADIUS} ${RADIUS} 0 ${large} 1 ${x2} ${y2}Z`} />;
+                })}
+                {slices.map((slice) => {
+                  if (slice.share < MIN_LABEL_SHARE) return null;
+                  const [x, y] = slice.share >= 1 ? [CENTER, CENTER] : pointAt(slice.start + slice.share / 2, LABEL_RADIUS);
+                  return <text key={slice.key} className="admin-report-pie-value" x={x} y={y} textAnchor="middle" dominantBaseline="central">{pct(slice.percent)}</text>;
+                })}
+              </svg>
+            </>
+          ) : (
+            <svg viewBox="0 0 300 300" aria-hidden="true">
+              <circle cx="150" cy="150" r="108" />
+            </svg>
+          )}
+          {fleetTotal ? null : <NoData messages={messages} />}
+        </div>
+      </article>
+    </section>
+  );
+}

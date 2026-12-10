@@ -405,8 +405,8 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
 
       <div className="workspace" inert={drawerOpen}>
         <main>
-          {/* Field tracking (location and camera) runs on every page of a role that reports its location: Maintenance Supervisor and, since 2026-12-09, Worker (and for the Developer while viewing either). */}
-          {(user.role === "developer" ? currentRole === "supervisor" || currentRole === "worker" : hasPermission(user.role, "tracking:report"))
+          {/* Field tracking (location and camera) runs on every page of a role that reports its location: Maintenance Supervisor, Worker (2026-12-09), and Driver (2026-12-10), and for the Developer while viewing any of them. */}
+          {(user.role === "developer" ? currentRole === "supervisor" || currentRole === "worker" || currentRole === "driver" : hasPermission(user.role, "tracking:report"))
             ? <FieldAccessProvider messages={messages} userId={user.id}>{children}</FieldAccessProvider>
             : children}
         </main>

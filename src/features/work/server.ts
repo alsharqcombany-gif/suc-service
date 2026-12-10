@@ -5,10 +5,11 @@ import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { serverBranchId } from "@/features/auth/session";
 import { detectPhotoType, PHOTO_MAX_BYTES } from "@/features/photos/model";
 import { displayNames } from "@/features/tracking/server";
+import { findOrRegisterVehicle } from "@/features/vehicles/register";
 import { todayWindow } from "@/features/tracking/model";
 import {
   defaultPhotoMinimums, detectVoiceType, durationMinutes, MAX_PHOTOS, parseFinishInput, SUBMITTED_STATUSES, summarizeToday, TASK_TYPES, VOICE_MAX_BYTES, WORK_STATUSES,
-  type ConditionItem, type ConditionValue, type Difficulty, type FuelLevel, type NewVehicle, type ReviewError, type StartInput, type TaskType, type PhotoMinimums, type TaskTypeNames, type TaskTypeOption,
+  type ConditionItem, type ConditionValue, type Difficulty, type FuelLevel, type ReviewError, type StartInput, type TaskType, type PhotoMinimums, type TaskTypeNames, type TaskTypeOption,
   type PhotoPhase, type WorkDecision, type WorkError, type WorkerDashboardData, type WorkerSummary, type WorkReport, type WorkStatus,
 } from "./model";
 
@@ -165,34 +166,6 @@ export async function listBranchChoices(): Promise<BranchChoice[]> {
   return (data ?? []) as BranchChoice[];
 }
 
-/**
- * The vehicle for a plate typed in the Start form: the registered one if the
- * plate exists (any branch; the task is about that car), otherwise a new
- * operational vehicle in the chosen branch with no supervisor yet. The task
- * row records which Worker used it. A concurrent insert of the same plate
- * (unique index on upper(plate_number)) falls back to the existing row.
- */
-async function resolveNewVehicle(client: Client, vehicle: NewVehicle): Promise<{ ok: true; id: string } | { ok: false; error: WorkError }> {
-  const find = async () => {
-    const { data, error } = await client.from("vehicles").select("id").ilike("plate_number", vehicle.plate.replace(/[\\%_]/g, (match) => `\\${match}`)).limit(1);
-    if (error) throw new WorkStoreError("vehiclePlate", error.code);
-    return ((data ?? []) as { id: string }[])[0]?.id ?? null;
-  };
-  const existing = await find();
-  if (existing) return { ok: true, id: existing };
-  const branch = await client.from("branches").select("id").eq("id", vehicle.branchId).maybeSingle();
-  if (branch.error) throw new WorkStoreError("branch", branch.error.code);
-  if (!branch.data) return { ok: false, error: "invalidBranch" };
-  const { data, error } = await client.from("vehicles").insert({ plate_number: vehicle.plate, branch_id: vehicle.branchId }).select("id").single();
-  if (error?.code === "23505") {
-    const raced = await find();
-    if (raced) return { ok: true, id: raced };
-  }
-  if (error?.code === "23514") return { ok: false, error: "invalidPlate" };
-  if (error || !data) throw new WorkStoreError("vehicleCreate", error?.code);
-  return { ok: true, id: (data as { id: string }).id };
-}
-
 export type ParticipantChoice = Readonly<{ id: string; name: string }>;
 
 /**
@@ -273,8 +246,9 @@ export async function startTask(workerId: string, branchId: string | null, input
 
   let vehicleId = input.vehicleId;
   if (input.newVehicle) {
-    const resolved = await resolveNewVehicle(client, input.newVehicle);
-    if (!resolved.ok) return resolved;
+    // The registered vehicle if the plate exists (any branch; the task is about that car), else a new one in the chosen branch.
+    const resolved = await findOrRegisterVehicle(client, input.newVehicle.plate, input.newVehicle.branchId, (operation, code) => new WorkStoreError(operation, code));
+    if (!resolved.ok) return { ok: false, error: resolved.error === "branch" ? "invalidBranch" : "invalidPlate" };
     vehicleId = resolved.id;
   }
 

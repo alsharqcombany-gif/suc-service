@@ -71,6 +71,11 @@
   --suc-color-rating: #f5b52e;
   --suc-color-live: #20a779;
 
+  /* Chart series: Admin fleet-status pie (approved 2026-12-10 from prime-branch-design/admin/index.html) */
+  --suc-color-chart-operational: #3659c3;
+  --suc-color-chart-in-shop: #eaa73c;
+  --suc-color-chart-attention: #e35b66;
+
   /* Tones: border / background / text. Text values meet AA on their background except warning (4.1:1, kept by decision). */
   --suc-tone-danger-border: #ffc4cd;  --suc-tone-danger-bg: #fff4f5;  --suc-tone-danger-text: #d52f48;
   --suc-tone-warning-border: #f5d99d; --suc-tone-warning-bg: #fff8e9; --suc-tone-warning-text: #ad6a15;
@@ -199,6 +204,7 @@
   --suc-shadow-bubble: 0 1px 3px #1c2b4510;
   --suc-shadow-toggle: 0 2px 8px #17243b24;
   --suc-shadow-toast: 0 8px 25px #14213b2a;
+  --suc-shadow-chart: 0 5px 12px #2636561c;
   --suc-shadow-modal: 0 16px 50px #14213b38;
   --suc-shadow-alert: 0 12px 34px #8d1c2b30;
   --suc-shadow-drawer: -10px 0 30px #17243b24;

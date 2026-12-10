@@ -9,6 +9,9 @@ import { listCards, reportMaintenanceError } from "@/features/maintenance/server
 import { loadWorkshops, reportWorkshopError } from "@/features/workshops/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { WorkerDashboardContent } from "@/components/worker/worker-work-content";
+import { DriverDashboard } from "@/components/driver/driver-dashboard";
+import { loadDriverOverview } from "@/features/driver/server";
+import { reportTripsError } from "@/features/trips/server";
 import { MyAssignmentsPanel } from "@/components/assignments/assignments";
 import { listMyAssignments, reportAssignmentError } from "@/features/assignments/server";
 import type { AssignedTask } from "@/features/assignments/model";
@@ -17,10 +20,10 @@ import { loadSupervisorField, reportTrackingError } from "@/features/tracking/se
 import { dashboardPermission, hasPermission } from "@/features/auth/permissions";
 import { requireUser } from "@/features/auth/session";
 import { fieldPanels } from "@/features/field/dashboard";
-import { getSupportPath } from "@/features/auth/routes";
-import { ACTIVE_SUPPORT_STATUSES } from "@/features/support/model";
-import { loadSupportWorkspace, reportSupportError, supportActorOf } from "@/features/support/server";
 import { listRegistrationRequests } from "@/features/registration/server";
+import { loadAdminDashboard, reportMonitorError } from "@/features/monitor/server";
+import { feedSummary } from "@/features/notifications/model";
+import { loadFeedFor, reportNotificationError } from "@/features/notifications/server";
 import { getMessages } from "@/i18n/dictionaries";
 import { getLocalizedPath, type Locale } from "@/i18n/config";
 import { isFieldRole, type DashboardKey } from "@/lib/roles";
@@ -67,15 +70,26 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
   // Worker and Driver: the shared field shell; which dashboard body shows comes from the field config.
   if (isFieldRole(role)) {
     const panels = fieldPanels(role, user.role);
-    const assignments = await myAssignments(user);
-    const assignedPanel = assignments === undefined ? null : <MyAssignmentsPanel tasks={assignments} userId={user.id} locale={locale} messages={messages} className="span-all" />;
+    const driverTrips = panels.includes("driver-trips");
+    const [assignments, overview] = await Promise.all([
+      myAssignments(user),
+      driverTrips
+        ? loadDriverOverview({ id: user.id, unrestricted: user.role === "developer" }, user.branchId).catch((error: unknown) => { reportTripsError("driverDashboard", error); return null; })
+        : Promise.resolve(null),
+    ]);
+    const assignedPanel = assignments === undefined ? null : (
+      <MyAssignmentsPanel tasks={assignments} userId={user.id} locale={locale} messages={messages} className="span-all"
+        tripStartPath={driverTrips ? "/trips?task=" : undefined} activeTripTaskId={overview?.summary.current?.assignedTaskId ?? null} />
+    );
     return (
       <AppShell locale={locale} messages={messages} activeRole={role} activeFieldPage="dashboard" user={user}>
         {panels.includes("work-reports")
           // Worker: live task summary, today's tasks, assigned tasks, and the add-task dialog.
           ? <WorkerDashboardContent locale={locale} messages={messages} userId={user.id} branchId={user.branchId} assignments={assignments} />
-          // Driver: tasks assigned from the branch page above the summary panels.
-          : <FieldDashboard role={role} messages={messages} livePanels={assignedPanel} />}
+          : driverTrips
+            // Driver: trip summary, assigned tasks (Start trip), ongoing trip, history.
+            ? <DriverDashboard locale={locale} messages={messages} summary={overview?.summary ?? null} tripsData={overview?.data ?? null} assignedPanel={assignedPanel} />
+            : <FieldDashboard role={role} messages={messages} livePanels={assignedPanel} />}
       </AppShell>
     );
   }
@@ -83,23 +97,27 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
   // Admin. Registration review (Admin, and Developer for support); listRegistrationRequests() re-checks the permission itself.
   const canReview = hasPermission(user.role, "accounts:review");
   const pendingRequests = canReview ? await listRegistrationRequests() : null;
-  // Admin dashboard "support requests" panel: live active tickets. The support desk
-  // (Developer) sees every ticket; Admin, since 2026-12-09, only its own.
-  const supportTickets = hasPermission(user.role, "support:use")
-    ? await loadSupportWorkspace(supportActorOf(user)).then(
-      (data) => data.tickets.filter((ticket) => (ACTIVE_SUPPORT_STATUSES as readonly string[]).includes(ticket.status)),
-      (error: unknown) => { reportSupportError("dashboard", error); return null; },
-    )
-    : null;
+
+  // Live fleet/maintenance figures and the "open alerts" count; each fails independently (the card shows a dash).
+  const [dashboardData, feed] = await Promise.all([
+    loadAdminDashboard().catch((error: unknown) => { reportMonitorError("admin-dashboard", error); return null; }),
+    user.role && hasPermission(user.role, "notifications:operational")
+      ? loadFeedFor({ id: user.id, role: user.role }).then(
+        (value) => feedSummary(value.items),
+        (error: unknown) => { reportNotificationError("admin-dashboard", error); return null; },
+      )
+      : Promise.resolve(null),
+  ]);
 
   return (
     <AppShell locale={locale} messages={messages} activeRole={role} activeAdminPage="dashboard" user={user}>
       <AdminDashboard
+        locale={locale}
         messages={messages}
+        data={dashboardData}
+        feed={feed}
         notificationsHref={canReview ? getLocalizedPath(locale, "notifications") : undefined}
         notificationCount={canReview && pendingRequests?.ok ? pendingRequests.requests.length : undefined}
-        supportTickets={supportTickets}
-        supportHref={hasPermission(user.role, "support:use") ? getSupportPath(locale, user.role) : undefined}
       />
     </AppShell>
   );

@@ -199,6 +199,7 @@
   .suc-ds .intro-search .global-search-wrap { flex: 1; min-width: 0; }
   .suc-ds .intro-search-box { min-height: 44px; }
   .suc-ds .intro-icon-group > :is(a, button) { width: 44px; height: 44px; }
+  .suc-ds .intro-icon-group > .intro-locale { height: 44px; padding: 0 8px; }
 
   /* Cards and grids: two columns where they fit, one on the narrowest phones. */
   .suc-ds :is(.metrics, .stat-grid) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 146px), 1fr)); }
@@ -261,6 +262,19 @@
   /* Excellence ranking cards: the employee is the card title, the rank sits in the corner. */
   .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-rank { position: absolute; top: 14px; inset-inline-end: 14px; grid-column: auto; padding: 0; border: 0; }
   .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-rank::before { content: none; }
+
+  /* Monthly report cards: the branch or Worker is the title, the row number sits in the corner; totals form a last card. */
+  .suc-ds .reports-month-table > tbody > tr > td.reports-index-cell { position: absolute; top: 14px; inset-inline-end: 14px; width: auto; grid-column: auto; padding: 0; border: 0; }
+  .suc-ds .reports-month-table > tbody > tr > th.reports-name-cell { grid-column: 1 / -1; display: block; height: auto; padding: 0 0 12px; padding-inline-end: 52px; border: 0; border-bottom: 1px solid var(--suc-color-border-faint); background: transparent; white-space: normal; }
+  .suc-ds .table-cards > .reports-month-table > tfoot { display: block; margin-top: 10px; }
+  .suc-ds .table-cards > .reports-month-table > tfoot > tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; padding: 14px; border: 1px solid var(--suc-color-border-strong); border-radius: var(--suc-radius-panel); background: var(--suc-color-surface-sunken); }
+  .suc-ds .table-cards > .reports-month-table > tfoot > tr > :is(th, td) { height: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 0; border: 0; background: transparent; text-align: start; }
+  .suc-ds .table-cards > .reports-month-table > tfoot > tr > th { grid-column: 1 / -1; }
+  .suc-ds .table-cards > .reports-month-table > tfoot > tr > td[data-label]::before { content: attr(data-label); color: var(--suc-color-text-tertiary); font-size: 12px; font-weight: var(--suc-weight-semibold); }
+  .suc-ds .reports-month-bar { width: 100%; }
+  .suc-ds .reports-month-picker { flex: 1; min-width: 0; }
+  .suc-ds .reports-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .suc-ds .reports-tabs a { justify-content: center; padding: 0 10px; min-height: 44px; }
   .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-employee { grid-column: 1 / -1; padding-bottom: 12px; padding-inline-end: 52px; border-bottom: 1px solid var(--suc-color-border-faint); }
   .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-employee::before { content: none; }
 

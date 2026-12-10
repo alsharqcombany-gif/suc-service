@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FleetModal } from "@/components/fleet/modal";
 import { fill, formatters } from "@/components/fleet/format";
@@ -17,6 +18,13 @@ function typeLabel(task: AssignedTask, locale: Locale, messages: Messages): stri
   return task.taskType ? taskTypeName(task.taskType, task.taskTypeNames, locale, messages.monitor.taskTypes) : messages.assignments.noType;
 }
 
+/** The vehicle and card a task is about, for its meta line. */
+function vehicleLine(task: AssignedTask, messages: Messages): string | null {
+  const copy = messages.assignments.mine;
+  const parts = [task.plate ? fill(copy.vehicle, { plate: task.plate }) : null, task.cardNumber !== null ? fill(copy.card, { number: String(task.cardNumber) }) : null].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
+
 /** The latest step of a task, for its meta line. */
 function timeline(task: AssignedTask, messages: Messages, format: ReturnType<typeof formatters>): string {
   const copy = messages.assignments;
@@ -30,10 +38,12 @@ function timeline(task: AssignedTask, messages: Messages, format: ReturnType<typ
  * responsible person and the optional backup are chosen from the branch team
  * members who can receive tasks; type is optional, description required.
  */
-export function AssignTaskDialog({ open, branchId, team, taskTypes, locale, messages, onClose, onAssigned }: Readonly<{
+export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskTypes, locale, messages, onClose, onAssigned }: Readonly<{
   open: boolean;
   branchId: string;
   team: readonly BranchTeamMember[];
+  /** The branch's vehicles: offered (optional) when the responsible person is a Driver. */
+  vehicles?: readonly { id: string; plate: string; description: string | null }[];
   taskTypes: readonly TaskTypeOption[] | null;
   locale: Locale;
   messages: Messages;
@@ -48,7 +58,9 @@ export function AssignTaskDialog({ open, branchId, team, taskTypes, locale, mess
   const [assigneeId, setAssigneeId] = useState("");
   const [backupId, setBackupId] = useState("");
   const [taskType, setTaskType] = useState("");
+  const [vehicleId, setVehicleId] = useState("");
   const eligible = team.filter((person) => person.role !== null);
+  const forDriver = eligible.find((person) => person.id === assigneeId)?.role === "driver";
   const option = (person: BranchTeamMember) => `${person.name}${person.role ? ` · ${copy.roles[person.role]}` : ""}`;
 
   function reset() {
@@ -58,6 +70,7 @@ export function AssignTaskDialog({ open, branchId, team, taskTypes, locale, mess
     setAssigneeId("");
     setBackupId("");
     setTaskType("");
+    setVehicleId("");
   }
 
   function close() {
@@ -87,7 +100,7 @@ export function AssignTaskDialog({ open, branchId, team, taskTypes, locale, mess
     setBusy(true);
     setError(null);
     try {
-      const result = await assignTask({ branchId, assigneeId, backupId, taskType: data.get("taskType"), description });
+      const result = await assignTask({ branchId, assigneeId, backupId, taskType: data.get("taskType"), description, vehicleId: forDriver ? vehicleId : "" });
       if (result.ok) {
         reset();
         onAssigned(assignee.name);
@@ -190,6 +203,19 @@ export function AssignTaskDialog({ open, branchId, team, taskTypes, locale, mess
                       </select>
                     </span>
                   </label>
+                  {forDriver ? (
+                    <label className="field">
+                      <span className="field-label">{copy.form.vehicle}</span>
+                      <span className="assign-select">
+                        <CarIcon />
+                        <select className="select" name="vehicleId" value={vehicleId} onChange={(event) => setVehicleId(event.currentTarget.value)} aria-describedby="assign-vehicle-hint" aria-invalid={error === "invalidVehicle" || undefined}>
+                          <option value="">{copy.form.vehicleNone}</option>
+                          {vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.plate}{vehicle.description ? ` · ${vehicle.description}` : ""}</option>)}
+                        </select>
+                      </span>
+                      <small id="assign-vehicle-hint" className="field-hint">{copy.form.vehicleHint}</small>
+                    </label>
+                  ) : null}
                   <label className="field">
                     <span className="field-label">{copy.form.description} <span className="required">*</span></span>
                     <textarea
@@ -235,6 +261,7 @@ function TagIcon() { return <svg {...svg}><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9
 function DocIcon() { return <svg {...svg}><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4M9 12h6M9 16h6" /></svg>; }
 function SendIcon() { return <svg {...svg}><path d="m22 2-7 20-4-9-9-4z" /><path d="M22 2 11 13" /></svg>; }
 function CancelIcon() { return <svg {...svg}><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6m0-6-6 6" /></svg>; }
+function CarIcon() { return <svg {...svg}><path d="M3 13l2-6h14l2 6v5h-3M3 13v5h3M3 13h18" /><circle cx="7.5" cy="18" r="1.5" /><circle cx="16.5" cy="18" r="1.5" /></svg>; }
 function NextIcon() { return <svg {...svg}><path d="M19 12H5m6 6-6-6 6-6" /></svg>; }
 
 /** Counts per status, as small badges. */
@@ -263,7 +290,7 @@ export function BranchAssignmentsList({ tasks, locale, messages }: Readonly<{ ta
             <span className={`icon-tile ${STATUS_TONE[task.status]}`} aria-hidden="true"><ClipboardIcon /></span>
             <div>
               <strong className="assignment-description" dir="auto">{task.description}</strong>
-              <small>{[typeLabel(task, locale, messages), fill(copy.branch.responsible, { name: task.assignee }), task.backup ? fill(copy.branch.backup, { name: task.backup }) : null].filter(Boolean).join(" · ")}</small>
+              <small>{[typeLabel(task, locale, messages), fill(copy.branch.responsible, { name: task.assignee }), task.backup ? fill(copy.branch.backup, { name: task.backup }) : null, vehicleLine(task, messages)].filter(Boolean).join(" · ")}</small>
               <small>{timeline(task, messages, format)}</small>
             </div>
             <span className={`status sm ${STATUS_TONE[task.status]}`}>{copy.statuses[task.status]}</span>
@@ -279,7 +306,20 @@ export function BranchAssignmentsList({ tasks, locale, messages }: Readonly<{ ta
  * Complete. The status the person saw is sent, so a task the other person
  * already moved is never moved twice; the page is refreshed either way.
  */
-export function MyAssignmentsPanel({ tasks, userId, locale, messages, className }: Readonly<{ tasks: readonly AssignedTask[] | null; userId: string; locale: Locale; messages: Messages; className?: string }>) {
+export function MyAssignmentsPanel({ tasks, userId, locale, messages, className, tripStartPath, activeTripTaskId = null }: Readonly<{
+  tasks: readonly AssignedTask[] | null;
+  userId: string;
+  locale: Locale;
+  messages: Messages;
+  className?: string;
+  /**
+   * Driver (2026-12-10): a task with a vehicle is started by starting its trip,
+   * so it shows "Start trip" (this path followed by the task id) instead of "Start".
+   */
+  tripStartPath?: string;
+  /** Driver: the task the ongoing trip serves; it shows "Trip in progress" (link to My trips) instead of "Start trip". */
+  activeTripTaskId?: string | null;
+}>) {
   const copy = messages.assignments;
   const format = formatters(locale);
   const router = useRouter();
@@ -317,19 +357,28 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className 
           {sortAssignments(tasks).map((task) => {
             const busy = pending && busyId === task.id;
             const asBackup = task.assigneeId !== userId;
+            const tripTask = Boolean(tripStartPath && task.vehicleId);
             return (
               <li key={task.id}>
                 <span className={`icon-tile ${STATUS_TONE[task.status]}`} aria-hidden="true"><ClipboardIcon /></span>
                 <div>
                   <strong className="assignment-description" dir="auto">{task.description}</strong>
                   <small>{[typeLabel(task, locale, messages), task.branch, asBackup ? fill(copy.mine.asBackup, { name: task.assignee }) : task.backup ? fill(copy.mine.backup, { name: task.backup }) : null].filter(Boolean).join(" · ")}</small>
+                  {vehicleLine(task, messages) ? <small>{vehicleLine(task, messages)}</small> : null}
                   <small>{timeline(task, messages, format)}</small>
+                  {tripTask && canAdvance(task, userId) ? <small className="field-hint">{copy.mine.vehicleTaskHint}</small> : null}
                 </div>
                 <span className="assignment-actions">
                   <span className={`status sm ${STATUS_TONE[task.status]}`}>{copy.statuses[task.status]}</span>
-                  {canAdvance(task, userId) ? (
+                  {/* Driver vehicle tasks: the trip action and the task action are separate; ending a trip never completes the task. */}
+                  {tripTask && canAdvance(task, userId) ? (
+                    task.id === activeTripTaskId
+                      ? <Link className="btn compact secondary" href="/trips">{copy.mine.tripInProgress}</Link>
+                      : <Link className={`btn compact ${task.status === "new" ? "primary" : "secondary"}`} href={`${tripStartPath}${task.id}`}>{copy.mine.startTrip}</Link>
+                  ) : null}
+                  {canAdvance(task, userId) && !(tripTask && task.status === "new") ? (
                     <button type="button" className={`btn compact ${task.status === "new" ? "primary" : "secondary"}`} onClick={() => advance(task)} disabled={pending} aria-busy={busy || undefined}>
-                      {busy ? copy.mine.saving : task.status === "new" ? copy.mine.start : copy.mine.complete}
+                      {busy ? copy.mine.saving : task.status === "new" ? copy.mine.start : tripTask ? copy.mine.completeTask : copy.mine.complete}
                     </button>
                   ) : null}
                 </span>

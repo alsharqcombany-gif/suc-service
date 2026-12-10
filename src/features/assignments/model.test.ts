@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canAdvance, countByStatus, nextStatus, parseAssignmentInput, sortAssignments, type AssignedTask } from "./model";
+import { canAdvance, countByStatus, nextStatus, parseAssignmentInput, parseTransportInput, sortAssignments, type AssignedTask } from "./model";
 
 const BRANCH = "11111111-1111-4111-8111-111111111111";
 const ALI = "22222222-2222-4222-8222-222222222222";
@@ -9,7 +9,7 @@ const OTHER = "44444444-4444-4444-8444-444444444444";
 
 test("parseAssignmentInput accepts a description with optional type and backup", () => {
   const minimal = parseAssignmentInput({ branchId: BRANCH, assigneeId: ALI, description: "  نظّف   المستودع  " });
-  assert.deepEqual(minimal, { ok: true, value: { branchId: BRANCH, assigneeId: ALI, backupId: null, taskType: null, description: "نظّف المستودع" } });
+  assert.deepEqual(minimal, { ok: true, value: { branchId: BRANCH, assigneeId: ALI, backupId: null, taskType: null, description: "نظّف المستودع", vehicleId: null } });
 
   const full = parseAssignmentInput({ branchId: BRANCH.toUpperCase(), assigneeId: ALI, backupId: SARA, taskType: "standard_wash", description: "Wash the van" });
   assert.equal(full.ok, true);
@@ -32,13 +32,30 @@ test("parseAssignmentInput rejects bad input", () => {
   assert.deepEqual(parseAssignmentInput({ ...base, description: " a " }), { ok: false, error: "invalidDescription" });
   assert.deepEqual(parseAssignmentInput({ ...base, description: "x".repeat(1001) }), { ok: false, error: "invalidDescription" });
   assert.deepEqual(parseAssignmentInput({ ...base, description: 42 }), { ok: false, error: "invalidDescription" });
+  assert.deepEqual(parseAssignmentInput({ ...base, vehicleId: "not-a-uuid" }), { ok: false, error: "invalidVehicle" });
+});
+
+test("parseAssignmentInput: an optional vehicle is normalized (2026-12-10)", () => {
+  const VEHICLE = "55555555-5555-4555-8555-555555555555";
+  const parsed = parseAssignmentInput({ branchId: BRANCH, assigneeId: ALI, description: "انقل المركبة", vehicleId: VEHICLE.toUpperCase() });
+  assert.equal(parsed.ok && parsed.value.vehicleId, VEHICLE);
+  const none = parseAssignmentInput({ branchId: BRANCH, assigneeId: ALI, description: "انقل المركبة", vehicleId: "" });
+  assert.equal(none.ok && none.value.vehicleId, null);
+});
+
+test("parseTransportInput: card, driver and description are required", () => {
+  const CARD = "66666666-6666-4666-8666-666666666666";
+  assert.deepEqual(parseTransportInput({ cardId: CARD, driverId: ALI.toUpperCase(), description: "  إلى   الورشة " }), { ok: true, value: { cardId: CARD, driverId: ALI, description: "إلى الورشة" } });
+  assert.deepEqual(parseTransportInput({ cardId: "x", driverId: ALI, description: "ok" }), { ok: false, error: "notFound" });
+  assert.deepEqual(parseTransportInput({ cardId: CARD, driverId: "", description: "ok" }), { ok: false, error: "invalidAssignee" });
+  assert.deepEqual(parseTransportInput({ cardId: CARD, driverId: ALI, description: "x" }), { ok: false, error: "invalidDescription" });
 });
 
 function task(id: string, status: AssignedTask["status"], createdAt: string, completedAt: string | null = null): AssignedTask {
   return {
     id, branchId: BRANCH, branch: "الدمام", taskType: null, taskTypeNames: null, description: id,
     assigneeId: ALI, assignee: "Ali", backupId: SARA, backup: "Sara", status, createdBy: "Admin", createdAt,
-    startedAt: null, startedBy: null, completedAt, completedBy: null,
+    startedAt: null, startedBy: null, completedAt, completedBy: null, vehicleId: null, plate: null, cardNumber: null,
   };
 }
 

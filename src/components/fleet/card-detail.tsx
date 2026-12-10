@@ -28,11 +28,13 @@ type Props = Readonly<{
   view?: FleetView;
   /** Extra heading actions (Follow-up: bookmark). */
   actions?: ReactNode;
+  /** Shown under the heading (Follow-up: "Request update" and the escalation status). */
+  notice?: ReactNode;
 }>;
 
 type PhotoError = keyof Messages["fleet"]["detail"]["photoErrors"];
 
-export function CardDetailView({ locale, messages, card, branches, centers, generatedAt, canUploadPhotos, view = SUPERVISOR_VIEW, actions }: Props) {
+export function CardDetailView({ locale, messages, card, branches, centers, generatedAt, canUploadPhotos, view = SUPERVISOR_VIEW, actions, notice }: Props) {
   const copy = messages.fleet;
   const text = copy.detail;
   const router = useRouter();
@@ -156,6 +158,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, gene
         </div>
       </section>
       <div className="progress thin fleet-stage-progress" role="presentation"><i style={{ ["--value" as string]: `${Math.round(stageProgress(card.stage, card.holdResumeStage) * 100)}%` }} /></div>
+      {notice}
 
       <div className="fleet-detail-layout">
         <div className="fleet-detail-main">

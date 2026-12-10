@@ -1,34 +1,31 @@
 "use client";
 
 import type { Messages } from "@/i18n/types";
-import type { ReportBranch, ReportFocus } from "@/features/reports/model";
+import { EMPLOYEE_ROLES, type EmployeeRole, type ReportBranch, type ReportFocus, type ReportTab } from "@/features/reports/model";
 
 type Copy = Messages["reportsPage"];
 
 type Props = Readonly<{
   action: string;
-  from: string;
-  to: string;
+  tab: ReportTab;
+  month: string;
   branchId: string | null;
   branches: ReportBranch[];
-  focus: ReportFocus;
+  /** Offered on the Overview tab only. */
+  focus?: ReportFocus;
+  /** Offered on the Employees tab only (undefined hides the field; null = all roles). */
+  role?: EmployeeRole | null;
+  roleLabels?: Record<EmployeeRole, string>;
   copy: Copy;
-  rangeHint: string;
-  rangeAdjusted: boolean;
 }>;
 
-export function ReportsFilters({ action, from, to, branchId, branches, focus, copy, rangeHint, rangeAdjusted }: Props) {
+/** Branch, report focus (Overview) and role (Employees) filters within the selected month; submitted as a GET form. */
+export function ReportsFilters({ action, tab, month, branchId, branches, focus, role, roleLabels, copy }: Props) {
   return (
     <div className="reports-toolbar">
       <form className="reports-filters" method="get" action={action} aria-label={copy.filtersLabel} onChange={(event) => event.currentTarget.requestSubmit()}>
-        <label className="field compact">
-          <span className="field-label">{copy.fromLabel}</span>
-          <input type="date" name="from" defaultValue={from} max={to} required />
-        </label>
-        <label className="field compact">
-          <span className="field-label">{copy.toLabel}</span>
-          <input type="date" name="to" defaultValue={to} required />
-        </label>
+        <input type="hidden" name="tab" value={tab} />
+        <input type="hidden" name="month" value={month} />
         <label className="field compact">
           <span className="field-label">{copy.branchLabel}</span>
           <select name="branch" defaultValue={branchId ?? ""}>
@@ -36,16 +33,24 @@ export function ReportsFilters({ action, from, to, branchId, branches, focus, co
             {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
           </select>
         </label>
-        <label className="field compact">
-          <span className="field-label">{copy.focusLabel}</span>
-          <select name="focus" defaultValue={focus}>
-            {(["general", "drivers", "workers"] as const).map((key) => <option key={key} value={key}>{copy.focuses[key]}</option>)}
-          </select>
-        </label>
-        <button type="submit" className="btn primary">{copy.apply}</button>
+        {focus ? (
+          <label className="field compact">
+            <span className="field-label">{copy.focusLabel}</span>
+            <select name="focus" defaultValue={focus}>
+              {(["general", "drivers", "workers"] as const).map((key) => <option key={key} value={key}>{copy.focuses[key]}</option>)}
+            </select>
+          </label>
+        ) : null}
+        {role !== undefined && roleLabels ? (
+          <label className="field compact">
+            <span className="field-label">{copy.monthly.roleLabel}</span>
+            <select name="role" defaultValue={role ?? ""}>
+              <option value="">{copy.monthly.allRoles}</option>
+              {EMPLOYEE_ROLES.map((key) => <option key={key} value={key}>{roleLabels[key]}</option>)}
+            </select>
+          </label>
+        ) : null}
       </form>
-      <p className="reports-filters-hint">{rangeHint}</p>
-      {rangeAdjusted ? <p className="reports-notice" role="status">{copy.rangeAdjusted}</p> : null}
     </div>
   );
 }

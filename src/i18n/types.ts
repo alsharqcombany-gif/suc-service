@@ -6,6 +6,7 @@ import type { BranchFormError } from "@/features/branches/model";
 import type { BranchStatus } from "@/data/branch-directory";
 import type { SupportError, SupportStatus, TicketFilter } from "@/features/support/model";
 import type { AdminPageKey, DeveloperPageKey, FollowupPageKey, SupervisorPageKey } from "@/i18n/config";
+import type { EscalationReason } from "@/features/monitor/escalation";
 import type { FieldPageKey } from "@/features/field/dashboard";
 import type { DashboardKey, SystemRoleKey } from "@/lib/roles";
 import type { fleet as fleetSource } from "@/i18n/messages/fleet/ar";
@@ -14,6 +15,7 @@ import type { supervisor as supervisorSource } from "@/i18n/messages/supervisor/
 import type { excellence as excellenceSource } from "@/i18n/messages/excellence/ar";
 import type { assignments as assignmentsSource } from "@/i18n/messages/assignments/ar";
 import type { branchProfiles as branchProfilesSource } from "@/i18n/messages/branch-profiles/ar";
+import type { driver as driverSource } from "@/i18n/messages/driver/ar";
 
 /** Maintenance cards, workshops, and My Trips strings; the Arabic dictionary defines the keys. */
 export type FleetMessages = typeof fleetSource;
@@ -25,12 +27,18 @@ export type SupervisorMessages = typeof supervisorSource;
 export type ExcellenceMessages = typeof excellenceSource;
 /** Assigned tasks (Admin branch page and assignee dashboards); the Arabic dictionary defines the keys. */
 export type AssignmentMessages = typeof assignmentsSource;
+/** Driver dashboard, trips, and vehicle pages; the Arabic dictionary defines the keys. */
+export type DriverMessages = typeof driverSource;
 /** Admin branch page cards and team member / vehicle profiles; the Arabic dictionary defines the keys. */
 export type BranchProfileMessages = typeof branchProfilesSource;
 
 export type AuthFieldKey = "email" | "password";
 export type NotificationCategory = "maintenance" | "workshop" | "parts" | "trips" | "approvals" | "messages" | "support" | "tasks";
 export type NotificationPeriod = "today" | "yesterday" | "earlier";
+export type AdminDashboardMetricId =
+  | "vehicles" | "openCards" | "alerts" | "waitingWorkshop" | "needsAction" | "turnaround"
+  | "branches" | "atWorkshop" | "lateVehicles" | "totalCost" | "paid" | "outstanding";
+
 export type NotificationPriority = "normal" | "urgent";
 
 export type Messages = {
@@ -40,8 +48,11 @@ export type Messages = {
   supervisor: SupervisorMessages;
   excellence: ExcellenceMessages;
   assignments: AssignmentMessages;
+  driver: DriverMessages;
   branchProfiles: BranchProfileMessages;
   adminDashboardMetrics: readonly {
+    /** Which live figure the card shows (see `components/dashboard/admin-dashboard.tsx`). */
+    id: AdminDashboardMetricId;
     label: string;
     unit?: string;
     details: readonly [string, string];
@@ -56,6 +67,11 @@ export type Messages = {
     fleetStatuses: readonly [string, string, string];
     noDataTitle: string;
     noDataDescription: string;
+    /** "{completed} of {handled} cards closed". */
+    completionDetail: string;
+    completionNoCards: string;
+    /** "{count} vehicles". */
+    fleetTotal: string;
   };
   adminDashboardActivity: {
     activitiesTitle: string;
@@ -64,6 +80,14 @@ export type Messages = {
     supportTitle: string;
     supportDescription: string;
     supportEmpty: string;
+    escalationReasons: Readonly<Record<EscalationReason, string>>;
+    escalationSupervisor: string;
+    escalationNoSupervisor: string;
+    escalationLate: string;
+    escalationRequested: string;
+    escalationSince: string;
+    escalationOpen: string;
+    escalationUnavailable: string;
   };
   common: {
     demoLabel: string;
@@ -338,6 +362,59 @@ export type Messages = {
   };
   reportsPage: {
     description: string;
+    monthly: {
+      monthLabel: string;
+      previousMonth: string;
+      nextMonth: string;
+      tabsLabel: string;
+      tabs: Record<"overview" | "employees", string>;
+      groups: Record<"fleet" | "maintenance" | "trips" | "staff" | "work" | "assigned" | "financial", string>;
+      branchesTitle: string;
+      branchesDescription: string;
+      branchColumns: Record<"index" | "branch" | "totalVehicles" | "operationalVehicles" | "vehiclesInMaintenance" | "vehiclesWithOverdueCards" | "openCards" | "cardsOpened" | "cardsClosed" | "tasksCompleted" | "tripsStarted" | "completedTrips" | "peopleWithTrips" | "employees" | "workFinished" | "workApproved" | "assignedCompleted" | "estimatedCostSar" | "paidSar" | "outstandingSar", string>;
+      total: string;
+      employeesTitle: string;
+      employeesDescription: string;
+      roleLabel: string;
+      allRoles: string;
+      employeeColumns: Record<"index" | "employee" | "role" | "branch" | "tripsStarted" | "tripsCompleted" | "tripHours" | "cardsOpened" | "cardsClosed" | "maintenanceTasks" | "workFinished" | "workApproved" | "workPending" | "workRejected" | "rating" | "assignedCompleted", string>;
+      notRated: string;
+      noBranch: string;
+      employeesEmptyTitle: string;
+      employeesEmptyDescription: string;
+      downloadEmployees: string;
+      overviewTitle: string;
+      overviewDescription: string;
+      kpis: Record<"vehicles" | "inMaintenance" | "pastDue" | "openCards" | "cardsOpened" | "cardsClosed" | "tasksCompleted" | "tripsCompleted" | "tripHours" | "peopleWithTrips" | "employees" | "activeEmployees" | "workApproved" | "assignedCompleted" | "estimatedCost" | "paid" | "outstanding", string>;
+      topWorkersTitle: string;
+      topWorkersEmpty: string;
+      /** {count}, {rating} */
+      topWorkerDetail: string;
+      pastDueTitle: string;
+      pastDueEmpty: string;
+      /** {count} */
+      pastDueDetail: string;
+      dailyTitle: string;
+      dailyDescription: string;
+      dayColumns: Record<"date" | "totalVehicles" | "operationalVehicles" | "vehiclesInMaintenance" | "vehiclesWithOverdueCards" | "openCards" | "cardsOpened" | "cardsClosed" | "tasksCompleted" | "startedTrips" | "completedTrips" | "driversWithTrips" | "estimatedCostSar" | "paidSar" | "outstandingSar" | "runningOutstandingSar", string>;
+      /** Shown for days of the current month after today. */
+      upcomingDay: string;
+      /** Shown in a cell with no value. */
+      notAvailable: string;
+      exportButton: string;
+      exportPdfHint: string;
+      exportPreparing: string;
+      exportFailed: string;
+      exportNotSaved: string;
+      /** {time} */
+      exportGenerated: string;
+      exportWeekday: string;
+      exportBranch: string;
+      exportSupervisor: string;
+      exportNoSupervisor: string;
+      exportMonth: string;
+      today: string;
+    };
     filtersLabel: string;
     fromLabel: string;
     toLabel: string;
@@ -396,15 +473,15 @@ export type Messages = {
     definitionsTitle: string;
     previousReportsTitle: string;
     previousReportsDescription: string;
-    previousBranchTitle: string;
-    previousBranchDescription: string;
-    previousMaintenanceTitle: string;
-    previousMaintenanceDescription: string;
-    previousFinanceTitle: string;
-    previousFinanceDescription: string;
-    reportPastStatus: string;
-    reportEstimatedStatus: string;
     downloadReport: string;
+    historyEmpty: string;
+    historyUnavailable: string;
+    historyNotConfigured: string;
+    /** {time} */
+    historyDownloadedAt: string;
+    historyFinancial: string;
+    historyAllBranches: string;
+    historyFailed: string;
     notReported: string;
     /** {count} */
     unattributedTrips: string;

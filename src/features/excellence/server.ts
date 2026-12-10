@@ -110,13 +110,19 @@ function nameOf(user: AuthUser): string {
   return fullName || username || "—";
 }
 
-/** Worker accounts whose server-held branch is `branchId`. */
-export async function listBranchWorkers(branchId: string): Promise<BranchWorker[]> {
+/** Every account with a role, with its server-held branch (null when none is set). Reads at most the first 1000 accounts. */
+export async function listRoleAccounts(): Promise<(BranchWorker & { role: string; branchId: string | null })[]> {
   const { data, error } = await createSupabaseAdminClient().auth.admin.listUsers({ page: 1, perPage: 1000 });
   if (error) throw new ExcellenceStoreError("users", error.code);
-  return (data.users as AuthUser[])
-    .filter((user) => resolveRoleFromAppMetadata(user.app_metadata) === "worker" && serverBranchId(user.app_metadata) === branchId)
-    .map((user) => ({ id: user.id, name: nameOf(user) }));
+  return (data.users as AuthUser[]).flatMap((user) => {
+    const role = resolveRoleFromAppMetadata(user.app_metadata);
+    return role ? [{ id: user.id, name: nameOf(user), role, branchId: serverBranchId(user.app_metadata) }] : [];
+  });
+}
+
+/** Worker accounts whose server-held branch is `branchId`. */
+export async function listBranchWorkers(branchId: string): Promise<BranchWorker[]> {
+  return (await listRoleAccounts()).filter((account) => account.role === "worker" && account.branchId === branchId).map(({ id, name }) => ({ id, name }));
 }
 
 const PAGE = 1000;

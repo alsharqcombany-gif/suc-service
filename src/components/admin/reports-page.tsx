@@ -1,70 +1,117 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
+import { ReportsEmployeesTable } from "@/components/admin/reports-employees-table";
 import { ReportsFilters } from "@/components/admin/reports-filters";
-import { ReportsArchive } from "@/components/admin/reports-archive";
-import { ReportsTable } from "@/components/admin/reports-table";
+import { ReportsMonthBar } from "@/components/admin/reports-month-bar";
+import { ReportsOverview } from "@/components/admin/reports-overview";
+import { ReportsDailyMonthTable } from "@/components/admin/reports-daily-month-table";
+import { ReportsHistory } from "@/components/admin/reports-history";
+import { ReportsDownloadMenu } from "@/components/admin/reports-download-menu";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
-import { MAX_RANGE_DAYS, isReportFocus, type ReportFocus } from "@/features/reports/model";
-import { loadBranchDailyReport } from "@/features/reports/server";
-import type { Locale } from "@/i18n/config";
+import {
+  DEFAULT_REPORT_TAB,
+  REPORT_TABS,
+  isEmployeeRole,
+  isReportFocus,
+  isReportTab,
+  reportsHref,
+  riyadhDateKey,
+  summarizeMonthDays,
+  type EmployeeRole,
+  type ReportFocus,
+  type ReportTab,
+} from "@/features/reports/model";
+import { loadMonthReport, loadReportHistory, resolveReportPeriod, type ReportHistoryResult, type ReportLoadFailure } from "@/features/reports/server";
+import { getDirection, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
-export type ReportsQuery = Readonly<{ from?: string; to?: string; branch?: string; focus?: string }>;
+export type ReportsQuery = Readonly<{ tab?: string; month?: string; branch?: string; focus?: string; role?: string }>;
 
 type Props = Readonly<{ locale: Locale; messages: Messages; query: ReportsQuery }>;
 
-/** Branch daily report: loaded and authorized on the server; money is included only with `reports:financial`. */
+const ACTION = "/reports";
+
+/**
+ * Monthly reports with two tabs (Overview, Employees). Data is
+ * loaded and authorized on the server; money is included only with
+ * `reports:financial`. Tab, month and filters live in the URL; the current
+ * month reloads itself every minute (see ReportsMonthBar).
+ */
 export async function ReportsPage({ locale, messages, query }: Props) {
   const copy = messages.reportsPage;
+  const tab: ReportTab = isReportTab(query.tab) ? query.tab : DEFAULT_REPORT_TAB;
+  const { now, month, currentMonth, months, range } = resolveReportPeriod(query.month);
   const focus: ReportFocus = isReportFocus(query.focus) ? query.focus : "general";
-  const result = await loadBranchDailyReport({ ...query, defaultToToday: true }, locale);
-  const action = `/reports`;
+  const role: EmployeeRole | null = tab === "employees" && isEmployeeRole(query.role) ? query.role : null;
+  const branchParam = query.branch;
+  const roleLabels = messages.navigation.roles;
 
-  if (!result.ok) {
-    return (
-      <ReportsShell messages={messages}>
-        <article className="panel span-all">
-          <div className="empty-state centered" role="alert">
-            <strong>{copy.errors[result.reason]}</strong>
-            {result.reason === "unavailable" ? <a className="btn secondary" href={action}>{copy.errors.retry}</a> : null}
-          </div>
-        </article>
-      </ReportsShell>
+  const monthBar = (
+    <ReportsMonthBar
+      locale={locale}
+      copy={copy.monthly}
+      month={month}
+      currentMonth={currentMonth}
+      months={months}
+      tab={tab}
+      branch={branchParam ?? null}
+      focus={focus}
+      role={role}
+    />
+  );
+  const dir = getDirection(locale);
+  const shell = (children: ReactNode, canDownload = false) => (
+    <ReportsShell
+      messages={messages}
+      action={canDownload
+        ? <div className="reports-header-actions">{monthBar}<ReportsDownloadMenu copy={copy.monthly} locale={locale} dir={dir} request={{ tab, month, branch: branchId, role }} /></div>
+        : monthBar}
+      tabs={<ReportsTabs copy={copy.monthly} active={tab} month={month} />}>
+      {children}
+    </ReportsShell>
+  );
+
+  const [result, history] = await Promise.all([
+    loadMonthReport({ range, branch: branchParam }, locale, now),
+    loadReportHistory().catch((): ReportHistoryResult => ({ ok: false, reason: "unavailable" })),
+  ]);
+  if (!result.ok) return shell(<ReportsError copy={copy} reason={result.reason} />);
+  const { report, branchSummary, employees, branches, branchId, includeFinancial } = result.data;
+  const previous = <ReportsHistory copy={copy} roleLabels={roleLabels} locale={locale} dir={dir} history={history} />;
+
+  if (tab === "employees") {
+    const filters = <ReportsFilters action={ACTION} tab={tab} month={month} branchId={branchId} branches={branches} role={role} roleLabels={roleLabels} copy={copy} />;
+    const rows = role ? employees.filter((row) => row.role === role) : employees;
+    return shell(
+      <>
+        <ReportsEmployeesTable locale={locale} copy={copy.monthly} roleLabels={roleLabels} rows={rows} toolbar={filters} />
+        {previous}
+      </>,
+      rows.length > 0,
     );
   }
 
-  const { report, branches, branchId, includeFinancial, rangeAdjusted } = result.data;
-  const number = new Intl.NumberFormat(locale);
-  const filters = <ReportsFilters
-    action={action}
-    from={report.range.from}
-    to={report.range.to}
-    branchId={branchId}
-    branches={branches}
-    focus={focus}
-    copy={copy}
-    rangeHint={copy.rangeHint.replace("{days}", number.format(MAX_RANGE_DAYS))}
-    rangeAdjusted={rangeAdjusted}
-  />;
-
-  return (
-    <ReportsShell messages={messages}>
-      {report.rows.length === 0 ? <article className="panel span-all reports-filters-panel">{filters}</article> : null}
-
-      {report.rows.length === 0 ? (
+  if (report.rows.length === 0) {
+    return shell(
+      <>
         <article className="panel span-all">
           <div className="empty-state centered">
             <strong>{copy.emptyTitle}</strong>
             <p>{copy.emptyDescription}</p>
           </div>
         </article>
-      ) : (
-        <>
-          <ReportsTable locale={locale} copy={copy} rows={report.rows} focus={focus} includeFinancial={includeFinancial} toolbar={filters} />
+        {previous}
+      </>,
+    );
+  }
 
-          <ReportsArchive rows={report.rows} locale={locale} from={report.range.from} to={report.range.to} includeFinancial={includeFinancial} copy={copy} />
-        </>
-      )}
-    </ReportsShell>
+  const filters = <ReportsFilters action={ACTION} tab={tab} month={month} branchId={branchId} branches={branches} copy={copy} />;
+  return shell(
+    <ReportsOverview locale={locale} copy={copy.monthly} summary={branchSummary} employees={employees}>
+      <ReportsDailyMonthTable locale={locale} copy={copy.monthly} summary={summarizeMonthDays(report.rows, month)} today={riyadhDateKey(now)} includeFinancial={includeFinancial} toolbar={filters} />
+      {previous}
+    </ReportsOverview>,
+    true,
   );
 }
 
@@ -80,7 +127,37 @@ export function ReportsLoading({ messages }: Readonly<{ messages: Messages }>) {
   );
 }
 
-function ReportsShell({ messages, children }: Readonly<{ messages: Messages; children: ReactNode }>) {
+function ReportsError({ copy, reason }: Readonly<{ copy: Messages["reportsPage"]; reason: ReportLoadFailure }>) {
+  return (
+    <article className="panel span-all">
+      <div className="empty-state centered" role="alert">
+        <strong>{copy.errors[reason]}</strong>
+        {reason === "unavailable" ? <a className="btn secondary" href={ACTION}>{copy.errors.retry}</a> : null}
+      </div>
+    </article>
+  );
+}
+
+const TAB_ICONS: Record<ReportTab, ReactNode> = {
+  overview: <path d="M3 11 12 4l9 7M5 10v10h5v-6h4v6h5V10" />,
+  employees: <path d="M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6M21 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8" />,
+};
+
+/** Tabs are links: each tab is its own URL, so it can be bookmarked and shared. */
+function ReportsTabs({ copy, active, month }: Readonly<{ copy: Messages["reportsPage"]["monthly"]; active: ReportTab; month: string }>) {
+  return (
+    <nav className="reports-tabs" aria-label={copy.tabsLabel}>
+      {REPORT_TABS.map((key) => (
+        <Link key={key} href={reportsHref({ tab: key, month })} className={key === active ? "is-active" : undefined} aria-current={key === active ? "page" : undefined}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">{TAB_ICONS[key]}</svg>
+          {copy.tabs[key]}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+function ReportsShell({ messages, action, tabs, children }: Readonly<{ messages: Messages; action?: ReactNode; tabs?: ReactNode; children: ReactNode }>) {
   return (
     <>
       <DashboardHeader
@@ -89,8 +166,12 @@ function ReportsShell({ messages, children }: Readonly<{ messages: Messages; chi
         messages={messages}
         showControls={false}
         showHeaderImage={false}
+        action={action}
       />
-      <div className="reports-layout">{children}</div>
+      <div className="reports-layout">
+        {tabs}
+        {children}
+      </div>
     </>
   );
 }

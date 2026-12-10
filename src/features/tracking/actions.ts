@@ -11,7 +11,8 @@ export type TripActionResult = Readonly<{ ok: true } | { ok: false; error: TripE
 /** Starts a trip from the device's current position to a geofenced branch or center. */
 export async function startFieldTrip(destination: unknown, origin: unknown): Promise<TripActionResult> {
   const auth = await authorize("tracking:report");
-  if (!auth.ok) return { ok: false, error: "forbidden" };
+  // Driver trips need a vehicle and odometer readings: they start and end only through My Trips (startOwnTrip/endOwnTrip).
+  if (!auth.ok || auth.user.role === "driver") return { ok: false, error: "forbidden" };
   const target = destination as { type?: unknown; id?: unknown } | null;
   const point = origin as { lat?: unknown; lng?: unknown } | null;
   if (!target || (target.type !== "branch" && target.type !== "center") || !isUuid(target.id)) return { ok: false, error: "invalid" };
@@ -28,7 +29,7 @@ export async function startFieldTrip(destination: unknown, origin: unknown): Pro
 
 export async function endFieldTrip(): Promise<TripActionResult> {
   const auth = await authorize("tracking:report");
-  if (!auth.ok) return { ok: false, error: "forbidden" };
+  if (!auth.ok || auth.user.role === "driver") return { ok: false, error: "forbidden" };
   try {
     await endTrip(auth.user.id);
     return { ok: true };

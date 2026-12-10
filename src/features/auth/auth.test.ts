@@ -42,6 +42,12 @@ describe("roles and permissions", () => {
     }
   });
 
+  it("limits driver transport assignment to Maintenance Supervisor (and Developer) (2026-12-10)", () => {
+    for (const role of ROLE_KEYS) {
+      assert.equal(hasPermission(role, "tasks:assign-transport"), role === "supervisor" || role === "developer", role);
+    }
+  });
+
   it("grants Communications to Admin, Follow-up, Maintenance Supervisor, and Developer only", () => {
     for (const role of ROLE_KEYS) {
       assert.equal(hasPermission(role, "communications:manage"), ["admin", "followup", "supervisor", "developer"].includes(role), role);
@@ -51,11 +57,11 @@ describe("roles and permissions", () => {
   it("limits field tracking reports and maintenance photos to Maintenance Supervisor (and Developer)", () => {
     for (const role of ROLE_KEYS) {
       const allowed = role === "supervisor" || role === "developer";
-      // Workers report their location for their own trips since 2026-12-09.
-      assert.equal(hasPermission(role, "tracking:report"), allowed || role === "worker", role);
+      // Workers (2026-12-09) and Drivers (2026-12-10) report their location for their own trips.
+      assert.equal(hasPermission(role, "tracking:report"), allowed || role === "worker" || role === "driver", role);
       assert.equal(hasPermission(role, "maintenance-photos:upload"), allowed, role);
       assert.equal(hasPermission(role, "tracking:manage"), ["admin", "followup", "developer"].includes(role), role);
-      assert.equal(hasPermission(role, "trips:own"), ["supervisor", "worker", "developer"].includes(role), role);
+      assert.equal(hasPermission(role, "trips:own"), ["supervisor", "worker", "driver", "developer"].includes(role), role);
     }
   });
 
