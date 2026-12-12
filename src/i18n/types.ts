@@ -16,6 +16,8 @@ import type { excellence as excellenceSource } from "@/i18n/messages/excellence/
 import type { assignments as assignmentsSource } from "@/i18n/messages/assignments/ar";
 import type { branchProfiles as branchProfilesSource } from "@/i18n/messages/branch-profiles/ar";
 import type { driver as driverSource } from "@/i18n/messages/driver/ar";
+import type { viewAs as viewAsSource } from "@/i18n/messages/view-as/ar";
+import type { vault as vaultSource } from "@/i18n/messages/vault/ar";
 
 /** Maintenance cards, workshops, and My Trips strings; the Arabic dictionary defines the keys. */
 export type FleetMessages = typeof fleetSource;
@@ -27,6 +29,10 @@ export type SupervisorMessages = typeof supervisorSource;
 export type ExcellenceMessages = typeof excellenceSource;
 /** Assigned tasks (Admin branch page and assignee dashboards); the Arabic dictionary defines the keys. */
 export type AssignmentMessages = typeof assignmentsSource;
+/** "View as" (تبديل الحساب) dialog and view-only banner; the Arabic dictionary defines the keys. */
+export type ViewAsMessages = typeof viewAsSource;
+/** Vault (الخزنة, Admin money ledger); the Arabic dictionary defines the keys. */
+export type VaultMessages = typeof vaultSource;
 /** Driver dashboard, trips, and vehicle pages; the Arabic dictionary defines the keys. */
 export type DriverMessages = typeof driverSource;
 /** Admin branch page cards and team member / vehicle profiles; the Arabic dictionary defines the keys. */
@@ -50,6 +56,8 @@ export type Messages = {
   assignments: AssignmentMessages;
   driver: DriverMessages;
   branchProfiles: BranchProfileMessages;
+  viewAs: ViewAsMessages;
+  vault: VaultMessages;
   adminDashboardMetrics: readonly {
     /** Which live figure the card shows (see `components/dashboard/admin-dashboard.tsx`). */
     id: AdminDashboardMetricId;
@@ -62,6 +70,13 @@ export type Messages = {
     fleetStatusDescription: string;
     branchCompletionTitle: string;
     branchCompletionDescription: string;
+    /** Single-branch view: "Completion trend · {branch}". */
+    trendTitle: string;
+    trendDescription: string;
+    /** Change from the first to the last slot with cards: "{change}" is signed percentage points. */
+    trendUp: string;
+    trendDown: string;
+    trendFlat: string;
     periodsLabel: string;
     periods: readonly [string, string, string];
     fleetStatuses: readonly [string, string, string];
@@ -304,7 +319,7 @@ export type Messages = {
     retry: string;
     detailTitle: string;
     detailDescription: string;
-    backToBranches: string;
+    back: string;
     teamTitle: string;
     teamDescription: string;
     teamEmpty: string;

@@ -21,6 +21,12 @@ export const PERMISSIONS = [
   "dashboard:driver",
   /** Review pending account requests: approve (assign a non-Admin role) or reject. */
   "accounts:review",
+  /**
+   * "View as" (تبديل الحساب, 2026-12-12): open the app as a Follow-up,
+   * Maintenance Supervisor, Worker, or Driver account to see what they see.
+   * View only: every change is refused while viewing (`features/view-as`).
+   */
+  "accounts:view-as",
   /** Read the branch directory and create, edit, activate, or deactivate branches. */
   "branches:manage",
   /**
@@ -125,20 +131,27 @@ export const PERMISSIONS = [
    * back). The task carries the vehicle and the card.
    */
   "tasks:assign-transport",
+  /**
+   * Vault (الخزنة, 2026-12-12): the organization's money ledger. Read the
+   * balance, totals, allocations and full history; record deposits, expenses
+   * and allocations; reverse a transaction. Admin only (and Developer).
+   */
+  "vault:manage",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
 
 /**
- * Each business role currently sees only its own dashboard. Cross-role access
- * (for example Admin viewing other dashboards) is not confirmed, so it is not granted.
+ * Each business role sees only its own dashboard. Admin may view another
+ * account's pages only through "view as" (`accounts:view-as`, view only,
+ * 2026-12-12); no role gains another role's permissions.
  *
  * Developer is the protected system-level role (system developer and technical
  * support): it holds every permission, including any added later. It is
  * honored only for the designated account (see `resolveEffectiveRole`).
  */
 export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permission[]>> = {
-  admin: ["dashboard:admin", "accounts:review", "branches:manage", "communications:manage", "tracking:manage", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign"],
+  admin: ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage"],
   followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "fleet:view", "maintenance:request-update", "saved:use", "notifications:operational", "work:review"],
   supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own", "notifications:own", "tasks:assigned", "tasks:assign-transport"],
   worker: ["dashboard:worker", "support:use", "work:submit", "trips:own", "tracking:report", "excellence:view", "notifications:own", "tasks:assigned"],

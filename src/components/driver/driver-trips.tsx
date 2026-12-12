@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
-import { FleetModal } from "@/components/fleet/modal";
+import { FleetModal, ModalActions } from "@/components/fleet/modal";
+import { CancelIcon, StopIcon } from "@/components/fleet/modal-icons";
 import { TRIP_TONE } from "@/components/fleet/tones";
 import { useToast } from "@/components/fleet/toast";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
-import { DriverStartTripForm } from "./driver-start-trip";
+import { DriverAddTripButton } from "./driver-start-trip";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import { endOwnTrip } from "@/features/trips/actions";
 import { tripDistanceKm, type MyTrip } from "@/features/trips/model";
@@ -20,9 +21,10 @@ import type { Messages } from "@/i18n/types";
 const REFRESH_MS = 30_000;
 
 /**
- * Driver "My trips" (2026-12-10, following the Driver prototype): start a trip
- * (`DriverStartTripForm`); end it with the arrival odometer. The server
- * enforces every rule again.
+ * Driver "My trips" (2026-12-10, following the Driver prototype): the trip
+ * log, with "Add trip" in the header (opens the start-trip dialog; also opened
+ * by ?task= from "Start trip" on the dashboard); the ongoing trip is ended
+ * with the arrival odometer. The server enforces every rule again.
  */
 export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<{ locale: Locale; messages: Messages; data: MyTripsData; initialTaskId: string | null }>) {
   const copy = messages.driver.trips;
@@ -66,7 +68,15 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
 
   return (
     <>
-      <DashboardHeader title={messages.navigation.fieldPages.trips} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} />
+      <DashboardHeader title={messages.driver.tripsPage} description={copy.description} messages={messages} showControls={false} showHeaderImage={false}
+        action={<DriverAddTripButton locale={locale} messages={messages} data={data} initialTaskId={initialTaskId}
+          onStarted={() => {
+            setEndedTask(null);
+            toast.show(copy.started);
+            // Drop ?task= so a refresh does not reopen a task already started.
+            router.replace("/trips");
+            router.refresh();
+          }} />} />
 
       {active ? (
         <article className="panel" aria-labelledby="driver-active-title">
@@ -80,28 +90,11 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
             <button type="button" className="btn primary" onClick={() => { setEndError(null); setEnding(true); }} disabled={pending}>{copy.end}</button>
           </div>
         </article>
-      ) : (
-        <>
-        {endedTask ? (
-          <p className="notice tone-info" role="status">
-            {copy.endedTaskOpen} <Link href="/">{copy.goToTasks}</Link>
-          </p>
-        ) : null}
-        <article className="panel" aria-labelledby="driver-start-title">
-          <header className="panel-head">
-            <div className="panel-title"><h2 id="driver-start-title">{copy.startTitle}</h2><p>{copy.startDescription}</p></div>
-          </header>
-          <DriverStartTripForm locale={locale} messages={messages} data={data} initialTaskId={initialTaskId}
-            onStarted={() => {
-              setEndedTask(null);
-              toast.show(copy.started);
-              // Drop ?task= so a refresh does not pre-select a task already started.
-              router.replace("/trips");
-              router.refresh();
-            }} />
-        </article>
-        </>
-      )}
+      ) : endedTask ? (
+        <p className="notice tone-info" role="status">
+          {copy.endedTaskOpen} <Link href="/">{copy.goToTasks}</Link>
+        </p>
+      ) : null}
 
       <article className="panel" aria-labelledby="driver-log-title">
         <header className="panel-head">
@@ -128,7 +121,7 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
 
       {active ? (
         <FleetModal open={ending} onClose={() => { if (!pending) setEnding(false); }} titleId="driver-end-title" title={copy.endTitle}
-          description={fill(copy.endDescription, { km: format.number(active.startOdometerKm ?? 0) })} closeLabel={copy.cancel} busy={pending}>
+          description={fill(copy.endDescription, { km: format.number(active.startOdometerKm ?? 0) })} busy={pending} icon={<StopIcon />}>
           {ending ? (
             <form className="fleet-form" onSubmit={end} aria-busy={pending || undefined}>
               <fieldset className="fleet-fieldset" disabled={pending}>
@@ -139,10 +132,10 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
                 </label>
                 {activeTask ? <p className="notice" role="note">{fill(copy.taskNotCompletedNote, { task: activeTask })}</p> : null}
                 {endError ? <p className="notice tone-danger" role="alert">{endError}</p> : null}
-                <div className="form-actions">
-                  <button className="btn primary" type="submit" aria-busy={pending || undefined}>{pending ? copy.ending : copy.end}</button>
-                  <button className="btn secondary" type="button" onClick={() => setEnding(false)} disabled={pending}>{copy.cancel}</button>
-                </div>
+                <ModalActions>
+                  <button className="btn primary" type="submit" aria-busy={pending || undefined}><StopIcon />{pending ? copy.ending : copy.end}</button>
+                  <button className="btn secondary" type="button" onClick={() => setEnding(false)} disabled={pending}><CancelIcon />{copy.cancel}</button>
+                </ModalActions>
               </fieldset>
             </form>
           ) : null}
@@ -166,8 +159,10 @@ export function TripLines({ trip, messages, format, task, compact }: Readonly<{
   const odometer = trip.startOdometerKm === null ? null
     : trip.endOdometerKm === null ? fill(copy.odometerOpen, { start: format.number(trip.startOdometerKm) })
       : fill(copy.odometer, { start: format.number(trip.startOdometerKm), end: format.number(trip.endOdometerKm) });
+  const reason = trip.purpose === "other" ? trip.purposeNote : trip.purpose ? copy.purposes[trip.purpose] : null;
   const lines = [
     fill(copy.route, { from: trip.origin ?? copy.startPoint, to: trip.destination ?? "—" }),
+    reason ? fill(copy.purposeLine, { reason }) : null,
     [odometer, distance !== null ? fill(copy.distance, { km: format.number(distance) }) : null].filter(Boolean).join(" · ") || null,
     trip.cardNumber !== null ? fill(copy.card, { number: String(trip.cardNumber) }) : null,
     task ? fill(copy.task, { description: task }) : null,

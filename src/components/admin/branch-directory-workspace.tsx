@@ -10,6 +10,9 @@ import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { useSearchParams } from "next/navigation";
 import { BranchDetailWorkspace } from "@/components/admin/branch-detail-workspace";
 import { branchHref } from "@/components/admin/branch-people";
+import { useConfirm } from "@/components/fleet/confirm-dialog";
+import { ModalActions, ModalHeader } from "@/components/fleet/modal";
+import { BranchIcon, CancelIcon, CheckIcon, EditIcon, PlusIcon, SaveIcon, StopIcon } from "@/components/fleet/modal-icons";
 
 type BranchDirectoryContextValue = Readonly<{
   rows: readonly BranchDirectoryRow[];
@@ -19,7 +22,7 @@ type BranchDirectoryContextValue = Readonly<{
   openAddDialog: () => void;
   openEditDialog: (branch: BranchDirectoryRow) => void;
   openBranchPage: (branch: BranchDirectoryRow) => void;
-  toggleBranchActive: (branch: BranchDirectoryRow) => void;
+  toggleBranchActive: (branch: BranchDirectoryRow) => void | Promise<void>;
 }>;
 
 const BranchDirectoryContext = createContext<BranchDirectoryContextValue | null>(null);
@@ -53,6 +56,7 @@ export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const copy = messages.branchDirectory;
+  const [confirm, confirmNode] = useConfirm();
   // Rows come from the server; the detail view follows the refreshed row.
   const activeBranch = activeBranchId ? rows.find((branch) => branch.id === activeBranchId) ?? null : null;
   const saveError = saveState?.error && saveState.nonce !== handledSaveNonce ? saveState.error : undefined;
@@ -86,9 +90,18 @@ export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, 
     window.scrollTo(0, 0);
   }
 
-  function toggleBranchActive(branch: BranchDirectoryRow) {
+  async function toggleBranchActive(branch: BranchDirectoryRow) {
     const activate = branch.status === "inactive";
-    if (!window.confirm(`${activate ? copy.activateConfirm : copy.deactivateConfirm}\n\n${branch.name}`)) return;
+    const label = activate ? copy.activateBranch : copy.deactivateBranch;
+    const confirmed = await confirm({
+      title: `${label}: ${branch.name}`,
+      message: activate ? copy.activateConfirm : copy.deactivateConfirm,
+      confirmLabel: label,
+      cancelLabel: copy.cancel,
+      tone: activate ? "brand" : "danger",
+      icon: activate ? <CheckIcon /> : <StopIcon />,
+    });
+    if (!confirmed) return;
     const formData = new FormData();
     formData.set("id", branch.id);
     formData.set("updatedAt", branch.updatedAt);
@@ -146,14 +159,13 @@ export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, 
       )}
       <dialog
         ref={dialogRef}
-        className="modal-card branch-create-dialog"
+        className="modal-card fleet-modal branch-create-dialog"
         aria-labelledby="branch-create-title"
         onCancel={(event) => { event.preventDefault(); closeAddDialog(); }}
         onClick={(event) => { if (event.target === event.currentTarget) closeAddDialog(); }}
       >
-        <button className="icon-btn subtle modal-close" type="button" aria-label={copy.cancel} onClick={closeAddDialog}>×</button>
-        <h2 id="branch-create-title">{editingBranch ? copy.editBranch : copy.addBranchTitle}</h2>
-        <p>{copy.addBranchDescription}</p>
+        <ModalHeader titleId="branch-create-title" title={editingBranch ? copy.editBranch : copy.addBranchTitle} description={copy.addBranchDescription} icon={editingBranch ? <EditIcon /> : <BranchIcon />} />
+        <div className="modal-body">
         <form key={editingBranch?.id ?? "new-branch"} className="branch-create-form" action={saveAction} onSubmit={handleSubmit} aria-busy={savePending || undefined}>
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="id" value={editingBranch?.id ?? ""} />
@@ -193,14 +205,16 @@ export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, 
             </label>
           </div>
           {formError ? <p className="notice tone-danger branch-create-error" role="alert">{formError}</p> : null}
-          <footer className="modal-actions">
-            <button className="btn secondary" type="button" onClick={closeAddDialog} disabled={savePending}>{copy.cancel}</button>
+          <ModalActions>
             <button className="btn primary" type="submit" disabled={savePending} aria-busy={savePending || undefined}>
-              {savePending ? copy.saving : editingBranch ? copy.updateBranch : copy.saveBranch}
+              {editingBranch ? <SaveIcon /> : <PlusIcon />}{savePending ? copy.saving : editingBranch ? copy.updateBranch : copy.saveBranch}
             </button>
-          </footer>
+            <button className="btn secondary" type="button" onClick={closeAddDialog} disabled={savePending}><CancelIcon />{copy.cancel}</button>
+          </ModalActions>
         </form>
+        </div>
       </dialog>
+      {confirmNode}
     </BranchDirectoryContext.Provider>
   );
 }

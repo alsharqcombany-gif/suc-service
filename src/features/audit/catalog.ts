@@ -83,6 +83,10 @@ export const AUDIT_ACTIONS = {
   "security.access_denied": def({ category: "security", severity: "warning", outcome: "failure", entity: "optional", failClosed: false }),
   /** A protected system-level role (Developer) passed an authorization check; metadata names the permission. */
   "security.privileged_access": def({ category: "security", severity: "notice", outcome: "success", entity: "none", failClosed: false }),
+  /** An Admin or the Developer started viewing another account (view only); the entity is the viewed user. */
+  "security.view_as_started": def({ category: "security", severity: "warning", outcome: "success", entity: "required", entityTypes: ["user"], failClosed: true }),
+  /** The view ended (the viewer chose to return, or signed out). */
+  "security.view_as_ended": def({ category: "security", severity: "notice", outcome: "success", entity: "required", entityTypes: ["user"], failClosed: false }),
 
   // 2. User activity
   "record.created": def({ category: "user_activity", severity: "info", outcome: "either", entity: "required", failClosed: true }),

@@ -22,7 +22,7 @@ export function FieldDashboard({ role, messages, livePanels }: FieldDashboardPro
 
   return (
     <>
-      <DashboardHeader title={roleName} description={copy.description} messages={messages} showControls={false} />
+      <DashboardHeader title={roleName} description={copy.description} messages={messages} showControls={false} compact={false} />
 
       <section className="metrics" aria-label={copy.summaryLabel}>
         {copy.metrics.map((label) => (

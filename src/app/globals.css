@@ -56,6 +56,64 @@ body:has(.auth-page) { background: var(--suc-color-canvas); }
 
 .auth-page { min-height: 100vh; display: flex; flex-direction: column; background: var(--suc-color-canvas); }
 .intro.intro--no-image::before { display: none; }
+
+/* Role dashboard header (Admin, Follow-up, Supervisor, Worker, Driver: every full, non-compact
+   header). User decision 2026-12-12: every dashboard takes the Admin reference's header
+   (prime-branch-design/admin with dashboard-theme.css): the header art sized to the header
+   (no 80px bleed), the full workspace width, and the Admin header's rendered height (211px:
+   title, filters, and the switch-account button below them). See reference-audit.md. */
+@media (min-width: 761px) {
+  .suc-ds { --suc-dashboard-header-min-height: 211px; }
+  .suc-ds .intro:not(.intro--compact) { min-height: var(--suc-dashboard-header-min-height); }
+  .suc-ds .intro:not(.intro--compact)::before { inset: 0 0 -58px; }
+  .suc-ds .workspace > main:has(> .intro:not(.intro--compact)) { width: 100%; }
+}
+
+/* "Switch account" (view as): reference prime-branch-design/admin (.intro-account-switch*,
+   #account-switch-dialog), with token values; the reference's #4055c8 is not a token (see
+   reference-audit.md), so the accent is used. */
+.suc-ds .intro-account-switch-wrap { width: max-content; max-width: 100%; display: grid; justify-items: center; gap: 7px; }
+.suc-ds .intro-account-switch { min-height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 16px; border: 1px solid var(--suc-color-accent); border-radius: var(--suc-radius-input); background: var(--suc-color-accent); color: var(--suc-color-text-on-brand); font: var(--suc-weight-bold) 12px var(--suc-font-body); white-space: nowrap; cursor: pointer; transition: background var(--suc-duration-fast, .15s), border-color var(--suc-duration-fast, .15s), box-shadow var(--suc-duration-fast, .15s); }
+.suc-ds .intro-account-switch:hover { border-color: var(--suc-color-accent-hover); background: var(--suc-color-accent-hover); }
+.suc-ds .intro-account-switch:focus-visible { outline: var(--suc-focus-outline); outline-offset: var(--suc-focus-outline-offset); }
+.suc-ds .intro-account-switch svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+@media (min-width: 761px) {
+  /* The reference sets the button 62px toward the start edge of the filter row's centre. */
+  [dir="rtl"] .suc-ds .intro-account-switch { transform: translateX(62px); }
+  [dir="ltr"] .suc-ds .intro-account-switch { transform: translateX(-62px); }
+}
+
+.suc-ds .fleet-modal.account-switch-modal { width: min(1000px, 100%); }
+.suc-ds .account-switch-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.suc-ds .account-switch-option { min-height: 190px; display: grid; grid-template-columns: 64px 1fr; grid-template-rows: auto 1fr auto; align-items: start; column-gap: 12px; row-gap: 12px; padding: 22px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-panel); background: var(--suc-color-surface); color: var(--suc-color-text); cursor: pointer; transition: border-color .15s, background .15s; }
+.suc-ds .account-switch-option:focus-visible { outline: var(--suc-focus-outline); outline-offset: var(--suc-focus-outline-offset); }
+.suc-ds .account-switch-option.selected { border-color: var(--suc-color-accent); background: var(--suc-color-accent-wash); box-shadow: 0 0 0 3px var(--suc-color-accent-soft); }
+.suc-ds .account-switch-icon { grid-row: 1 / 3; width: 58px; height: 58px; display: grid; place-items: center; border-radius: var(--suc-radius-lg); background: var(--suc-color-accent-soft); color: var(--suc-color-accent); }
+.suc-ds .account-switch-icon svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.suc-ds .account-switch-option strong { align-self: end; font: var(--suc-weight-extrabold) 19px var(--suc-font-display); }
+.suc-ds .account-switch-option small { color: var(--suc-color-text-tertiary); font-size: 12px; line-height: 1.8; }
+.suc-ds .account-switch-option > .account-option-person-select,
+.suc-ds .account-option-selectors { grid-column: 1 / -1; }
+.suc-ds .account-option-selectors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.suc-ds .account-option-person-select { width: 100%; min-width: 0; height: 38px; padding: 0 10px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-sm); background: var(--suc-color-surface); color: var(--suc-color-text-emphasis); font: var(--suc-weight-medium) 11px var(--suc-font-body); }
+.suc-ds .account-option-person-select:disabled { background: var(--suc-color-surface-sunken); color: var(--suc-color-text-placeholder); cursor: not-allowed; }
+.suc-ds .account-option-person-select:focus-visible { outline: 0; border-color: var(--suc-color-focus-border); box-shadow: 0 0 0 3px var(--suc-color-accent-soft); }
+.suc-ds .account-switch-modal p.account-switch-error { margin: 16px 0 0; color: var(--suc-color-danger); font-size: 12px; }
+.suc-ds .account-switch-modal p.account-switch-load-error { margin: 0; }
+
+/* View-only banner while an Admin or the Developer views another account. */
+.suc-ds .view-as-banner { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; margin: 0 16px; padding: 10px 16px; border: 1px solid var(--suc-color-border-accent); border-top: 0; border-radius: 0 0 var(--suc-radius-md) var(--suc-radius-md); background: var(--suc-color-accent-soft); color: var(--suc-color-text); box-shadow: var(--suc-shadow-control); }
+.suc-ds .view-as-banner > svg { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--suc-color-accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.suc-ds .view-as-banner p { flex: 1; min-width: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; }
+.suc-ds .view-as-banner p span { color: var(--suc-color-text-secondary); }
+.suc-ds .view-as-banner .btn { flex: none; }
+
+@media (max-width: 760px) {
+  .suc-ds .account-switch-options { grid-template-columns: 1fr; gap: 11px; }
+  .suc-ds .account-switch-option { min-height: 145px; padding: 17px; }
+  .suc-ds .view-as-banner { margin: 0; flex-wrap: wrap; border-radius: 0; }
+}
+
 .intro.intro--compact { min-height: 0; margin-bottom: var(--suc-layout-stack-gap); padding-block: var(--suc-layout-stack-gap); }
 .start-page { position: relative; }
 .start-toolbar { position: relative; z-index: 1; justify-content: flex-end; direction: ltr; }
@@ -142,6 +200,7 @@ body:has(.auth-page) { background: var(--suc-color-canvas); }
 .admin-report-chart text { fill: var(--suc-color-text-secondary); stroke: none; font-size: var(--suc-text-label); font-family: inherit; }
 .admin-report-chart .admin-report-tick { fill: var(--suc-color-text-tertiary); }
 .admin-report-chart .admin-report-bar { fill: var(--suc-color-accent); stroke: none; }
+.admin-report-trend { flex: none; align-self: center; }
 .admin-report-chart .admin-report-value { fill: var(--suc-color-text-emphasis); font-weight: 700; }
 .admin-report-chart .admin-report-value--empty { fill: var(--suc-color-text-tertiary); }
 .admin-report-chart .admin-report-label { font-size: var(--suc-text-caption); }
@@ -288,7 +347,7 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .account-review-form .notice { flex-basis: 100%; }
 .suc-ds .branch-directory-head { align-items: center; flex-wrap: wrap; }
 .suc-ds .branch-summary-grid { margin-block-start: 0; }
-.suc-ds .branch-create-dialog { width: min(520px, 100%); max-height: min(90vh, 700px); overflow-y: auto; }
+.suc-ds .fleet-modal.branch-create-dialog { width: min(560px, 100%); }
 .suc-ds .branch-create-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .suc-ds .branch-create-error { margin: 12px 0 0; }
 .suc-ds .branch-directory-head .panel-title { flex: 1 1 320px; }
@@ -311,7 +370,13 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .branch-row-action-buttons { flex-wrap: nowrap; }
 .suc-ds .branch-row-action-buttons .branch-delete-action { color: var(--suc-tone-danger-text); }
 .suc-ds .branch-row-action-buttons .branch-delete-action:not(:disabled):hover { border-color: var(--suc-tone-danger-border); background: var(--suc-tone-danger-bg); }
+/* Branch page "Back" (user decision 2026-12-12): on the left with a left-pointing arrow in every language, larger icon. */
 .suc-ds .branch-detail-back { margin-block-end: 12px; }
+/* Branch page "رجوع" button: a block on the left edge (beats the inline-flex rule for back links below). */
+.suc-ds button.back-link.branch-detail-back { display: flex; width: fit-content; margin-right: auto; margin-left: 0; direction: ltr; }
+/* "Back" arrow on every back link and back button: points left, 20px (user decision 2026-12-12). */
+.suc-ds .back-icon { width: 20px; height: 20px; flex: none; stroke-width: 2.2; }
+.suc-ds .back-link:has(> .back-icon), .suc-ds .btn:has(> .back-icon) { display: inline-flex; align-items: center; gap: 6px; }
 .suc-ds .branch-team-head { align-items: center; }
 .suc-ds .branch-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--suc-layout-stack-gap); }
 .suc-ds .branch-detail-panel { min-width: 0; min-height: 60vh; display: flex; flex-direction: column; }
@@ -362,21 +427,15 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .assignment-description { white-space: pre-line; overflow-wrap: anywhere; font-weight: 600; }
 .suc-ds .assignment-notice { margin: 0 20px 12px; }
 /* Assign-task dialog (design: user mockup 2026-12-09): tinted header, two tabbed sections, icon selects, icon footer. */
-.suc-ds .fleet-modal.assign-task-modal { --assign-tint: color-mix(in srgb, var(--suc-color-brand) 9%, var(--suc-color-surface)); width: min(640px, 100%); padding: 0; border-radius: 22px; }
-.suc-ds .assign-task-modal > .modal-head { padding: 22px 26px 20px; padding-inline-end: 96px; background: linear-gradient(180deg, var(--assign-tint), color-mix(in srgb, var(--suc-color-brand) 4%, var(--suc-color-surface))); border-bottom: 1px solid var(--suc-color-border-subtle); }
-.suc-ds .assign-task-modal .modal-head-icon { width: 58px; height: 58px; border-radius: 16px; background: color-mix(in srgb, var(--suc-color-brand) 14%, var(--suc-color-surface)); color: var(--suc-color-brand); box-shadow: none; }
-.suc-ds .assign-task-modal .modal-head-icon svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 2.2; }
-.suc-ds .assign-task-modal .modal-head h2 { font-size: 26px; margin-bottom: 6px; }
-.suc-ds .assign-task-modal .modal-head p { margin: 0; font-size: 14px; color: var(--suc-color-text-secondary); }
-.suc-ds .assign-task-modal > .modal-close { display: none; }
+.suc-ds .fleet-modal.assign-task-modal { width: min(640px, 100%); }
 .suc-ds .assign-task-form .fleet-fieldset { display: block; margin: 0; padding: 0; border: 0; min-width: 0; }
-.suc-ds .assign-steps { display: flex; margin: 24px 26px 0; overflow: hidden; border: 1px solid var(--suc-color-border-subtle); border-radius: 14px 14px 0 0; background: var(--assign-tint); }
+.suc-ds .assign-steps { display: flex; overflow: hidden; border: 1px solid var(--suc-color-border-subtle); border-radius: 14px 14px 0 0; background: var(--modal-tint); }
 .suc-ds .assign-step { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 10px; min-width: 0; padding: 12px 16px; border: 0; background: transparent; color: var(--suc-color-text-secondary); font: var(--suc-weight-extrabold) 17px var(--suc-font-display); cursor: pointer; }
 .suc-ds .assign-step[aria-selected="true"] { background: var(--suc-color-brand); color: var(--suc-color-text-on-brand); }
 .suc-ds .assign-step:disabled { cursor: default; }
 .suc-ds .assign-step svg { width: 24px; height: 24px; flex: none; }
 .suc-ds .assign-step:focus-visible { outline: var(--suc-focus-outline); outline-offset: -3px; }
-.suc-ds .assign-task-body { display: grid; gap: 20px; padding: 0 26px 24px; }
+.suc-ds .assign-task-body { display: grid; gap: 20px; }
 .suc-ds .assign-section { border: 1px solid var(--suc-color-border-subtle); border-top: 0; border-radius: 0 0 16px 16px; background: var(--suc-color-surface); box-shadow: 0 4px 14px rgb(15 23 42 / .05); overflow: hidden; }
 .suc-ds .assign-section-body { display: grid; gap: 18px; padding: 18px 18px 20px; }
 .suc-ds .assign-section .field-label { font-size: 16px; font-weight: var(--suc-weight-extrabold); color: var(--suc-color-brand-deep); }
@@ -387,18 +446,9 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .assign-section .textarea { min-height: 116px; border-radius: 14px; font-size: 15px; }
 .suc-ds .assign-task-count { display: inline-flex; align-items: center; gap: 6px; justify-self: end; color: var(--suc-color-text-secondary); font-size: 14px; direction: ltr; }
 .suc-ds .assign-task-count svg { width: 18px; height: 18px; }
-.suc-ds .assign-task-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px; padding: 18px 26px 22px; border-top: 1px solid var(--suc-color-border-subtle); }
-.suc-ds .assign-task-footer .btn { display: inline-flex; align-items: center; gap: 10px; min-height: 54px; padding-inline: 28px; border-radius: 14px; font-size: 17px; font-weight: var(--suc-weight-extrabold); }
-.suc-ds .assign-task-footer .btn svg { width: 22px; height: 22px; }
 @media (max-width: 640px) {
-  .suc-ds .assign-task-modal > .modal-head { padding: 16px 18px; padding-inline-end: 70px; }
-  .suc-ds .assign-task-modal .modal-head h2 { font-size: 21px; }
-  .suc-ds .assign-steps { margin: 16px 16px 0; }
   .suc-ds .assign-step { gap: 6px; padding: 10px 6px; font-size: 13px; }
   .suc-ds .assign-step svg { width: 19px; height: 19px; }
-  .suc-ds .assign-task-body { padding: 0 16px 16px; }
-  .suc-ds .assign-task-footer { padding: 14px 16px; }
-  .suc-ds .assign-task-footer .btn { flex: 1; justify-content: center; }
 }
 .communications-layout { display: grid; grid-template-columns: minmax(300px, 0.92fr) minmax(0, 1.75fr); gap: var(--suc-layout-stack-gap); height: calc(100dvh - 180px); min-height: 460px; direction: rtl; }
 .communications-list-panel, .communications-thread-panel { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
@@ -617,6 +667,7 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .trip-detail-card.is-warm { background: #fff8f3; border-color: #f6e3d6; }
 .trip-detail-card.is-green { background: #f3fbf7; border-color: #d9efe4; }
 .trip-detail-card.is-blue { background: var(--suc-color-accent-wash); border-color: var(--suc-color-border); }
+.trip-detail-card-note { display: block; margin-top: 4px; color: var(--suc-color-text-secondary); font-size: 12px; overflow-wrap: anywhere; }
 .trip-detail-card-icon { width: 34px; height: 34px; display: grid; place-items: center; flex: none; border-radius: 10px; background: var(--suc-color-accent-soft); color: var(--suc-color-accent); }
 .trip-detail-card.is-warm .trip-detail-card-icon { background: #fde9dc; color: #c2551b; }
 .trip-detail-card.is-green .trip-detail-card-icon { background: #dff3e9; color: var(--suc-color-success); }
@@ -689,14 +740,14 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .field-access-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; width: max-content; max-width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; padding: 8px 10px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-control); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-panel); }
 .field-access-status > .btn { flex: none; min-height: 36px; }
 .field-access-help { flex-basis: 100%; margin: 0; color: var(--suc-color-text-secondary); font-size: 12px; }
-.suc-ds .field-access-dialog { width: min(520px, 100%); max-height: min(90vh, 720px); overflow-y: auto; }
+.suc-ds .fleet-modal.field-access-dialog { width: min(560px, 100%); }
 .field-access-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .field-access-option { display: grid; align-content: start; gap: 4px; padding: 12px; border: 1px solid var(--suc-color-border); border-radius: 12px; color: var(--suc-color-text-secondary); font-size: 12px; }
 .field-access-option strong { color: var(--suc-color-accent); font-size: 13px; }
 .field-access-preview { display: block; width: 100%; aspect-ratio: 4 / 3; margin-top: 6px; border-radius: 8px; background: #000; object-fit: cover; }
 .field-access-option .status { justify-self: start; }
 .field-access-option ul { margin: 4px 0 0; padding-inline-start: 18px; display: grid; gap: 2px; }
-.suc-ds .modal-card p.field-access-note { margin: 12px 0 0; color: var(--suc-color-text-secondary); font-size: 12px; }
+.suc-ds .modal-body p.field-access-note { margin: 12px 0 0; color: var(--suc-color-text-secondary); font-size: 12px; }
 /* GPS diagnostic mode (?gps-diagnostics=1): test tool on the supervisor's device. */
 .gps-diagnostics { position: fixed; z-index: 59; inset-block-start: max(12px, env(safe-area-inset-top)); inset-inline-end: 12px; width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 140px); overflow-y: auto; padding: 8px 12px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-control); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-panel); color: var(--suc-color-text); font-size: 12px; }
 .gps-diagnostics > summary { cursor: pointer; color: var(--suc-color-accent); font-size: 13px; font-weight: 700; }
@@ -765,14 +816,8 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .tone-warning-text { color: var(--suc-tone-warning-text); }
 .suc-ds .work-voice { max-width: 100%; height: 36px; }
 /* Worker "New task" form (user design, 2026-12-09): header icon, tinted cards, dropzone, WhatsApp-style description, centered actions. */
-.suc-ds .task-modal.fleet-modal-wide { width: min(900px, 100%); max-height: calc(100dvh - 24px); padding: 22px 28px; }
-/* The form has its own "إلغاء" button; Escape and the backdrop still close it. */
-.suc-ds .task-modal > .modal-close { display: none; }
-.suc-ds .modal-head { display: flex; align-items: center; gap: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--suc-color-border-subtle); }
-.suc-ds .modal-head-icon { display: grid; flex: none; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--suc-color-brand); color: var(--suc-color-text-on-brand); box-shadow: 0 6px 16px rgb(37 61 147 / .25); }
-.suc-ds .modal-head h2 { margin: 0 0 6px; color: var(--suc-color-brand-deep); font-size: 26px; }
-.suc-ds .modal-head p { margin: 0; color: var(--suc-color-text-secondary); font-size: 14px; }
-.suc-ds .task-form { gap: 14px; margin-top: 16px; }
+.suc-ds .task-modal.fleet-modal-wide { width: min(900px, 100%); max-height: calc(100dvh - 24px); }
+.suc-ds .task-form { gap: 14px; margin-top: 0; }
 .suc-ds .task-form > .fleet-fieldset { display: grid; gap: 14px; }
 .suc-ds .task-card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .suc-ds .task-card { display: grid; align-content: start; gap: 10px; min-width: 0; padding: 12px 14px; border: 1px solid var(--suc-color-border-faint); border-radius: 14px; background: var(--suc-color-accent-wash); }
@@ -833,13 +878,7 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .composer-wrap .work-fixed-hint { min-height: 1.5em; color: var(--suc-color-text-tertiary); font-size: 12px; font-weight: 400; }
 .suc-ds .composer-divider { align-self: stretch; width: 1px; margin-block: 2px; background: var(--suc-color-border); }
 .suc-ds .task-form .composer-icon { width: 56px; height: 56px; }
-.suc-ds .task-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 16px; padding-top: 6px; }
-.suc-ds .task-actions .field-hint { flex-basis: 100%; text-align: center; }
-.suc-ds .task-actions .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 190px; min-height: 52px; border-radius: 12px; font-size: 17px; font-weight: 700; }
 @media (max-width: 720px) {
-  .suc-ds .task-modal.fleet-modal-wide { padding: 18px 16px; }
-  .suc-ds .modal-head-icon { width: 48px; height: 48px; }
-  .suc-ds .modal-head h2 { font-size: 21px; }
   .suc-ds .task-card-grid { grid-template-columns: 1fr; gap: 12px; }
   .suc-ds .task-participants-row { flex-direction: column; align-items: stretch; }
   .suc-ds .task-pill { align-self: flex-start; }
@@ -848,7 +887,6 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
   .suc-ds .task-drop { grid-template-areas: "main" "preview"; grid-template-columns: 1fr; min-height: 0; }
   .suc-ds .task-drop-art { display: none; }
   .suc-ds .task-drop-preview { justify-self: center; }
-  .suc-ds .task-actions .btn { flex: 1; min-width: 0; }
 }
 .suc-ds .work-voice { display: block; margin-top: 6px; }
 .suc-ds .work-photo-count { color: var(--suc-color-text-secondary); font-weight: 500; }
@@ -920,7 +958,7 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .field-photo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .field-photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; }
 .field-photo-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; border: 1px solid var(--suc-color-border-subtle); }
-.suc-ds .field-camera-dialog { width: min(640px, 100%); }
+.suc-ds .fleet-modal.field-camera-dialog { width: min(640px, 100%); }
 .field-camera-video { display: block; width: 100%; max-height: 60vh; border-radius: 10px; background: #000; object-fit: contain; }
 /* Live field camera: sharing indicator on supervisor pages, viewer on Admin trip detail. */
 .live-camera-sharing { display: flex; align-items: flex-start; gap: 10px; max-width: min(380px, calc(100vw - 32px)); padding: 10px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-control); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-panel); }
@@ -1077,14 +1115,53 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .fleet-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px; border-top: 1px solid var(--suc-color-border-faint); color: var(--suc-color-text-secondary); font-size: 12px; }
 .suc-ds .fleet-badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
-.suc-ds .fleet-modal { width: min(460px, 100%); max-height: min(92vh, 860px); overflow-y: auto; }
-.suc-ds .fleet-modal-wide { width: min(760px, 100%); }
-/* Driver "Add trip" dialog (2026-12-10): no corner close button (Cancel and Escape close it), centred actions, destination map. */
+/* ── Standard dialog (user decision 2026-12-12, modelled on "إسناد مهمة") ──────
+   One card for every add / create / edit / delete / confirm dialog: tinted header
+   with an icon tile, padded body, centred footer (main action first, then Cancel),
+   no corner × (Cancel, Escape and the backdrop close it). Markup: FleetModal,
+   ModalHeader and ModalActions in components/fleet/modal.tsx. */
+.suc-ds .fleet-modal { --modal-tint: color-mix(in srgb, var(--suc-color-brand) 9%, var(--suc-color-surface)); width: min(560px, 100%); max-height: min(92dvh, 900px); overflow-y: auto; padding: 0; border-radius: 22px; }
+.suc-ds .fleet-modal-wide { width: min(820px, 100%); }
+.suc-ds .fleet-modal.confirm { width: min(460px, 100%); text-align: start; }
+.suc-ds .fleet-modal .modal-head { display: flex; align-items: center; gap: 16px; padding: 22px 26px 20px; border-bottom: 1px solid var(--suc-color-border-subtle); background: linear-gradient(180deg, var(--modal-tint), color-mix(in srgb, var(--suc-color-brand) 4%, var(--suc-color-surface))); }
+.suc-ds .fleet-modal .modal-head-icon { display: grid; flex: none; place-items: center; width: 58px; height: 58px; border-radius: 16px; background: color-mix(in srgb, var(--suc-color-brand) 14%, var(--suc-color-surface)); color: var(--suc-color-brand); }
+.suc-ds .fleet-modal .modal-head-icon svg { width: 32px; height: 32px; }
+.suc-ds .fleet-modal .modal-head-icon.tone-danger { background: var(--suc-tone-danger-bg); color: var(--suc-tone-danger-text); }
+.suc-ds .fleet-modal .modal-head-icon.tone-success { background: var(--suc-tone-success-bg); color: var(--suc-tone-success-text); }
+.suc-ds .fleet-modal .modal-head h2 { margin: 0 0 6px; color: var(--suc-color-brand-deep); font: var(--suc-weight-extrabold) 24px var(--suc-font-display); }
+.suc-ds .fleet-modal .modal-head p { margin: 0; color: var(--suc-color-text-secondary); font-size: 14px; line-height: 1.7; }
+.suc-ds .fleet-modal .modal-body { padding: 22px 26px 24px; }
+.suc-ds .fleet-modal .modal-body > .fleet-form:first-child { margin-top: 0; }
+.suc-ds .fleet-modal .modal-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px; margin: 22px -26px -24px; padding: 18px 26px 22px; border-top: 1px solid var(--suc-color-border-subtle); }
+.suc-ds .fleet-modal .modal-footer .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 150px; min-height: 52px; padding-inline: 28px; border-radius: 14px; font-size: 17px; font-weight: var(--suc-weight-extrabold); }
+.suc-ds .fleet-modal .modal-footer .btn svg { width: 22px; height: 22px; flex: none; }
+.suc-ds .fleet-modal .modal-footer .field-hint { flex-basis: 100%; margin: 0; text-align: center; }
+/* A confirmation with no body content: the buttons sit right under the header. */
+.suc-ds .fleet-modal .modal-body > .modal-footer:only-child { margin-top: -22px; border-top: 0; }
+@media (max-width: 640px) {
+  .suc-ds .fleet-modal .modal-head { padding: 16px 18px; }
+  .suc-ds .fleet-modal .modal-head-icon { width: 48px; height: 48px; border-radius: 14px; }
+  .suc-ds .fleet-modal .modal-head-icon svg { width: 26px; height: 26px; }
+  .suc-ds .fleet-modal .modal-head h2 { font-size: 21px; }
+  .suc-ds .fleet-modal .modal-body { padding: 18px 16px 18px; }
+  .suc-ds .fleet-modal .modal-footer { margin: 18px -16px -18px; padding: 14px 16px; }
+  .suc-ds .fleet-modal .modal-body > .modal-footer:only-child { margin-top: -18px; }
+  .suc-ds .fleet-modal .modal-footer .btn { flex: 1; min-width: 0; padding-inline: 16px; }
+}
 .suc-ds .driver-trip-modal { width: min(560px, 100%); }
-.suc-ds .driver-trip-modal > .modal-close { display: none; }
+/* The same footer outside a dialog (the Driver's inline start-trip form). */
+.suc-ds .modal-footer .btn { display: inline-flex; align-items: center; gap: 8px; }
+.suc-ds .modal-footer .btn svg { width: 18px; height: 18px; flex: none; }
 .suc-ds .driver-trip-actions { justify-content: center; }
 .suc-ds .driver-trip-locating { text-align: center; }
 .suc-ds .driver-destination-map { height: 240px; direction: ltr; overflow: hidden; border: 1px solid var(--suc-color-border-faint); border-radius: var(--suc-radius-md); background: var(--suc-color-surface-note); }
+/* Destination field: looks like an input, opens the map picker (2026-12-12). */
+.suc-ds .driver-destination-field { display: flex; align-items: center; gap: 10px; width: 100%; height: var(--suc-control-height); text-align: start; cursor: pointer; }
+.suc-ds .driver-destination-field svg { width: 18px; height: 18px; flex: none; color: var(--suc-color-accent); }
+.suc-ds .driver-destination-field > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suc-ds .driver-destination-field .is-placeholder { color: var(--suc-color-text-placeholder); }
+.suc-ds .driver-destination-change { flex: none; color: var(--suc-color-accent); font-size: var(--suc-text-row-meta); font-weight: var(--suc-weight-bold); }
+.suc-ds .driver-destination-modal .driver-destination-map { height: min(56dvh, 460px); }
 .suc-ds .driver-map-start { stroke: #fff; fill: var(--suc-color-accent); fill-opacity: 1; }
 .suc-ds .fleet-form { display: grid; gap: 14px; margin-top: 14px; }
 .suc-ds .fleet-form-section { display: grid; gap: 12px; margin: 0; padding: 14px; border: 1px solid var(--suc-color-border-faint); border-radius: var(--suc-radius-md); }
@@ -1101,7 +1178,7 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .fleet-stage-form { padding: 14px 0 0; }
 
 .suc-ds .fleet-detail-head { margin-bottom: 10px; }
-.suc-ds .fleet-detail-head .back-link { display: inline-block; margin-bottom: 8px; }
+.suc-ds .fleet-detail-head .back-link { display: inline-flex; margin-bottom: 8px; }
 .suc-ds .fleet-stage-progress { margin-bottom: 18px; }
 .suc-ds .fleet-detail-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); align-items: start; gap: 18px; }
 .suc-ds .fleet-detail-main, .suc-ds .fleet-detail-side { display: grid; gap: 18px; min-width: 0; }
@@ -1253,17 +1330,16 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 
 /* ── Admin profile: evaluation cards ─────────────────────────────────────── */
 .suc-ds .evaluation-cards .panel-head { align-items: flex-start; gap: 12px; }
-.suc-ds .evaluation-cards-body { display: grid; gap: 14px; padding: 0 20px 20px; }
-.suc-ds .evaluation-card-form { display: grid; gap: 14px; padding: 16px; border: 1px solid var(--suc-tone-brand-border); border-radius: var(--suc-radius-md); background: var(--suc-color-accent-wash); }
-.suc-ds .evaluation-card-form h3 { margin: 0; color: var(--suc-color-text-emphasis); font-size: 15px; }
+.suc-ds .evaluation-cards-body { display: grid; gap: 14px; padding: var(--suc-layout-stack-gap) 20px 20px; }
+.suc-ds .evaluation-card-form { display: grid; gap: 14px; }
 .suc-ds .evaluation-card-form .field { max-width: 360px; margin: 0; }
-.suc-ds .evaluation-rating-field { border: 0; padding: 0; }
-.suc-ds .evaluation-rating-options { display: flex; gap: 8px; }
-.suc-ds .evaluation-rating-option { position: relative; }
-.suc-ds .evaluation-rating-option input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-.suc-ds .evaluation-rating-option > span[aria-hidden] { display: grid; width: 44px; height: 44px; place-items: center; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-md); background: var(--suc-color-surface); color: var(--suc-color-text-secondary); font-weight: var(--suc-weight-bold); }
-.suc-ds .evaluation-rating-option input:checked + span { border-color: var(--suc-color-brand); background: var(--suc-color-brand); color: var(--suc-color-text-on-brand); }
-.suc-ds .evaluation-rating-option input:focus-visible + span { outline: 2px solid var(--suc-color-focus); outline-offset: 2px; }
+/* Rating (dropdown), allotted time, and branch: one row of three, stacked on small screens. */
+.suc-ds .evaluation-settings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 20px; align-items: start; margin: 0; padding: 0; border: 0; min-width: 0; }
+.suc-ds .evaluation-card-form .evaluation-settings .field { max-width: none; }
+.suc-ds .evaluation-settings .evaluation-card-hint { color: var(--suc-color-text-tertiary); font-size: 12.5px; line-height: 1.6; }
+.suc-ds .evaluation-allotted-input { position: relative; display: block; }
+.suc-ds .evaluation-allotted-input .input { padding-inline-end: 64px; }
+.suc-ds .evaluation-allotted-unit { position: absolute; inset-block: 0; inset-inline-end: 12px; display: flex; align-items: center; color: var(--suc-color-text-tertiary); font-size: 13px; pointer-events: none; }
 .suc-ds .evaluation-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .suc-ds .evaluation-card-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
 .suc-ds .evaluation-card { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); background: var(--suc-color-surface); }
@@ -1277,18 +1353,33 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .evaluation-form-grid .evaluation-names { grid-template-columns: minmax(0, 1fr); }
 .suc-ds .evaluation-form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .suc-ds .evaluation-names-field { border: 0; padding: 0; max-width: none; }
-.suc-ds .evaluation-photos-field { display: grid; gap: 10px; margin: 0; padding: 12px 14px 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); background: var(--suc-color-surface); max-width: none; }
+.suc-ds .evaluation-photos-field { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; background: transparent; max-width: none; }
 .suc-ds .evaluation-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .suc-ds .evaluation-card-form .evaluation-photos .field { max-width: none; }
 .suc-ds .evaluation-photos-field .evaluation-card-hint { font-weight: var(--suc-weight-regular); color: var(--suc-color-text-tertiary); font-size: 12.5px; line-height: 1.6; }
 .suc-ds .evaluation-card .evaluation-card-photos { color: var(--suc-color-text-secondary); font-size: 12.5px; }
-@media (max-width: 760px) { .suc-ds .evaluation-form-grid { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .suc-ds .evaluation-form-grid, .suc-ds .evaluation-settings { grid-template-columns: 1fr; } }
 .suc-ds .evaluation-names { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .suc-ds .evaluation-card-form .evaluation-names .field { max-width: none; }
-.suc-ds .evaluation-rating-options { flex-wrap: wrap; }
-.suc-ds .evaluation-rating-option.is-none > span[aria-hidden] { width: auto; padding: 0 14px; font-size: 13px; }
 .suc-ds .evaluation-card-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .suc-ds .evaluation-card.is-hidden { border-style: dashed; background: var(--suc-color-surface-sunken); }
 .suc-ds .evaluation-card.is-hidden .evaluation-card-head strong,
 .suc-ds .evaluation-card.is-hidden .evaluation-card-meter { opacity: 0.6; }
 .suc-ds .evaluation-cards-note { margin: 0; color: var(--suc-color-text-tertiary); font-size: 12px; }
+
+/* ── Vault (الخزنة, Admin, 2026-12-12) ───────────────────────────────────── */
+.suc-ds .vault-stat-note { display: block; margin-top: 4px; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-row-meta); }
+.suc-ds .vault-summary-line { margin: 0; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-row-meta); }
+.suc-ds .vault-truncated { margin: 12px 17px 0; }
+.suc-ds .vault-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.suc-ds .vault-form > .vault-span { grid-column: 1 / -1; }
+.suc-ds .vault-kind-tabs { margin-top: 2px; }
+.suc-ds .vault-hint-danger { color: var(--suc-tone-danger-text); }
+.suc-ds .vault-amount { font-weight: var(--suc-weight-bold); white-space: nowrap; }
+.suc-ds .vault-amount.is-in { color: var(--suc-tone-success-text); }
+.suc-ds .vault-amount.is-out { color: var(--suc-tone-danger-text); }
+.suc-ds .vault-purpose { max-width: 320px; white-space: normal; overflow-wrap: anywhere; }
+.suc-ds .vault-row-reversed td { color: var(--suc-color-text-tertiary); }
+@media (max-width: 640px) {
+  .suc-ds .vault-form { grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  detectVoiceType, durationMinutes, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoRuleText, needsVehicle, parseDecision, parseFinishInput, parseReviewNote, parseStartInput,
+  detectVoiceType, durationMinutes, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoRuleText, needsVehicle, parseDecision, parseFinishInput, parseReviewNote, parseStartInput,
   sortForReview, sortWorkers, summarizeToday, TASK_TYPES, taskTypeName, type WorkReport,
 } from "./model";
 
@@ -12,7 +12,7 @@ const start = { taskType: "standard_wash", vehicleId: VEHICLE, difficulty: "easy
 
 function report(patch: Partial<WorkReport> & Pick<WorkReport, "id">): WorkReport {
   return {
-    workerId: "w", title: patch.id, taskType: "standard_wash", taskTypeNames: null, minPhotos: { before: 5, after: 5 }, difficulty: "easy", startedAt: "2026-12-07T06:00:00Z", durationMinutes: 10,
+    workerId: "w", title: patch.id, taskType: "standard_wash", taskTypeNames: null, minPhotos: { before: 5, after: 5 }, difficulty: "easy", startedAt: "2026-12-07T06:00:00Z", durationMinutes: 10, allottedMinutes: null,
     completedAt: "2026-12-07T06:10:00Z", notes: null, vehicle: null, status: "pending", reviewNote: null, reviewedBy: null, reviewedAt: null,
     createdAt: "2026-12-07T06:00:00Z", beforePhotoUrls: [], afterPhotoUrls: [], participants: [], carWashParticipants: [], voiceUrl: null, inspection: null, ...patch,
   };
@@ -196,4 +196,11 @@ test("groupByDay: Saudi days by finish (else start), today and yesterday labelle
     ["2026-12-06", "yesterday", ["y"]],
     ["2026-12-01", "earlier", ["o"]],
   ]);
+});
+
+test("allotted time: on time up to and including the target; no target or unfinished → no flag", () => {
+  assert.equal(finishedOnTime(report({ id: "a", durationMinutes: 30, allottedMinutes: 30 })), true);
+  assert.equal(finishedOnTime(report({ id: "b", durationMinutes: 31, allottedMinutes: 30 })), false);
+  assert.equal(finishedOnTime(report({ id: "c", durationMinutes: 31, allottedMinutes: null })), null);
+  assert.equal(finishedOnTime(report({ id: "d", durationMinutes: null, allottedMinutes: 30, status: "in_progress" })), null);
 });

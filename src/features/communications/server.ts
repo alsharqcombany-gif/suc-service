@@ -11,7 +11,7 @@ import { eligibleContacts, type CommunicationContact, type CommunicationMessage 
  * any caller other than Admin/Developer and any Worker or Driver contact.
  */
 
-export type CommunicationLoadFailure = "forbidden" | "notConfigured" | "unavailable";
+export type CommunicationLoadFailure = "forbidden" | "notConfigured" | "unavailable" | "viewOnly";
 
 const MISSING_SCHEMA_CODES = new Set(["PGRST205", "PGRST202", "42P01", "42883"]);
 
@@ -77,6 +77,9 @@ export type CommunicationsData = Readonly<{ currentUserId: string; contacts: Com
 export async function loadCommunications(): Promise<{ ok: true; data: CommunicationsData } | { ok: false; reason: CommunicationLoadFailure }> {
   const auth = await authorize("communications:manage");
   if (!auth.ok) return { ok: false, reason: "forbidden" };
+  // Conversations are read with the signed-in session (the database checks auth.uid()),
+  // so while viewing another account they would be the viewer's own: not shown.
+  if (auth.user.viewedBy) return { ok: false, reason: "viewOnly" };
   try {
     const contacts = await fetchContacts(await createSupabaseServerClient());
     return { ok: true, data: { currentUserId: auth.user.id, contacts } };

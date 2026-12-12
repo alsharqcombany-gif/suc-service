@@ -22,6 +22,7 @@ import { SavedWorkspace } from "./saved-workspace";
 import { VehicleDetailView } from "./vehicle-detail";
 import { VehiclesWorkspace } from "./vehicles-workspace";
 import { WorkerDirectory, WorkerJobs } from "./worker-review";
+import { BackIcon } from "@/components/fleet/modal-icons";
 
 /**
  * Server entry points for the Follow-up pages (user decisions 2026-12-07):
@@ -132,7 +133,7 @@ export async function VehicleDetailPage({ locale, messages, user, vehicleId }: B
   if (!result) return <LoadError messages={messages} href={`/vehicles/${vehicleId}`} />;
   const copy = messages.monitor.vehicleDetail;
   if (!result.value) {
-    return <Message title={copy.notFoundTitle} description={copy.notFoundDescription} action={<Link className="btn" href={`/vehicles`}>← {copy.back}</Link>} />;
+    return <Message title={copy.notFoundTitle} description={copy.notFoundDescription} action={<Link className="btn" href={`/vehicles`}><BackIcon />{copy.back}</Link>} />;
   }
   return <VehicleDetailView locale={locale} messages={messages} detail={result.value} showMoney={viewerOf(user).showMoney} canMessage={allowed(user, "communications:manage")} />;
 }
@@ -146,7 +147,7 @@ export async function MonitorCardPage({ locale, messages, user, cardId }: Base &
       <Message
         title={messages.fleet.detail.notFoundTitle}
         description={messages.fleet.detail.notFoundDescription}
-        action={<Link className="btn" href={`/vehicles?view=cards`}>← {messages.fleet.detail.back}</Link>}
+        action={<Link className="btn" href={`/vehicles?view=cards`}><BackIcon />{messages.fleet.detail.back}</Link>}
       />
     );
   }
@@ -194,7 +195,7 @@ export async function CenterDetailPage({ locale, messages, user, centerId }: Bas
       <Message
         title={messages.fleet.workshopDetail.notFoundTitle}
         description={messages.fleet.workshopDetail.notFoundDescription}
-        action={<Link className="btn" href={`/maintenance-centers`}>← {messages.fleet.workshopDetail.back}</Link>}
+        action={<Link className="btn" href={`/maintenance-centers`}><BackIcon />{messages.fleet.workshopDetail.back}</Link>}
       />
     );
   }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { fill } from "@/components/fleet/format";
+import { fill, SAUDI_TIME_ZONE } from "@/components/fleet/format";
 import { COMPLETION_PERIODS, type AdminDashboardSummary, type CompletionPeriod } from "@/features/monitor/admin-dashboard";
 import { getDirection, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -49,15 +49,35 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
   const rtl = getDirection(locale) === "rtl";
 
   const rows = summary?.completion[period] ?? [];
-  const hasCards = rows.some((row) => row.handled > 0);
+  // One branch in scope (filtered, or the only one): its rate over time instead of a single bar.
+  const single = rows.length === 1;
+  const points = single ? summary?.trend[period] ?? [] : [];
+  const hasCards = single ? points.some((point) => point.handled > 0) : rows.some((row) => row.handled > 0);
+  const columns = single ? points.length : rows.length;
   const plotStart = rtl ? EDGE : AXIS_GUTTER;
   const plotEnd = rtl ? WIDTH - AXIS_GUTTER : WIDTH - EDGE;
-  const step = rows.length ? (plotEnd - plotStart) / rows.length : 0;
+  const step = columns ? (plotEnd - plotStart) / columns : 0;
   const barWidth = Math.min(36, step * 0.6);
   // Reading order: the first branch sits at the reading-start edge.
   const centerOf = (index: number) => (rtl ? plotEnd - step * (index + 0.5) : plotStart + step * (index + 0.5));
   const yOf = (rate: number) => PLOT_BOTTOM - (rate / 100) * (PLOT_BOTTOM - PLOT_TOP);
   const axisX = rtl ? plotEnd + 8 : plotStart - 8;
+
+  // Trend: slots are labelled by their last day (by month for the year), in Saudi time.
+  const slotLabel = new Intl.DateTimeFormat(locale, period === "year" ? { month: "short", timeZone: SAUDI_TIME_ZONE } : { day: "numeric", month: "short", timeZone: SAUDI_TIME_ZONE });
+  const rated = points.filter((point) => point.rate !== null);
+  const change = rated.length > 1 ? rated[rated.length - 1].rate! - rated[0].rate! : null;
+  const signed = (value: number) => `${value > 0 ? "+" : "−"}${pct(Math.abs(value))}`;
+  const trendBadge = change === null ? null
+    : change > 0 ? { tone: "tone-success", text: fill(reports.trendUp, { change: signed(change) }) }
+    : change < 0 ? { tone: "tone-danger", text: fill(reports.trendDown, { change: signed(change) }) }
+    : { tone: "tone-neutral", text: reports.trendFlat };
+  const chartTitle = single ? fill(reports.trendTitle, { branch: rows[0].name }) : reports.branchCompletionTitle;
+  const chartLabel = !hasCards
+    ? `${chartTitle}: ${reports.noDataTitle}`
+    : single
+      ? `${chartTitle}: ${points.map((point) => `${slotLabel.format(point.end)} ${point.rate === null ? reports.completionNoCards : pct(point.rate)}`).join("، ")}${trendBadge ? ` · ${trendBadge.text}` : ""}`
+      : `${chartTitle}: ${rows.map((row) => `${row.name} ${row.rate === null ? reports.completionNoCards : pct(row.rate)}`).join("، ")}`;
 
   const fleet = summary?.fleetStatus;
   const fleetValues = fleet ? [fleet.operational, fleet.inMaintenance, fleet.needsFollowUp] : [0, 0, 0];
@@ -76,9 +96,10 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
       <article className="panel admin-report-panel">
         <header className="panel-head">
           <div className="panel-title">
-            <h2>{reports.branchCompletionTitle}</h2>
-            <p>{reports.branchCompletionDescription} · {reports.periods[COMPLETION_PERIODS.indexOf(period)]}</p>
+            <h2>{chartTitle}</h2>
+            <p>{single ? reports.trendDescription : reports.branchCompletionDescription} · {reports.periods[COMPLETION_PERIODS.indexOf(period)]}</p>
           </div>
+          {single && hasCards && trendBadge ? <span className={`status sm ${trendBadge.tone} admin-report-trend`}><bdi>{trendBadge.text}</bdi></span> : null}
           <div className="segmented admin-report-periods" role="group" aria-label={reports.periodsLabel}>
             {COMPLETION_PERIODS.map((key, index) => (
               <button type="button" key={key} aria-pressed={key === period} className={key === period ? "selected" : undefined} onClick={() => setPeriod(key)} disabled={!summary}>
@@ -90,9 +111,7 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
         <div
           className="admin-report-chart admin-report-chart--bars"
           role="img"
-          aria-label={hasCards
-            ? `${reports.branchCompletionTitle}: ${rows.map((row) => `${row.name} ${row.rate === null ? reports.completionNoCards : pct(row.rate)}`).join("، ")}`
-            : `${reports.branchCompletionTitle}: ${reports.noDataTitle}`}
+          aria-label={chartLabel}
         >
           <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true" className={hasCards ? "admin-report-plot" : undefined}>
             {TICKS.map((tick) => (
@@ -101,7 +120,23 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
                 {hasCards ? <text className="admin-report-tick" x={axisX} y={yOf(tick) + 4} direction="ltr" textAnchor={rtl ? "start" : "end"}>{pct(tick)}</text> : null}
               </g>
             ))}
-            {hasCards ? rows.map((row, index) => {
+            {hasCards && single ? (
+              <>
+                {points.map((point, index) => {
+                  const x = centerOf(index);
+                  // A slot without cards still gets its column, at zero.
+                  const rate = point.rate ?? 0;
+                  return (
+                    <g key={point.end}>
+                      <title>{`${slotLabel.format(point.end)}: ${point.rate === null ? reports.completionNoCards : `${pct(point.rate)} · ${fill(reports.completionDetail, { completed: number.format(point.completed), handled: number.format(point.handled) })}`}`}</title>
+                      <rect className="admin-report-bar" x={x - barWidth / 2} y={yOf(rate)} width={barWidth} height={Math.max(PLOT_BOTTOM - yOf(rate), 0)} rx={6} />
+                      <text className="admin-report-value" x={x} y={yOf(rate) - 8} textAnchor="middle">{pct(rate)}</text>
+                      <text className="admin-report-label" x={x} y={PLOT_BOTTOM + 26} textAnchor="middle">{slotLabel.format(point.end)}</text>
+                    </g>
+                  );
+                })}
+              </>
+            ) : hasCards ? rows.map((row, index) => {
               const x = centerOf(index);
               const labelY = PLOT_BOTTOM + 14;
               return (

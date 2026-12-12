@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { fill } from "@/components/fleet/format";
-import { FleetModal } from "@/components/fleet/modal";
+import { FleetModal, ModalActions } from "@/components/fleet/modal";
+import { CancelIcon, FlagIcon } from "@/components/fleet/modal-icons";
 import { finishWorkTask } from "@/features/work/actions";
 import { CONDITION_ITEMS, DAMAGE_NOTES_MAX, FUEL_LEVELS, isHandover, NOTES_MAX, photoRuleText, ODOMETER_MAX, PHOTO_PHASES, type PhotoPhase, type WorkReport } from "@/features/work/model";
 import type { Messages } from "@/i18n/types";
@@ -27,16 +28,16 @@ export function FinishTaskDialog({ messages, report, onClose, onFinished }: Prop
       titleId="worker-finish-task-title"
       title={copy.finishTitle}
       description={copy.finishDescription}
-      closeLabel={messages.fleet.common.close}
       wide
       busy={busy}
+      icon={<FlagIcon />}
     >
-      {report ? <FinishTaskForm key={report.id} messages={messages} report={report} onBusyChange={setBusy} onFinished={onFinished} /> : null}
+      {report ? <FinishTaskForm key={report.id} messages={messages} report={report} onBusyChange={setBusy} onFinished={onFinished} onCancel={onClose} /> : null}
     </FleetModal>
   );
 }
 
-function FinishTaskForm({ messages, report, onBusyChange, onFinished }: Readonly<{ messages: Messages; report: WorkReport; onBusyChange: (busy: boolean) => void; onFinished: () => void }>) {
+function FinishTaskForm({ messages, report, onBusyChange, onFinished, onCancel }: Readonly<{ messages: Messages; report: WorkReport; onBusyChange: (busy: boolean) => void; onFinished: () => void; onCancel: () => void }>) {
   const copy = messages.monitor.work;
   const inspection = copy.inspection;
   // The minimums the task started with (per side).
@@ -153,9 +154,10 @@ function FinishTaskForm({ messages, report, onBusyChange, onFinished }: Readonly
           <textarea className="textarea" name="notes" rows={2} maxLength={NOTES_MAX} />
         </label>
         {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
-        <div className="form-actions">
-          <button className="btn primary" type="submit" disabled={busy || !complete} aria-busy={saving || undefined}>{saving ? copy.finishing : copy.finish}</button>
-        </div>
+        <ModalActions>
+          <button className="btn primary" type="submit" disabled={busy || !complete} aria-busy={saving || undefined}><FlagIcon />{saving ? copy.finishing : copy.finish}</button>
+          <button className="btn secondary" type="button" onClick={onCancel} disabled={busy}><CancelIcon />{messages.fleet.common.cancel}</button>
+        </ModalActions>
       </fieldset>
     </form>
   );

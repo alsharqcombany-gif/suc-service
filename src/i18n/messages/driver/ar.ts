@@ -1,13 +1,20 @@
+import type { TripPurpose } from "@/features/trips/model";
 import type { VehicleSource } from "@/features/driver/model";
 
 /** Driver dashboard, trips, and vehicle pages (2026-12-10). Source of the `DriverMessages` type. */
 export const driver = {
+  /** Driver sidebar and page title of /trips (user request 2026-12-12; Worker keeps the shared "My trips"). */
+  tripsPage: "مهامي ورحلاتي",
   dashboard: {
     description: "رحلاتك ومركبتك والمهام المسندة إليك في مكان واحد.",
     summaryLabel: "ملخص الرحلات",
     metrics: {
       assigned: "الرحلات المسندة",
       assignedNote: "مهام بمركبة لم تكتمل",
+      newTasks: "مهام بانتظار البدء",
+      newTasksNote: "مهام جديدة مسندة إليك",
+      inProgressTasks: "مهام قيد التنفيذ",
+      inProgressTasksNote: "بدأت ولم تكتمل",
       ongoing: "الرحلات الجارية",
       ongoingNote: "رحلة واحدة في الوقت نفسه",
       completed: "الرحلات المكتملة",
@@ -20,10 +27,6 @@ export const driver = {
     currentDescription: "الوجهة ووقت الانطلاق وقراءة العداد.",
     noCurrent: "لا توجد رحلة جارية. اضغط «إضافة رحلة» أو ابدأ رحلة من مهمة مسندة.",
     addTrip: "إضافة رحلة",
-    historyTitle: "السجل",
-    historyDescription: "آخر رحلاتك المكتملة والمسافة المسجلة لكل منها.",
-    historyEmpty: "لا توجد رحلات مكتملة بعد.",
-    viewAll: "عرض كل الرحلات",
   },
   trips: {
     description: "ابدأ رحلة بمركبة وقراءة العداد، وأنهِها بقراءة الوصول.",
@@ -39,12 +42,22 @@ export const driver = {
     plateNew: "مركبة غير مسجلة: ستُسجَّل في فرعك عند بدء الرحلة.",
     noBranch: "لم يُحدَّد فرعك بعد: يمكنك إدخال لوحة مركبة مسجلة فقط، أو بدء رحلة من مهمة مسندة.",
     destination: "الوجهة",
+    destinationPlaceholder: "اضغط لاختيار الوجهة على الخريطة",
+    destinationPickerTitle: "اختيار الوجهة",
+    confirmDestination: "تأكيد الوجهة",
+    changeDestination: "تغيير",
     chooseDestination: "أو اختر فرعًا أو ورشة",
     branchGroup: "الفروع",
     centerGroup: "الورش",
     destinationHint: "اضغط على الخريطة لتحديد موقع الوجهة، أو اضغط على فرع أو ورشة. يُرسم المسار من موقعك الحالي إلى الوجهة.",
     destinationMap: "خريطة اختيار الوجهة",
     pickedPoint: "موقع محدد على الخريطة",
+    purpose: "سبب الرحلة",
+    choosePurpose: "اختر سبب الرحلة",
+    purposes: { client_delivery: "توصيل مركبة إلى عميل", client_pickup: "استلام مركبة من عميل", branch_transfer: "نقل مركبة بين الفروع", to_workshop: "إلى ورشة الصيانة", from_workshop: "عودة من ورشة الصيانة", fuel_wash: "تعبئة وقود أو غسيل", errand: "مهمة إدارية", other: "سبب آخر" } satisfies Record<TripPurpose, string>,
+    purposeNote: "اكتب سبب الرحلة",
+    purposeNotePlaceholder: "مثال: توصيل مستندات إلى الإدارة",
+    purposeLine: "السبب: {reason}",
     destinationName: "اسم الوجهة",
     destinationNamePlaceholder: "مثال: موقع العميل في حي النرجس",
     needDestination: "حدد الوجهة على الخريطة أو اختر فرعًا أو ورشة.",

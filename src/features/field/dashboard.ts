@@ -29,7 +29,8 @@ const FIELD_PAGES: Readonly<Record<FieldPageKey, Gate>> = {
   work: { permission: "work:submit", dashboards: ["worker"] },
   excellence: { permission: "excellence:view", dashboards: ["worker"] },
   trips: { permission: "own-dashboard" },
-  vehicle: { permission: "own-dashboard", dashboards: ["driver"] },
+  // Removed from the Driver sidebar at the user's request (2026-12-12); no dashboard lists it, so its route redirects home.
+  vehicle: { permission: "own-dashboard", dashboards: [] },
   notifications: { permission: "own-dashboard" },
   support: { permission: "support:use" },
 };

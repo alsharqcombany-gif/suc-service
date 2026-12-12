@@ -4,6 +4,8 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
 import { TRIP_TONE } from "@/components/fleet/tones";
+import { useConfirm } from "@/components/fleet/confirm-dialog";
+import { StopIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
@@ -29,6 +31,7 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
   const format = formatters(locale);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [confirm, confirmNode] = useConfirm();
   const setTripActive = access?.setTripActive;
   const trips = data.trips.filter((trip) => trip.isMine);
 
@@ -40,8 +43,8 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
     return () => clearInterval(timer);
   }, [router]);
 
-  function end() {
-    if (!window.confirm(text.endConfirm)) return;
+  async function end() {
+    if (!(await confirm({ title: copy.end, message: text.endConfirm, confirmLabel: copy.end, cancelLabel: messages.fleet.common.cancel, icon: <StopIcon /> }))) return;
     startTransition(async () => {
       const result = await endOwnTrip();
       if (!result.ok) return setError(text.errors[result.error]);
@@ -72,7 +75,7 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
                   <small>{format.dateTime(trip.startedAt)}</small>
                   <small>{[fill(copy.from, { place: trip.origin ?? "—" }), fill(copy.to, { place: trip.destination ?? "—" }), trip.endedAt ? fill(text.completedAt, { time: format.time(trip.endedAt) }) : null].filter(Boolean).join(" · ")}</small>
                   {trip.id === data.activeTripId
-                    ? <div className="form-actions"><button type="button" className="btn primary compact" onClick={end} disabled={pending} aria-busy={pending || undefined}>{copy.end}</button></div>
+                    ? <div className="form-actions"><button type="button" className="btn primary compact" onClick={() => void end()} disabled={pending} aria-busy={pending || undefined}>{copy.end}</button></div>
                     : null}
                 </div>
                 <span className={`status sm ${TRIP_TONE[trip.status]}`}>{text.statuses[trip.status]}</span>
@@ -81,6 +84,7 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
           </div>
         )}
       </article>
+      {confirmNode}
       {toast.node}
     </>
   );

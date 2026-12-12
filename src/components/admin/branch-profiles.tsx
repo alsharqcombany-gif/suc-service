@@ -8,6 +8,7 @@ import { loadBranchPerson, loadBranchVehicle, type BranchPerson } from "@/featur
 import { taskTypeName } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { BackIcon } from "@/components/fleet/modal-icons";
 
 /**
  * Profile pages opened from the Admin branch page (`/branches/{branch}/team/{user}`
@@ -40,7 +41,7 @@ function Failure({ messages, reason, href }: Readonly<{ messages: Messages; reas
 }
 
 function BackLink({ messages, branchId }: Readonly<{ messages: Messages; branchId: string }>) {
-  return <Link className="back-link branch-detail-back" href={branchHref(branchId)}>← {messages.branchProfiles.backToBranch}</Link>;
+  return <Link className="back-link branch-detail-back" href={branchHref(branchId)}><BackIcon />{messages.branchProfiles.backToBranch}</Link>;
 }
 
 export async function BranchPersonPage({ locale, messages, branchId, userId }: Base & Readonly<{ userId: string }>) {

@@ -8,6 +8,7 @@ import { loadBranchOptions } from "@/features/branches/server";
 import { hasPermission } from "@/features/auth/permissions";
 import { listTaskTypeCards, reportExcellenceError } from "@/features/excellence/server";
 import { EvaluationCards } from "@/components/excellence/evaluation-cards";
+import { listBranchChoices, reportWorkError } from "@/features/work/server";
 
 export default async function AccountProfilePage({ params, searchParams }: { params: Promise<{ locale: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { locale: localeParam } = await params;
@@ -31,9 +32,14 @@ export default async function AccountProfilePage({ params, searchParams }: { par
   // Every role except Admin keeps its branch once set (user decision 2026-12-09); the server enforces it.
   const branchLocked = user.role !== "admin" && Boolean(user.branchId ?? user.profile.branchId);
   // Admin profile → Tasks and Evaluations: every task type, its 1–5 rating, and whether Workers can choose it.
-  const evaluations = user.role === "admin" && hasPermission(user.role, "evaluations:manage")
-    ? await listTaskTypeCards().catch((error: unknown) => { reportExcellenceError("types", error); return null; })
-    : undefined;
+  // Each type also has an allotted time and a branch, chosen from every branch (2026-12-12).
+  const canManageEvaluations = user.role === "admin" && hasPermission(user.role, "evaluations:manage");
+  const [evaluations, typeBranches] = canManageEvaluations
+    ? await Promise.all([
+      listTaskTypeCards().catch((error: unknown) => { reportExcellenceError("types", error); return null; }),
+      listBranchChoices().catch((error: unknown) => { reportWorkError("branches", error); return null; }),
+    ])
+    : [undefined, null];
 
   return (
     <AppShell locale={localeParam} messages={messages} activeRole={user.role} activeProfile activeAdminPage={null} user={user}>
@@ -48,7 +54,7 @@ export default async function AccountProfilePage({ params, searchParams }: { par
         editing={editing}
         saved={query.saved === "1"}
         branchLocked={branchLocked}
-        evaluations={evaluations !== undefined ? <EvaluationCards locale={localeParam} messages={messages} types={evaluations} /> : undefined}
+        evaluations={evaluations !== undefined ? <EvaluationCards locale={localeParam} messages={messages} types={evaluations} branches={typeBranches} /> : undefined}
         branchOptions={branchOptions ? (branchOptions.ok ? branchOptions : { ok: false }) : undefined}
       />
     </AppShell>

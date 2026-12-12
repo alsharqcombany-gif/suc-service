@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
+import { useConfirm } from "@/components/fleet/confirm-dialog";
+import { BanIcon } from "@/components/fleet/modal-icons";
 import { REQUESTABLE_ROLES, type RequestableRole } from "@/features/auth/accounts";
 import { reviewRegistrationRequest } from "@/features/registration/actions";
 import type { Locale } from "@/i18n/config";
@@ -21,6 +23,9 @@ type Props = Readonly<{
 export function AccountReviewControls({ locale, requestId, requestedRole, messages }: Props) {
   const copy = messages.accountReview;
   const [state, action, pending] = useActionState(reviewRegistrationRequest, undefined);
+  const [confirm, confirmNode] = useConfirm();
+  // Set once the reject confirmation was accepted, so the re-submitted form goes through.
+  const rejectConfirmed = useRef(false);
 
   if (state?.done) {
     return <p className="notice tone-success" role="status">{state.done === "approved" ? copy.approved : copy.rejected}</p>;
@@ -32,7 +37,18 @@ export function AccountReviewControls({ locale, requestId, requestedRole, messag
       action={action}
       onSubmit={(event) => {
         const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-        if (submitter?.value === "reject" && !window.confirm(copy.rejectConfirm)) event.preventDefault();
+        if (submitter?.value !== "reject") return;
+        if (rejectConfirmed.current) {
+          rejectConfirmed.current = false;
+          return;
+        }
+        event.preventDefault();
+        const form = event.currentTarget;
+        void confirm({ title: copy.reject, message: copy.rejectConfirm, confirmLabel: copy.reject, cancelLabel: messages.fleet.common.cancel, icon: <BanIcon /> }).then((yes) => {
+          if (!yes) return;
+          rejectConfirmed.current = true;
+          form.requestSubmit(submitter);
+        });
       }}
     >
       <input type="hidden" name="locale" value={locale} />
@@ -45,6 +61,7 @@ export function AccountReviewControls({ locale, requestId, requestedRole, messag
       <button className="btn primary compact" type="submit" name="action" value="approve" disabled={pending} aria-busy={pending || undefined}>{copy.approve}</button>
       <button className="btn danger compact" type="submit" name="action" value="reject" disabled={pending}>{copy.reject}</button>
       {state?.error && <p className="notice tone-danger" role="alert">{copy.errors[state.error]}</p>}
+      {confirmNode}
     </form>
   );
 }

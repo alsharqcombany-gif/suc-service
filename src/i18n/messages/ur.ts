@@ -4,6 +4,8 @@ import { monitor } from "@/i18n/messages/monitor/ur";
 import { supervisor } from "@/i18n/messages/supervisor/ur";
 import { excellence } from "@/i18n/messages/excellence/ur";
 import { assignments } from "@/i18n/messages/assignments/ur";
+import { viewAs } from "@/i18n/messages/view-as/ur";
+import { vault } from "@/i18n/messages/vault/ur";
 import { driver } from "@/i18n/messages/driver/ur";
 import { branchProfiles } from "@/i18n/messages/branch-profiles/ur";
 
@@ -14,6 +16,8 @@ export const messages: Messages = {
   supervisor,
   excellence,
   assignments,
+  viewAs,
+  vault,
   driver,
   branchProfiles,
   adminDashboardMetrics: [
@@ -35,6 +39,11 @@ export const messages: Messages = {
     fleetStatusDescription: "تمام برانچوں میں گاڑیوں کی حالت",
     branchCompletionTitle: "برانچ کے مطابق تکمیل کی شرح",
     branchCompletionDescription: "منتخب مدت میں مینٹیننس کی تکمیل، ترسیل اور تاخیر",
+    trendTitle: "تکمیل کا رجحان · {branch}",
+    trendDescription: "مدت کے دوران وقت کے ساتھ بند ہونے والے مینٹیننس کارڈز کا تناسب",
+    trendUp: "بڑھ رہا {change}",
+    trendDown: "گھٹ رہا {change}",
+    trendFlat: "مستحکم",
     periodsLabel: "رپورٹ کی مدت",
     periods: ["ہفتہ وار", "ماہانہ", "سالانہ"],
     fleetStatuses: ["فعال", "مینٹیننس میں", "فالو اَپ درکار"],
@@ -81,6 +90,7 @@ export const messages: Messages = {
       trips: "ٹرپس",
       saved: "محفوظ شدہ",
       communications: "رابطہ",
+      vault: "خزانہ",
       support: "تکنیکی معاونت",
     },
     followupPages: {
@@ -261,7 +271,7 @@ export const messages: Messages = {
     retry: "دوبارہ کوشش کریں",
     detailTitle: "برانچ کی تفصیلات",
     detailDescription: "مینٹیننس نگران: {supervisor} · {region} · ٹیم، گاڑیوں اور مینٹیننس کی تفصیلات۔",
-    backToBranches: "برانچوں پر واپس جائیں",
+    back: "واپس",
     teamTitle: "برانچ کی ٹیم",
     teamDescription: "اس برانچ کے مینٹیننس نگران، ڈرائیور اور ملازمین۔",
     teamEmpty: "اس برانچ کے لیے ابھی ٹیم کی تفصیلات درج نہیں ہیں۔",

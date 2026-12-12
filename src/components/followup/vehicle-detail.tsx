@@ -10,6 +10,7 @@ import type { VehicleDetail } from "@/features/monitor/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { SaveToggle } from "./save-toggle";
+import { BackIcon } from "@/components/fleet/modal-icons";
 
 type Props = Readonly<{
   locale: Locale;
@@ -58,7 +59,7 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, canMess
     <>
       <section className="page-heading fleet-detail-head" aria-labelledby="monitor-vehicle-title">
         <div>
-          <Link className="back-link" href={backLink.href}>← {backLink.label}</Link>
+          <Link className="back-link" href={backLink.href}><BackIcon />{backLink.label}</Link>
           <h1 id="monitor-vehicle-title">{vehicle.plate} <span className={`status sm ${statusTone}`}>{statusLabel}</span></h1>
           <p>{[vehicle.description, vehicle.branchName].filter(Boolean).join(" · ")}</p>
         </div>

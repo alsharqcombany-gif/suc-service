@@ -47,7 +47,7 @@ test("distance is measured along recorded points only", () => {
 });
 
 test("trips are grouped by Riyadh day, newest first, each trip separate", () => {
-  const trip = (id: string, startedAt: string): HistoryTrip => ({ id, number: null, origin: null, destination: null, startedAt, endedAt: null, distanceM: null, pointCount: 0 });
+  const trip = (id: string, startedAt: string): HistoryTrip => ({ id, number: null, origin: null, destination: null, startedAt, endedAt: null, distanceM: null, pointCount: 0, purpose: null, purposeNote: null });
   const days = groupTripsByDay([
     trip("a", "2026-12-05T06:00:00Z"),
     trip("b", "2026-12-05T22:30:00Z"), // 01:30 on Dec 6 in Riyadh

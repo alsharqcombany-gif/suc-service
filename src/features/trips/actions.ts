@@ -3,7 +3,7 @@
 import { authorize } from "@/features/auth/session";
 import { isUuid, normalizePlate } from "@/features/maintenance/model";
 import { noteDriverTripStarted, noteTripStarted, reportMaintenanceError } from "@/features/maintenance/server";
-import { parseExpectedArrival, parseOdometer, parseTripDestination, tripScopeOf } from "./model";
+import { parseExpectedArrival, parseOdometer, parseTripDestination, parseTripPurpose, tripScopeOf } from "./model";
 import { endMyTrip, reportTripsError, startMyTrip, type EndTripError, type StartTripError } from "./server";
 
 /** `lastOdometerKm`: the vehicle's highest recorded reading, with `odometerBelowLast`. */
@@ -36,6 +36,9 @@ export async function startOwnTrip(input: unknown): Promise<MyTripActionResult> 
   if (expectedArrivalAt === undefined) return { ok: false, error: "arrival" };
   const actor = { id: auth.user.id, unrestricted: auth.user.role === "developer" };
   const scope = tripScopeOf(auth.user.permissions, auth.user.role);
+  // Trip reason: required for Driver trips (2026-12-12), ignored for other scopes.
+  const purpose = scope === "driver" ? parseTripPurpose(source.purpose, source.purposeNote) : null;
+  if (scope === "driver" && !purpose) return { ok: false, error: "purpose" };
   try {
     const result = await startMyTrip(actor, destination, { lat: origin.lat, lng: origin.lng }, {
       vehicleId,
@@ -46,6 +49,7 @@ export async function startOwnTrip(input: unknown): Promise<MyTripActionResult> 
       assignedTaskId: taskId?.toLowerCase() ?? null,
       plate: scope === "driver" && taskId === null ? plate : null,
       branchId: auth.user.branchId,
+      purpose,
     }, scope);
     if (!result.ok) return result;
     if (result.cardId) {

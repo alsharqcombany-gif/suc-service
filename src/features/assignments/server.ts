@@ -4,6 +4,7 @@ import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { serverBranchId } from "@/features/auth/session";
 import { displayNames } from "@/features/tracking/server";
 import type { TaskType, TaskTypeNames } from "@/features/work/model";
+import { typeAvailableInBranch } from "@/features/excellence/model";
 import { cardInScope, type Actor } from "@/features/maintenance/server";
 import { ASSIGNABLE_ROLES, nextStatus, sortAssignments, type AssignableRole, type AssignedTask, type AssignmentError, type AssignmentInput, type AssignmentStatus, type TransportInput } from "./model";
 
@@ -180,9 +181,11 @@ export async function createAssignment(adminId: string, input: AssignmentInput):
     if (!vehicle.data) return { ok: false, error: "invalidVehicle" };
   }
   if (input.taskType) {
-    const type = await client.from("worker_task_types").select("hidden").eq("key", input.taskType).maybeSingle();
+    const type = await client.from("worker_task_types").select("hidden,branch_id").eq("key", input.taskType).maybeSingle();
     if (type.error) throw new AssignmentStoreError("type", type.error.code);
-    if (!type.data || (type.data as { hidden: boolean }).hidden) return { ok: false, error: "invalidTaskType" };
+    const typeRow = type.data as { hidden: boolean; branch_id: string | null } | null;
+    // A type limited to one branch (2026-12-12) can only be assigned there.
+    if (!typeRow || typeRow.hidden || !typeAvailableInBranch(typeRow.branch_id, input.branchId)) return { ok: false, error: "invalidTaskType" };
   }
 
   const { data, error } = await client.from("assigned_tasks").insert({

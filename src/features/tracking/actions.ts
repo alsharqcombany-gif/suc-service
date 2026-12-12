@@ -41,7 +41,7 @@ export async function endFieldTrip(): Promise<TripActionResult> {
 
 /** Whether the signed-in supervisor has an open trip; false when unknown. */
 export async function fetchOwnTripActive(): Promise<boolean> {
-  const auth = await authorize("tracking:report");
+  const auth = await authorize("tracking:report", { readOnly: true });
   if (!auth.ok) return false;
   try {
     return await hasActiveTrip(auth.user.id);
@@ -53,7 +53,7 @@ export async function fetchOwnTripActive(): Promise<boolean> {
 
 /** Admin live view, polled by the Trips page. */
 export async function fetchLiveTracking(): Promise<{ ok: true; data: LiveTracking } | { ok: false; error: "forbidden" | "failed" }> {
-  const auth = await authorize("tracking:manage");
+  const auth = await authorize("tracking:manage", { readOnly: true });
   if (!auth.ok) return { ok: false, error: "forbidden" };
   try {
     return { ok: true, data: await loadLiveTracking() };
@@ -81,7 +81,7 @@ export async function saveGeofence(input: { type: string; id: string; lat: strin
 }
 
 export async function fetchCardPhotos(cardId: unknown): Promise<{ ok: true; photos: UploadedPhoto[] } | { ok: false; error: "forbidden" | "failed" }> {
-  const auth = await authorize("maintenance-photos:upload");
+  const auth = await authorize("maintenance-photos:upload", { readOnly: true });
   if (!auth.ok || !isUuid(cardId)) return { ok: false, error: "forbidden" };
   try {
     const photos = await listCardPhotos(cardId, auth.user.id, auth.user.role === "developer");
@@ -94,7 +94,7 @@ export async function fetchCardPhotos(cardId: unknown): Promise<{ ok: true; phot
 
 /** Admin trip detail, polled by the detail page. */
 export async function fetchTripDetail(userId: unknown): Promise<{ ok: true; data: TripDetail } | { ok: false; error: "forbidden" | "notFound" | "failed" }> {
-  const auth = await authorize("tracking:manage");
+  const auth = await authorize("tracking:manage", { readOnly: true });
   if (!auth.ok) return { ok: false, error: "forbidden" };
   if (!isUuid(userId)) return { ok: false, error: "notFound" };
   try {
@@ -122,7 +122,7 @@ export async function saveTripNote(userId: unknown, body: unknown): Promise<{ ok
 
 /** Recorded route of one trip in a person's movement history (Admin). The trip must belong to `userId`. */
 export async function fetchHistoryRoute(userId: unknown, tripId: unknown): Promise<{ ok: true; route: HistoryRoute } | { ok: false; error: "forbidden" | "notFound" | "failed" }> {
-  const auth = await authorize("tracking:manage");
+  const auth = await authorize("tracking:manage", { readOnly: true });
   if (!auth.ok) return { ok: false, error: "forbidden" };
   if (!isUuid(userId) || !isUuid(tripId)) return { ok: false, error: "notFound" };
   try {

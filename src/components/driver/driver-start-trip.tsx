@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { fill, formatters } from "@/components/fleet/format";
-import { FleetModal } from "@/components/fleet/modal";
+import { FleetModal, ModalActions } from "@/components/fleet/modal";
+import { CancelIcon, CheckIcon, LocationIcon, PlayIcon, RouteIcon } from "@/components/fleet/modal-icons";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import { startOwnTrip, type MyTripActionResult } from "@/features/trips/actions";
-import { DESTINATION_NAME_MAX } from "@/features/trips/model";
+import { DESTINATION_NAME_MAX, PURPOSE_NOTE_MAX, TRIP_PURPOSES, type TripPurpose } from "@/features/trips/model";
 import type { LatLng } from "@/features/tracking/geo";
 import type { MyTripsData } from "@/features/trips/server";
 import type { Locale } from "@/i18n/config";
@@ -51,6 +52,7 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
   const [taskId, setTaskId] = useState(presetTask ?? "");
   const [plate, setPlate] = useState("");
   const [destination, setDestination] = useState<Destination | null>(null);
+  const [purpose, setPurpose] = useState<TripPurpose | "">("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -61,9 +63,7 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
   const fixLat = access?.fix?.lat;
   const fixLng = access?.fix?.lng;
   const start = useMemo(() => (fixLat !== undefined && fixLng !== undefined ? { lat: fixLat, lng: fixLng } : null), [fixLat, fixLng]);
-  const target = useMemo(() => (destination ? (destination.kind === "zone" ? { lat: destination.zone.lat, lng: destination.zone.lng } : destination.point) : null), [destination]);
-  const pickPoint = useCallback((point: LatLng) => { setDestination({ kind: "point", point }); setError(null); }, []);
-  const pickZone = useCallback((zone: DestinationZone) => { setDestination({ kind: "zone", zone }); setError(null); }, []);
+  const [picking, setPicking] = useState(false);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -82,12 +82,15 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
         plate: source === "plate" ? plate : "",
         taskId: source === "task" ? taskId : "",
         odometer: values.odometer ?? "",
+        purpose,
+        purposeNote: purpose === "other" ? String(values.purposeNote ?? "") : "",
       }).catch((): MyTripActionResult => ({ ok: false, error: "failed" }));
       if (!result.ok) return setError(fill(fleet.errors[result.error], { km: format.number(result.lastOdometerKm ?? 0) }));
       setError(null);
       setTaskId("");
       setPlate("");
       setDestination(null);
+      setPurpose("");
       form.reset();
       access?.setTripActive(true);
       onStarted();
@@ -98,10 +101,6 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
   const typedVehicle = typedKey.length >= 2 ? knownVehicles.get(typedKey) : undefined;
   const chosenVehicle = source === "task" ? assignments.find((task) => task.taskId === taskId)?.vehicleId : typedVehicle;
   const lastReading = chosenVehicle ? data.start.lastOdometerKm[chosenVehicle] : undefined;
-  const branches = zones.filter((zone) => zone.type === "branch");
-  const centers = zones.filter((zone) => zone.type === "center");
-  const zoneValue = destination?.kind === "zone" ? `${destination.zone.type}:${destination.zone.id}` : destination?.kind === "point" ? "point" : "";
-
   return (
     <form className="fleet-form fleet-panel-note" onSubmit={submit} aria-busy={pending || undefined}>
       <fieldset className="fleet-fieldset" disabled={pending}>
@@ -139,22 +138,31 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
             </small>
           </label>
         )}
+        {/* Trip reason (required for Driver trips, user decision 2026-12-12). */}
+        <label className="field">
+          <span className="field-label">{copy.purpose} <span className="required">*</span></span>
+          <select className="select" name="purpose" required value={purpose} onChange={(event) => setPurpose(event.currentTarget.value as TripPurpose)}>
+            <option value="" disabled>{copy.choosePurpose}</option>
+            {TRIP_PURPOSES.map((value) => <option key={value} value={value}>{copy.purposes[value]}</option>)}
+          </select>
+        </label>
+        {purpose === "other" ? (
+          <label className="field">
+            <span className="field-label">{copy.purposeNote} <span className="required">*</span></span>
+            <input className="input" name="purposeNote" required minLength={2} maxLength={PURPOSE_NOTE_MAX} autoComplete="off" placeholder={copy.purposeNotePlaceholder} />
+          </label>
+        ) : null}
         <div className="field">
           <span className="field-label" id="driver-destination-label">{copy.destination} <span className="required">*</span></span>
-          <DestinationMap label={copy.destinationMap} attribution={messages.gpsTracking.mapAttribution} zones={zones} start={start} destination={target}
-            onPickPoint={pickPoint} onPickZone={pickZone} />
-          <small className="field-hint">{copy.destinationHint}</small>
-          <select className="select" aria-labelledby="driver-destination-label" value={zoneValue}
-            onChange={(event) => {
-              const [type, id] = event.currentTarget.value.split(":");
-              const zone = zones.find((candidate) => candidate.type === type && candidate.id === id);
-              if (zone) pickZone(zone);
-            }}>
-            <option value="" disabled>{copy.chooseDestination}</option>
-            {destination?.kind === "point" ? <option value="point" disabled>{copy.pickedPoint}</option> : null}
-            {branches.length ? <optgroup label={copy.branchGroup}>{branches.map((zone) => <option key={zone.id} value={`branch:${zone.id}`}>{zone.name}</option>)}</optgroup> : null}
-            {centers.length ? <optgroup label={copy.centerGroup}>{centers.map((zone) => <option key={zone.id} value={`center:${zone.id}`}>{zone.name}</option>)}</optgroup> : null}
-          </select>
+          {/* A field that opens the map picker (user request 2026-12-12). */}
+          <button type="button" className="input driver-destination-field" aria-labelledby="driver-destination-label" aria-haspopup="dialog"
+            aria-describedby="driver-destination-value" onClick={() => setPicking(true)}>
+            <LocationIcon />
+            <span id="driver-destination-value" className={destination ? undefined : "is-placeholder"}>
+              {destination?.kind === "zone" ? destination.zone.name : destination?.kind === "point" ? copy.pickedPoint : copy.destinationPlaceholder}
+            </span>
+            {destination ? <span className="driver-destination-change">{copy.changeDestination}</span> : null}
+          </button>
         </div>
         {destination?.kind === "point" ? (
           <label className="field">
@@ -171,14 +179,83 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
         </label>
         {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
         {!access?.fix ? <small className="field-hint driver-trip-locating" role="status">{copy.locating}</small> : null}
-        <div className="form-actions driver-trip-actions">
+        <ModalActions className="form-actions driver-trip-actions">
           <button type="submit" className="btn primary" disabled={pending || !access?.fix} aria-busy={pending || undefined}>
-            {pending ? copy.starting : copy.start}
+            <PlayIcon />{pending ? copy.starting : copy.start}
           </button>
           {secondaryAction}
-        </div>
+        </ModalActions>
       </fieldset>
+      <DestinationPicker open={picking} messages={messages} zones={zones} start={start} initial={destination}
+        onClose={() => setPicking(false)}
+        onConfirm={(chosen) => { setDestination(chosen); setError(null); setPicking(false); }} />
     </form>
+  );
+}
+
+/**
+ * The destination map in its own dialog (2026-12-12): tap the map for a place,
+ * or tap / choose a branch or workshop; nothing changes until "Confirm".
+ */
+function DestinationPicker({ open, messages, zones, start, initial, onClose, onConfirm }: Readonly<{
+  open: boolean;
+  messages: Messages;
+  zones: readonly DestinationZone[];
+  start: LatLng | null;
+  initial: Destination | null;
+  onClose: () => void;
+  onConfirm: (destination: Destination) => void;
+}>) {
+  const copy = messages.driver.trips;
+  return (
+    <FleetModal open={open} onClose={onClose} titleId="driver-destination-title" title={copy.destinationPickerTitle} description={copy.destinationHint}
+      icon={<LocationIcon />} wide className="driver-destination-modal">
+      {/* Mounted on each opening, so the draft starts from the destination already chosen. */}
+      <DestinationPickerBody messages={messages} zones={zones} start={start} initial={initial} onClose={onClose} onConfirm={onConfirm} />
+    </FleetModal>
+  );
+}
+
+function DestinationPickerBody({ messages, zones, start, initial, onClose, onConfirm }: Readonly<{
+  messages: Messages;
+  zones: readonly DestinationZone[];
+  start: LatLng | null;
+  initial: Destination | null;
+  onClose: () => void;
+  onConfirm: (destination: Destination) => void;
+}>) {
+  const copy = messages.driver.trips;
+  const [draft, setDraft] = useState<Destination | null>(initial);
+  const pickPoint = useCallback((point: LatLng) => setDraft({ kind: "point", point }), []);
+  const pickZone = useCallback((zone: DestinationZone) => setDraft({ kind: "zone", zone }), []);
+  const target = useMemo(() => (draft ? (draft.kind === "zone" ? { lat: draft.zone.lat, lng: draft.zone.lng } : draft.point) : null), [draft]);
+  const branches = zones.filter((zone) => zone.type === "branch");
+  const centers = zones.filter((zone) => zone.type === "center");
+  const zoneValue = draft?.kind === "zone" ? `${draft.zone.type}:${draft.zone.id}` : draft?.kind === "point" ? "point" : "";
+
+  return (
+      <div className="fleet-form">
+        <DestinationMap label={copy.destinationMap} attribution={messages.gpsTracking.mapAttribution} zones={zones} start={start} destination={target}
+          onPickPoint={pickPoint} onPickZone={pickZone} />
+        <label className="field">
+          <span className="field-label">{copy.chooseDestination}</span>
+          <select className="select" value={zoneValue}
+            onChange={(event) => {
+              const [type, id] = event.currentTarget.value.split(":");
+              const zone = zones.find((candidate) => candidate.type === type && candidate.id === id);
+              if (zone) pickZone(zone);
+            }}>
+            <option value="" disabled>{copy.chooseDestination}</option>
+            {draft?.kind === "point" ? <option value="point" disabled>{copy.pickedPoint}</option> : null}
+            {branches.length ? <optgroup label={copy.branchGroup}>{branches.map((zone) => <option key={zone.id} value={`branch:${zone.id}`}>{zone.name}</option>)}</optgroup> : null}
+            {centers.length ? <optgroup label={copy.centerGroup}>{centers.map((zone) => <option key={zone.id} value={`center:${zone.id}`}>{zone.name}</option>)}</optgroup> : null}
+          </select>
+        </label>
+        <ModalActions>
+          <button type="button" className="btn primary" disabled={!draft} onClick={() => { if (draft) onConfirm(draft); }}><CheckIcon />{copy.confirmDestination}</button>
+          <button type="button" className="btn secondary" onClick={onClose}><CancelIcon />{copy.cancel}</button>
+        </ModalActions>
+      </div>
   );
 }
 
@@ -187,15 +264,17 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
  * the dashboard itself. Disabled while a trip is ongoing (one trip at a time)
  * or when the trip options could not be loaded.
  */
-export function DriverAddTripButton({ locale, messages, data, onStarted }: Readonly<{
+export function DriverAddTripButton({ locale, messages, data, onStarted, initialTaskId = null }: Readonly<{
   locale: Locale;
   messages: Messages;
   data: MyTripsData | null;
   onStarted: () => void;
+  /** An assigned task to start (from "Start trip" on the dashboard): the dialog opens with it selected. */
+  initialTaskId?: string | null;
 }>) {
   const copy = messages.driver.trips;
   const label = messages.driver.dashboard.addTrip;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => initialTaskId !== null && data !== null && data.activeTripId == null);
   const [busy, setBusy] = useState(false);
   const ongoing = data?.activeTripId != null;
   const unavailable = data === null || ongoing;
@@ -208,11 +287,11 @@ export function DriverAddTripButton({ locale, messages, data, onStarted }: Reado
       </button>
       {data ? (
         <FleetModal open={open} onClose={() => { if (!busy) setOpen(false); }} titleId="driver-add-trip-title" title={copy.startTitle}
-          description={copy.startDescription} closeLabel={copy.cancel} busy={busy} className="driver-trip-modal">
+          description={copy.startDescription} busy={busy} icon={<RouteIcon />} className="driver-trip-modal">
           {open ? (
-            <DriverStartTripForm locale={locale} messages={messages} data={data} onPendingChange={setBusy}
+            <DriverStartTripForm locale={locale} messages={messages} data={data} initialTaskId={initialTaskId} onPendingChange={setBusy}
               onStarted={() => { setOpen(false); onStarted(); }}
-              secondaryAction={<button className="btn secondary" type="button" onClick={() => setOpen(false)} disabled={busy}>{copy.cancel}</button>} />
+              secondaryAction={<button className="btn secondary" type="button" onClick={() => setOpen(false)} disabled={busy}><CancelIcon />{copy.cancel}</button>} />
           ) : null}
         </FleetModal>
       ) : null}

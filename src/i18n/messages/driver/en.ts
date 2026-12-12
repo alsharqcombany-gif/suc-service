@@ -1,12 +1,18 @@
 import type { DriverMessages } from "@/i18n/types";
 
 export const driver: DriverMessages = {
+  /** Driver sidebar and page title of /trips (user request 2026-12-12; Worker keeps the shared "My trips"). */
+  tripsPage: "My tasks and trips",
   dashboard: {
     description: "Your trips, your vehicle, and the tasks assigned to you in one place.",
     summaryLabel: "Trip summary",
     metrics: {
       assigned: "Assigned trips",
       assignedNote: "Unfinished tasks with a vehicle",
+      newTasks: "Tasks to start",
+      newTasksNote: "New tasks assigned to you",
+      inProgressTasks: "Tasks in progress",
+      inProgressTasksNote: "Started, not completed",
       ongoing: "Ongoing trips",
       ongoingNote: "One trip at a time",
       completed: "Completed trips",
@@ -19,10 +25,6 @@ export const driver: DriverMessages = {
     currentDescription: "Destination, departure time, and odometer reading.",
     noCurrent: "No trip in progress. Use \"Add trip\" or start one from an assigned task.",
     addTrip: "Add trip",
-    historyTitle: "History",
-    historyDescription: "Your latest completed trips and the distance recorded for each.",
-    historyEmpty: "No completed trips yet.",
-    viewAll: "View all trips",
   },
   trips: {
     description: "Start a trip with a vehicle and the odometer reading; end it with the arrival reading.",
@@ -38,12 +40,22 @@ export const driver: DriverMessages = {
     plateNew: "Unregistered vehicle: it will be registered in your branch when the trip starts.",
     noBranch: "Your branch is not set yet: you can enter the plate of a registered vehicle only, or start a trip from an assigned task.",
     destination: "Destination",
+    destinationPlaceholder: "Tap to choose the destination on the map",
+    destinationPickerTitle: "Choose destination",
+    confirmDestination: "Confirm destination",
+    changeDestination: "Change",
     chooseDestination: "Or choose a branch or workshop",
     branchGroup: "Branches",
     centerGroup: "Workshops",
     destinationHint: "Tap the map to set the destination, or tap a branch or workshop. The route is drawn from your current location to the destination.",
     destinationMap: "Destination picker map",
     pickedPoint: "Place picked on the map",
+    purpose: "Trip reason",
+    choosePurpose: "Choose the trip reason",
+    purposes: { client_delivery: "Vehicle delivery to a client", client_pickup: "Vehicle pick-up from a client", branch_transfer: "Transfer between branches", to_workshop: "To a maintenance workshop", from_workshop: "Back from a maintenance workshop", fuel_wash: "Refueling or car wash", errand: "Administrative errand", other: "Other reason" },
+    purposeNote: "Write the trip reason",
+    purposeNotePlaceholder: "e.g. Delivering documents to head office",
+    purposeLine: "Reason: {reason}",
     destinationName: "Destination name",
     destinationNamePlaceholder: "e.g. Client site in Al Narjis",
     needDestination: "Set the destination on the map or choose a branch or workshop.",

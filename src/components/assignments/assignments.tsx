@@ -3,7 +3,8 @@
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FleetModal } from "@/components/fleet/modal";
+import { FleetModal, ModalActions } from "@/components/fleet/modal";
+import { CancelIcon, NextIcon, SendIcon } from "@/components/fleet/modal-icons";
 import { fill, formatters } from "@/components/fleet/format";
 import { advanceMyTask, assignTask } from "@/features/assignments/actions";
 import { canAdvance, countByStatus, DESCRIPTION_MAX, sortAssignments, ASSIGNMENT_STATUSES, type AssignedTask, type AssignmentError, type AssignmentStatus } from "@/features/assignments/model";
@@ -121,7 +122,6 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
       titleId="assign-task-title"
       title={copy.form.title}
       description={copy.form.hint}
-      closeLabel={copy.form.cancel}
       busy={busy}
       icon={<ClipboardIcon />}
       className="assign-task-modal"
@@ -237,14 +237,14 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
               {error ? <p className="notice tone-danger" role="alert">{copy.errors[error]}</p> : null}
             </div>
             </div>
-            <div className="assign-task-footer">
+            <ModalActions>
               {step === 1 ? (
                 <button className="btn primary" type="button" onClick={continueToDetails}><NextIcon />{copy.form.continue}</button>
               ) : (
                 <button className="btn primary" type="submit" aria-busy={busy || undefined}><SendIcon />{busy ? copy.form.submitting : copy.form.submit}</button>
               )}
               <button className="btn secondary" type="button" onClick={close} disabled={busy}><CancelIcon />{copy.form.cancel}</button>
-            </div>
+            </ModalActions>
           </fieldset>
         </form>
       ) : null}
@@ -259,10 +259,7 @@ function SwapUserIcon() { return <svg {...svg}><circle cx="15" cy="8" r="3.5" />
 function ListIcon() { return <svg {...svg}><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01" /></svg>; }
 function TagIcon() { return <svg {...svg}><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z" /><circle cx="8" cy="8" r="1.5" /></svg>; }
 function DocIcon() { return <svg {...svg}><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4M9 12h6M9 16h6" /></svg>; }
-function SendIcon() { return <svg {...svg}><path d="m22 2-7 20-4-9-9-4z" /><path d="M22 2 11 13" /></svg>; }
-function CancelIcon() { return <svg {...svg}><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6m0-6-6 6" /></svg>; }
 function CarIcon() { return <svg {...svg}><path d="M3 13l2-6h14l2 6v5h-3M3 13v5h3M3 13h18" /><circle cx="7.5" cy="18" r="1.5" /><circle cx="16.5" cy="18" r="1.5" /></svg>; }
-function NextIcon() { return <svg {...svg}><path d="M19 12H5m6 6-6-6 6-6" /></svg>; }
 
 /** Counts per status, as small badges. */
 function StatusCounts({ tasks, messages }: Readonly<{ tasks: readonly AssignedTask[]; messages: Messages }>) {

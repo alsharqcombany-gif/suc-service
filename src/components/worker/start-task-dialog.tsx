@@ -2,15 +2,16 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { fill } from "@/components/fleet/format";
-import { FleetModal } from "@/components/fleet/modal";
+import { fill, formatters } from "@/components/fleet/format";
+import { FleetModal, ModalActions } from "@/components/fleet/modal";
+import { CancelIcon, ClipboardIcon, PlayIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
 import { CAR_WASH_NAME_MAX, DIFFICULTIES, isHandover, MAX_CAR_WASH_NAMES, MAX_PARTICIPANTS, normalizeCarWashName, MAX_PHOTOS, needsVehicle, NEW_VEHICLE, photoRuleText, taskTypeName, VOICE_MAX_BYTES, type TaskType, type TaskTypeOption, type WorkError } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { BranchChoice, ParticipantChoice, VehicleChoice } from "@/features/work/server";
 import type { Messages } from "@/i18n/types";
 import { shrinkPhoto, TaskPhotoField, uploadTaskPhoto } from "./task-photos";
-import { BarsIcon, CarIcon, ChevronIcon, ClipboardIcon, CloseIcon, GearIcon, PeopleIcon, PlayIcon } from "./task-icons";
+import { BarsIcon, CarIcon, ChevronIcon, CloseIcon, GearIcon, PeopleIcon } from "./task-icons";
 import { DescriptionComposer } from "./voice-recorder";
 
 /** `taskTypes`: the types the Admin has not hidden (built-in and added ones). */
@@ -41,10 +42,9 @@ export function useStartTaskDialog({ locale, messages, vehicles, participants, b
         titleId="worker-start-task-title"
         title={messages.monitor.work.title}
         description={messages.monitor.work.description}
-        closeLabel={messages.fleet.common.close}
         wide
         busy={busy}
-        icon={<ClipboardIcon size={30} />}
+        icon={<ClipboardIcon />}
         className="task-modal"
       >
         {open ? (
@@ -90,12 +90,15 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
   const localUrls = useRef<string[]>([]);
   const vehicleRequired = taskType !== "" && needsVehicle(taskType);
   // Photos needed by the chosen type, set per type by the Admin (built-in types: fixed).
-  const minimums = (taskTypes ?? []).find((option) => option.key === taskType)?.minPhotos ?? null;
+  const chosenType = (taskTypes ?? []).find((option) => option.key === taskType) ?? null;
+  const minimums = chosenType?.minPhotos ?? null;
   const min = minimums ? minimums.before : null;
+  // The type's target time (2026-12-12), shown so the Worker knows it; it never blocks the task.
+  const allottedHint = chosenType?.allottedMinutes ? ` ${fill(copy.allottedHint, { minutes: formatters(locale).number(chosenType.allottedMinutes) })}` : "";
 
   const photoHint = taskType === "" || !minimums
     ? copy.chooseTypeHint
-    : `${photoRuleText(minimums, copy, fill)}${isHandover(taskType) ? ` ${copy.handoverNote}` : ""}`;
+    : `${photoRuleText(minimums, copy, fill)}${isHandover(taskType) ? ` ${copy.handoverNote}` : ""}${allottedHint}`;
 
   // Release the local previews when the form closes.
   useEffect(() => () => localUrls.current.forEach((url) => URL.revokeObjectURL(url)), []);
@@ -219,15 +222,15 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
         </div>
 
         {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
-        <div className="task-actions">
+        <ModalActions>
           {progress ? <small className="field-hint" role="status">{progress}</small> : null}
           <button className="btn primary task-start" type="submit" aria-busy={busy || undefined} disabled={preparing}>
-            <PlayIcon size={18} /> {busy ? copy.starting : copy.startTask}
+            <PlayIcon />{busy ? copy.starting : copy.startTask}
           </button>
           <button className="btn secondary task-cancel" type="button" onClick={onCancel} disabled={busy}>
-            <CloseIcon size={18} /> {messages.fleet.common.cancel}
+            <CancelIcon />{messages.fleet.common.cancel}
           </button>
-        </div>
+        </ModalActions>
       </fieldset>
     </form>
   );

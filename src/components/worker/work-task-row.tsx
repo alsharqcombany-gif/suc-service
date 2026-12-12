@@ -3,9 +3,11 @@
 import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
+import { useConfirm } from "@/components/fleet/confirm-dialog";
+import { CancelIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
 import { cancelWorkTask } from "@/features/work/actions";
-import { participantNames, taskTypeName, type WorkReport, type WorkStatus } from "@/features/work/model";
+import { finishedOnTime, participantNames, taskTypeName, type WorkReport, type WorkStatus } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { FinishTaskDialog } from "./finish-task-dialog";
@@ -29,9 +31,10 @@ export function useTaskActions(messages: Messages) {
   const [finishing, setFinishing] = useState<WorkReport | null>(null);
   const [error, setError] = useState<{ id: string; message: string } | null>(null);
   const [pending, startTransition] = useTransition();
+  const [confirm, confirmNode] = useConfirm();
 
-  function cancel(report: WorkReport) {
-    if (!window.confirm(copy.cancelConfirm)) return;
+  async function cancel(report: WorkReport) {
+    if (!(await confirm({ title: copy.cancelAction, message: copy.cancelConfirm, confirmLabel: copy.cancelAction, cancelLabel: messages.fleet.common.close, icon: <CancelIcon /> }))) return;
     startTransition(async () => {
       const result = await cancelWorkTask(report.id).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setError({ id: report.id, message: copy.errors[result.error] });
@@ -47,7 +50,7 @@ export function useTaskActions(messages: Messages) {
       <>
         <div className="form-actions">
           <button type="button" className="btn primary compact" onClick={() => setFinishing(report)} disabled={pending}>{copy.finishAction}</button>
-          <button type="button" className="btn compact" onClick={() => cancel(report)} disabled={pending}>{copy.cancelAction}</button>
+          <button type="button" className="btn compact" onClick={() => void cancel(report)} disabled={pending}>{copy.cancelAction}</button>
         </div>
         {error?.id === report.id ? <small className="notice tone-danger" role="alert">{error.message}</small> : null}
       </>
@@ -66,6 +69,7 @@ export function useTaskActions(messages: Messages) {
           router.refresh();
         }}
       />
+      {confirmNode}
       {toast.node}
     </>
   );
@@ -81,6 +85,7 @@ export function WorkTaskRow({ report, locale, messages, actions }: Readonly<{ re
   const timing = report.status === "in_progress" || report.status === "cancelled"
     ? fill(copy.inProgressSince, { time: format.time(report.startedAt) })
     : [report.durationMinutes ? fill(messages.monitor.durationValue, { minutes: format.number(report.durationMinutes) }) : null,
+      finishedOnTime(report) === null ? null : finishedOnTime(report) ? messages.monitor.onTime : messages.monitor.late,
       fill(messages.monitor.workerDashboard.completedAt, { time: format.time(report.completedAt) })].filter(Boolean).join(" · ");
   const photoTotal = report.beforePhotoUrls.length + report.afterPhotoUrls.length;
   const photos = photoTotal > 0 ? fill(copy.photosCount, { count: format.number(photoTotal) }) : null;

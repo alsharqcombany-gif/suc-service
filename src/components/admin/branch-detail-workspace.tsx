@@ -10,6 +10,7 @@ import type { BranchDetail } from "@/features/branches/detail";
 import type { BranchDirectoryRow } from "@/data/branch-directory";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { BackIcon } from "@/components/fleet/modal-icons";
 
 type Props = Readonly<{
   branch: BranchDirectoryRow;
@@ -75,7 +76,7 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
   return (
     <>
       <button type="button" className="back-link branch-detail-back" onClick={onBack}>
-        <span aria-hidden="true">→</span>{copy.backToBranches}
+        <BackIcon />{copy.back}
       </button>
       <DashboardHeader
         title={branch.name}

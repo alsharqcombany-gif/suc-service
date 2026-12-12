@@ -11,6 +11,8 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { fill, formatters } from "./format";
+import { useConfirm } from "@/components/fleet/confirm-dialog";
+import { StopIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "./toast";
 import { TRIP_TONE } from "./tones";
 
@@ -34,6 +36,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
   const [cardId, setCardId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [confirm, confirmNode] = useConfirm();
 
   const trips = useMemo(() => filterTrips(data.trips, { query, status, branchId }), [data.trips, query, status, branchId]);
   const stats = tripStats(data.trips);
@@ -72,8 +75,8 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
     });
   }
 
-  function end() {
-    if (!window.confirm(text.endConfirm)) return;
+  async function end() {
+    if (!(await confirm({ title: text.end, message: text.endConfirm, confirmLabel: text.end, cancelLabel: messages.fleet.common.cancel, icon: <StopIcon /> }))) return;
     startTransition(async () => {
       const result = await endOwnTrip();
       if (!result.ok) return setError(text.errors[result.error]);
@@ -172,7 +175,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
         <article className="panel span-all">
           <header className="panel-head compact">
             <div className="panel-title"><h2>{text.startTitle}</h2><p>{text.startDescription}</p></div>
-            {activeTrip ? <button type="button" className="btn danger" onClick={end} disabled={pending}>{text.end}</button> : null}
+            {activeTrip ? <button type="button" className="btn danger" onClick={() => void end()} disabled={pending}>{text.end}</button> : null}
           </header>
           {activeTrip ? (
             <p className="notice tone-info fleet-panel-note">{text.activeNote} · TR-{activeTrip.number} → {activeTrip.destination ?? "—"}</p>
@@ -246,6 +249,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
           </div>
         )}
       </article>
+      {confirmNode}
       {toast.node}
     </>
   );

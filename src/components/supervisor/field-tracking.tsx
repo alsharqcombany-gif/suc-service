@@ -9,6 +9,8 @@ import type { CameraState } from "@/features/live-camera/model";
 import { fetchOwnTripActive } from "@/features/tracking/actions";
 import { DiagnosticLog, readDiagnosticsEnabled, type DiagnosticOutcome, type DiagnosticSource } from "@/features/tracking/diagnostics";
 import type { Messages } from "@/i18n/types";
+import { ModalActions, ModalHeader } from "@/components/fleet/modal";
+import { CameraIcon, CancelIcon, CheckIcon, LocationIcon } from "@/components/fleet/modal-icons";
 import { GpsDiagnosticsPanel } from "./gps-diagnostics-panel";
 import { LiveCameraPublisher } from "./live-camera-publisher";
 
@@ -708,13 +710,13 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
       ) : null}
       <dialog
         ref={dialogRef}
-        className="modal-card field-access-dialog"
+        className="modal-card fleet-modal field-access-dialog"
         aria-labelledby="field-access-title"
         aria-describedby="field-access-description"
         onCancel={(event) => { event.preventDefault(); if (!requesting) { if (checked) finish(); else dismiss(); } }}
       >
-        <h2 id="field-access-title">{copy.dialogTitle}</h2>
-        <p id="field-access-description">{copy.dialogDescription}</p>
+        <ModalHeader titleId="field-access-title" title={copy.dialogTitle} description={copy.dialogDescription} descriptionId="field-access-description" icon={<LocationIcon />} />
+        <div className="modal-body">
         <div className="field-access-options">
           <section className="field-access-option">
             <strong>{copy.locationTitle}</strong>
@@ -730,21 +732,22 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
           </section>
         </div>
         <p className="field-access-note">{copy.backgroundNote}</p>
-        <footer className="modal-actions">
+        <ModalActions>
           {checked ? (
             <>
-              {cameraCanRequest ? <button className="btn secondary" type="button" onClick={() => { closePreview(); void requestAccess(); }} disabled={requesting}>{copy.retryCamera}</button> : null}
-              <button className="btn primary" type="button" onClick={finish}>{copy.done}</button>
+              <button className="btn primary" type="button" onClick={finish}><CheckIcon />{copy.done}</button>
+              {cameraCanRequest ? <button className="btn secondary" type="button" onClick={() => { closePreview(); void requestAccess(); }} disabled={requesting}><CameraIcon />{copy.retryCamera}</button> : null}
             </>
           ) : (
             <>
-              <button className="btn secondary" type="button" onClick={dismiss} disabled={requesting}>{copy.notNow}</button>
               <button className="btn primary" type="button" onClick={() => void requestAccess()} disabled={requesting} aria-busy={requesting || undefined}>
-                {requesting ? copy.requesting : copy.allow}
+                <LocationIcon />{requesting ? copy.requesting : copy.allow}
               </button>
+              <button className="btn secondary" type="button" onClick={dismiss} disabled={requesting}><CancelIcon />{copy.notNow}</button>
             </>
           )}
-        </footer>
+        </ModalActions>
+        </div>
       </dialog>
     </FieldAccessContext.Provider>
   );

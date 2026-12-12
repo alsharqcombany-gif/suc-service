@@ -83,7 +83,11 @@
     "src/features/assignments/model.ts",
     "src/features/assignments/model.test.ts",
     "src/features/driver/model.ts",
-    "src/features/driver/model.test.ts"
+    "src/features/driver/model.test.ts",
+    "src/features/view-as/model.ts",
+    "src/features/view-as/model.test.ts",
+    "src/features/vault/model.ts",
+    "src/features/vault/model.test.ts"
   ],
   "exclude": [
     "src/features/audit/server.ts"

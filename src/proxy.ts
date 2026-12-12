@@ -16,6 +16,7 @@ import {
 import { loginPath } from "@/features/auth/routes";
 import { getLocalizedPath, type Locale } from "@/i18n/config";
 import { REGISTRATION_DEVICE_COOKIE } from "@/features/registration/device";
+import { decodeViewAs, isViewReferer, stripViewPrefix, viewAsActive, VIEW_AS_COOKIE, VIEW_AS_HEADER, withViewPrefix } from "@/features/view-as/model";
 import { updateSupabaseSession, withSessionCookies } from "@/lib/supabase/proxy";
 
 const startSeenCookie = "suc-start-seen";
@@ -32,18 +33,35 @@ const startSeenCookie = "suc-start-seen";
 export async function proxy(request: NextRequest) {
   // Refresh the Supabase session first so every response carries current cookies.
   const session = await updateSupabaseSession(request);
-  const { pathname, search } = request.nextUrl;
+  const { search } = request.nextUrl;
+  const requestPath = request.nextUrl.pathname;
 
   // Email-link handlers live outside the locale tree.
-  if (pathname.startsWith("/auth/")) return session.response;
+  if (requestPath.startsWith("/auth/")) return session.response;
+
+  // "View as" opens in its own tab under `/view` (see features/view-as/model.ts).
+  const ticket = decodeViewAs(request.cookies.get(VIEW_AS_COOKIE)?.value, Date.now());
+  const viewing = viewAsActive(session.userId, session.role, ticket);
+  const viewPath = stripViewPrefix(requestPath);
+  // No view for this session (ended, expired, signed out): the tab continues as the account's own.
+  if (viewPath !== null && !viewing) return withSessionCookies(NextResponse.redirect(new URL(`${viewPath}${search}`, request.nextUrl)), session.response);
+  // A link or redirect followed inside the view tab stays in the view tab.
+  if (viewPath === null && viewing && isViewReferer(request.headers.get("referer"), request.headers.get("host"))) {
+    return withSessionCookies(NextResponse.redirect(new URL(`${withViewPrefix(requestPath)}${search}`, request.nextUrl)), session.response);
+  }
+  const inView = viewPath !== null && viewing;
+  const pathname = viewPath ?? requestPath;
 
   const savedLocale = request.cookies.get(LOCALE_COOKIE)?.value;
   const locale = localeInPath(pathname) ?? resolveLocale(savedLocale, request.headers.get("accept-language"));
   const finish = (response: NextResponse) => rememberLocale(withSessionCookies(response, session.response), locale, savedLocale, request);
-  const redirectTo = (target: string) => finish(NextResponse.redirect(new URL(target, request.nextUrl)));
+  // Inside the view tab every redirect stays under `/view`.
+  const redirectTo = (target: string) => finish(NextResponse.redirect(new URL(inView && target.startsWith("/") ? withViewPrefix(target) : target, request.nextUrl)));
+  // In the view tab the viewed role picks the pages. Routing only: pages re-check the view.
+  const role = inView ? ticket.role : session.role;
 
   // Old bookmarks and internal paths (`/ar/…`, `/ar/roles/followup`, `/admin/…`).
-  if (needsCleanRedirect(pathname)) return redirectTo(`${toCleanPath(pathname, session.role)}${search}`);
+  if (needsCleanRedirect(pathname)) return redirectTo(`${toCleanPath(pathname, role)}${search}`);
 
   // A device waiting on a registration request sees only the pending page until
   // the decision; the page checks the request itself on the server. The cookie
@@ -78,11 +96,15 @@ export async function proxy(request: NextRequest) {
   }
 
   // Business dashboards other than the user's own are a Developer-only view; `/` is everyone's dashboard.
-  if (pathname.split("/")[1] === DEVELOPER_DASHBOARD_PREFIX && session.role !== "developer") return redirectTo("/");
+  if (pathname.split("/")[1] === DEVELOPER_DASHBOARD_PREFIX && role !== "developer") return redirectTo("/");
 
-  const internal = new URL(`${toInternalPath(pathname, locale, session.role)}${search}`, request.nextUrl);
+  const internal = new URL(`${toInternalPath(pathname, locale, role)}${search}`, request.nextUrl);
   // Forward the refreshed request cookies to the rendered page, as NextResponse.next({ request }) does.
-  const response = finish(NextResponse.rewrite(internal, { request: { headers: request.headers } }));
+  // Only the proxy marks a request as a view; a client-sent marker is dropped.
+  const headers = new Headers(request.headers);
+  headers.delete(VIEW_AS_HEADER);
+  if (inView) headers.set(VIEW_AS_HEADER, "1");
+  const response = finish(NextResponse.rewrite(internal, { request: { headers } }));
 
   if (pathname === "/start" && !request.cookies.has(startSeenCookie)) {
     response.cookies.set(startSeenCookie, "1", {

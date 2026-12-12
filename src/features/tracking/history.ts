@@ -75,6 +75,9 @@ export type HistoryTrip = Readonly<{
   distanceM: number | null;
   /** Stored GPS points in the trip window (before the path filter). */
   pointCount: number;
+  /** Trip reason (Driver trips since 2026-12-12; a `TripPurpose` key) and the written reason for "other"; null when none. */
+  purpose: string | null;
+  purposeNote: string | null;
 }>;
 
 export type HistoryDay = Readonly<{ key: string; trips: HistoryTrip[] }>;

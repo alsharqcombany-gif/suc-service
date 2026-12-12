@@ -15,7 +15,8 @@ import { recordLoginFailure, recordLoginSuccess, recordLogout } from "./audit-ev
 import { rememberChoice } from "./remember-me";
 import { requestOrigin } from "./request-origin";
 import { getRoleHomePath, loginPath, safeNextPath } from "./routes";
-import { authorize, effectiveRoleOf, getCurrentUser } from "./session";
+import { authorize, effectiveRoleOf, getSignedInUser } from "./session";
+import { VIEW_AS_COOKIE } from "../view-as/model";
 
 /** `email` is echoed back so the form keeps it after a failed attempt; passwords never are. */
 export type AuthFormState = Readonly<{ error?: AuthErrorCode; status?: "sent"; email?: string }> | undefined;
@@ -86,7 +87,9 @@ export async function signIn(_state: AuthFormState, formData: FormData): Promise
 
 export async function signOut(formData: FormData): Promise<void> {
   const locale = readLocale(formData);
-  await recordLogout(await getCurrentUser().catch(() => null));
+  // The real account signs out, never a viewed one; any view ends with the session.
+  await recordLogout(await getSignedInUser().catch(() => null));
+  (await cookies()).delete(VIEW_AS_COOKIE);
   try {
     // Clears the local session cookies even if revoking it at Supabase fails.
     const supabase = await createSupabaseServerClient();

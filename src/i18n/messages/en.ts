@@ -4,6 +4,8 @@ import { monitor } from "@/i18n/messages/monitor/en";
 import { supervisor } from "@/i18n/messages/supervisor/en";
 import { excellence } from "@/i18n/messages/excellence/en";
 import { assignments } from "@/i18n/messages/assignments/en";
+import { viewAs } from "@/i18n/messages/view-as/en";
+import { vault } from "@/i18n/messages/vault/en";
 import { driver } from "@/i18n/messages/driver/en";
 import { branchProfiles } from "@/i18n/messages/branch-profiles/en";
 
@@ -14,6 +16,8 @@ export const messages: Messages = {
   supervisor,
   excellence,
   assignments,
+  viewAs,
+  vault,
   driver,
   branchProfiles,
   adminDashboardMetrics: [
@@ -35,6 +39,11 @@ export const messages: Messages = {
     fleetStatusDescription: "Vehicle status across all branches",
     branchCompletionTitle: "Completion rate by branch",
     branchCompletionDescription: "Maintenance completion, delivery, and delays during the selected period",
+    trendTitle: "Completion trend · {branch}",
+    trendDescription: "Share of maintenance cards closed over time in the period",
+    trendUp: "Rising {change}",
+    trendDown: "Falling {change}",
+    trendFlat: "Steady",
     periodsLabel: "Report period",
     periods: ["Weekly", "Monthly", "Yearly"],
     fleetStatuses: ["Operational", "In maintenance", "Needs follow-up"],
@@ -81,6 +90,7 @@ export const messages: Messages = {
       trips: "Trips",
       saved: "Saved",
       communications: "Communication",
+      vault: "Vault",
       support: "Technical support",
     },
     followupPages: {
@@ -261,7 +271,7 @@ export const messages: Messages = {
     retry: "Try again",
     detailTitle: "Branch details",
     detailDescription: "Maintenance supervisor: {supervisor} · {region} · Team, vehicle, and maintenance details.",
-    backToBranches: "Back to branches",
+    back: "Back",
     teamTitle: "Branch team",
     teamDescription: "Maintenance supervisors, drivers, and workers recorded for this branch.",
     teamEmpty: "No team details are recorded for this branch yet.",

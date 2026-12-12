@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { User } from "@supabase/supabase-js";
 import { hasPermission, resolveEffectiveRole } from "@/features/auth/permissions";
 import { detectPhotoType, PHOTO_MAX_BYTES, type PhotoType } from "@/features/photos/model";
+import { isViewingAs } from "@/features/auth/session";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { SystemRoleKey } from "@/lib/roles";
 import {
@@ -156,6 +157,8 @@ async function readMarks(client: Client, userId: string, ticketIds: readonly str
  * time, so clock differences cannot hide a later reply).
  */
 async function markRead(client: Client, userId: string, row: TicketRow) {
+  // "View as" is view only: opening a ticket must not change the viewed person's unread state.
+  if (await isViewingAs()) return;
   const { error } = await client.from("support_ticket_reads").upsert({ user_id: userId, ticket_id: row.id, last_read_at: activity(row).at }, { onConflict: "user_id,ticket_id" });
   // A missing read mark must not fail the page; it only leaves the ticket marked unread.
   if (error) reportSupportError("markRead", new SupportStoreError("markRead", error.code));

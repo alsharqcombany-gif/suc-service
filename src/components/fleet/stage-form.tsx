@@ -5,6 +5,8 @@ import { changeCardStage } from "@/features/maintenance/actions";
 import { allowedTransitions, cardCode, HOLD_REASONS, type HoldReason, type Stage } from "@/features/maintenance/model";
 import type { FleetMessages } from "@/i18n/types";
 import { fill } from "./format";
+import { ModalActions } from "./modal";
+import { CancelIcon, CheckIcon } from "./modal-icons";
 
 type CardRef = Readonly<{ id: string; number: number; stage: Stage; holdResumeStage: Stage | null; updatedAt: string }>;
 
@@ -79,10 +81,10 @@ export function StageForm({ card, copy, onDone, onCancel }: Props) {
       {next === "to_workshop" || next === "returning" ? <p className="notice tone-info">{form.autoTripNote}</p> : null}
       {next === "closed" ? <p className="notice tone-info" id={`${id}-close`}>{form.closeRequirements}</p> : null}
       {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
-      <div className="modal-actions">
-        {onCancel ? <button className="btn secondary" type="button" onClick={onCancel} disabled={pending}>{copy.common.cancel}</button> : null}
-        <button className="btn primary" type="submit" disabled={pending || !next} aria-busy={pending || undefined}>{pending ? copy.common.saving : form.submit}</button>
-      </div>
+      <ModalActions className="modal-actions">
+        <button className="btn primary" type="submit" disabled={pending || !next} aria-busy={pending || undefined}><CheckIcon />{pending ? copy.common.saving : form.submit}</button>
+        {onCancel ? <button className="btn secondary" type="button" onClick={onCancel} disabled={pending}><CancelIcon />{copy.common.cancel}</button> : null}
+      </ModalActions>
     </form>
   );
 }

@@ -4,7 +4,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { serverBranchId } from "@/features/auth/session";
 import { isBuiltinTaskType, type PhotoMinimums, type TaskType, type TaskTypeNames, type WorkStatus } from "@/features/work/model";
-import { buildExcellenceBoard, riyadhMonthWindow, sortTaskTypeCards, type BranchWorker, type ExcellenceBoard, type RankingTask, type RatingError, type TaskTypeCard } from "./model";
+import { buildExcellenceBoard, riyadhMonthWindow, sortTaskTypeCards, type BranchWorker, type ExcellenceBoard, type RankingTask, type RatingError, type TaskTypeCard, type TaskTypeSettings } from "./model";
 
 /**
  * Task types and their ratings (`worker_task_types`) and the branch
@@ -33,25 +33,38 @@ export function reportExcellenceError(source: string, error: unknown) {
 
 // ── Tasks and Evaluations ───────────────────────────────────────────────────
 
-type TypeRow = { key: TaskType; builtin: boolean; names: TaskTypeNames | null; rating: number | null; hidden: boolean; min_photos_before: number; min_photos_after: number; created_at: string; updated_at: string };
+type TypeRow = { key: TaskType; builtin: boolean; names: TaskTypeNames | null; rating: number | null; hidden: boolean; min_photos_before: number; min_photos_after: number; allotted_minutes: number | null; branch_id: string | null; created_at: string; updated_at: string };
 
 /** Every task type, built-in first, with its rating and visibility (`evaluations:manage`). */
 export async function listTaskTypeCards(): Promise<TaskTypeCard[]> {
-  const { data, error } = await createSupabaseAdminClient().from("worker_task_types").select("key,builtin,names,rating,hidden,min_photos_before,min_photos_after,created_at,updated_at").limit(500);
+  const { data, error } = await createSupabaseAdminClient().from("worker_task_types").select("key,builtin,names,rating,hidden,min_photos_before,min_photos_after,allotted_minutes,branch_id,created_at,updated_at").limit(500);
   if (error) throw new ExcellenceStoreError("types", error.code);
   return sortTaskTypeCards((data ?? []) as TypeRow[], (row) => row.created_at)
-    .map((row) => ({ key: row.key, builtin: row.builtin, names: row.names, rating: row.rating, hidden: row.hidden, minPhotos: { before: row.min_photos_before, after: row.min_photos_after }, updatedAt: row.updated_at }));
+    .map((row) => ({ key: row.key, builtin: row.builtin, names: row.names, rating: row.rating, hidden: row.hidden, minPhotos: { before: row.min_photos_before, after: row.min_photos_after }, allottedMinutes: row.allotted_minutes, branchId: row.branch_id, updatedAt: row.updated_at }));
+}
+
+/** A branch that no longer exists (FK) or a value the table refuses (CHECK). */
+function settingsError(code: string | undefined): RatingError | null {
+  if (code === "23503") return "invalidBranch";
+  if (code === "23514") return "invalidTime";
+  return null;
 }
 
 /**
- * Changes a type's rating (null clears it; added types always keep one).
- * Ratings already received keep their value.
+ * Changes a type's rating (null clears it; added types always keep one),
+ * allotted time and branch. Ratings already received and the time copied
+ * onto tasks already started keep their value.
  */
-export async function saveTaskRating(adminId: string, taskType: TaskType, rating: number | null): Promise<{ ok: true } | { ok: false; error: RatingError }> {
+export async function saveTaskRating(adminId: string, taskType: TaskType, rating: number | null, settings: TaskTypeSettings): Promise<{ ok: true } | { ok: false; error: RatingError }> {
   const client = createSupabaseAdminClient();
   if (rating === null && !isBuiltinTaskType(taskType)) return { ok: false, error: "invalidRating" };
-  const { data, error } = await client.from("worker_task_types").update({ rating, updated_by: adminId }).eq("key", taskType).select("key");
-  if (error) throw new ExcellenceStoreError("saveRating", error.code);
+  const { data, error } = await client.from("worker_task_types")
+    .update({ rating, allotted_minutes: settings.allottedMinutes, branch_id: settings.branchId, updated_by: adminId }).eq("key", taskType).select("key");
+  if (error) {
+    const known = settingsError(error.code);
+    if (known) return { ok: false, error: known };
+    throw new ExcellenceStoreError("saveRating", error.code);
+  }
   return (data ?? []).length > 0 ? { ok: true } : { ok: false, error: "notFound" };
 }
 
@@ -71,11 +84,15 @@ export async function updateAddedTaskType(adminId: string, taskType: TaskType, n
 }
 
 /** Adds a task type that Workers can choose right away. */
-export async function createTaskType(adminId: string, names: TaskTypeNames, rating: number, photos: PhotoMinimums): Promise<{ ok: true; key: TaskType } | { ok: false; error: RatingError }> {
+export async function createTaskType(adminId: string, names: TaskTypeNames, rating: number, photos: PhotoMinimums, settings: TaskTypeSettings): Promise<{ ok: true; key: TaskType } | { ok: false; error: RatingError }> {
   const key = `custom_${randomUUID().replaceAll("-", "")}`;
   const { error } = await createSupabaseAdminClient().from("worker_task_types")
-    .insert({ key, builtin: false, names, rating, hidden: false, min_photos_before: photos.before, min_photos_after: photos.after, created_by: adminId, updated_by: adminId });
+    .insert({
+      key, builtin: false, names, rating, hidden: false, min_photos_before: photos.before, min_photos_after: photos.after,
+      allotted_minutes: settings.allottedMinutes, branch_id: settings.branchId, created_by: adminId, updated_by: adminId,
+    });
   if (error) {
+    if (error.code === "23503") return { ok: false, error: "invalidBranch" };
     if (error.code === "23514") return { ok: false, error: "invalidNames" };
     throw new ExcellenceStoreError("createType", error.code);
   }

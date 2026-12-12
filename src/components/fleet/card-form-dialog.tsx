@@ -7,7 +7,8 @@ import { PHOTO_MAX_BYTES } from "@/features/photos/model";
 import type { BranchOption, CenterOption } from "@/features/maintenance/server";
 import type { FleetMessages } from "@/i18n/types";
 import { fill, toDateInput, toLocalInput } from "./format";
-import { FleetModal } from "./modal";
+import { FleetModal, ModalActions } from "./modal";
+import { CancelIcon, EditIcon, PlusIcon, SaveIcon, WrenchIcon } from "./modal-icons";
 
 const MAX_PHOTOS = 6;
 
@@ -125,9 +126,9 @@ export function CardFormDialog({ open, onClose, onSaved, copy, branches, centers
       titleId="fleet-card-form-title"
       title={editing ? form.editTitle : form.createTitle}
       description={editing ? form.editDescription : form.createDescription}
-      closeLabel={copy.common.close}
       wide
       busy={pending}
+      icon={editing ? <EditIcon /> : <WrenchIcon />}
     >
       <form className="fleet-form" onSubmit={submit} aria-busy={pending || undefined}>
         <fieldset className="fleet-form-section">
@@ -259,10 +260,10 @@ export function CardFormDialog({ open, onClose, onSaved, copy, branches, centers
         </fieldset>
 
         {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
-        <footer className="modal-actions">
-          <button className="btn secondary" type="button" onClick={close} disabled={pending}>{copy.common.cancel}</button>
-          <button className="btn primary" type="submit" disabled={pending} aria-busy={pending || undefined}>{pending ? copy.common.saving : editing ? form.update : form.create}</button>
-        </footer>
+        <ModalActions>
+          <button className="btn primary" type="submit" disabled={pending} aria-busy={pending || undefined}>{editing ? <SaveIcon /> : <PlusIcon />}{pending ? copy.common.saving : editing ? form.update : form.create}</button>
+          <button className="btn secondary" type="button" onClick={close} disabled={pending}><CancelIcon />{copy.common.cancel}</button>
+        </ModalActions>
       </form>
     </FleetModal>
   );

@@ -11,6 +11,8 @@ import type { TrackStats } from "@/features/tracking/geo";
 import type { TripDetail } from "@/features/tracking/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { BackIcon } from "@/components/fleet/modal-icons";
+import { fill } from "@/components/fleet/format";
 
 /**
  * Admin trip detail for one tracked supervisor (opened from "Contact" on Trips),
@@ -76,6 +78,8 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
   const copy = messages.tripDetail;
   const live = messages.gpsTrackingLive;
   const [data, setData] = useState<TripDetail>(initial);
+  // Trip reason (Driver trips, 2026-12-12), in the viewer's language; "other" shows the written reason.
+  const reason = data.tripPurpose === "other" ? data.tripPurposeNote : data.tripPurpose ? messages.driver.trips.purposes[data.tripPurpose] : null;
   const diagnostics = useSyncExternalStore(noSubscription, readDiagnosticsEnabled, () => false);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [note, setNote] = useState("");
@@ -145,7 +149,7 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
     <div className="trip-detail">
       <div className="trip-detail-top">
         <a className="btn secondary sm" href={tripsPath}>
-          <span aria-hidden="true">→</span> {copy.back}
+          <BackIcon />{copy.back}
         </a>
         <a className="btn primary sm" href={`${tripsPath}/${encodeURIComponent(userId)}/history`}>{copy.history}</a>
       </div>
@@ -157,7 +161,9 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
           <InfoCard icon="person" label={roleName} value={person.branch ? `${person.name} · ${person.branch}` : person.name} />
           <InfoCard icon="phone" label={copy.phone} value={data.phone ? <bdi dir="ltr">{data.phone}</bdi> : copy.notRegistered} />
           <InfoCard icon="vehicle" label={copy.vehicle} value={data.vehicle ?? copy.noVehicle} />
-          <InfoCard icon="pin" label={copy.route} value={person.tripDestination ? `${live.tripStart} ← ${person.tripDestination}` : copy.noTrip} />
+          <InfoCard icon="pin" label={copy.route} value={person.tripDestination ? `${live.tripStart} ← ${person.tripDestination}` : copy.noTrip}>
+            {reason ? <small className="trip-detail-card-note">{fill(messages.driver.trips.purposeLine, { reason })}</small> : null}
+          </InfoCard>
         </div>
         <div className="trip-detail-row">
           <InfoCard icon="vehicle" label={copy.progress} value={percent !== null ? `${percent}%` : "—"}>

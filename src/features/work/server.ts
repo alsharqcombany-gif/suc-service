@@ -7,6 +7,7 @@ import { detectPhotoType, PHOTO_MAX_BYTES } from "@/features/photos/model";
 import { displayNames } from "@/features/tracking/server";
 import { findOrRegisterVehicle } from "@/features/vehicles/register";
 import { todayWindow } from "@/features/tracking/model";
+import { typeAvailableInBranch } from "@/features/excellence/model";
 import {
   defaultPhotoMinimums, detectVoiceType, durationMinutes, MAX_PHOTOS, parseFinishInput, SUBMITTED_STATUSES, summarizeToday, TASK_TYPES, VOICE_MAX_BYTES, WORK_STATUSES,
   type ConditionItem, type ConditionValue, type Difficulty, type FuelLevel, type ReviewError, type StartInput, type TaskType, type PhotoMinimums, type TaskTypeNames, type TaskTypeOption,
@@ -73,9 +74,10 @@ type ReportRow = {
   task_type_names: TaskTypeNames | null;
   min_photos_before: number | null;
   min_photos_after: number | null;
+  allotted_minutes: number | null;
 };
 
-const REPORT_COLUMNS = "id,worker_id,title,task_type,difficulty,started_at,duration_minutes,completed_at,notes,photo_path,voice_path,odometer_km,fuel_level,condition_check,damage_notes,participant_ids,car_wash_participants,status,review_note,reviewed_by,reviewed_at,created_at,task_type_names,min_photos_before,min_photos_after,vehicle:vehicles(plate_number)";
+const REPORT_COLUMNS = "id,worker_id,title,task_type,difficulty,started_at,duration_minutes,completed_at,notes,photo_path,voice_path,odometer_km,fuel_level,condition_check,damage_notes,participant_ids,car_wash_participants,status,review_note,reviewed_by,reviewed_at,created_at,task_type_names,min_photos_before,min_photos_after,allotted_minutes,vehicle:vehicles(plate_number)";
 
 /** The task's own photo minimums; older reports use their type's defaults. */
 function taskMinimums(row: Pick<ReportRow, "task_type" | "min_photos_before" | "min_photos_after">): PhotoMinimums {
@@ -116,6 +118,7 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
     difficulty: row.difficulty,
     startedAt: row.started_at,
     durationMinutes: row.duration_minutes,
+    allottedMinutes: row.allotted_minutes,
     completedAt: row.completed_at,
     notes: row.notes,
     vehicle: row.vehicle?.plate_number ?? null,
@@ -137,14 +140,19 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
 
 // ── Worker ──────────────────────────────────────────────────────────────────
 
-/** Task types a Worker can choose when starting a task: every type the Admin has not hidden, built-in first. */
-export async function listTaskTypeOptions(): Promise<TaskTypeOption[]> {
-  const { data, error } = await createSupabaseAdminClient().from("worker_task_types").select("key,builtin,names,min_photos_before,min_photos_after,created_at").eq("hidden", false).limit(500);
+/**
+ * Task types usable in `branchId` (the caller's server-held branch, or the
+ * branch a task is assigned in): every type the Admin has not hidden that is
+ * for all branches or for this one (2026-12-12), built-in first.
+ */
+export async function listTaskTypeOptions(branchId: string | null): Promise<TaskTypeOption[]> {
+  const { data, error } = await createSupabaseAdminClient().from("worker_task_types").select("key,builtin,names,min_photos_before,min_photos_after,allotted_minutes,branch_id,created_at").eq("hidden", false).limit(500);
   if (error) throw new WorkStoreError("types", error.code);
   const order = (key: string) => (TASK_TYPES as readonly string[]).indexOf(key);
-  return ((data ?? []) as { key: TaskType; builtin: boolean; names: TaskTypeNames | null; min_photos_before: number; min_photos_after: number; created_at: string }[])
+  return ((data ?? []) as { key: TaskType; builtin: boolean; names: TaskTypeNames | null; min_photos_before: number; min_photos_after: number; allotted_minutes: number | null; branch_id: string | null; created_at: string }[])
+    .filter((row) => typeAvailableInBranch(row.branch_id, branchId))
     .sort((a, b) => Number(b.builtin) - Number(a.builtin) || (a.builtin ? order(a.key) - order(b.key) : a.created_at.localeCompare(b.created_at)))
-    .map((row) => ({ key: row.key, names: row.names, minPhotos: { before: row.min_photos_before, after: row.min_photos_after } }));
+    .map((row) => ({ key: row.key, names: row.names, minPhotos: { before: row.min_photos_before, after: row.min_photos_after }, allottedMinutes: row.allotted_minutes }));
 }
 
 export type VehicleChoice = Readonly<{ id: string; plate: string; branch: string | null }>;
@@ -228,9 +236,10 @@ export type Voice = Readonly<{ bytes: Uint8Array }>;
  */
 export async function startTask(workerId: string, branchId: string | null, input: StartInput, voice: Voice | null): Promise<{ ok: true; id: string } | { ok: false; error: WorkError }> {
   const client = createSupabaseAdminClient();
-  const type = await client.from("worker_task_types").select("hidden").eq("key", input.taskType).maybeSingle();
+  const type = await client.from("worker_task_types").select("hidden,branch_id").eq("key", input.taskType).maybeSingle();
   if (type.error) throw new WorkStoreError("type", type.error.code);
-  if (!type.data || (type.data as { hidden: boolean }).hidden) return { ok: false, error: "invalidTaskType" };
+  const typeRow = type.data as { hidden: boolean; branch_id: string | null } | null;
+  if (!typeRow || typeRow.hidden || !typeAvailableInBranch(typeRow.branch_id, branchId)) return { ok: false, error: "invalidTaskType" };
   if (input.vehicleId) {
     const { data, error } = await client.from("vehicles").select("id").eq("id", input.vehicleId).maybeSingle();
     if (error) throw new WorkStoreError("vehicle", error.code);

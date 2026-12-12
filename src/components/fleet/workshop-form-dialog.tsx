@@ -5,7 +5,8 @@ import { saveWorkshop } from "@/features/workshops/actions";
 import type { WorkshopKind, WorkshopSummary } from "@/features/workshops/model";
 import type { BranchOption } from "@/features/maintenance/server";
 import type { FleetMessages } from "@/i18n/types";
-import { FleetModal } from "./modal";
+import { FleetModal, ModalActions } from "./modal";
+import { BranchIcon, CancelIcon, EditIcon, PlusIcon, SaveIcon } from "./modal-icons";
 
 type Props = Readonly<{
   open: boolean;
@@ -52,9 +53,9 @@ export function WorkshopFormDialog({ open, onClose, onSaved, copy, branches, wor
       titleId="fleet-workshop-form-title"
       title={editing ? form.editTitle : form.createTitle}
       description={editing ? form.editDescription : form.createDescription}
-      closeLabel={copy.common.close}
       wide
       busy={pending}
+      icon={editing ? <EditIcon /> : <BranchIcon />}
     >
       <form className="fleet-form" onSubmit={submit} aria-busy={pending || undefined}>
         <div className="form-row">
@@ -101,10 +102,10 @@ export function WorkshopFormDialog({ open, onClose, onSaved, copy, branches, wor
           <textarea className="textarea" name="notes" rows={2} maxLength={2000} defaultValue={workshop?.notes ?? ""} />
         </label>
         {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
-        <footer className="modal-actions">
-          <button className="btn secondary" type="button" onClick={close} disabled={pending}>{copy.common.cancel}</button>
-          <button className="btn primary" type="submit" disabled={pending} aria-busy={pending || undefined}>{pending ? copy.common.saving : editing ? form.update : form.create}</button>
-        </footer>
+        <ModalActions>
+          <button className="btn primary" type="submit" disabled={pending} aria-busy={pending || undefined}>{editing ? <SaveIcon /> : <PlusIcon />}{pending ? copy.common.saving : editing ? form.update : form.create}</button>
+          <button className="btn secondary" type="button" onClick={close} disabled={pending}><CancelIcon />{copy.common.cancel}</button>
+        </ModalActions>
       </form>
     </FleetModal>
   );

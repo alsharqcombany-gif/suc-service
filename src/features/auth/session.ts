@@ -1,8 +1,11 @@
 import "server-only";
 import { cache } from "react";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
+import type { User } from "@supabase/supabase-js";
 import { getLocalizedPath, type Locale } from "@/i18n/config";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { SystemRoleKey } from "@/lib/roles";
 import { recordDeveloperActivity } from "./developer-activity";
@@ -10,6 +13,7 @@ import { hasPermission, permissionsForRole, resolveEffectiveRole, type Permissio
 import { getRoleHomePath, loginPath } from "./routes";
 import { readAccountProfile, type AccountProfile } from "./profile";
 import { isInternalEmail } from "../registration/model";
+import { decodeViewAs, isBannedUntil, isViewAsRole, isViewReferer, VIEW_AS_COOKIE, VIEW_AS_EXIT_PATH, VIEW_AS_HEADER } from "../view-as/model";
 
 /**
  * Server-side authentication and authorization (data access layer).
@@ -18,7 +22,16 @@ import { isInternalEmail } from "../registration/model";
  * The proxy only performs an optimistic redirect; hiding UI is never
  * authorization. Identity is validated with Supabase Auth (`getUser()`), and
  * the role comes from server-controlled `app_metadata`.
+ *
+ * "View as" (`features/view-as`): in the view tab (an address under `/view`,
+ * or an API call made from one) of an Admin or the Developer,
+ * `getCurrentUser()` is the viewed account (with `viewedBy` set)
+ * so every page shows exactly its data, and every change is refused:
+ * `authorize()` rejects Server Actions and `authorizeRequest()` rejects route
+ * handlers unless the caller declares itself `readOnly`.
+ * `getSignedInUser()` is always the real signed-in account.
  */
+
 
 /** Minimal user data that is safe to pass to Client Components. */
 export type CurrentUser = Readonly<{
@@ -35,6 +48,17 @@ export type CurrentUser = Readonly<{
    */
   branchId: string | null;
   permissions: readonly Permission[];
+  /** Set while an Admin or the Developer views this account (view only): the real signed-in account. */
+  viewedBy?: Readonly<{ id: string; name: string | null }>;
+}>;
+
+export type AuthorizeOptions = Readonly<{
+  /**
+   * The caller only reads (a polling Server Action, a GET route handler). Only
+   * read-only callers are served while viewing another account; everything
+   * else is refused, so a new action is view-safe by default.
+   */
+  readOnly?: boolean;
 }>;
 
 export type AuthorizationResult =
@@ -58,41 +82,94 @@ export function serverBranchId(appMetadata: unknown): string | null {
   return typeof value === "string" && UUID.test(value) ? value.toLowerCase() : null;
 }
 
-/** The authenticated user, or null. Memoized per render pass. */
-export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
-  const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) return null;
-
-  const role = effectiveRoleOf(data.user);
-  const fullName = data.user.user_metadata?.full_name;
+function toCurrentUser(user: User): CurrentUser {
+  const role = effectiveRoleOf(user);
+  const fullName = user.user_metadata?.full_name;
   const name = typeof fullName === "string" && fullName.trim() ? fullName.trim() : null;
   // The Auth phone, else the mobile number the account registered with (set by the server at approval).
-  const contactPhone = data.user.app_metadata?.contact_phone;
-  const phone = [data.user.phone, contactPhone].find((value): value is string => typeof value === "string" && value.trim() !== "")?.trim() ?? null;
+  const contactPhone = user.app_metadata?.contact_phone;
+  const phone = [user.phone, contactPhone].find((value): value is string => typeof value === "string" && value.trim() !== "")?.trim() ?? null;
   return {
-    id: data.user.id,
+    id: user.id,
     // Internal sign-in addresses (accounts registered without an email) are never shown.
-    email: isInternalEmail(data.user.email) ? null : (data.user.email ?? null),
+    email: isInternalEmail(user.email) ? null : (user.email ?? null),
     phone,
     name,
     role,
-    profile: readAccountProfile(data.user.user_metadata),
-    branchId: serverBranchId(data.user.app_metadata),
+    profile: readAccountProfile(user.user_metadata),
+    branchId: serverBranchId(user.app_metadata),
     permissions: permissionsForRole(role),
   };
+}
+
+/** The real signed-in account (never the viewed one), or null. Memoized per render pass. */
+export const getSignedInUser = cache(async (): Promise<CurrentUser | null> => {
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) return null;
+  return toCurrentUser(data.user);
 });
+
+/**
+ * The request belongs to the view tab: a page or action the proxy marked
+ * (address under `/view`), or an API route called from such a page. Other tabs
+ * share the cookie but are never a view.
+ */
+export const isViewTabRequest = cache(async (): Promise<boolean> => {
+  const requestHeaders = await headers();
+  return requestHeaders.get(VIEW_AS_HEADER) === "1" || isViewReferer(requestHeaders.get("referer"), requestHeaders.get("host"));
+});
+
+function isBanned(user: User, now: number): boolean {
+  return isBannedUntil((user as { banned_until?: unknown }).banned_until, now);
+}
+
+/**
+ * The account being viewed, or null. Honored only while the real signed-in
+ * account is the cookie's actor and holds `accounts:view-as`, and the target
+ * still holds the viewable role the cookie names and is not banned.
+ */
+const getViewedUser = cache(async (): Promise<CurrentUser | null> => {
+  if (!(await isViewTabRequest())) return null;
+  const now = Date.now();
+  const ticket = decodeViewAs((await cookies()).get(VIEW_AS_COOKIE)?.value, now);
+  if (!ticket) return null;
+  const actor = await getSignedInUser();
+  if (!actor?.role || actor.id.toLowerCase() !== ticket.actorId || !hasPermission(actor.role, "accounts:view-as")) return null;
+  const { data, error } = await createSupabaseAdminClient().auth.admin.getUserById(ticket.targetId);
+  if (error || !data.user || isBanned(data.user, now)) return null;
+  const target = toCurrentUser(data.user);
+  if (!isViewAsRole(target.role) || target.role !== ticket.role) return null;
+  return { ...target, viewedBy: { id: actor.id, name: actor.name } };
+});
+
+/**
+ * The account the request acts for: the viewed account while viewing,
+ * otherwise the signed-in account; null when signed out. Memoized per render pass.
+ */
+export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => (await getViewedUser()) ?? (await getSignedInUser()));
+
+/** True while the request shows another account (view only). Data layers use it to skip read marks. */
+export async function isViewingAs(): Promise<boolean> {
+  return Boolean((await getCurrentUser())?.viewedBy);
+}
 
 export async function getCurrentRole(): Promise<SystemRoleKey | null> {
   return (await getCurrentUser())?.role ?? null;
 }
 
-/** Non-throwing check for Server Actions and Route Handlers. */
-export async function authorize(permission?: Permission): Promise<AuthorizationResult> {
+/**
+ * Non-throwing check for Server Actions, Route Handlers, and server loaders.
+ * While viewing another account, a Server Action is refused unless it is
+ * `readOnly` (rendering a page is a read and is served).
+ */
+export async function authorize(permission?: Permission, options?: AuthorizeOptions): Promise<AuthorizationResult> {
   const user = await getCurrentUser();
   if (!user) return { ok: false, reason: "unauthenticated" };
   // A signed-in account without an approved role has no access at all.
   if (!user.role) return { ok: false, reason: "forbidden" };
+  // The view tab never changes anything, even when its view is no longer valid.
+  if (!options?.readOnly && (user.viewedBy || (await isViewTabRequest())) && (await headers()).has("next-action")) return { ok: false, reason: "forbidden" };
   if (permission && !hasPermission(user.role, permission)) return { ok: false, reason: "forbidden" };
   if (user.role === "developer") await recordDeveloperActivity(user.id, { kind: "authorization", permission: permission ?? null });
   return { ok: true, user: { ...user, role: user.role } };
@@ -105,25 +182,36 @@ export async function authorize(permission?: Permission): Promise<AuthorizationR
  * user's own dashboard, so a role can never open another role's page.
  */
 export async function requireUser(locale: Locale, options?: { permission?: Permission; returnTo?: string; allowIncompleteProfile?: boolean }) {
-  const result = await authorize(options?.permission);
+  // Rendering a page only reads.
+  const result = await authorize(options?.permission, { readOnly: true });
   if (result.ok) {
-    if (result.user.role !== "developer" && !result.user.profile && !options?.allowIncompleteProfile) {
+    // A viewed account without a profile is shown as is; the profile form is its owner's to fill.
+    if (result.user.role !== "developer" && !result.user.profile && !result.user.viewedBy && !options?.allowIncompleteProfile) {
       redirect(getLocalizedPath(locale, "account-profile"));
     }
     return result.user;
   }
 
+  // A view that is no longer valid (expired, account changed) or a page the
+  // viewed account may not open: leave the view rather than redirect in a loop.
+  if (await isViewTabRequest()) redirect(VIEW_AS_EXIT_PATH);
   const user = await getCurrentUser();
   if (!user) redirect(loginPath(locale, { next: options?.returnTo }));
   if (!user.role) redirect(loginPath(locale, { error: "noRole" }));
   redirect(getRoleHomePath(locale, user.role));
 }
 
-/** For Route Handlers: a JSON 401/403 response, or the authorized user. */
-export async function authorizeRequest(permission?: Permission): Promise<
+/**
+ * For Route Handlers: a JSON 401/403 response, or the authorized user.
+ * While viewing another account only `readOnly` handlers are served.
+ */
+export async function authorizeRequest(permission?: Permission, options?: AuthorizeOptions): Promise<
   { ok: true; user: CurrentUser & { role: SystemRoleKey } } | { ok: false; response: NextResponse }
 > {
-  const result = await authorize(permission);
+  const result = await authorize(permission, options);
+  if (result.ok && !options?.readOnly && (result.user.viewedBy || (await isViewTabRequest()))) {
+    return { ok: false, response: NextResponse.json({ error: "View only" }, { status: 403, headers: { "Cache-Control": "private, no-store" } }) };
+  }
   if (result.ok) return result;
   const status = result.reason === "unauthenticated" ? 401 : 403;
   return {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
+import { DialogIcon } from "@/components/fleet/modal-icons";
 
 type Props = Readonly<{
   open: boolean;
@@ -8,21 +9,26 @@ type Props = Readonly<{
   titleId: string;
   title: string;
   description?: string;
-  closeLabel: string;
+  /** Wider card (forms with two columns). */
   wide?: boolean;
   busy?: boolean;
-  /** Optional round icon beside the title (header layout). */
+  /** Icon in the header tile; a generic dialog icon when omitted. */
   icon?: ReactNode;
+  /** Header tile colour: brand (default), danger (delete, reject), or success. */
+  tone?: "brand" | "danger" | "success";
   className?: string;
   children: ReactNode;
 }>;
 
 /**
- * Native `<dialog class="modal-card">` (design-system modals.md): focus moves
- * in on open and back to the trigger on close; Escape and the backdrop close
- * it unless a save is in progress.
+ * The one dialog card of the app (user decision 2026-12-12, modelled on the
+ * "إسناد مهمة" dialog): a native `<dialog class="modal-card">` with a tinted
+ * header (icon tile, title, description), a padded body, and the actions in a
+ * `ModalActions` footer: the main action first, then Cancel. There is no
+ * corner × button; Cancel, Escape and the backdrop close it unless a save is
+ * in progress. Focus moves in on open and back to the trigger on close.
  */
-export function FleetModal({ open, onClose, titleId, title, description, closeLabel, wide, busy, icon, className, children }: Props) {
+export function FleetModal({ open, onClose, titleId, title, description, wide, busy, icon, tone = "brand", className, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const trigger = useRef<Element | null>(null);
 
@@ -51,22 +57,36 @@ export function FleetModal({ open, onClose, titleId, title, description, closeLa
       onCancel={(event) => { event.preventDefault(); requestClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) requestClose(); }}
     >
-      <button className="icon-btn subtle modal-close" type="button" aria-label={closeLabel} onClick={requestClose} disabled={busy}>×</button>
-      {icon ? (
-        <header className="modal-head">
-          <span className="modal-head-icon" aria-hidden="true">{icon}</span>
-          <div>
-            <h2 id={titleId}>{title}</h2>
-            {description ? <p>{description}</p> : null}
-          </div>
-        </header>
-      ) : (
-        <>
-          <h2 id={titleId}>{title}</h2>
-          {description ? <p>{description}</p> : null}
-        </>
-      )}
-      {open ? children : null}
+      <ModalHeader titleId={titleId} title={title} description={description} icon={icon} tone={tone} />
+      <div className="modal-body">{open ? children : null}</div>
     </dialog>
   );
+}
+
+/** The standard dialog header; also used by the few native dialogs that keep their own open/close logic. */
+export function ModalHeader({ titleId, title, description, descriptionId, icon, tone = "brand" }: Readonly<{
+  titleId?: string;
+  title: string;
+  description?: ReactNode;
+  descriptionId?: string;
+  icon?: ReactNode;
+  tone?: "brand" | "danger" | "success";
+}>) {
+  return (
+    <header className="modal-head">
+      <span className={`modal-head-icon${tone !== "brand" ? ` tone-${tone}` : ""}`} aria-hidden="true">{icon ?? <DialogIcon />}</span>
+      <div>
+        <h2 id={titleId}>{title}</h2>
+        {description ? <p id={descriptionId}>{description}</p> : null}
+      </div>
+    </header>
+  );
+}
+
+/**
+ * The dialog footer: centred, separated by a line, large buttons. Put the
+ * main action first and Cancel (`btn secondary` with `CancelIcon`) last.
+ */
+export function ModalActions({ children, className }: Readonly<{ children: ReactNode; className?: string }>) {
+  return <footer className={`modal-footer${className ? ` ${className}` : ""}`}>{children}</footer>;
 }

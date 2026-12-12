@@ -25,9 +25,54 @@ export const RATING_MAX = 5;
  * by the Admin, its rating (built-in types may have none), and whether
  * Workers can choose it. Added types carry their four names.
  */
-export type TaskTypeCard = Readonly<{ key: TaskType; builtin: boolean; names: TaskTypeNames | null; rating: number | null; hidden: boolean; minPhotos: PhotoMinimums; updatedAt: string }>;
+export type TaskTypeCard = Readonly<{
+  key: TaskType;
+  builtin: boolean;
+  names: TaskTypeNames | null;
+  rating: number | null;
+  hidden: boolean;
+  minPhotos: PhotoMinimums;
+  /** Target time in minutes (null = none); copied onto tasks at start (migration 20261212090000). */
+  allottedMinutes: number | null;
+  /** The only branch whose Workers see the type; null = every branch. */
+  branchId: string | null;
+  updatedAt: string;
+}>;
 
-export type RatingError = "invalidTaskType" | "invalidRating" | "invalidNames" | "invalidPhotos" | "inUse" | "builtin" | "notFound" | "forbidden" | "failed";
+export type RatingError = "invalidTaskType" | "invalidRating" | "invalidNames" | "invalidPhotos" | "invalidTime" | "invalidBranch" | "inUse" | "builtin" | "notFound" | "forbidden" | "failed";
+
+/** Largest allotted time: one day (mirror of SQL `worker_task_types_allotted_minutes`). */
+export const ALLOTTED_MINUTES_MAX = 1440;
+
+/** Allotted time and branch of any type (user decision 2026-12-12). */
+export type TaskTypeSettings = Readonly<{ allottedMinutes: number | null; branchId: string | null }>;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Validates the allotted time (empty = no target, else whole minutes from 1 to
+ * ALLOTTED_MINUTES_MAX) and the branch (empty = all branches, else a branch
+ * id; whether it exists is checked by the database).
+ */
+export function parseTaskTypeSettings(raw: unknown): { ok: true; value: TaskTypeSettings } | { ok: false; error: RatingError } {
+  const source = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const time = typeof source.allottedMinutes === "string" ? source.allottedMinutes.trim() : typeof source.allottedMinutes === "number" ? String(source.allottedMinutes) : source.allottedMinutes == null ? "" : null;
+  if (time === null) return { ok: false, error: "invalidTime" };
+  let allottedMinutes: number | null = null;
+  if (time !== "") {
+    if (!/^\d{1,4}$/.test(time)) return { ok: false, error: "invalidTime" };
+    allottedMinutes = Number(time);
+    if (allottedMinutes < 1 || allottedMinutes > ALLOTTED_MINUTES_MAX) return { ok: false, error: "invalidTime" };
+  }
+  const branch = typeof source.branchId === "string" ? source.branchId.trim() : source.branchId == null ? "" : null;
+  if (branch === null || (branch !== "" && !UUID.test(branch))) return { ok: false, error: "invalidBranch" };
+  return { ok: true, value: { allottedMinutes, branchId: branch === "" ? null : branch.toLowerCase() } };
+}
+
+/** Whether a Worker of `branchId` may use a type limited to `typeBranchId` (null = all branches). */
+export function typeAvailableInBranch(typeBranchId: string | null, branchId: string | null): boolean {
+  return typeBranchId === null || typeBranchId === branchId;
+}
 
 function parseRating(value: unknown): number | null {
   const text = typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
@@ -80,14 +125,16 @@ export function parsePhotoMinimums(raw: unknown): { ok: true; value: PhotoMinimu
   return { ok: true, value: { before, after } };
 }
 
-export function parseNewTaskType(raw: Readonly<{ names: Readonly<Record<string, unknown>>; rating: unknown; photos: unknown }>): { ok: true; value: { names: TaskTypeNames; rating: number; photos: PhotoMinimums } } | { ok: false; error: RatingError } {
+export function parseNewTaskType(raw: Readonly<{ names: Readonly<Record<string, unknown>>; rating: unknown; photos: unknown; settings: unknown }>): { ok: true; value: { names: TaskTypeNames; rating: number; photos: PhotoMinimums; settings: TaskTypeSettings } } | { ok: false; error: RatingError } {
   const names = parseTaskTypeNames(raw.names);
   if (!names.ok) return names;
   const rating = parseRating(raw.rating);
   if (rating === null) return { ok: false, error: "invalidRating" };
   const photos = parsePhotoMinimums(raw.photos);
   if (!photos.ok) return photos;
-  return { ok: true, value: { names: names.value, rating, photos: photos.value } };
+  const settings = parseTaskTypeSettings(raw.settings);
+  if (!settings.ok) return settings;
+  return { ok: true, value: { names: names.value, rating, photos: photos.value, settings: settings.value } };
 }
 
 /** Built-in types first in their usual order, then added types oldest first. */

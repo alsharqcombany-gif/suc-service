@@ -1,0 +1,38 @@
+import type { ViewAsMessages } from "@/i18n/types";
+
+export const viewAs: ViewAsMessages = {
+  open: "खाता बदलें",
+  title: "खाता बदलें",
+  description: "देखने के लिए खाता चुनें। यह केवल देखने के लिए है: देखते समय कोई बदलाव सहेजा नहीं जाता।",
+  close: "बंद करें",
+  roles: {
+    worker: { title: "कर्मचारी खाता", description: "दैनिक कार्य और काम की स्थिति देखें।", person: "कर्मचारी" },
+    supervisor: { title: "रखरखाव पर्यवेक्षक", description: "रखरखाव केंद्र और मरम्मत कार्य देखें।", person: "रखरखाव पर्यवेक्षक" },
+    followup: { title: "फ़ॉलो-अप विभाग", description: "फ़ॉलो-अप अनुरोध, संचार और एस्केलेशन संभालें।", person: "फ़ॉलो-अप खाता" },
+    driver: { title: "ड्राइवर खाता", description: "यात्राएँ और डिलीवरी की स्थिति देखें।", person: "ड्राइवर" },
+  },
+  chooseBranch: "शाखा चुनें",
+  noBranch: "बिना शाखा",
+  choosePerson: "व्यक्ति चुनें",
+  chooseAccount: "खाता चुनें",
+  branchLabel: "{role} की शाखा चुनें",
+  personLabel: "{role} चुनें",
+  noPeople: "कोई खाता नहीं",
+  submit: "{name} पर जाएँ",
+  cancel: "रद्द करें",
+  confirmTitle: "खाता बदलने की पुष्टि",
+  confirmMessage: "{name} का खाता ({role}) नए टैब में केवल देखने के लिए खुलेगा; यह टैब आपके खाते पर रहेगा। जारी रखें?",
+  confirmYes: "हाँ, खाता खोलें",
+  confirmNo: "वापस",
+  loadError: "खाते लोड नहीं हो सके। पेज रीफ़्रेश करके फिर कोशिश करें।",
+  errors: {
+    forbidden: "आपको खाता बदलने की अनुमति नहीं है।",
+    notFound: "यह खाता अब देखा नहीं जा सकता।",
+    failed: "खाता नहीं खुल सका। फिर कोशिश करें।",
+  },
+  banner: "आप {name} का खाता देख रहे हैं · {role}",
+  bannerHint: "केवल देखने के लिए: कोई बदलाव सहेजा नहीं जाता।",
+  exit: "देखना बंद करें और टैब बंद करें",
+  communicationsTitle: "दूसरा खाता देखते समय संचार उपलब्ध नहीं है",
+  communicationsDescription: "बातचीत खाते के मालिक की है। अपनी बातचीत देखने के लिए अपने खाते पर लौटें।",
+};

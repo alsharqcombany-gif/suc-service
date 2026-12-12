@@ -1,3 +1,4 @@
+import { fieldPageTitle } from "@/components/layout/field-page-title";
 import { notFound, redirect } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
@@ -30,7 +31,7 @@ export default async function FieldSectionPage({ params, searchParams }: { param
   if (!isFieldRole(user.role)) redirect(getRoleHomePath(localeValue, user.role));
   if (!fieldNavigation(user.role, user.role).includes(page)) redirect(getRoleHomePath(localeValue, user.role));
   const messages = await getMessages(localeValue);
-  const title = messages.navigation.fieldPages[page];
+  const title = fieldPageTitle(messages, page, user.role);
   // Worker and Driver notifications (2026-12-09): notifications addressed to them, e.g. assigned tasks.
   const canReadNotifications = page === "notifications" && user.role !== null && canReadFeed(user.role);
   // Driver vehicle page (2026-12-10): undefined = loading failed.

@@ -21,7 +21,7 @@ export type SupervisorNavCounts = Readonly<{
  * fails independently.
  */
 export async function fetchSupervisorNavCounts(): Promise<SupervisorNavCounts | null> {
-  const auth = await authorize("dashboard:supervisor");
+  const auth = await authorize("dashboard:supervisor", { readOnly: true });
   if (!auth.ok) return null;
   const { user } = auth;
   const actor = { id: user.id, unrestricted: user.role === "developer" };

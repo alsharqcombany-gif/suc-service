@@ -1,0 +1,38 @@
+import type { ViewAsMessages } from "@/i18n/types";
+
+export const viewAs: ViewAsMessages = {
+  open: "Switch account",
+  title: "Switch account",
+  description: "Choose the account to view. Viewing is read-only: nothing can be saved while you view it.",
+  close: "Close",
+  roles: {
+    worker: { title: "Worker account", description: "Follow daily tasks and work status.", person: "Worker" },
+    supervisor: { title: "Maintenance supervisor", description: "Follow maintenance centers and repair work.", person: "Maintenance supervisor" },
+    followup: { title: "Follow-up department", description: "Manage follow-up requests, communication, and escalation.", person: "Follow-up account" },
+    driver: { title: "Driver account", description: "See trips and delivery status.", person: "Driver" },
+  },
+  chooseBranch: "Choose branch",
+  noBranch: "No branch",
+  choosePerson: "Choose person",
+  chooseAccount: "Choose account",
+  branchLabel: "Choose the {role}'s branch",
+  personLabel: "Choose the {role}",
+  noPeople: "No accounts",
+  submit: "Go to {name}",
+  cancel: "Cancel",
+  confirmTitle: "Confirm account switch",
+  confirmMessage: "{name}'s account ({role}) will open read-only in a new tab; this tab stays on your account. Continue?",
+  confirmYes: "Yes, open the account",
+  confirmNo: "Back",
+  loadError: "Accounts could not be loaded. Refresh the page and try again.",
+  errors: {
+    forbidden: "You are not allowed to switch accounts.",
+    notFound: "This account can no longer be viewed.",
+    failed: "The account could not be opened. Try again.",
+  },
+  banner: "You are viewing {name}'s account · {role}",
+  bannerHint: "Read-only: no change is saved.",
+  exit: "End view and close tab",
+  communicationsTitle: "Communications is not available while viewing another account",
+  communicationsDescription: "Conversations belong to the account owner. Return to your account to see your own.",
+};

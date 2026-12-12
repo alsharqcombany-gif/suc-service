@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adminDashboardSummary, adminFinancialSummary, branchCompletion } from "./admin-dashboard";
+import { adminDashboardSummary, adminFinancialSummary, branchCompletion, completionTrend } from "./admin-dashboard";
 import type { DashboardCard, DashboardVehicle } from "./dashboard";
 
 const NOW = Date.parse("2026-12-10T09:00:00Z");
@@ -48,6 +48,28 @@ test("summary: fleet, cards, waiting, late vehicles, and coverage from stored da
   assert.deepEqual(summary.fleetStatus, { operational: 1, inMaintenance: 1, needsFollowUp: 2 });
 });
 
+test("summary: branch filter scopes every figure; period sets the turnaround window", () => {
+  const vehicles = [vehicle("a"), vehicle("b", { branchId: "b2" })];
+  const cards = [
+    card("1", "a", { priority: "urgent" }),
+    card("2", "b", { branchId: "b2", stage: "closed", closedAt: iso(NOW - 10 * DAY), openedAt: iso(NOW - 12 * DAY), workshopEntryAt: iso(NOW - 11 * DAY) }),
+  ];
+  const centers = [{ id: "w1", name: "W1", branchId: null }, { id: "w2", name: "W2", branchId: "b1" }, { id: "w3", name: "W3", branchId: "b2" }];
+  const input = { vehicles, cards, centers, branches, now: NOW };
+
+  const b2 = adminDashboardSummary({ ...input, branchId: "b2" });
+  assert.deepEqual(b2.vehicles, { total: 1, branches: 1, atWorkshop: 0 });
+  assert.deepEqual(b2.cards, { open: 0, total: 1, pastDue: 0 });
+  assert.deepEqual(b2.branches, { active: 1, covered: 1 });
+  assert.equal(b2.turnaround.centers, 2);
+  assert.deepEqual(b2.completion.month.map((row) => row.branchId), ["b2"]);
+
+  // Closed 10 days ago: inside 30 days, outside 7.
+  assert.equal(adminDashboardSummary({ ...input, period: 30 }).turnaround.hours, 24);
+  assert.equal(adminDashboardSummary({ ...input, period: 7 }).turnaround.hours, null);
+  assert.equal(adminDashboardSummary(input).needsAction.urgent, 1);
+});
+
 test("summary: empty data gives zeros and no rates or turnaround", () => {
   const summary = adminDashboardSummary({ vehicles: [], cards: [], centers: [], branches, now: NOW });
   assert.equal(summary.turnaround.hours, null);
@@ -74,6 +96,36 @@ test("completion: share of cards handled in the period that were closed in it", 
   assert.equal(month[0].rate, 67);
   // A card closed over a year ago is outside every period.
   assert.equal(branchCompletion(cards, branches, "year", NOW)[0].handled, 3);
+});
+
+test("trend: completion per slot of the period, oldest first, without overlap", () => {
+  const cards = [
+    // Open all week: handled every day, never completed.
+    card("1", "a", { openedAt: iso(NOW - 10 * DAY) }),
+    // Opened 5.5 days ago, closed 4.5 days ago: handled in slots 2 and 3, completed in slot 3.
+    card("2", "a", { stage: "closed", openedAt: iso(NOW - 5.5 * DAY), closedAt: iso(NOW - 4.5 * DAY) }),
+    // Closed 2 hours ago: completed in the last slot.
+    card("3", "a", { stage: "closed", openedAt: iso(NOW - 0.5 * DAY), closedAt: iso(NOW - 2 * 3_600_000) }),
+  ];
+  const week = completionTrend(cards, "week", NOW);
+  assert.equal(week.length, 7);
+  assert.equal(week[6].end, NOW);
+  assert.equal(week[0].start, NOW - 7 * DAY + 1);
+  for (let index = 1; index < week.length; index += 1) assert.equal(week[index].start, week[index - 1].end + 1);
+  assert.deepEqual(week.map((point) => point.rate), [0, 0, 50, 0, 0, 0, 50]);
+  assert.deepEqual(week.map((point) => point.handled), [1, 2, 2, 1, 1, 1, 2]);
+  assert.equal(completionTrend(cards, "month", NOW).length, 6);
+  assert.equal(completionTrend(cards, "year", NOW).length, 12);
+  // No cards → no rate in any slot.
+  assert.ok(completionTrend([], "month", NOW).every((point) => point.rate === null && point.handled === 0));
+});
+
+test("summary: the trend covers only the selected branch", () => {
+  const cards = [card("1", "a", { stage: "closed", closedAt: iso(NOW - DAY) }), card("2", "b", { branchId: "b2" })];
+  const summary = adminDashboardSummary({ vehicles: [], cards, centers: [], branches, now: NOW, branchId: "b1" });
+  assert.equal(summary.trend.week.at(-1)?.rate, null);
+  assert.equal(summary.trend.week[5].rate, 100);
+  assert.equal(summary.trend.week[5].handled, 1);
 });
 
 test("money: estimate, paid, outstanding on estimated cards, and shares", () => {

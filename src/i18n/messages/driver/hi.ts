@@ -1,12 +1,18 @@
 import type { DriverMessages } from "@/i18n/types";
 
 export const driver: DriverMessages = {
+  /** Driver sidebar and page title of /trips (user request 2026-12-12; Worker keeps the shared "My trips"). */
+  tripsPage: "मेरे कार्य और यात्राएँ",
   dashboard: {
     description: "आपकी यात्राएँ, आपका वाहन और आपको सौंपे गए कार्य एक ही जगह।",
     summaryLabel: "यात्रा सारांश",
     metrics: {
       assigned: "सौंपी गई यात्राएँ",
       assignedNote: "वाहन वाले अधूरे कार्य",
+      newTasks: "शुरू होने वाले कार्य",
+      newTasksNote: "आपको सौंपे गए नए कार्य",
+      inProgressTasks: "चल रहे कार्य",
+      inProgressTasksNote: "शुरू हुए, पूरे नहीं हुए",
       ongoing: "जारी यात्राएँ",
       ongoingNote: "एक समय में एक यात्रा",
       completed: "पूरी यात्राएँ",
@@ -19,10 +25,6 @@ export const driver: DriverMessages = {
     currentDescription: "गंतव्य, प्रस्थान का समय और ओडोमीटर रीडिंग।",
     noCurrent: "कोई यात्रा जारी नहीं है। \"यात्रा जोड़ें\" दबाएँ या किसी सौंपे गए कार्य से यात्रा शुरू करें।",
     addTrip: "यात्रा जोड़ें",
-    historyTitle: "इतिहास",
-    historyDescription: "आपकी हाल की पूरी यात्राएँ और हर एक की दर्ज दूरी।",
-    historyEmpty: "अभी तक कोई पूरी यात्रा नहीं।",
-    viewAll: "सभी यात्राएँ देखें",
   },
   trips: {
     description: "वाहन और ओडोमीटर रीडिंग के साथ यात्रा शुरू करें; पहुँचने की रीडिंग के साथ समाप्त करें।",
@@ -38,12 +40,22 @@ export const driver: DriverMessages = {
     plateNew: "अपंजीकृत वाहन: यात्रा शुरू होने पर आपकी शाखा में पंजीकृत होगा।",
     noBranch: "आपकी शाखा अभी तय नहीं है: आप केवल पंजीकृत वाहन की प्लेट दर्ज कर सकते हैं, या सौंपे गए कार्य से यात्रा शुरू कर सकते हैं।",
     destination: "गंतव्य",
+    destinationPlaceholder: "मानचित्र पर गंतव्य चुनने के लिए दबाएँ",
+    destinationPickerTitle: "गंतव्य चुनें",
+    confirmDestination: "गंतव्य की पुष्टि करें",
+    changeDestination: "बदलें",
     chooseDestination: "या कोई शाखा या वर्कशॉप चुनें",
     branchGroup: "शाखाएँ",
     centerGroup: "वर्कशॉप",
     destinationHint: "गंतव्य तय करने के लिए मानचित्र पर टैप करें, या किसी शाखा या वर्कशॉप पर टैप करें। रास्ता आपकी वर्तमान जगह से गंतव्य तक दिखाया जाता है।",
     destinationMap: "गंतव्य चुनने का मानचित्र",
     pickedPoint: "मानचित्र पर चुनी गई जगह",
+    purpose: "यात्रा का कारण",
+    choosePurpose: "यात्रा का कारण चुनें",
+    purposes: { client_delivery: "ग्राहक को वाहन पहुँचाना", client_pickup: "ग्राहक से वाहन लेना", branch_transfer: "शाखाओं के बीच स्थानांतरण", to_workshop: "रखरखाव वर्कशॉप तक", from_workshop: "रखरखाव वर्कशॉप से वापसी", fuel_wash: "ईंधन भरना या धुलाई", errand: "प्रशासनिक कार्य", other: "अन्य कारण" },
+    purposeNote: "यात्रा का कारण लिखें",
+    purposeNotePlaceholder: "उदा. मुख्यालय को दस्तावेज़ पहुँचाना",
+    purposeLine: "कारण: {reason}",
     destinationName: "गंतव्य का नाम",
     destinationNamePlaceholder: "उदा. ग्राहक की साइट",
     needDestination: "मानचित्र पर गंतव्य तय करें या कोई शाखा या वर्कशॉप चुनें।",

@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, useTransition, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
+import { ModalActions, ModalHeader } from "@/components/fleet/modal";
+import { CameraIcon, CancelIcon } from "@/components/fleet/modal-icons";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import { endFieldTrip, fetchCardPhotos, startFieldTrip } from "@/features/tracking/actions";
 import type { PhotoCard, PhotoError, UploadedPhoto } from "@/features/photos/model";
@@ -341,16 +343,19 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
 
       <dialog
         ref={cameraDialogRef}
-        className="modal-card field-camera-dialog"
-        aria-label={copy.cameraPreview}
+        className="modal-card fleet-modal field-camera-dialog"
+        aria-labelledby="field-camera-title"
         onCancel={(event) => { event.preventDefault(); stopCamera(); }}
         onClose={() => { if (streamRef.current) stopCamera(); }}
       >
-        <video ref={videoRef} className="field-camera-video" playsInline muted aria-label={copy.cameraPreview} />
-        <footer className="modal-actions">
-          <button className="btn secondary" type="button" onClick={stopCamera}>{copy.cancel}</button>
-          <button className="btn primary" type="button" onClick={() => void capture()}>{copy.capture}</button>
-        </footer>
+        <ModalHeader titleId="field-camera-title" title={copy.cameraPreview} icon={<CameraIcon />} />
+        <div className="modal-body">
+          <video ref={videoRef} className="field-camera-video" playsInline muted aria-label={copy.cameraPreview} />
+          <ModalActions>
+            <button className="btn primary" type="button" onClick={() => void capture()}><CameraIcon />{copy.capture}</button>
+            <button className="btn secondary" type="button" onClick={stopCamera}><CancelIcon />{copy.cancel}</button>
+          </ModalActions>
+        </div>
       </dialog>
     </article>
   );

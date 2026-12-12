@@ -8,6 +8,7 @@ import { TRIP_TONE } from "@/components/fleet/tones";
 import { useToast } from "@/components/fleet/toast";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
+import type { AssignmentStatus } from "@/features/assignments/model";
 import type { DriverSummary } from "@/features/driver/model";
 import type { MyTripsData } from "@/features/trips/server";
 import type { Locale } from "@/i18n/config";
@@ -22,16 +23,17 @@ function Dots() {
 /**
  * Driver dashboard (2026-12-10): live trip summary from the Driver's own trips
  * and assigned tasks, the tasks assigned to them (with "Start trip" for tasks
- * that carry a vehicle), the ongoing trip, and the latest completed trips.
+ * that carry a vehicle) and the ongoing trip.
  * "Add trip" opens the start-trip form in a dialog here. `summary` and
  * `tripsData` are null when loading failed (values show as dashes).
  */
-export function DriverDashboard({ locale, messages, summary, tripsData, assignedPanel }: Readonly<{
+export function DriverDashboard({ locale, messages, summary, tripsData, assignedPanel, assignmentCounts }: Readonly<{
   locale: Locale;
   messages: Messages;
   summary: DriverSummary | null;
   tripsData: MyTripsData | null;
   assignedPanel: ReactNode;
+  assignmentCounts: Record<AssignmentStatus, number> | null;
 }>) {
   const router = useRouter();
   const toast = useToast();
@@ -47,13 +49,18 @@ export function DriverDashboard({ locale, messages, summary, tripsData, assigned
   const format = formatters(locale);
   const roleName = messages.navigation.roles.driver;
   const value = (n: number | undefined) => (summary && n !== undefined ? format.number(n) : "—");
+  const assignmentValue = (status: AssignmentStatus) => assignmentCounts ? format.number(assignmentCounts[status]) : "—";
 
   const metrics = [
     { key: "assigned", label: copy.metrics.assigned, value: value(summary?.assigned), note: copy.metrics.assignedNote },
+    { key: "new-tasks", label: copy.metrics.newTasks, value: assignmentValue("new"), note: copy.metrics.newTasksNote },
+    { key: "in-progress-tasks", label: copy.metrics.inProgressTasks, value: assignmentValue("in_progress"), note: copy.metrics.inProgressTasksNote },
     { key: "ongoing", label: copy.metrics.ongoing, value: value(summary?.ongoing), note: copy.metrics.ongoingNote },
     { key: "completed", label: copy.metrics.completed, value: value(summary?.completedToday), note: copy.metrics.completedNote },
     { key: "distance", label: copy.metrics.distance, value: summary ? fill(copy.metrics.km, { km: format.number(summary.distanceTodayKm) }) : "—", note: copy.metrics.distanceNote },
   ];
+  const addTripButton = <DriverAddTripButton locale={locale} messages={messages} data={tripsData}
+    onStarted={() => { toast.show(trips.started); router.refresh(); }} />;
 
   return (
     <>
@@ -62,8 +69,9 @@ export function DriverDashboard({ locale, messages, summary, tripsData, assigned
         description={copy.description}
         messages={messages}
         showControls={false}
-        action={<DriverAddTripButton locale={locale} messages={messages} data={tripsData}
-          onStarted={() => { toast.show(trips.started); router.refresh(); }} />}
+        // Every role dashboard uses the full shared header (image height), like Follow-up.
+        compact={false}
+        action={addTripButton}
       />
 
       <section className="metrics" aria-label={copy.summaryLabel}>
@@ -101,31 +109,6 @@ export function DriverDashboard({ locale, messages, summary, tripsData, assigned
             </div>
           ) : (
             <p className="empty-state">{copy.noCurrent}</p>
-          )}
-        </article>
-
-        <article className="panel" aria-labelledby="driver-history-title">
-          <header className="panel-head">
-            <div className="panel-title"><h2 id="driver-history-title">{copy.historyTitle}</h2><p>{copy.historyDescription}</p></div>
-            <Link className="btn compact secondary" href="/trips">{copy.viewAll}</Link>
-          </header>
-          {summary === null ? (
-            <p className="notice tone-warning" role="status">{messages.fleet.common.loadError}</p>
-          ) : summary.history.length === 0 ? (
-            <p className="empty-state">{copy.historyEmpty}</p>
-          ) : (
-            <div className="row-list">
-              {summary.history.map((trip) => (
-                <div className="row-item" key={trip.id}>
-                  <div className="row-text">
-                    <strong>{trip.plate ?? trips.noVehicle} · TR-{trip.number}</strong>
-                    <small>{format.dateTime(trip.startedAt)}{trip.endedAt ? ` · ${fill(fleet.completedAt, { time: format.time(trip.endedAt) })}` : ""}</small>
-                    <TripLines trip={trip} messages={messages} format={format} task={null} compact />
-                  </div>
-                  <span className={`status sm ${TRIP_TONE[trip.status]}`}>{fleet.statuses[trip.status]}</span>
-                </div>
-              ))}
-            </div>
           )}
         </article>
       </section>

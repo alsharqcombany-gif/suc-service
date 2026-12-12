@@ -43,7 +43,7 @@ Each record contains: `id` (UUID), `occurredAt` (server UTC), `category`, `actio
 | Area | Actions |
 |---|---|
 | Authentication | `auth.login.succeeded`, `auth.login.failed`, `auth.logout`, `auth.session.created`, `auth.session.expired`, `auth.session.revoked`, `auth.password.changed`, `auth.password.reset_requested`, `auth.password.reset_completed`, `auth.account.activated`, `auth.account.deactivated`, `auth.account.locked`, `auth.account.unlocked` |
-| Security | `security.access_denied`, `security.privileged_access`, `audit.logs_viewed`, `audit.logs_exported` |
+| Security | `security.access_denied`, `security.privileged_access`, `security.view_as_started`, `security.view_as_ended`, `audit.logs_viewed`, `audit.logs_exported` |
 | User activity | `record.created`, `record.updated`, `record.deleted`, `record.sensitive_viewed`, `user.role_changed`, `user.permissions_changed`, `data.exported`, `file.downloaded`, `approval.approved`, `approval.rejected`, `settings.changed` |
 | SUC business | `maintenance_card.created`, `.updated`, `.status_changed`, `.priority_changed`, `.cost_changed`, `.workshop_selected`, `.workshop_changed`; `vehicle.assigned`, `vehicle.reassigned`, `vehicle.supervisor_assigned`, `vehicle.supervisor_reassigned`, `vehicle.issue_reported`; `maintenance_task.assigned`, `.started`, `.completed`; `inspection.recorded`; `followup.request_created`, `followup.response_recorded`; `attachment.uploaded`, `attachment.deleted` |
 

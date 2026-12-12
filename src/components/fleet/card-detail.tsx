@@ -15,6 +15,7 @@ import { StageForm } from "./stage-form";
 import { useToast } from "./toast";
 import { PRIORITY_TONE, STAGE_TONE } from "./tones";
 import { fleetPaths, SUPERVISOR_VIEW, type FleetView } from "./view";
+import { BackIcon } from "@/components/fleet/modal-icons";
 
 type Props = Readonly<{
   locale: Locale;
@@ -144,7 +145,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, gene
     <>
       <section className="page-heading fleet-detail-head" aria-labelledby="fleet-card-title">
         <div>
-          <Link className="back-link" href={paths.cards}>← {text.back}</Link>
+          <Link className="back-link" href={paths.cards}><BackIcon />{text.back}</Link>
           <small className="eyebrow">{copy.faultTypes[card.faultType]} · {code}</small>
           <h1 id="fleet-card-title">{paths.vehicle ? <Link href={paths.vehicle(card.vehicleId)}>{card.plate}</Link> : card.plate}</h1>
           <p>{[card.centerName, card.branchName].filter(Boolean).join(" · ")}</p>

@@ -5,10 +5,11 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { fill, formatters } from "@/components/fleet/format";
-import { FleetModal } from "@/components/fleet/modal";
+import { FleetModal, ModalActions } from "@/components/fleet/modal";
+import { BanIcon, CancelIcon, CheckIcon, WarningIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
 import { reviewWorkReport } from "@/features/work/actions";
-import { CONDITION_ITEMS, participantNames, REVIEW_NOTE_MAX, sortForReview, sortWorkers, taskTypeName, type WorkDecision, type WorkerSummary, type WorkReport, type WorkStatus } from "@/features/work/model";
+import { CONDITION_ITEMS, finishedOnTime, participantNames, REVIEW_NOTE_MAX, sortForReview, sortWorkers, taskTypeName, type WorkDecision, type WorkerSummary, type WorkReport, type WorkStatus } from "@/features/work/model";
 import type { WorkerReports } from "@/features/work/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -158,6 +159,15 @@ export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ l
                       <div><dt>{copy.facts.difficulty}</dt><dd>{messages.monitor.difficulties[report.difficulty]}</dd></div>
                       {report.startedAt ? <div><dt>{copy.facts.startedAt}</dt><dd>{format.dateTime(report.startedAt)}</dd></div> : null}
                       <div><dt>{copy.facts.duration}</dt><dd>{report.durationMinutes ? fill(messages.monitor.durationValue, { minutes: format.number(report.durationMinutes) }) : "—"}</dd></div>
+                      {report.allottedMinutes !== null ? (
+                        <div>
+                          <dt>{copy.facts.allotted}</dt>
+                          <dd>
+                            {fill(messages.monitor.durationValue, { minutes: format.number(report.allottedMinutes) })}
+                            {finishedOnTime(report) !== null ? <> <span className={`status sm no-dot ${finishedOnTime(report) ? "tone-success" : "tone-danger"}`}>{finishedOnTime(report) ? messages.monitor.onTime : messages.monitor.late}</span></> : null}
+                          </dd>
+                        </div>
+                      ) : null}
                       <div><dt>{copy.facts.beforePhotos}</dt><dd>{format.number(report.beforePhotoUrls.length)}</dd></div>
                       <div><dt>{copy.facts.afterPhotos}</dt><dd>{format.number(report.afterPhotoUrls.length)}</dd></div>
                       <div><dt>{copy.facts.participants}</dt><dd>{participantNames(report, messages.monitor.work.carWashChip).length > 0 ? new Intl.ListFormat(locale).format(participantNames(report, messages.monitor.work.carWashChip)) : "—"}</dd></div>
@@ -218,13 +228,15 @@ export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ l
         titleId="worker-confirm-title"
         title={copy.confirmTitle}
         description={confirm?.decision === "rejected" ? copy.confirmReject : copy.confirmApprove}
-        closeLabel={messages.fleet.common.close}
         busy={pending}
+        icon={confirm?.decision === "rejected" ? <WarningIcon /> : <CheckIcon />}
+        tone={confirm?.decision === "rejected" ? "danger" : "brand"}
+        className="confirm"
       >
-        <div className="form-actions">
-          <button type="button" className={`btn ${confirm?.decision === "rejected" ? "danger" : "primary"}`} onClick={decide} disabled={pending} aria-busy={pending || undefined}>{copy.confirmYes}</button>
-          <button type="button" className="btn" onClick={() => setConfirm(null)} disabled={pending}>{copy.confirmNo}</button>
-        </div>
+        <ModalActions>
+          <button type="button" className={`btn ${confirm?.decision === "rejected" ? "danger" : "primary"}`} onClick={decide} disabled={pending} aria-busy={pending || undefined}>{confirm?.decision === "rejected" ? <BanIcon /> : <CheckIcon />}{copy.confirmYes}</button>
+          <button type="button" className="btn secondary" onClick={() => setConfirm(null)} disabled={pending}><CancelIcon />{copy.confirmNo}</button>
+        </ModalActions>
       </FleetModal>
       {toast.node}
     </>

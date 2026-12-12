@@ -5,6 +5,7 @@ import { CommunicationsLoading, CommunicationsPage } from "@/components/admin/co
 import { GpsTrackingPage } from "@/components/admin/gps-tracking-page";
 import { ReportsLoading, ReportsPage, type ReportsQuery } from "@/components/admin/reports-page";
 import { SupportPage } from "@/components/support/support-page";
+import { VaultPage, type VaultQuery } from "@/components/admin/vault-page";
 import type { CurrentUser } from "@/features/auth/session";
 import type { Locale } from "@/i18n/config";
 import type { AdminSectionKey } from "@/i18n/config";
@@ -21,9 +22,11 @@ type Props = Readonly<{
   initialTicketId?: string;
   /** Reports filters from the URL (validated on the server). */
   reportsQuery?: ReportsQuery;
+  /** Vault history filters from the URL (validated on the server). */
+  vaultQuery?: VaultQuery;
 }>;
 
-export function AdminSectionPage({ title, section, locale, messages, initialContactId, user, initialTicketId, reportsQuery }: Props) {
+export function AdminSectionPage({ title, section, locale, messages, initialContactId, user, initialTicketId, reportsQuery, vaultQuery }: Props) {
   const isBranchesPage = section === "branches";
 
   if (isBranchesPage) {
@@ -38,6 +41,14 @@ export function AdminSectionPage({ title, section, locale, messages, initialCont
     return (
       <Suspense key={JSON.stringify(reportsQuery ?? {})} fallback={<ReportsLoading messages={messages} />}>
         <ReportsPage locale={locale} messages={messages} query={reportsQuery ?? {}} />
+      </Suspense>
+    );
+  }
+
+  if (section === "vault") {
+    return (
+      <Suspense key={JSON.stringify(vaultQuery ?? {})} fallback={<VaultLoading title={title} messages={messages} />}>
+        <VaultPage locale={locale} messages={messages} query={vaultQuery ?? {}} />
       </Suspense>
     );
   }
@@ -63,6 +74,17 @@ export function AdminSectionPage({ title, section, locale, messages, initialCont
           <strong>{messages.dashboard.noDataTitle}</strong>
           <p>{messages.dashboard.noDataDescription}</p>
         </div>
+      </article>
+    </>
+  );
+}
+
+function VaultLoading({ title, messages }: Readonly<{ title: string; messages: Messages }>) {
+  return (
+    <>
+      <DashboardHeader title={title} description={messages.vault.description} messages={messages} showControls={false} showHeaderImage={false} />
+      <article className="panel span-all" aria-busy="true">
+        <div className="empty-state centered" role="status"><strong>{messages.vault.loading}</strong></div>
       </article>
     </>
   );

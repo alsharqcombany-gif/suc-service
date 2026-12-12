@@ -76,7 +76,7 @@ export async function loadBranchDetail(branchId: string): Promise<{ ok: true; de
       displayNames(client, supervisorIds),
       loadBranchTeam(client, branchId, { branch: branchSupervisor, vehicles: vehicleRows.map((row) => row.supervisor_id) }),
       canAssign ? listBranchAssignments(branchId).catch((error: unknown) => { reportAssignmentError("branchList", error); return null; }) : Promise.resolve(null),
-      canAssign ? listTaskTypeOptions().catch((error: unknown) => { reportWorkError("types", error); return null; }) : Promise.resolve(null),
+      canAssign ? listTaskTypeOptions(branchId).catch((error: unknown) => { reportWorkError("types", error); return null; }) : Promise.resolve(null),
     ]);
     const name = (id: string | null) => (id ? names.get(id)?.name ?? "—" : null);
     const workerIds = team.filter((member) => member.role === "worker").map((member) => member.id);

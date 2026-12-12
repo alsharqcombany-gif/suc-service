@@ -23,8 +23,10 @@ import {
 } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { isFieldRole, type SystemRoleKey } from "@/lib/roles";
+import { VIEW_AS_EXIT_PATH } from "@/features/view-as/model";
 import { signOut } from "@/features/auth/actions";
 import { fieldNavigation, type FieldPageKey } from "@/features/field/dashboard";
+import { fieldPageTitle } from "@/components/layout/field-page-title";
 import { getRoleHomePath, getSupportPath } from "@/features/auth/routes";
 import { fetchSupportUnreadCount } from "@/features/support/actions";
 import { fetchSupervisorNavCounts, type SupervisorNavCounts } from "@/features/maintenance/nav-actions";
@@ -65,6 +67,8 @@ function AdminNavigationIcon({ page }: Readonly<{ page: AdminPageKey }>) {
       return <path d="M6 3h12v18l-6-4-6 4V3Z" />;
     case "communications":
       return <><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.8 8.8 0 0 1-3.5-.7L4 20l1.2-3.5A7.2 7.2 0 0 1 4 12a7.5 7.5 0 0 1 8-7.5 7.5 7.5 0 0 1 8 7Z" /><path d="M8 12h.01M12 12h.01M16 12h.01" /></>;
+    case "vault":
+      return <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="12" cy="12" r="3.5" /><path d="M12 8.5V7M12 17v-1.5M15.5 12H17M7 12h1.5M7 20v1.5M17 20v1.5" /></>;
     case "support":
       return <><path d="M4 13v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="12" width="4" height="7" rx="2" /><rect x="17" y="12" width="4" height="7" rx="2" /><path d="M17 19a5 3 0 0 1-5 3h-2" /></>;
   }
@@ -358,7 +362,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
             return (
               <Link className={isActive ? "active" : ""} href={href} aria-current={isActive ? "page" : undefined} key={page} onClick={() => setMobileOpen(false)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><FieldNavigationIcon page={page} /></svg>
-                {messages.navigation.fieldPages[page]}
+                {fieldPageTitle(messages, page, fieldRole)}
                 {page === "support" ? supportBadge : null}
               </Link>
             );
@@ -404,9 +408,35 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
       </button>
 
       <div className="workspace" inert={drawerOpen}>
+        {user.viewedBy ? (
+          <div className="view-as-banner" role="status">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+            <p>
+              <strong>{messages.viewAs.banner.replace("{name}", user.name ?? "—").replace("{role}", user.role ? messages.navigation.roles[user.role] : "")}</strong>
+              <span>{messages.viewAs.bannerHint}</span>
+            </p>
+            {/* A plain link (never prefetched) that, with JavaScript, ends the view and closes this tab: the viewer's own tab is still open. */}
+            <a
+              className="btn primary sm"
+              href={VIEW_AS_EXIT_PATH}
+              onClick={(event) => {
+                event.preventDefault();
+                void fetch(`${VIEW_AS_EXIT_PATH}?return=none`, { cache: "no-store" }).finally(() => {
+                  window.close();
+                  // A tab the browser will not close (opened by hand) shows the viewer's own dashboard instead:
+                  // a full load, so no page cached for the viewed account survives in this tab.
+                  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+                  window.location.assign("/");
+                });
+              }}
+            >
+              {messages.viewAs.exit}
+            </a>
+          </div>
+        ) : null}
         <main>
-          {/* Field tracking (location and camera) runs on every page of a role that reports its location: Maintenance Supervisor, Worker (2026-12-09), and Driver (2026-12-10), and for the Developer while viewing any of them. */}
-          {(user.role === "developer" ? currentRole === "supervisor" || currentRole === "worker" || currentRole === "driver" : hasPermission(user.role, "tracking:report"))
+          {/* Field tracking (location and camera) runs on every page of a role that reports its location: Maintenance Supervisor, Worker (2026-12-09), and Driver (2026-12-10), and for the Developer while viewing any of them. Never while viewing another account ("view as"): the viewer's own device must not report for them. */}
+          {!user.viewedBy && (user.role === "developer" ? currentRole === "supervisor" || currentRole === "worker" || currentRole === "driver" : hasPermission(user.role, "tracking:report"))
             ? <FieldAccessProvider messages={messages} userId={user.id}>{children}</FieldAccessProvider>
             : children}
         </main>

@@ -13,7 +13,7 @@ test("field roles: exactly Worker and Driver", () => {
 
 test("field navigation: Worker and Driver get their own sidebar pages", () => {
   assert.deepEqual(fieldNavigation("worker", "worker"), ["dashboard", "work", "excellence", "trips", "notifications", "support"]);
-  assert.deepEqual(fieldNavigation("driver", "driver"), ["dashboard", "trips", "vehicle", "notifications", "support"]);
+  assert.deepEqual(fieldNavigation("driver", "driver"), ["dashboard", "trips", "notifications", "support"]);
 });
 
 test("field navigation: no role sees another field dashboard or pages it lacks permission for", () => {

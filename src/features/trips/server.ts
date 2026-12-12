@@ -7,7 +7,7 @@ import { distanceM, isInServiceRegion, type LatLng } from "@/features/tracking/g
 import { findOrRegisterVehicle } from "@/features/vehicles/register";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
 import { advanceAssignment } from "@/features/assignments/server";
-import { estimateArrival, tripStatus, type MyTrip, type TripAssignment, type TripScopeKind } from "./model";
+import { estimateArrival, tripStatus, type MyTrip, type TripAssignment, type TripPurpose, type TripScopeKind } from "./model";
 
 /**
  * My Trips: the signed-in account's own trips (it traveled) and the trips of
@@ -72,13 +72,15 @@ type TripRow = {
   start_odometer_km: number | string | null;
   end_odometer_km: number | string | null;
   assigned_task_id: string | null;
+  purpose: TripPurpose | null;
+  purpose_note: string | null;
   destination_latitude: number | string | null;
   destination_longitude: number | string | null;
   vehicle: { plate_number: string; description: string | null; status: string; branch_id: string } | null;
   card: { card_number: number | string } | null;
 };
 
-const TRIP_COLUMNS = "id,trip_number,driver_id,vehicle_id,maintenance_card_id,origin,destination,branch_id,started_at,ended_at,expected_arrival_at,start_odometer_km,end_odometer_km,assigned_task_id,destination_latitude,destination_longitude,vehicle:vehicles(plate_number,description,status,branch_id),card:maintenance_cards(card_number)";
+const TRIP_COLUMNS = "id,trip_number,driver_id,vehicle_id,maintenance_card_id,origin,destination,branch_id,started_at,ended_at,expected_arrival_at,start_odometer_km,end_odometer_km,assigned_task_id,purpose,purpose_note,destination_latitude,destination_longitude,vehicle:vehicles(plate_number,description,status,branch_id),card:maintenance_cards(card_number)";
 
 export type { TripAssignment };
 
@@ -211,6 +213,8 @@ export async function loadMyTrips(actor: Actor, now: number = Date.now(), scope:
       startOdometerKm: num(row.start_odometer_km),
       endOdometerKm: num(row.end_odometer_km),
       assignedTaskId: row.assigned_task_id,
+      purpose: row.purpose,
+      purposeNote: row.purpose_note,
       status: tripStatus({ endedAt: row.ended_at, expectedArrivalAt: row.expected_arrival_at }, stopped, now),
       remainingM,
       speedMps,
@@ -247,7 +251,7 @@ export async function loadMyTrips(actor: Actor, now: number = Date.now(), scope:
   };
 }
 
-export type StartTripError = TripError | "vehicle" | "card" | "odometer" | "odometerBelowLast" | "task" | "destination" | "plate" | "vehicleBranch";
+export type StartTripError = TripError | "vehicle" | "card" | "odometer" | "odometerBelowLast" | "task" | "destination" | "plate" | "vehicleBranch" | "purpose";
 
 /**
  * The highest odometer reading recorded on any trip of the vehicle (departure
@@ -295,6 +299,8 @@ export type StartLinks = Readonly<{
   plate?: string | null;
   /** Driver scope: the caller's server-held branch (own-choice vehicles must belong to it). */
   branchId?: string | null;
+  /** Driver scope (2026-12-12): the required trip reason. */
+  purpose?: Readonly<{ purpose: TripPurpose; note: string | null }> | null;
 }>;
 
 /**
@@ -358,6 +364,7 @@ async function insertTrip(actor: Actor, destination: TripDestination, origin: La
 async function startDriverTrip(client: Client, actor: Actor, destination: TripDestination, origin: LatLng, links: StartLinks) {
   const odometer = links.startOdometerKm ?? null;
   if (odometer === null) return { ok: false as const, error: "odometer" as const };
+  if (!links.purpose) return { ok: false as const, error: "purpose" as const };
   if (destination.type === "point" && !isInServiceRegion(destination)) return { ok: false as const, error: "destination" as const };
   if (links.cardId) return { ok: false as const, error: "card" as const };
   let vehicleId = links.vehicleId;
@@ -396,6 +403,8 @@ async function startDriverTrip(client: Client, actor: Actor, destination: TripDe
     expectedArrivalAt: links.expectedArrivalAt,
     startOdometerKm: odometer,
     assignedTaskId: links.assignedTaskId ?? null,
+    purpose: links.purpose.purpose,
+    purposeNote: links.purpose.note,
   });
   if (!result.ok && result.error === "odometerBelowLast") {
     // Rejected by the database floor (a reading was recorded meanwhile): report the current last reading.

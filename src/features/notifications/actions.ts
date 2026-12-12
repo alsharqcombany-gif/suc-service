@@ -9,14 +9,14 @@ import { parseFeedId, type Feed } from "./model";
 import { canReadFeed, loadFeedFor, markDirectRead, markStalledRead, reportNotificationError } from "./server";
 
 /** Signed in with an operational (Admin, Follow-up) or own (Supervisor) notifications feed. */
-async function authorizeFeed() {
-  const auth = await authorize();
+async function authorizeFeed(readOnly = false) {
+  const auth = await authorize(undefined, { readOnly });
   return auth.ok && canReadFeed(auth.user.role) ? auth : null;
 }
 
 /** The signed-in reader's feed (Admin, Follow-up, and Supervisor; polled by the notifications page). */
 export async function fetchOperationalFeed(): Promise<{ ok: true; data: Feed } | { ok: false; error: "forbidden" | "failed" }> {
-  const auth = await authorizeFeed();
+  const auth = await authorizeFeed(true);
   if (!auth) return { ok: false, error: "forbidden" };
   try {
     return { ok: true, data: await loadFeedFor(auth.user) };

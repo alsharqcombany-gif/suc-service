@@ -452,6 +452,7 @@ export const fleet: FleetMessages = {
       arrival: "The expected arrival must be within the next seven days.",
       destination: "The chosen destination is outside the service area. Pick another place on the map.",
       plate: "Enter a valid plate number (2 to 20 characters).",
+      purpose: "Choose the trip reason; for \"Other reason\", write the reason (2 to 200 characters).",
       vehicleBranch: "This vehicle is not registered, and it cannot be registered because your branch is not set yet. Ask the administration to set your branch.",
     },
     refreshed: "Updated {time}",

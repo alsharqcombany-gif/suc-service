@@ -13,8 +13,8 @@ import { DriverDashboard } from "@/components/driver/driver-dashboard";
 import { loadDriverOverview } from "@/features/driver/server";
 import { reportTripsError } from "@/features/trips/server";
 import { MyAssignmentsPanel } from "@/components/assignments/assignments";
+import { countByStatus, type AssignedTask } from "@/features/assignments/model";
 import { listMyAssignments, reportAssignmentError } from "@/features/assignments/server";
-import type { AssignedTask } from "@/features/assignments/model";
 import { loadPhotoCards, reportPhotoError } from "@/features/photos/server";
 import { loadSupervisorField, reportTrackingError } from "@/features/tracking/server";
 import { dashboardPermission, hasPermission } from "@/features/auth/permissions";
@@ -22,6 +22,7 @@ import { requireUser } from "@/features/auth/session";
 import { fieldPanels } from "@/features/field/dashboard";
 import { listRegistrationRequests } from "@/features/registration/server";
 import { loadAdminDashboard, reportMonitorError } from "@/features/monitor/server";
+import { loadViewAsOptions, reportViewAsError } from "@/features/view-as/server";
 import { feedSummary } from "@/features/notifications/model";
 import { loadFeedFor, reportNotificationError } from "@/features/notifications/server";
 import { getMessages } from "@/i18n/dictionaries";
@@ -40,8 +41,8 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
 
   const messages = await getMessages(locale);
 
+  const single = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
   if (role === "followup") {
-    const single = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
     return (
       <AppShell locale={locale} messages={messages} activeRole={role} activeFollowupPage="dashboard" user={user}>
         <FollowupDashboardPage locale={locale} messages={messages} user={user} branch={single(query.branch)} period={single(query.period)} />
@@ -78,7 +79,7 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
         : Promise.resolve(null),
     ]);
     const assignedPanel = assignments === undefined ? null : (
-      <MyAssignmentsPanel tasks={assignments} userId={user.id} locale={locale} messages={messages} className="span-all"
+      <MyAssignmentsPanel tasks={assignments} userId={user.id} locale={locale} messages={messages}
         tripStartPath={driverTrips ? "/trips?task=" : undefined} activeTripTaskId={overview?.summary.current?.assignedTaskId ?? null} />
     );
     return (
@@ -87,8 +88,8 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
           // Worker: live task summary, today's tasks, assigned tasks, and the add-task dialog.
           ? <WorkerDashboardContent locale={locale} messages={messages} userId={user.id} branchId={user.branchId} assignments={assignments} />
           : driverTrips
-            // Driver: trip summary, assigned tasks (Start trip), ongoing trip, history.
-            ? <DriverDashboard locale={locale} messages={messages} summary={overview?.summary ?? null} tripsData={overview?.data ?? null} assignedPanel={assignedPanel} />
+            // Driver: trip summary, assigned tasks (Start trip), and ongoing trip.
+            ? <DriverDashboard locale={locale} messages={messages} summary={overview?.summary ?? null} tripsData={overview?.data ?? null} assignedPanel={assignedPanel} assignmentCounts={assignments ? countByStatus(assignments) : null} />
             : <FieldDashboard role={role} messages={messages} livePanels={assignedPanel} />}
       </AppShell>
     );
@@ -99,14 +100,18 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
   const pendingRequests = canReview ? await listRegistrationRequests() : null;
 
   // Live fleet/maintenance figures and the "open alerts" count; each fails independently (the card shows a dash).
-  const [dashboardData, feed] = await Promise.all([
-    loadAdminDashboard().catch((error: unknown) => { reportMonitorError("admin-dashboard", error); return null; }),
+  const [dashboardData, feed, viewAs] = await Promise.all([
+    loadAdminDashboard({ branch: single(query.branch), period: single(query.period) }).catch((error: unknown) => { reportMonitorError("admin-dashboard", error); return null; }),
     user.role && hasPermission(user.role, "notifications:operational")
       ? loadFeedFor({ id: user.id, role: user.role }).then(
         (value) => feedSummary(value.items),
         (error: unknown) => { reportNotificationError("admin-dashboard", error); return null; },
       )
       : Promise.resolve(null),
+    // "Switch account" (view only) for Admin and Developer; the action re-checks on start.
+    user.role && hasPermission(user.role, "accounts:view-as")
+      ? loadViewAsOptions().catch((error: unknown) => { reportViewAsError("options", error); return null; })
+      : Promise.resolve(undefined),
   ]);
 
   return (
@@ -118,6 +123,7 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
         feed={feed}
         notificationsHref={canReview ? getLocalizedPath(locale, "notifications") : undefined}
         notificationCount={canReview && pendingRequests?.ok ? pendingRequests.requests.length : undefined}
+        viewAs={viewAs}
       />
     </AppShell>
   );

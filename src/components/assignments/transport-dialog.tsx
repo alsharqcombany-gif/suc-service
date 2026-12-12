@@ -2,7 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { FleetModal } from "@/components/fleet/modal";
+import { FleetModal, ModalActions } from "@/components/fleet/modal";
+import { CancelIcon, RouteIcon, SendIcon } from "@/components/fleet/modal-icons";
 import { fill } from "@/components/fleet/format";
 import { useToast } from "@/components/fleet/toast";
 import { assignCardDriver } from "@/features/assignments/actions";
@@ -75,7 +76,7 @@ export function AssignDriverButton({ cardId, cardNumber, plate, drivers, message
   return (
     <>
       <button type="button" className="btn secondary" onClick={() => setOpen(true)}>{copy.button}</button>
-      <FleetModal open={open} onClose={close} titleId="assign-driver-title" title={copy.title} description={copy.hint} closeLabel={copy.cancel} busy={busy}>
+      <FleetModal open={open} onClose={close} titleId="assign-driver-title" title={copy.title} description={copy.hint} busy={busy} icon={<RouteIcon />}>
         {open ? (
           <form className="fleet-form" onSubmit={submit} aria-busy={busy || undefined}>
             <fieldset className="fleet-fieldset" disabled={busy}>
@@ -107,10 +108,10 @@ export function AssignDriverButton({ cardId, cardNumber, plate, drivers, message
                 <textarea className="textarea" name="description" rows={3} required minLength={2} maxLength={DESCRIPTION_MAX} value={description} onChange={(event) => setDescription(event.currentTarget.value)} aria-invalid={error === "invalidDescription" || undefined} />
               </label>
               {error ? <p className="notice tone-danger" role="alert">{messages.assignments.errors[error]}</p> : null}
-              <div className="form-actions">
-                <button className="btn primary" type="submit" disabled={!drivers?.length} aria-busy={busy || undefined}>{busy ? copy.submitting : copy.submit}</button>
-                <button className="btn secondary" type="button" onClick={close} disabled={busy}>{copy.cancel}</button>
-              </div>
+              <ModalActions>
+                <button className="btn primary" type="submit" disabled={!drivers?.length} aria-busy={busy || undefined}><SendIcon />{busy ? copy.submitting : copy.submit}</button>
+                <button className="btn secondary" type="button" onClick={close} disabled={busy}><CancelIcon />{copy.cancel}</button>
+              </ModalActions>
             </fieldset>
           </form>
         ) : null}

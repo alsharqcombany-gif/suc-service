@@ -1,3 +1,4 @@
+import type { TripPurpose } from "@/features/trips/model";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -287,6 +288,9 @@ export type TripLinks = Readonly<{
   /** Driver trips (2026-12-10): the odometer at departure and the assigned task the trip serves. */
   startOdometerKm?: number | null;
   assignedTaskId?: string | null;
+  /** Driver trips (2026-12-12): the trip reason, and the written reason for "other". */
+  purpose?: string | null;
+  purposeNote?: string | null;
 }>;
 
 export async function startTrip(userId: string, destination: TripDestination, origin: LatLng, links?: TripLinks): Promise<{ ok: true; tripNumber: number | null } | { ok: false; error: TripError }> {
@@ -312,6 +316,8 @@ export async function startTrip(userId: string, destination: TripDestination, or
     expected_arrival_at: links?.expectedArrivalAt ?? null,
     start_odometer_km: links?.startOdometerKm ?? null,
     assigned_task_id: links?.assignedTaskId ?? null,
+    // Only sent when set, so non-Driver trips do not depend on the 20261212140000 columns.
+    ...(links?.purpose ? { purpose: links.purpose, purpose_note: links.purposeNote ?? null } : {}),
     branch_id: target.branchId,
     origin: startZone ? startZone.name.slice(0, 200) : null,
     destination: target.name.slice(0, 200),
@@ -596,6 +602,9 @@ export type TripDetail = Readonly<{
   phone: string | null;
   vehicle: string | null;
   tripStartedAt: string | null;
+  /** Reason of the active trip (Driver trips since 2026-12-12) and the written reason for "other"; null when none. */
+  tripPurpose: TripPurpose | null;
+  tripPurposeNote: string | null;
   /** Points of the active trip (or the last 2 hours without a trip), oldest first. */
   path: LatLng[];
   /** How many stored points the path filter hid, and why (GPS diagnostics). Stored rows are never changed. */
@@ -644,7 +653,7 @@ export async function loadTripDetail(userId: string, now: number = Date.now()): 
     client.auth.admin.getUserById(userId),
     client.from("location_reports").select("latitude,longitude,accuracy_m,recorded_at").eq("user_id", userId).gte("recorded_at", since).order("recorded_at", { ascending: true }).limit(2000),
     client.from("trip_notes").select("id,body,created_at,author_id,trip_id").eq("subject_id", userId).order("created_at", { ascending: false }).limit(50),
-    trip ? client.from("trips").select("vehicle:vehicles(plate_number,description)").eq("id", trip.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+    trip ? client.from("trips").select("purpose,purpose_note,vehicle:vehicles(plate_number,description)").eq("id", trip.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
   ]);
   if (points.error) throw new TrackingStoreError("detailPath", points.error.code);
   if (notes.error) reportTrackingError("detailNotes", new TrackingStoreError("detailNotes", notes.error.code));
@@ -657,7 +666,8 @@ export async function loadTripDetail(userId: string, now: number = Date.now()): 
 
   // Vehicle of the active trip, otherwise a vehicle assigned to this supervisor.
   type VehicleRow = { plate_number: string; description: string | null };
-  let vehicleRow = (tripRow.data as { vehicle: VehicleRow | null } | null)?.vehicle ?? null;
+  const tripData = tripRow.data as { purpose: TripPurpose | null; purpose_note: string | null; vehicle: VehicleRow | null } | null;
+  let vehicleRow = tripData?.vehicle ?? null;
   if (!vehicleRow) {
     const assigned = await client.from("vehicles").select("plate_number,description").eq("supervisor_id", userId).order("plate_number").limit(1).maybeSingle();
     if (assigned.error) reportTrackingError("detailVehicle", new TrackingStoreError("detailVehicle", assigned.error.code));
@@ -674,6 +684,8 @@ export async function loadTripDetail(userId: string, now: number = Date.now()): 
     phone,
     vehicle,
     tripStartedAt: trip?.startedAt ?? null,
+    tripPurpose: tripData?.purpose ?? null,
+    tripPurposeNote: tripData?.purpose_note ?? null,
     path: track.path,
     pathStats: track.stats,
     notes: noteRows.map((row) => ({ id: row.id, body: row.body, createdAt: row.created_at, authorName: authors.get(row.author_id)?.name ?? "—", tripId: row.trip_id })),
@@ -704,7 +716,7 @@ const MAX_TRIP_POINTS = 20_000;
 /** Trips whose stored points are read at the same time. */
 const POINT_READ_CONCURRENCY = 4;
 
-type HistoryTripRow = { id: string; trip_number: number | string | null; origin: string | null; destination: string | null; started_at: string; ended_at: string | null };
+type HistoryTripRow = { id: string; trip_number: number | string | null; origin: string | null; destination: string | null; started_at: string; ended_at: string | null; purpose: string | null; purpose_note: string | null };
 
 type TripTrack = { path: LatLng[]; pointCount: number; truncated: boolean };
 
@@ -778,7 +790,7 @@ export async function loadMovementHistory(userId: string, requestedMonth: unknow
     client.auth.admin.getUserById(userId),
     client
       .from("trips")
-      .select("id,trip_number,origin,destination,started_at,ended_at")
+      .select("id,trip_number,origin,destination,started_at,ended_at,purpose,purpose_note")
       .eq("driver_id", userId)
       .gte("started_at", new Date(month.start).toISOString())
       .lt("started_at", new Date(month.end).toISOString())
@@ -807,6 +819,8 @@ export async function loadMovementHistory(userId: string, requestedMonth: unknow
       endedAt: row.ended_at,
       distanceM: pathDistanceM(tracks[index].path),
       pointCount: tracks[index].pointCount,
+      purpose: row.purpose,
+      purposeNote: row.purpose_note,
     })),
     limited: allRows.length > HISTORY_TRIP_LIMIT,
     initialRoute: selected ? { tripId: selected.id, ...tracks[selectedIndex] } : null,

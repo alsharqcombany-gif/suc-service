@@ -162,11 +162,11 @@ function BranchRowActions({ branch }: Readonly<{ branch: BranchDirectoryRow }>) 
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4.2-.8L19 8.4a2.1 2.1 0 0 0-3-3L5.2 16.2 4 20Z" /></svg>{copy.editAction}
       </button>
       {inactive ? (
-        <button className="btn compact" type="button" disabled={statusPending} aria-busy={statusPending || undefined} aria-label={`${copy.activateBranch}: ${branch.name}`} onClick={() => toggleBranchActive(branch)}>
+        <button className="btn compact" type="button" disabled={statusPending} aria-busy={statusPending || undefined} aria-label={`${copy.activateBranch}: ${branch.name}`} onClick={() => void toggleBranchActive(branch)}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7.3a8 8 0 1 0 11.4 0" /></svg>{copy.activateAction}
         </button>
       ) : (
-        <button className="btn compact danger" type="button" disabled={statusPending} aria-busy={statusPending || undefined} aria-label={`${copy.deactivateBranch}: ${branch.name}`} onClick={() => toggleBranchActive(branch)}>
+        <button className="btn compact danger" type="button" disabled={statusPending} aria-busy={statusPending || undefined} aria-label={`${copy.deactivateBranch}: ${branch.name}`} onClick={() => void toggleBranchActive(branch)}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7.3a8 8 0 1 0 11.4 0" /></svg>{copy.deactivateAction}
         </button>
       )}

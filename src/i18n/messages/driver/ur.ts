@@ -1,12 +1,18 @@
 import type { DriverMessages } from "@/i18n/types";
 
 export const driver: DriverMessages = {
+  /** Driver sidebar and page title of /trips (user request 2026-12-12; Worker keeps the shared "My trips"). */
+  tripsPage: "میرے کام اور سفر",
   dashboard: {
     description: "آپ کے سفر، آپ کی گاڑی اور آپ کو تفویض کیے گئے کام ایک ہی جگہ۔",
     summaryLabel: "سفر کا خلاصہ",
     metrics: {
       assigned: "تفویض کردہ سفر",
       assignedNote: "گاڑی والے نامکمل کام",
+      newTasks: "شروع ہونے والے کام",
+      newTasksNote: "آپ کو تفویض کردہ نئے کام",
+      inProgressTasks: "جاری کام",
+      inProgressTasksNote: "شروع ہوئے، مکمل نہیں",
       ongoing: "جاری سفر",
       ongoingNote: "ایک وقت میں ایک سفر",
       completed: "مکمل سفر",
@@ -19,10 +25,6 @@ export const driver: DriverMessages = {
     currentDescription: "منزل، روانگی کا وقت اور اوڈومیٹر ریڈنگ۔",
     noCurrent: "کوئی سفر جاری نہیں۔ \"سفر شامل کریں\" دبائیں یا کسی تفویض کردہ کام سے سفر شروع کریں۔",
     addTrip: "سفر شامل کریں",
-    historyTitle: "ریکارڈ",
-    historyDescription: "آپ کے حالیہ مکمل سفر اور ہر ایک کا درج فاصلہ۔",
-    historyEmpty: "ابھی تک کوئی مکمل سفر نہیں۔",
-    viewAll: "تمام سفر دیکھیں",
   },
   trips: {
     description: "گاڑی اور اوڈومیٹر ریڈنگ کے ساتھ سفر شروع کریں؛ پہنچنے کی ریڈنگ کے ساتھ ختم کریں۔",
@@ -38,12 +40,22 @@ export const driver: DriverMessages = {
     plateNew: "غیر رجسٹرڈ گاڑی: سفر شروع ہونے پر آپ کی برانچ میں رجسٹر ہو گی۔",
     noBranch: "آپ کی برانچ ابھی طے نہیں: آپ صرف رجسٹرڈ گاڑی کی پلیٹ درج کر سکتے ہیں، یا تفویض کردہ کام سے سفر شروع کر سکتے ہیں۔",
     destination: "منزل",
+    destinationPlaceholder: "نقشے پر منزل منتخب کرنے کے لیے دبائیں",
+    destinationPickerTitle: "منزل منتخب کریں",
+    confirmDestination: "منزل کی تصدیق کریں",
+    changeDestination: "تبدیل کریں",
     chooseDestination: "یا کوئی برانچ یا ورکشاپ منتخب کریں",
     branchGroup: "برانچیں",
     centerGroup: "ورکشاپس",
     destinationHint: "منزل طے کرنے کے لیے نقشے پر ٹیپ کریں، یا کسی برانچ یا ورکشاپ پر ٹیپ کریں۔ راستہ آپ کی موجودہ جگہ سے منزل تک دکھایا جاتا ہے۔",
     destinationMap: "منزل منتخب کرنے کا نقشہ",
     pickedPoint: "نقشے پر منتخب جگہ",
+    purpose: "سفر کی وجہ",
+    choosePurpose: "سفر کی وجہ منتخب کریں",
+    purposes: { client_delivery: "گاہک کو گاڑی پہنچانا", client_pickup: "گاہک سے گاڑی لینا", branch_transfer: "شاخوں کے درمیان منتقلی", to_workshop: "مینٹیننس ورکشاپ تک", from_workshop: "مینٹیننس ورکشاپ سے واپسی", fuel_wash: "ایندھن بھرنا یا دھلائی", errand: "انتظامی کام", other: "دوسری وجہ" },
+    purposeNote: "سفر کی وجہ لکھیں",
+    purposeNotePlaceholder: "مثلاً ہیڈ آفس کو دستاویزات پہنچانا",
+    purposeLine: "وجہ: {reason}",
     destinationName: "منزل کا نام",
     destinationNamePlaceholder: "مثال: کلائنٹ کی سائٹ",
     needDestination: "نقشے پر منزل طے کریں یا کوئی برانچ یا ورکشاپ منتخب کریں۔",

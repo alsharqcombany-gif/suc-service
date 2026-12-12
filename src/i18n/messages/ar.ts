@@ -4,6 +4,8 @@ import { monitor } from "@/i18n/messages/monitor/ar";
 import { supervisor } from "@/i18n/messages/supervisor/ar";
 import { excellence } from "@/i18n/messages/excellence/ar";
 import { assignments } from "@/i18n/messages/assignments/ar";
+import { viewAs } from "@/i18n/messages/view-as/ar";
+import { vault } from "@/i18n/messages/vault/ar";
 import { driver } from "@/i18n/messages/driver/ar";
 import { branchProfiles } from "@/i18n/messages/branch-profiles/ar";
 
@@ -14,6 +16,8 @@ export const messages: Messages = {
   supervisor,
   excellence,
   assignments,
+  viewAs,
+  vault,
   driver,
   branchProfiles,
   adminDashboardMetrics: [
@@ -35,6 +39,11 @@ export const messages: Messages = {
     fleetStatusDescription: "حالة المركبات في جميع الفروع",
     branchCompletionTitle: "نسبة الإنجاز حسب الفرع",
     branchCompletionDescription: "نسب إنجاز الصيانة والتوصيل والتأخيرات خلال الفترة",
+    trendTitle: "اتجاه نسبة الإنجاز · {branch}",
+    trendDescription: "نسبة إغلاق بطاقات الصيانة عبر الزمن خلال الفترة",
+    trendUp: "صاعد {change}",
+    trendDown: "هابط {change}",
+    trendFlat: "مستقر",
     periodsLabel: "الفترة الزمنية للتقرير",
     periods: ["أسبوعي", "شهري", "سنوي"],
     fleetStatuses: ["تشغيلية", "في الصيانة", "تحتاج متابعة"],
@@ -81,6 +90,7 @@ export const messages: Messages = {
       trips: "الرحلات",
       saved: "المحفوظات",
       communications: "التواصل",
+      vault: "الخزنة",
       support: "الدعم الفني",
     },
     followupPages: {
@@ -261,7 +271,7 @@ export const messages: Messages = {
     retry: "إعادة المحاولة",
     detailTitle: "تفاصيل الفرع",
     detailDescription: "مشرف الصيانة: {supervisor} · {region} · تفاصيل الفريق والمركبات والصيانة.",
-    backToBranches: "العودة إلى الفروع",
+    back: "رجوع",
     teamTitle: "فريق الفرع",
     teamDescription: "مشرفو الصيانة والسائقون والعاملون المسجلون في الفرع.",
     teamEmpty: "لا توجد تفاصيل أفراد مسجلة لهذا الفرع حتى الآن.",

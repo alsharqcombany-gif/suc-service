@@ -27,6 +27,7 @@ import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { CardFormDialog } from "./card-form-dialog";
 import { fill, formatters } from "./format";
 import { FleetModal } from "./modal";
+import { WrenchIcon } from "./modal-icons";
 import { StageForm } from "./stage-form";
 import { useToast } from "./toast";
 import { FAULT_TONE, PRIORITY_TONE, STAGE_TONE } from "./tones";
@@ -258,7 +259,7 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
         titleId="fleet-quick-status-title"
         title={quickCard ? fill(copy.stageForm.titleFor, { code: cardCode(quickCard.number) }) : copy.stageForm.title}
         description={copy.stageForm.description}
-        closeLabel={copy.common.close}
+        icon={<WrenchIcon />}
       >
         {quickCard ? (
           <>

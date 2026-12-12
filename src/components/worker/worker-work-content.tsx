@@ -13,7 +13,7 @@ export async function WorkerWorkContent({ locale, messages, userId, branchId }: 
     listVehicleChoices().catch((error: unknown) => { reportWorkError("vehicles", error); return null; }),
     listParticipantChoices(userId, branchId).catch((error: unknown) => { reportWorkError("participants", error); return null; }),
     listBranchChoices().catch((error: unknown) => { reportWorkError("branches", error); return null; }),
-    listTaskTypeOptions().catch((error: unknown) => { reportWorkError("types", error); return null; }),
+    listTaskTypeOptions(branchId).catch((error: unknown) => { reportWorkError("types", error); return null; }),
     listOwnReports(userId).catch((error: unknown) => { reportWorkError("own", error); return null; }),
   ]);
 
@@ -27,7 +27,7 @@ export async function WorkerDashboardContent({ locale, messages, userId, branchI
     listVehicleChoices().catch((error: unknown) => { reportWorkError("vehicles", error); return null; }),
     listParticipantChoices(userId, branchId).catch((error: unknown) => { reportWorkError("participants", error); return null; }),
     listBranchChoices().catch((error: unknown) => { reportWorkError("branches", error); return null; }),
-    listTaskTypeOptions().catch((error: unknown) => { reportWorkError("types", error); return null; }),
+    listTaskTypeOptions(branchId).catch((error: unknown) => { reportWorkError("types", error); return null; }),
     loadWorkerDashboard(userId, Date.parse(generatedAt)).catch((error: unknown) => { reportWorkError("dashboard", error); return null; }),
   ]);
 

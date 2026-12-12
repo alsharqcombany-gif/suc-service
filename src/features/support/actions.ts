@@ -25,7 +25,7 @@ export type SupportListResult = { ok: true; data: SupportWorkspaceData } | { ok:
 export type SupportDetailResult = { ok: true; detail: SupportTicketDetail } | { ok: false; error: SupportError };
 
 export async function fetchSupportTickets(): Promise<SupportListResult> {
-  const auth = await authorize("support:use");
+  const auth = await authorize("support:use", { readOnly: true });
   if (!auth.ok) return { ok: false, error: "forbidden" };
   try {
     return { ok: true, data: await loadSupportWorkspace(supportActorOf(auth.user)) };
@@ -36,7 +36,8 @@ export async function fetchSupportTickets(): Promise<SupportListResult> {
 }
 
 export async function fetchSupportTicket(ticketId: unknown): Promise<SupportDetailResult> {
-  const auth = await authorize("support:use");
+  // Read-only while viewing another account: the read mark is skipped then (see markRead).
+  const auth = await authorize("support:use", { readOnly: true });
   if (!auth.ok) return { ok: false, error: "forbidden" };
   if (!isTicketId(ticketId)) return { ok: false, error: "notFound" };
   try {
@@ -67,7 +68,7 @@ export async function changeSupportTicket(ticketId: unknown, change: unknown): P
 
 /** Number of tickets with activity the caller has not seen (sidebar badge). Never throws. */
 export async function fetchSupportUnreadCount(): Promise<number | null> {
-  const auth = await authorize("support:use");
+  const auth = await authorize("support:use", { readOnly: true });
   if (!auth.ok) return null;
   try {
     return (await loadUnreadTickets(supportActorOf(auth.user))).length;

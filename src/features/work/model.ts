@@ -51,7 +51,7 @@ export const TASK_TYPE_NAME_MAX = 60;
 export type PhotoMinimums = Readonly<{ before: number; after: number }>;
 
 /** A task type as Workers choose it: built-in types have no stored names (translated in the app). */
-export type TaskTypeOption = Readonly<{ key: TaskType; names: TaskTypeNames | null; minPhotos: PhotoMinimums }>;
+export type TaskTypeOption = Readonly<{ key: TaskType; names: TaskTypeNames | null; minPhotos: PhotoMinimums; /** Target time in minutes; null = none. */ allottedMinutes: number | null }>;
 
 /** Display name: the app's translation for built-in types, the Admin's name in this language for added ones. */
 export function taskTypeName(key: TaskType, names: TaskTypeNames | null | undefined, locale: Locale, builtinNames: Readonly<Record<BuiltinTaskType, string>>): string {
@@ -235,6 +235,12 @@ export function parseFinishInput(raw: Readonly<Record<string, unknown>>, taskTyp
   return { ok: true, value: { notes: notes || null, inspection: { odometerKm, fuelLevel: fuelLevel as FuelLevel, condition, damageNotes: damageNotes || null } } };
 }
 
+/** Finished within the allotted time (true), over it (false), or no target / not finished (null). */
+export function finishedOnTime(report: Pick<WorkReport, "durationMinutes" | "allottedMinutes">): boolean | null {
+  if (report.durationMinutes === null || report.allottedMinutes === null) return null;
+  return report.durationMinutes <= report.allottedMinutes;
+}
+
 /** Whole minutes from start to finish, at least 1, at most DURATION_MAX_MINUTES. */
 export function durationMinutes(startedAt: string, finishedAt: number): number {
   const minutes = Math.ceil((finishedAt - Date.parse(startedAt)) / 60_000);
@@ -270,6 +276,8 @@ export type WorkReport = Readonly<{
   startedAt: string | null;
   /** null while in progress or cancelled. */
   durationMinutes: number | null;
+  /** Target time copied from the type when the task started (migration 20261212090000); null = none. */
+  allottedMinutes: number | null;
   completedAt: string | null;
   notes: string | null;
   vehicle: string | null;

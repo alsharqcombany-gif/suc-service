@@ -2,7 +2,7 @@ export const locales = ["ar", "en", "hi", "ur"] as const;
 
 export type Locale = (typeof locales)[number];
 export type Direction = "ltr" | "rtl";
-export const ADMIN_PAGE_KEYS = ["dashboard", "branches", "notifications", "reports", "trips", "saved", "communications", "support"] as const;
+export const ADMIN_PAGE_KEYS = ["dashboard", "branches", "notifications", "reports", "trips", "saved", "communications", "vault", "support"] as const;
 export type AdminPageKey = (typeof ADMIN_PAGE_KEYS)[number];
 export const FOLLOWUP_PAGE_KEYS = ["vehicles", "worker-evaluation", "maintenance-centers", "notifications", "trips", "saved", "communications", "support"] as const;
 export type FollowupPageKey = (typeof FOLLOWUP_PAGE_KEYS)[number];
@@ -10,7 +10,7 @@ export const SUPERVISOR_PAGE_KEYS = ["maintenance-cards", "workshops", "trips", 
 export type SupervisorPageKey = (typeof SUPERVISOR_PAGE_KEYS)[number];
 export const DEVELOPER_PAGE_KEYS = ["overview", "users", "activity"] as const;
 export type DeveloperPageKey = (typeof DEVELOPER_PAGE_KEYS)[number];
-export const ADMIN_SECTION_KEYS = ["branches", "reports", "trips", "saved", "communications", "support"] as const;
+export const ADMIN_SECTION_KEYS = ["branches", "reports", "trips", "saved", "communications", "vault", "support"] as const;
 export type AdminSectionKey = (typeof ADMIN_SECTION_KEYS)[number];
 export type AppPath =
   | "dashboard"

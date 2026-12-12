@@ -50,6 +50,9 @@ export type MyTrip = Readonly<{
   endOdometerKm: number | null;
   /** The assigned task this trip serves, if it was started from one. */
   assignedTaskId: string | null;
+  /** Trip reason (Driver trips since 2026-12-12); null for other trips. `purposeNote` is the written reason for "other". */
+  purpose: TripPurpose | null;
+  purposeNote: string | null;
   status: TripStatus;
   remainingM: number | null;
   speedMps: number | null;
@@ -154,6 +157,24 @@ export function requiresOdometer(scope: TripScopeKind): boolean {
 }
 
 export const ODOMETER_MAX_KM = 9_999_999;
+
+/**
+ * Trip reason (سبب الرحلة, user decision 2026-12-12): required for Driver
+ * trips, from this list or "other" with a written reason. Same list as the
+ * SQL CHECK `trips_purpose_check` (migration 20261212140000).
+ */
+export const TRIP_PURPOSES = ["client_delivery", "client_pickup", "branch_transfer", "to_workshop", "from_workshop", "fuel_wash", "errand", "other"] as const;
+export type TripPurpose = (typeof TRIP_PURPOSES)[number];
+export const PURPOSE_NOTE_MIN = 2;
+export const PURPOSE_NOTE_MAX = 200;
+
+/** The chosen reason and, for "other" only, its written text (trimmed, spaces collapsed); null when invalid. */
+export function parseTripPurpose(purpose: unknown, note: unknown): { purpose: TripPurpose; note: string | null } | null {
+  if (!(TRIP_PURPOSES as readonly unknown[]).includes(purpose)) return null;
+  if (purpose !== "other") return { purpose: purpose as TripPurpose, note: null };
+  const text = (typeof note === "string" ? note.trim() : "").replace(/\s+/g, " ");
+  return text.length < PURPOSE_NOTE_MIN || text.length > PURPOSE_NOTE_MAX ? null : { purpose: "other", note: text };
+}
 
 /** A whole-kilometre odometer reading (0–9,999,999); null when empty, undefined when invalid. */
 export function parseOdometer(value: unknown): number | null | undefined {

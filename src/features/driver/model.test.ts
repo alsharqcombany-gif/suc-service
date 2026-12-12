@@ -10,7 +10,7 @@ function trip(id: string, over: Partial<MyTrip>): MyTrip {
   return {
     id, number: 1, travelerId: "d1", traveler: "سائق", isMine: true, vehicleId: "v1", plate: "ABC 1", vehicleDescription: null, vehicleStatus: null,
     cardId: null, cardNumber: null, origin: null, destination: "الورشة", branchId: null, branchName: null, startedAt: "2026-12-10T05:00:00Z", endedAt: null,
-    expectedArrivalAt: null, startOdometerKm: null, endOdometerKm: null, assignedTaskId: null, status: "active", remainingM: null, speedMps: null, estimatedArrivalAt: null,
+    expectedArrivalAt: null, startOdometerKm: null, endOdometerKm: null, assignedTaskId: null, purpose: null, purposeNote: null, status: "active", remainingM: null, speedMps: null, estimatedArrivalAt: null,
     ...over,
   };
 }

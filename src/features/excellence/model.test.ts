@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildExcellenceBoard, dailyLevel, parseNewTaskType, parsePhotoMinimums, parseTaskRating, parseTaskTypeNames, riyadhDayWindow, sortTaskTypeCards, riyadhMonthWindow, type RankingTask } from "./model";
+import { buildExcellenceBoard, dailyLevel, parseNewTaskType, parsePhotoMinimums, parseTaskRating, parseTaskTypeNames, parseTaskTypeSettings, typeAvailableInBranch, riyadhDayWindow, sortTaskTypeCards, riyadhMonthWindow, type RankingTask } from "./model";
 
 // 2026-12-09 10:00 Riyadh (07:00 UTC).
 const NOW = Date.parse("2026-12-09T07:00:00Z");
@@ -25,8 +25,10 @@ test("ratings: one whole number from 1 to 5 for a known task type", () => {
 
 test("new task types: four names (trimmed, single-spaced, 2–60 characters) and a rating", () => {
   const names = { ar: "  تلميع   السيارة ", en: "Polishing", hi: "पॉलिशिंग", ur: "پالش" };
-  assert.deepEqual(parseNewTaskType({ names, rating: "4", photos: { before: "3", after: 0 } }), { ok: true, value: { names: { ar: "تلميع السيارة", en: "Polishing", hi: "पॉलिशिंग", ur: "پالش" }, rating: 4, photos: { before: 3, after: 0 } } });
-  assert.deepEqual(parseNewTaskType({ names, rating: "", photos: { before: 0, after: 0 } }), { ok: false, error: "invalidRating" }, "a new type needs a rating");
+  const settings = { allottedMinutes: "", branchId: "" };
+  assert.deepEqual(parseNewTaskType({ names, rating: "4", photos: { before: "3", after: 0 }, settings }), { ok: true, value: { names: { ar: "تلميع السيارة", en: "Polishing", hi: "पॉलिशिंग", ur: "پالش" }, rating: 4, photos: { before: 3, after: 0 }, settings: { allottedMinutes: null, branchId: null } } });
+  assert.deepEqual(parseNewTaskType({ names, rating: "", photos: { before: 0, after: 0 }, settings }), { ok: false, error: "invalidRating" }, "a new type needs a rating");
+  assert.deepEqual(parseNewTaskType({ names, rating: "4", photos: { before: 0, after: 0 }, settings: { allottedMinutes: "0", branchId: "" } }), { ok: false, error: "invalidTime" });
   for (const locale of ["ar", "en", "hi", "ur"]) {
     assert.deepEqual(parseTaskTypeNames({ ...names, [locale]: "" }), { ok: false, error: "invalidNames" }, locale);
     assert.deepEqual(parseTaskTypeNames({ ...names, [locale]: "x" }), { ok: false, error: "invalidNames" }, locale);
@@ -136,4 +138,23 @@ test("monthly top 3: empty when nothing was approved; levels follow the rating b
   assert.equal(dailyLevel(1, 3.5), "veryGood");
   assert.equal(dailyLevel(1, 2.5), "good");
   assert.equal(dailyLevel(1, 2.4), "needsImprovement");
+});
+
+test("task type settings: allotted time 1–1440 minutes or none; branch id or all branches", () => {
+  const branch = "0F8B6C2A-1D3E-4F50-9A7B-112233445566";
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: "", branchId: "" }), { ok: true, value: { allottedMinutes: null, branchId: null } }, "no target, all branches");
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: null, branchId: null }), { ok: true, value: { allottedMinutes: null, branchId: null } });
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: " 45 ", branchId: branch }), { ok: true, value: { allottedMinutes: 45, branchId: branch.toLowerCase() } });
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: 1440, branchId: "" }), { ok: true, value: { allottedMinutes: 1440, branchId: null } });
+  for (const bad of ["0", "1441", "1.5", "-3", "abc", "99999"]) {
+    assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: bad, branchId: "" }), { ok: false, error: "invalidTime" }, bad);
+  }
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: {}, branchId: "" }), { ok: false, error: "invalidTime" });
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: "", branchId: "riyadh" }), { ok: false, error: "invalidBranch" });
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: "", branchId: 7 }), { ok: false, error: "invalidBranch" });
+  assert.equal(typeAvailableInBranch(null, null), true, "all-branch types need no branch");
+  assert.equal(typeAvailableInBranch(null, branch), true);
+  assert.equal(typeAvailableInBranch(branch, branch), true);
+  assert.equal(typeAvailableInBranch(branch, "other"), false);
+  assert.equal(typeAvailableInBranch(branch, null), false, "a Worker without a branch sees only all-branch types");
 });

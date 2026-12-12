@@ -9,7 +9,7 @@ import type { Messages } from "@/i18n/types";
 
 export type CommunicationsState =
   | { kind: "loading" }
-  | { kind: "error"; reason: "forbidden" | "notConfigured" | "unavailable" }
+  | { kind: "error"; reason: "forbidden" | "notConfigured" | "unavailable" | "viewOnly" }
   | { kind: "ready"; currentUserId: string; contacts: CommunicationContact[] };
 
 /** `initialContactId`: open this contact's conversation on load (e.g. from Admin Trips), if it is an eligible contact. */
@@ -184,9 +184,9 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
             <ListMessage role="status" busy title={copy.loading} />
           ) : state.kind === "error" ? (
             <ListMessage
-              role="alert"
-              title={state.reason === "forbidden" ? copy.forbidden : copy.loadErrorTitle}
-              description={state.reason === "notConfigured" ? copy.notConfiguredDescription : state.reason === "unavailable" ? copy.loadErrorDescription : undefined}
+              role={state.reason === "viewOnly" ? "status" : "alert"}
+              title={state.reason === "viewOnly" ? messages.viewAs.communicationsTitle : state.reason === "forbidden" ? copy.forbidden : copy.loadErrorTitle}
+              description={state.reason === "viewOnly" ? messages.viewAs.communicationsDescription : state.reason === "notConfigured" ? copy.notConfiguredDescription : state.reason === "unavailable" ? copy.loadErrorDescription : undefined}
               action={state.reason === "unavailable" ? <a className="btn secondary" href={retryHref ?? `/communications`}>{copy.retry}</a> : undefined}
             />
           ) : contacts.length === 0 ? (

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateArrival, filterTrips, parseExpectedArrival, parseOdometer, parseTripDestination, requiresOdometer, tripDistanceKm, tripScopeOf, tripStats, tripStatus, type MyTrip } from "./model";
+import { estimateArrival, filterTrips, parseExpectedArrival, parseOdometer, parseTripDestination, parseTripPurpose, requiresOdometer, tripDistanceKm, tripScopeOf, tripStats, tripStatus, type MyTrip } from "./model";
 
 const now = Date.parse("2026-12-06T10:00:00Z");
 
@@ -27,7 +27,7 @@ test("expected arrival is Saudi time and within the next seven days", () => {
 });
 
 test("filters and stats", () => {
-  const base: MyTrip = { id: "1", number: 2001, travelerId: "u1", traveler: "أحمد", isMine: true, vehicleId: null, plate: "ABC 1", vehicleDescription: null, vehicleStatus: null, cardId: null, cardNumber: null, origin: null, destination: "جدة", branchId: "b1", branchName: "جدة", startedAt: null, endedAt: null, expectedArrivalAt: null, startOdometerKm: null, endOdometerKm: null, assignedTaskId: null, status: "active", remainingM: null, speedMps: null, estimatedArrivalAt: null };
+  const base: MyTrip = { id: "1", number: 2001, travelerId: "u1", traveler: "أحمد", isMine: true, vehicleId: null, plate: "ABC 1", vehicleDescription: null, vehicleStatus: null, cardId: null, cardNumber: null, origin: null, destination: "جدة", branchId: "b1", branchName: "جدة", startedAt: null, endedAt: null, expectedArrivalAt: null, startOdometerKm: null, endOdometerKm: null, assignedTaskId: null, purpose: null, purposeNote: null, status: "active", remainingM: null, speedMps: null, estimatedArrivalAt: null };
   const trips: MyTrip[] = [
     base,
     { ...base, id: "2", number: 2002, traveler: "سعيد", plate: "XYZ 9", status: "late", branchId: "b2", cardNumber: 1005 },
@@ -85,4 +85,13 @@ test("destination: a geofenced zone or a named map point", () => {
   assert.equal(parseTripDestination({ type: "point", lat: 95, lng: 46.7, name: "A" }), null);
   assert.equal(parseTripDestination({ type: "address", name: "A" }), null);
   assert.equal(parseTripDestination(null), null);
+});
+
+test("parseTripPurpose accepts listed reasons and requires a written reason for other", () => {
+  assert.deepEqual(parseTripPurpose("client_delivery", "ignored"), { purpose: "client_delivery", note: null });
+  assert.deepEqual(parseTripPurpose("other", "  نقل   مستندات "), { purpose: "other", note: "نقل مستندات" });
+  assert.equal(parseTripPurpose("other", " "), null);
+  assert.equal(parseTripPurpose("other", "x".repeat(201)), null);
+  assert.equal(parseTripPurpose("vacation", null), null);
+  assert.equal(parseTripPurpose(undefined, undefined), null);
 });

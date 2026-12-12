@@ -7,7 +7,7 @@ import { authorizeRequest } from "@/features/auth/session";
  * Permissions are informational for the UI; the server re-checks every action.
  */
 export async function GET() {
-  const result = await authorizeRequest();
+  const result = await authorizeRequest(undefined, { readOnly: true });
   if (!result.ok) return result.response;
 
   const { id, email, role, permissions } = result.user;

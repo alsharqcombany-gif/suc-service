@@ -1,5 +1,8 @@
 import { DashboardHeader } from "@/components/layout/dashboard-header";
+import { AdminDashboardFilters } from "@/components/dashboard/admin-dashboard-filters";
 import { AdminDashboardReports } from "@/components/dashboard/admin-dashboard-reports";
+import { AccountSwitch } from "@/components/view-as/account-switch";
+import type { ViewAsOptions } from "@/features/view-as/server";
 import type { FeedSummary } from "@/components/followup/followup-dashboard";
 import type { AdminDashboardData } from "@/features/monitor/server";
 import type { Locale } from "@/i18n/config";
@@ -14,6 +17,8 @@ type AdminDashboardProps = Readonly<{
   feed: FeedSummary | null;
   notificationsHref?: string;
   notificationCount?: number;
+  /** "Switch account" choices: omitted without `accounts:view-as`; null when they could not be loaded. */
+  viewAs?: ViewAsOptions | null;
 }>;
 
 /**
@@ -54,7 +59,7 @@ function figures(locale: Locale, data: AdminDashboardData | null, feed: FeedSumm
  * The Admin dashboard. Follow-up and Maintenance Supervisor have their own
  * dashboards; Worker and Driver share `FieldDashboard`.
  */
-export function AdminDashboard({ locale, messages, data, feed, notificationsHref, notificationCount }: AdminDashboardProps) {
+export function AdminDashboard({ locale, messages, data, feed, notificationsHref, notificationCount, viewAs }: AdminDashboardProps) {
   const copy = messages.roleDashboards.admin;
   const values = figures(locale, data, feed);
   // Money cards are shown only to viewers allowed to see money (the server sends none otherwise).
@@ -67,6 +72,13 @@ export function AdminDashboard({ locale, messages, data, feed, notificationsHref
         description={copy.description}
         messages={messages}
         showControls
+        filters={(
+          <div className="intro-account-switch-wrap">
+            {/* Without data there is nothing to filter: the filters are omitted rather than shown inert. */}
+            {data ? <AdminDashboardFilters locale={locale} messages={messages} branches={data.branches} filter={data.filter} generatedAt={data.generatedAt} /> : null}
+            {viewAs !== undefined ? <AccountSwitch messages={messages} options={viewAs} /> : null}
+          </div>
+        )}
         notificationsHref={notificationsHref}
         notificationCount={notificationCount}
       />

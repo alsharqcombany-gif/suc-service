@@ -11,6 +11,8 @@ import type { HistoryRoute, MovementHistory } from "@/features/tracking/server";
 import { REPORT_TIME_ZONE, formatDayKey, riyadhDateKey } from "@/features/reports/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { BackIcon } from "@/components/fleet/modal-icons";
+import { TRIP_PURPOSES, type TripPurpose } from "@/features/trips/model";
 
 /**
  * Admin movement history for one person: recorded trips of a month grouped by
@@ -38,6 +40,9 @@ const fill = (template: string, values: Record<string, string | number>) =>
 
 export function MovementHistoryWorkspace({ messages, locale, userId, history, tripsPath }: Props) {
   const copy = messages.movementHistory;
+  // Trip reason (Driver trips, 2026-12-12) in the viewer's language; "other" shows the written reason.
+  const reasonOf = (trip: HistoryTrip): string | null => trip.purpose === "other" ? trip.purposeNote
+    : (TRIP_PURPOSES as readonly string[]).includes(trip.purpose ?? "") ? messages.driver.trips.purposes[trip.purpose as TripPurpose] : null;
   const durationCopy = messages.gpsDiagnostics.duration;
   const router = useRouter();
   const [navigating, startNavigation] = useTransition();
@@ -100,7 +105,7 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
     <div className="movement-history">
       <div className="trip-detail-top">
         <a className="btn secondary sm" href={base}>
-          <span aria-hidden="true">→</span> {copy.back}
+          <BackIcon />{copy.back}
         </a>
       </div>
       <h1 className="sr-only">{fill(copy.heading, { name: history.person.name })}</h1>
@@ -163,6 +168,7 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
                               <span className="movement-history-card-route">
                                 <span>{copy.from} <b>{trip.origin ?? copy.unknownPlace}</b></span>
                                 <span>{copy.to} <b>{trip.destination ?? copy.unknownPlace}</b></span>
+                                {reasonOf(trip) ? <span>{messages.driver.trips.purpose}: <b>{reasonOf(trip)}</b></span> : null}
                               </span>
                               <span className="movement-history-card-stats">
                                 <span><Icon name="clock" /> {copy.duration}: <b>{durationOf(trip)}</b></span>

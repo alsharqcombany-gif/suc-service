@@ -7,7 +7,7 @@ import { isAdminSectionKey, isLocale } from "@/i18n/config";
 
 export default async function AdminSectionRoute({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { locale: localeParam, section } = await params;
-  const { contact, ticket, tab, month, branch, focus, role } = await searchParams;
+  const { contact, ticket, tab, month, branch, focus, role, kind } = await searchParams;
   const one = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
   if (!isLocale(localeParam) || !isAdminSectionKey(section)) notFound();
 
@@ -16,7 +16,7 @@ export default async function AdminSectionRoute({ params, searchParams }: { para
 
   return (
     <AppShell locale={localeParam} messages={messages} activeRole="admin" activeAdminPage={section} user={user}>
-      <AdminSectionPage title={messages.navigation.adminPages[section]} section={section} locale={localeParam} messages={messages} initialContactId={typeof contact === "string" ? contact : undefined} user={user} initialTicketId={typeof ticket === "string" ? ticket : undefined} reportsQuery={section === "reports" ? { tab: one(tab), month: one(month), branch: one(branch), focus: one(focus), role: one(role) } : undefined} />
+      <AdminSectionPage title={messages.navigation.adminPages[section]} section={section} locale={localeParam} messages={messages} initialContactId={typeof contact === "string" ? contact : undefined} user={user} initialTicketId={typeof ticket === "string" ? ticket : undefined} reportsQuery={section === "reports" ? { tab: one(tab), month: one(month), branch: one(branch), focus: one(focus), role: one(role) } : undefined} vaultQuery={section === "vault" ? { kind: one(kind), month: one(month) } : undefined} />
     </AppShell>
   );
 }

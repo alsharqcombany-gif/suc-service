@@ -4,6 +4,8 @@ import { monitor } from "@/i18n/messages/monitor/hi";
 import { supervisor } from "@/i18n/messages/supervisor/hi";
 import { excellence } from "@/i18n/messages/excellence/hi";
 import { assignments } from "@/i18n/messages/assignments/hi";
+import { viewAs } from "@/i18n/messages/view-as/hi";
+import { vault } from "@/i18n/messages/vault/hi";
 import { driver } from "@/i18n/messages/driver/hi";
 import { branchProfiles } from "@/i18n/messages/branch-profiles/hi";
 
@@ -14,6 +16,8 @@ export const messages: Messages = {
   supervisor,
   excellence,
   assignments,
+  viewAs,
+  vault,
   driver,
   branchProfiles,
   adminDashboardMetrics: [
@@ -35,6 +39,11 @@ export const messages: Messages = {
     fleetStatusDescription: "सभी शाखाओं में वाहनों की स्थिति",
     branchCompletionTitle: "शाखा के अनुसार पूर्णता दर",
     branchCompletionDescription: "चयनित अवधि में रखरखाव, डिलीवरी और विलंब की पूर्णता",
+    trendTitle: "पूर्णता रुझान · {branch}",
+    trendDescription: "अवधि में समय के साथ बंद हुए रखरखाव कार्डों का हिस्सा",
+    trendUp: "बढ़ रहा {change}",
+    trendDown: "घट रहा {change}",
+    trendFlat: "स्थिर",
     periodsLabel: "रिपोर्ट अवधि",
     periods: ["साप्ताहिक", "मासिक", "वार्षिक"],
     fleetStatuses: ["चालू", "रखरखाव में", "फ़ॉलो-अप आवश्यक"],
@@ -81,6 +90,7 @@ export const messages: Messages = {
       trips: "यात्राएँ",
       saved: "सहेजे गए",
       communications: "संचार",
+      vault: "तिजोरी",
       support: "तकनीकी सहायता",
     },
     followupPages: {
@@ -261,7 +271,7 @@ export const messages: Messages = {
     retry: "फिर से प्रयास करें",
     detailTitle: "शाखा विवरण",
     detailDescription: "रखरखाव पर्यवेक्षक: {supervisor} · {region} · टीम, वाहन और रखरखाव विवरण।",
-    backToBranches: "शाखाओं पर वापस जाएँ",
+    back: "वापस",
     teamTitle: "शाखा टीम",
     teamDescription: "इस शाखा के रखरखाव पर्यवेक्षक, ड्राइवर और कर्मचारी।",
     teamEmpty: "इस शाखा के लिए अभी टीम विवरण दर्ज नहीं हैं।",

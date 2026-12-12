@@ -6,7 +6,7 @@ import { savedIds } from "@/features/saved/server";
 import { displayNames } from "@/features/tracking/server";
 import { loadWorkshop, loadWorkshops, type WorkshopDetail, type WorkshopsWorkspace } from "@/features/workshops/server";
 import { buildVehicleRows, withoutMoney, type VehicleRecord, type VehicleRow, type VehicleStatus } from "./model";
-import { DASHBOARD_PERIODS, recentEvents, type DashboardCard, type DashboardCenter, type DashboardEvent, type DashboardVehicle } from "./dashboard";
+import { DASHBOARD_PERIODS, parsePeriod, recentEvents, type DashboardCard, type DashboardPeriod, type DashboardCenter, type DashboardEvent, type DashboardVehicle } from "./dashboard";
 import { cardEscalation, escalationInputOf, UPDATE_REQUEST_EVENT, type EscalationReason, type EscalationState } from "./escalation";
 import { adminDashboardSummary, adminFinancialSummary, type AdminDashboardSummary, type AdminFinancialSummary } from "./admin-dashboard";
 import { authorize } from "@/features/auth/session";
@@ -245,13 +245,19 @@ export async function loadFollowupDashboard(viewer: Viewer, now: number = Date.n
   };
 }
 
+export type AdminDashboardFilter = Readonly<{ branchId: string; period: DashboardPeriod }>;
+
 export type AdminDashboardData = Readonly<{
+  /** The applied filter: an unknown branch falls back to all branches. */
+  filter: AdminDashboardFilter;
+  /** Active branches, for the branch filter. */
+  branches: BranchOption[];
   summary: AdminDashboardSummary;
   /** Null when the viewer lacks `reports:financial`: no money is loaded at all. */
   financial: AdminFinancialSummary | null;
-  /** Card events of the last 30 days, newest first (at most ADMIN_ACTIVITY_LIMIT). */
+  /** Card events of the filter's branch and period, newest first (at most ADMIN_ACTIVITY_LIMIT). */
   events: DashboardEvent[];
-  /** Open cards escalated to the Admin (late supervisor and Follow-up), longest-escalated first; null when they could not be read. */
+  /** Open cards of the filter's branch escalated to the Admin (late supervisor and Follow-up), longest-escalated first; null when they could not be read. */
   escalations: EscalatedCard[] | null;
   generatedAt: string;
 }>;
@@ -344,8 +350,9 @@ const MONEY_ROW_LIMIT = 10000;
  * events, summarized on the server (only the figures reach the page).
  * Authorizes `reports:view` itself; money is selected only for
  * `reports:financial` holders. Returns null when the caller is not allowed.
+ * `branch` and `period` come from the URL and are validated here.
  */
-export async function loadAdminDashboard(now: number = Date.now()): Promise<AdminDashboardData | null> {
+export async function loadAdminDashboard(request: Readonly<{ branch?: string; period?: string }> = {}, now: number = Date.now()): Promise<AdminDashboardData | null> {
   const auth = await authorize("reports:view");
   if (!auth.ok) return null;
   const includeFinancial = hasPermission(auth.user.role, "reports:financial");
@@ -355,13 +362,15 @@ export async function loadAdminDashboard(now: number = Date.now()): Promise<Admi
       ? createSupabaseAdminClient().from("maintenance_cards").select("branch_id,vehicle_id,estimated_cost_sar,paid_sar", { count: "exact" }).limit(MONEY_ROW_LIMIT)
       : Promise.resolve(null),
   ]);
+  const branchId = request.branch && data.branches.some((branch) => branch.id === request.branch) ? request.branch : "";
+  const filter: AdminDashboardFilter = { branchId, period: parsePeriod(request.period) };
   let financial: AdminFinancialSummary | null = null;
   if (money) {
     if (money.error) throw new MonitorStoreError("money", money.error.code);
     type MoneyRow = { branch_id: string; vehicle_id: string; estimated_cost_sar: number | string | null; paid_sar: number | string | null };
     const rows = (money.data ?? []) as MoneyRow[];
     if ((money.count ?? 0) > rows.length) throw new MonitorStoreError("money", "incomplete");
-    financial = adminFinancialSummary(rows.map((row) => ({
+    financial = adminFinancialSummary(rows.filter((row) => !branchId || row.branch_id === branchId).map((row) => ({
       branchId: row.branch_id,
       vehicleId: row.vehicle_id,
       estimatedCostSar: row.estimated_cost_sar === null ? null : Number(row.estimated_cost_sar),
@@ -371,13 +380,15 @@ export async function loadAdminDashboard(now: number = Date.now()): Promise<Admi
   // Escalations fail on their own: the rest of the dashboard still shows.
   const escalation = await loadEscalations(data, now).catch((error: unknown) => { reportMonitorError("escalations", error); return null; });
   return {
-    escalations: escalation?.escalated ?? null,
+    filter,
+    branches: data.branches,
+    escalations: escalation ? escalation.escalated.filter((item) => !branchId || item.branchId === branchId) : null,
     summary: adminDashboardSummary({
       vehicles: data.vehicles, cards: data.cards, centers: data.centers, branches: data.branches, now,
-      supervisorLateVehicleIds: escalation?.supervisorLate,
+      supervisorLateVehicleIds: escalation?.supervisorLate, branchId, period: filter.period,
     }),
     financial,
-    events: recentEvents(data.events, { branchId: "", period: 30 }, now).slice(0, ADMIN_ACTIVITY_LIMIT),
+    events: recentEvents(data.events, filter, now).slice(0, ADMIN_ACTIVITY_LIMIT),
     generatedAt: data.generatedAt,
   };
 }

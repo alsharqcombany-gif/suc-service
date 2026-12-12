@@ -10,6 +10,8 @@ import type { WorkshopDetail } from "@/features/workshops/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { fill, formatters } from "./format";
+import { useConfirm } from "./confirm-dialog";
+import { BackIcon, CheckIcon, StopIcon } from "./modal-icons";
 import { useToast } from "./toast";
 import { PRIORITY_TONE, STAGE_TONE, WORKSHOP_STATE_TONE } from "./tones";
 import { WorkshopFormDialog } from "./workshop-form-dialog";
@@ -38,6 +40,7 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
   const [rating, setRating] = useState<Partial<Record<RatingCriterion, number>>>(workshop.myRating ?? {});
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [confirm, confirmNode] = useConfirm();
   const complete = RATING_CRITERIA.every((key) => rating[key]);
   const myScore = complete ? ratingScore(rating as Record<RatingCriterion, number>) : null;
 
@@ -51,9 +54,18 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
     });
   }
 
-  function toggleActive() {
+  async function toggleActive() {
     const activate = workshop.status === "inactive";
-    if (!window.confirm(activate ? text.activateConfirm : text.deactivateConfirm)) return;
+    const label = activate ? text.activate : text.deactivate;
+    const confirmed = await confirm({
+      title: `${label}: ${workshop.name}`,
+      message: activate ? text.activateConfirm : text.deactivateConfirm,
+      confirmLabel: label,
+      cancelLabel: copy.common.cancel,
+      tone: activate ? "brand" : "danger",
+      icon: activate ? <CheckIcon /> : <StopIcon />,
+    });
+    if (!confirmed) return;
     startTransition(async () => {
       const result = await changeWorkshopActive(workshop.id, activate);
       if (!result.ok) return setError(copy.workshopErrors[result.error]);
@@ -82,7 +94,7 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
     <>
       <section className="page-heading fleet-detail-head" aria-labelledby="fleet-workshop-title">
         <div>
-          <Link className="back-link" href={paths.workshops}>← {text.back}</Link>
+          <Link className="back-link" href={paths.workshops}><BackIcon />{text.back}</Link>
           <h1 id="fleet-workshop-title">{workshop.name}</h1>
           <p>{[workshop.address, workshop.branchName].filter(Boolean).join(" · ") || copy.workshopKinds[workshop.kind]}</p>
         </div>
@@ -92,7 +104,7 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
           {canEdit ? (
             <>
               <button type="button" className="btn" onClick={() => { setEditKey((value) => value + 1); setEditOpen(true); }}>{text.edit}</button>
-              <button type="button" className={`btn${workshop.status === "active" ? " danger" : ""}`} onClick={toggleActive} disabled={pending}>
+              <button type="button" className={`btn${workshop.status === "active" ? " danger" : ""}`} onClick={() => void toggleActive()} disabled={pending}>
                 {workshop.status === "active" ? text.deactivate : text.activate}
               </button>
             </>
@@ -206,6 +218,7 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
           workshop={workshop}
         />
       ) : null}
+      {confirmNode}
       {toast.node}
     </>
   );

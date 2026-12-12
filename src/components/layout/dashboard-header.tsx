@@ -91,12 +91,6 @@ export function DashboardHeader({ title, description, messages, showControls = t
           </label>
         </div>
         <div className="intro-icon-group">
-          <button type="button" className="intro-utility-button" aria-label={controls.calendar} title={controls.calendar}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="3" y="5" width="18" height="16" rx="2" />
-              <path d="M16 3v4M8 3v4M3 10h18M8 14h3M8 17h6" />
-            </svg>
-          </button>
           {notificationsHref ? (
             <Link className="intro-notification" href={notificationsHref} aria-label={controls.notifications} title={controls.notifications}>
               <svg viewBox="0 0 24 24" aria-hidden="true">

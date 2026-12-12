@@ -18,6 +18,7 @@ import { WorkerTrips } from "@/components/worker/worker-trips";
 import { MyTripsWorkspace } from "./my-trips-workspace";
 import { WorkshopDetailView } from "./workshop-detail";
 import { WorkshopsWorkspace } from "./workshops-workspace";
+import { BackIcon } from "@/components/fleet/modal-icons";
 
 /**
  * Server entry points for the Maintenance Supervisor modules. Each checks
@@ -100,7 +101,7 @@ export async function CardDetailPage({ locale, messages, user, cardId }: Base & 
       <Message
         title={messages.fleet.detail.notFoundTitle}
         description={messages.fleet.detail.notFoundDescription}
-        action={<Link className="btn" href={`/maintenance-cards`}>← {messages.fleet.detail.back}</Link>}
+        action={<Link className="btn" href={`/maintenance-cards`}><BackIcon />{messages.fleet.detail.back}</Link>}
       />
     );
   }
@@ -144,7 +145,7 @@ export async function WorkshopDetailPage({ locale, messages, user, workshopId }:
       <Message
         title={messages.fleet.workshopDetail.notFoundTitle}
         description={messages.fleet.workshopDetail.notFoundDescription}
-        action={<Link className="btn" href={`/workshops`}>← {messages.fleet.workshopDetail.back}</Link>}
+        action={<Link className="btn" href={`/workshops`}><BackIcon />{messages.fleet.workshopDetail.back}</Link>}
       />
     );
   }
