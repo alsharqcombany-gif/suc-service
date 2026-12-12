@@ -440,5 +440,15 @@ export const monitor: MonitorMessages = {
       empty: "No activity in this range.",
       openCard: "Open card {code}",
     },
+    support: {
+      title: "Support requests",
+      description: "Cards where the maintenance supervisor is late and your update request is due, and cards escalated to management.",
+      empty: "No late cards need follow-up right now.",
+      unavailable: "Late cards could not be loaded. Refresh the page later.",
+      awaiting: "Supervisor late — request an update",
+      requestBy: "Request an update by {time}",
+      escalated: "Escalated to management {time}",
+      openCard: "Open card {code}",
+    },
   },
 };

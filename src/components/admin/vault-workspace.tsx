@@ -68,7 +68,7 @@ export function VaultWorkspace({ locale, messages, data, filters, today }: Props
   const [recordOpen, setRecordOpen] = useState(false);
   const [reversing, setReversing] = useState<VaultTransaction | null>(null);
   const [navigating, startNavigation] = useTransition();
-  const { summary, allocations, history } = data;
+  const { summary, history } = data;
   const filtering = filters.kind !== null || filters.month !== null;
 
   function applyFilters(next: Readonly<{ kind: VaultKind | null; month: string | null }>) {
@@ -114,43 +114,6 @@ export function VaultWorkspace({ locale, messages, data, filters, today }: Props
       </p>
 
       <section className="content-grid">
-        <article className="panel span-all" id="vault-allocations">
-          <header className="panel-head">
-            <div className="panel-title">
-              <h2>{copy.allocations.title}</h2>
-              <p>{copy.allocations.description}</p>
-            </div>
-          </header>
-          {allocations.length === 0 ? (
-            <div className="empty-state centered" role="status"><strong>{copy.allocations.empty}</strong></div>
-          ) : (
-            <div className="table-scroll table-cards">
-              <table style={{ ["--table-min-width" as string]: "720px" }}>
-                <thead>
-                  <tr>
-                    <th scope="col">{copy.allocations.recipient}</th>
-                    <th scope="col">{copy.allocations.type}</th>
-                    <th scope="col" className="num">{copy.allocations.amount}</th>
-                    <th scope="col" className="num">{copy.allocations.count}</th>
-                    <th scope="col">{copy.allocations.last}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {allocations.map((row) => (
-                    <tr key={`${row.type}:${row.id}`}>
-                      <td className="vehicle-name"><strong>{row.name}</strong></td>
-                      <td data-label={copy.allocations.type}><span className="status sm no-dot">{copy.recipientTypes[row.type]}</span></td>
-                      <td className="num" data-label={copy.allocations.amount} dir="ltr">{money(row.amount)}</td>
-                      <td className="num" data-label={copy.allocations.count}>{n(row.allocations)}</td>
-                      <td data-label={copy.allocations.last}>{format.date(`${row.lastOccurredOn}T12:00:00+03:00`)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </article>
-
         <article className="panel span-all" id="vault-history" aria-busy={navigating || undefined}>
           <header className="panel-head">
             <div className="panel-title">

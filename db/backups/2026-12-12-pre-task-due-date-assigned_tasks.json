@@ -1,0 +1,100 @@
+{
+  "taken_at": "2026-12-12T15:23:36.330691+00:00",
+  "table": "public.assigned_tasks",
+  "row_count": 0,
+  "rows": [],
+  "guard_update_def": "CREATE OR REPLACE FUNCTION public.assigned_tasks_guard_update()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nBEGIN\n  IF (NEW.id, NEW.branch_id, NEW.task_type, NEW.task_type_names, NEW.description, NEW.assignee_id, NEW.backup_id, NEW.created_by, NEW.created_at, NEW.vehicle_id, NEW.maintenance_card_id)\n     IS DISTINCT FROM\n     (OLD.id, OLD.branch_id, OLD.task_type, OLD.task_type_names, OLD.description, OLD.assignee_id, OLD.backup_id, OLD.created_by, OLD.created_at, OLD.vehicle_id, OLD.maintenance_card_id) THEN\n    RAISE EXCEPTION 'an assigned task''s details cannot change' USING ERRCODE = 'check_violation';\n  END IF;\n  IF NOT ((OLD.status = 'new' AND NEW.status = 'in_progress') OR (OLD.status = 'in_progress' AND NEW.status = 'completed')) THEN\n    RAISE EXCEPTION 'assigned task status can only move new → in_progress → completed' USING ERRCODE = 'check_violation';\n  END IF;\n  IF NEW.status = 'in_progress' AND NEW.started_by NOT IN (OLD.assignee_id, coalesce(OLD.backup_id, OLD.assignee_id)) THEN\n    RAISE EXCEPTION 'only the responsible or backup person can start the task' USING ERRCODE = 'check_violation';\n  END IF;\n  IF NEW.status = 'completed' AND (\n       (NEW.started_at, NEW.started_by) IS DISTINCT FROM (OLD.started_at, OLD.started_by)\n       OR NEW.completed_by NOT IN (OLD.assignee_id, coalesce(OLD.backup_id, OLD.assignee_id))) THEN\n    RAISE EXCEPTION 'only the responsible or backup person can complete the task' USING ERRCODE = 'check_violation';\n  END IF;\n  RETURN NEW;\nEND;\n$function$\n",
+  "constraints": [
+    {
+      "name": "assigned_tasks_assignee_id_fkey",
+      "def": "FOREIGN KEY (assignee_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
+    },
+    {
+      "name": "assigned_tasks_backup_differs",
+      "def": "CHECK (((backup_id IS NULL) OR (backup_id <> assignee_id)))"
+    },
+    {
+      "name": "assigned_tasks_backup_id_fkey",
+      "def": "FOREIGN KEY (backup_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
+    },
+    {
+      "name": "assigned_tasks_branch_id_fkey",
+      "def": "FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE RESTRICT"
+    },
+    {
+      "name": "assigned_tasks_card_needs_vehicle",
+      "def": "CHECK (((maintenance_card_id IS NULL) OR (vehicle_id IS NOT NULL)))"
+    },
+    {
+      "name": "assigned_tasks_completed_by_fkey",
+      "def": "FOREIGN KEY (completed_by) REFERENCES auth.users(id) ON DELETE RESTRICT"
+    },
+    {
+      "name": "assigned_tasks_created_by_fkey",
+      "def": "FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE RESTRICT"
+    },
+    {
+      "name": "assigned_tasks_description_check",
+      "def": "CHECK ((((char_length(description) >= 2) AND (char_length(description) <= 1000)) AND (description = btrim(description))))"
+    },
+    {
+      "name": "assigned_tasks_maintenance_card_id_fkey",
+      "def": "FOREIGN KEY (maintenance_card_id) REFERENCES maintenance_cards(id) ON DELETE RESTRICT"
+    },
+    {
+      "name": "assigned_tasks_pkey",
+      "def": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "assigned_tasks_shape",
+      "def": "CHECK (\nCASE status\n    WHEN 'new'::text THEN ((started_at IS NULL) AND (started_by IS NULL) AND (completed_at IS NULL) AND (completed_by IS NULL))\n    WHEN 'in_progress'::text THEN ((started_at IS NOT NULL) AND (started_by IS NOT NULL) AND (completed_at IS NULL) AND (completed_by IS NULL))\n    ELSE ((started_at IS NOT NULL) AND (started_by IS NOT NULL) AND (completed_at IS NOT NULL) AND (completed_by IS NOT NULL) AND (completed_at >= started_at))\nEND)"
+    },
+    {
+      "name": "assigned_tasks_started_by_fkey",
+      "def": "FOREIGN KEY (started_by) REFERENCES auth.users(id) ON DELETE RESTRICT"
+    },
+    {
+      "name": "assigned_tasks_status_check",
+      "def": "CHECK ((status = ANY (ARRAY['new'::text, 'in_progress'::text, 'completed'::text])))"
+    },
+    {
+      "name": "assigned_tasks_task_type_fkey",
+      "def": "FOREIGN KEY (task_type) REFERENCES worker_task_types(key) ON UPDATE RESTRICT ON DELETE RESTRICT"
+    },
+    {
+      "name": "assigned_tasks_vehicle_id_fkey",
+      "def": "FOREIGN KEY (vehicle_id) REFERENCES vehicles(id) ON DELETE RESTRICT"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "assigned_tasks_assignee_idx",
+      "def": "CREATE INDEX assigned_tasks_assignee_idx ON public.assigned_tasks USING btree (assignee_id, status, created_at DESC)"
+    },
+    {
+      "name": "assigned_tasks_backup_idx",
+      "def": "CREATE INDEX assigned_tasks_backup_idx ON public.assigned_tasks USING btree (backup_id, status, created_at DESC) WHERE (backup_id IS NOT NULL)"
+    },
+    {
+      "name": "assigned_tasks_branch_idx",
+      "def": "CREATE INDEX assigned_tasks_branch_idx ON public.assigned_tasks USING btree (branch_id, created_at DESC)"
+    },
+    {
+      "name": "assigned_tasks_card_idx",
+      "def": "CREATE INDEX assigned_tasks_card_idx ON public.assigned_tasks USING btree (maintenance_card_id) WHERE (maintenance_card_id IS NOT NULL)"
+    },
+    {
+      "name": "assigned_tasks_pkey",
+      "def": "CREATE UNIQUE INDEX assigned_tasks_pkey ON public.assigned_tasks USING btree (id)"
+    },
+    {
+      "name": "assigned_tasks_type_idx",
+      "def": "CREATE INDEX assigned_tasks_type_idx ON public.assigned_tasks USING btree (task_type) WHERE (task_type IS NOT NULL)"
+    }
+  ],
+  "triggers": [
+    "assigned_tasks_guard_insert",
+    "assigned_tasks_guard_update",
+    "assigned_tasks_set_updated_at"
+  ]
+}

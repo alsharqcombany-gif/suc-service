@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DAY_MS, STALE_TICKET_DAYS, feedPeriod, idleDays, messagePreview, parseFeedId, sortFeed, staleItemId, type FeedItem } from "./model";
+import { DAY_MS, STALE_TICKET_DAYS, feedPeriod, feedPulse, idleDays, pulseTone, messagePreview, parseFeedId, sortFeed, staleItemId, taskItemId, type FeedItem } from "./model";
 
 const HOUR = 60 * 60_000;
 const ID = "4f6c1e1a-1c2b-4c3d-8e9f-0a1b2c3d4e5f";
@@ -50,4 +50,39 @@ test("newest first", () => {
   const item = (id: string, at: number): FeedItem => ({ id, source: "direct", category: "messages", priority: "normal", occurredAt: new Date(at).toISOString(), read: false, title: id, body: null });
   const t = Date.UTC(2026, 11, 6, 8);
   assert.deepEqual(sortFeed([item("n:a", t - HOUR), item("n:b", t), item("n:c", t - 2 * HOUR)]).map((i) => i.id), ["n:b", "n:a", "n:c"]);
+});
+
+test("assigned task ids carry the alert and its time", () => {
+  const id = taskItemId(ID.toUpperCase(), "late", 1765000000000);
+  assert.equal(id, `a:${ID}:l:1765000000000`);
+  assert.deepEqual(parseFeedId(id), { source: "task", id: ID, key: id });
+  assert.notEqual(taskItemId(ID, "started", 5), taskItemId(ID, "completed", 5));
+  for (const bad of [`a:${ID}:x:5`, `a:${ID}:s`, `a:${ID}:s:0`, "a:42:s:5"]) assert.equal(parseFeedId(bad), null, bad);
+});
+
+test("the pulse counts unread notifications apart from messages, and a new message is a new id", () => {
+  const base = { category: "messages" as const, priority: "normal" as const, read: false, contactId: ID, senderName: "Ali", preview: "hi" };
+  const items: FeedItem[] = [
+    { ...base, id: `m:${ID}`, source: "message", occurredAt: "2026-12-12T10:00:00.000Z", unreadCount: 3 },
+    { id: `n:${ID}`, source: "direct", category: "tasks", priority: "urgent", occurredAt: "2026-12-12T09:00:00.000Z", read: false, title: "t", body: null },
+    { id: `t:${ID}`, source: "ticket", category: "support", priority: "normal", occurredAt: "2026-12-12T08:00:00.000Z", read: true, ticketId: ID, number: 1, subject: "s", requester: "r", isNew: false },
+  ];
+  const pulse = feedPulse(items);
+  assert.equal(pulse.unread, 1);
+  assert.equal(pulse.urgent, 1);
+  assert.equal(pulse.messages, 3);
+  assert.deepEqual(pulse.items, [{ id: `m:${ID}#2026-12-12T10:00:00.000Z`, urgent: false }, { id: `n:${ID}`, urgent: true }]);
+});
+
+test("alert sounds: once per item, urgent wins, nothing on repeated checks", () => {
+  const pulse = (items: { id: string; urgent: boolean }[]) => ({ unread: items.length, urgent: items.filter((i) => i.urgent).length, messages: 0, items });
+  const first = pulseTone(pulse([{ id: "a", urgent: false }]), null);
+  assert.equal(first.tone, null, "first check with nothing urgent is silent");
+  assert.equal(pulseTone(pulse([{ id: "a", urgent: true }]), null).tone, "urgent", "first check with urgent items waiting plays once");
+  assert.equal(pulseTone(pulse([{ id: "a", urgent: false }]), first.seen).tone, null, "same item again: silent");
+  const chime = pulseTone(pulse([{ id: "b", urgent: false }, { id: "a", urgent: false }]), first.seen);
+  assert.equal(chime.tone, "chime");
+  assert.equal(pulseTone(pulse([{ id: "c", urgent: true }, { id: "d", urgent: false }]), chime.seen).tone, "urgent");
+  assert.equal(pulseTone(pulse([]), chime.seen).tone, null, "everything read: silent");
+  assert.ok(chime.seen.has("a") && chime.seen.has("b"));
 });

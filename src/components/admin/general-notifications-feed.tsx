@@ -26,9 +26,17 @@ function describe(item: FeedItem, messages: Messages, locale: Locale): { title: 
       };
     case "card":
       return {
-        title: copy.staleCardTitle.replace("{days}", number.format(item.idleDays)),
-        description: [item.title, item.vehicle, item.branch].filter(Boolean).join(" · "),
+        title: copy.cardAlerts[item.alert].replace("{number}", String(item.number)).replace("{deadline}", item.deadline ? deadlineLabel(item.deadline, locale) : "—"),
+        description: [item.reason ? copy.escalationReasons[item.reason] : null, item.title, item.vehicle, item.branch].filter(Boolean).join(" · "),
       };
+    case "task": {
+      const due = item.dueAt ? deadlineLabel(item.dueAt, locale) : "—";
+      const key = item.alert === "late" && item.mine ? "lateMine" : item.alert;
+      return {
+        title: copy.taskAlerts[key].replace("{name}", item.person ?? "—").replace("{deadline}", due),
+        description: [item.description, item.alert !== "late" && item.dueAt ? copy.taskDue.replace("{deadline}", due) : null].filter(Boolean).join(" · "),
+      };
+    }
     case "support":
       return { title: copy.staleSupportTitle.replace("{days}", number.format(item.idleDays)), description: item.subject };
     case "direct":
@@ -39,6 +47,11 @@ function describe(item: FeedItem, messages: Messages, locale: Locale): { title: 
         description: [item.subject, item.requester].filter(Boolean).join(" · "),
       };
   }
+}
+
+/** A deadline: date and time in Saudi time. */
+function deadlineLabel(value: string, locale: Locale): string {
+  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: FEED_TIME_ZONE }).format(Date.parse(value));
 }
 
 /** "an hour ago" today, "yesterday", otherwise the date (Saudi time). */

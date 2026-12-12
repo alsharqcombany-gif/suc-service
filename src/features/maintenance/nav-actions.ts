@@ -3,16 +3,17 @@
 import { authorize } from "@/features/auth/session";
 import { hasPermission } from "@/features/auth/permissions";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { canReadFeed, loadFeedFor, reportNotificationError } from "@/features/notifications/server";
 import { navCardCounts } from "./dashboard";
 import { listCards, reportMaintenanceError } from "./server";
 
-/** Supervisor sidebar counters; null for a counter that is not allowed or could not be loaded. */
+/**
+ * Supervisor sidebar counters; null for a counter that is not allowed or could
+ * not be loaded. Unread messages and notifications come from the notifications
+ * pulse every role's sidebar polls (`fetchNotificationPulse`).
+ */
 export type SupervisorNavCounts = Readonly<{
   openCards: number | null;
   lateWorkshops: number | null;
-  unreadMessages: number | null;
-  unreadNotifications: number | null;
 }>;
 
 /**
@@ -26,20 +27,8 @@ export async function fetchSupervisorNavCounts(): Promise<SupervisorNavCounts | 
   const { user } = auth;
   const actor = { id: user.id, unrestricted: user.role === "developer" };
 
-  const [cards, feed] = await Promise.all([
-    hasPermission(user.role, "maintenance:manage")
-      ? listCards(createSupabaseAdminClient(), actor).then((list) => navCardCounts(list, Date.now()), (error: unknown) => { reportMaintenanceError("navCounts", error); return null; })
-      : Promise.resolve(null),
-    canReadFeed(user.role)
-      ? loadFeedFor(user).catch((error: unknown) => { reportNotificationError("navCounts", error); return null; })
-      : Promise.resolve(null),
-  ]);
-
-  const unread = feed?.items.filter((item) => !item.read) ?? null;
-  return {
-    openCards: cards?.openCards ?? null,
-    lateWorkshops: cards?.lateWorkshops ?? null,
-    unreadMessages: unread ? unread.reduce((sum, item) => sum + (item.source === "message" ? item.unreadCount : 0), 0) : null,
-    unreadNotifications: unread ? unread.filter((item) => item.source !== "message").length : null,
-  };
+  const cards = hasPermission(user.role, "maintenance:manage")
+    ? await listCards(createSupabaseAdminClient(), actor).then((list) => navCardCounts(list, Date.now()), (error: unknown) => { reportMaintenanceError("navCounts", error); return null; })
+    : null;
+  return { openCards: cards?.openCards ?? null, lateWorkshops: cards?.lateWorkshops ?? null };
 }

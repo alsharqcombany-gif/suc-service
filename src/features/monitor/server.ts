@@ -282,13 +282,23 @@ export type EscalatedCard = Readonly<{
   requestedBy: string | null;
 }>;
 
+/** An open card on which the supervisor is late, with where it stands in the escalation. */
+type LateCard = Readonly<{
+  card: DashboardCard;
+  vehicle: DashboardVehicle | undefined;
+  state: Exclude<EscalationState, { status: "on_track" }>;
+  /** Who made the card's pending "Request update", if anyone. */
+  requestedBy: string | null;
+}>;
+
 /**
- * Open cards escalated to the Admin. Reads every event of the open cards, so
- * activity older than the dashboard's activity window still counts.
+ * Open cards on which the supervisor is late (every escalation state but "on
+ * track"). Reads every event of the open cards, so activity older than the
+ * dashboard's activity window still counts.
  */
-async function loadEscalations(data: FollowupDashboardData, now: number): Promise<{ escalated: EscalatedCard[]; supervisorLate: Set<string> }> {
+async function loadLateCards(data: FollowupDashboardData, now: number): Promise<LateCard[]> {
   const open = data.cards.filter((card) => card.stage !== "closed");
-  if (open.length === 0) return { escalated: [], supervisorLate: new Set() };
+  if (open.length === 0) return [];
   const client = createSupabaseAdminClient();
   type Row = { card_id: string; kind: string; actor_id: string | null; created_at: string };
   const rows: Row[] = [];
@@ -308,30 +318,74 @@ async function loadEscalations(data: FollowupDashboardData, now: number): Promis
   for (const row of rows) byCard.set(row.card_id, [...(byCard.get(row.card_id) ?? []), row]);
   const vehicleById = new Map(data.vehicles.map((vehicle) => [vehicle.id, vehicle]));
 
-  // Every state but "on track" means the supervisor is (or was) late on that card.
-  const supervisorLate = new Set<string>();
-  const escalated = open.flatMap((card) => {
+  const late = open.flatMap((card) => {
     const events = byCard.get(card.id) ?? [];
     const state = cardEscalation(escalationInputOf(card, events.map((event) => ({ kind: event.kind, createdAt: event.created_at }))), now);
-    if (state.status !== "on_track") supervisorLate.add(card.vehicleId);
-    if (state.status !== "escalated") return [];
-    const request = state.requestedAt === null ? undefined : events.find((event) => event.kind === UPDATE_REQUEST_EVENT && Date.parse(event.created_at) === Date.parse(state.requestedAt!));
-    const item: { card: DashboardCard; state: Extract<EscalationState, { status: "escalated" }>; requesterId: string | null } = { card, state, requesterId: request?.actor_id ?? null };
-    return [item];
+    if (state.status === "on_track") return [];
+    const requestedAt = state.status === "awaiting_followup" ? null : state.requestedAt;
+    const request = requestedAt === null ? undefined : events.find((event) => event.kind === UPDATE_REQUEST_EVENT && Date.parse(event.created_at) === Date.parse(requestedAt));
+    return [{ card, state, requesterId: request?.actor_id ?? null }];
   });
-  const names = await displayNames(client, [...new Set(escalated.map((item) => item.requesterId).filter((id): id is string => id !== null))]);
-  const list = escalated
-    .map(({ card, state, requesterId }): EscalatedCard => {
-      const vehicle = vehicleById.get(card.vehicleId);
-      return {
-        cardId: card.id, cardNumber: card.number, plate: vehicle?.plate ?? "—", vehicleId: card.vehicleId,
-        branchId: card.branchId, branchName: vehicle?.branchName ?? "—", supervisorName: vehicle?.supervisorName ?? null,
-        reason: state.reason, since: state.since, lateSince: state.lateSince, requestedAt: state.requestedAt,
-        requestedBy: requesterId ? names.get(requesterId)?.name ?? null : null,
-      };
-    })
+  const names = await displayNames(client, [...new Set(late.map((item) => item.requesterId).filter((id): id is string => id !== null))]);
+  return late.map(({ card, state, requesterId }) => ({
+    card, state, vehicle: vehicleById.get(card.vehicleId),
+    requestedBy: requesterId ? names.get(requesterId)?.name ?? null : null,
+  }));
+}
+
+/** Open cards escalated to the Admin, longest-escalated first, and the vehicles whose supervisor is (or was) late. */
+async function loadEscalations(data: FollowupDashboardData, now: number): Promise<{ escalated: EscalatedCard[]; supervisorLate: Set<string> }> {
+  const late = await loadLateCards(data, now);
+  const escalated = late
+    .flatMap(({ card, vehicle, state, requestedBy }): EscalatedCard[] => state.status !== "escalated" ? [] : [{
+      cardId: card.id, cardNumber: card.number, plate: vehicle?.plate ?? "—", vehicleId: card.vehicleId,
+      branchId: card.branchId, branchName: vehicle?.branchName ?? "—", supervisorName: vehicle?.supervisorName ?? null,
+      reason: state.reason, since: state.since, lateSince: state.lateSince, requestedAt: state.requestedAt, requestedBy,
+    }])
     .sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
-  return { escalated: list, supervisorLate };
+  return { escalated, supervisorLate: new Set(late.map((item) => item.card.vehicleId)) };
+}
+
+/** A card in the Follow-up dashboard's "Support requests" queue. */
+export type FollowupQueueItem = Readonly<{
+  cardId: string;
+  cardNumber: number;
+  plate: string;
+  branchId: string;
+  branchName: string;
+  supervisorName: string | null;
+  lateSince: string | null;
+  requestedAt: string | null;
+  requestedBy: string | null;
+}> & (
+  /** The supervisor is late; Follow-up should "Request update" by `deadline`. */
+  | Readonly<{ status: "awaiting_followup"; deadline: string }>
+  /** Escalated to the Admin since `since`. */
+  | Readonly<{ status: "escalated"; reason: EscalationReason; since: string }>
+);
+
+/**
+ * Follow-up's own queue (user decision 2026-12-12): open cards on which the
+ * supervisor is late and Follow-up still has to "Request update" (earliest
+ * deadline first), then cards already escalated to the Admin (longest-escalated
+ * first). Cards waiting on the supervisor's answer to a request are left out.
+ * The caller authorizes `fleet:view`; `data` is the Follow-up dashboard data.
+ */
+export async function loadFollowupQueue(data: FollowupDashboardData, now: number = Date.now()): Promise<FollowupQueueItem[]> {
+  const late = await loadLateCards(data, now);
+  const items = late.flatMap(({ card, vehicle, state, requestedBy }): FollowupQueueItem[] => {
+    const base = {
+      cardId: card.id, cardNumber: card.number, plate: vehicle?.plate ?? "—", branchId: card.branchId,
+      branchName: vehicle?.branchName ?? "—", supervisorName: vehicle?.supervisorName ?? null,
+      lateSince: state.lateSince, requestedAt: state.status === "awaiting_followup" ? null : state.requestedAt, requestedBy,
+    };
+    if (state.status === "awaiting_followup") return [{ ...base, status: "awaiting_followup", deadline: state.deadline }];
+    if (state.status === "escalated") return [{ ...base, status: "escalated", reason: state.reason, since: state.since }];
+    return [];
+  });
+  const order = (item: FollowupQueueItem) => (item.status === "awaiting_followup" ? 0 : 1);
+  const at = (item: FollowupQueueItem) => Date.parse(item.status === "awaiting_followup" ? item.deadline : item.since);
+  return items.sort((a, b) => order(a) - order(b) || at(a) - at(b));
 }
 
 /** "Request update" (Follow-up). The caller authorizes `maintenance:request-update`. */

@@ -18,7 +18,7 @@ import {
   type DashboardPeriod,
   type FollowUpRow,
 } from "@/features/monitor/dashboard";
-import type { FollowupDashboardData } from "@/features/monitor/server";
+import type { FollowupDashboardData, FollowupQueueItem } from "@/features/monitor/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
@@ -30,6 +30,8 @@ type Props = Readonly<{
   locale: Locale;
   messages: Messages;
   data: FollowupDashboardData;
+  /** Late cards awaiting Follow-up and cards escalated to the Admin ("Support requests"); null when they could not be loaded. */
+  queue: FollowupQueueItem[] | null;
   feed: FeedSummary | null;
   initialBranch: string;
   initialPeriod: DashboardPeriod;
@@ -49,7 +51,7 @@ function Dots() {
 type Metric = Readonly<{ key: string; label: string; value: ReactNode; notes: [string, string][]; href?: string; title?: string }>;
 
 /** Follow-up dashboard (design: prime-branch-design/new dash, #dashboard-view). Every figure comes from `data`; no costs are received. */
-export function FollowupDashboard({ locale, messages, data, feed, initialBranch, initialPeriod, links }: Props) {
+export function FollowupDashboard({ locale, messages, data, queue, feed, initialBranch, initialPeriod, links }: Props) {
   const copy = messages.monitor.dashboard;
   const fleet = messages.fleet;
   const router = useRouter();
@@ -61,6 +63,7 @@ export function FollowupDashboard({ locale, messages, data, feed, initialBranch,
   const [query, setQuery] = useState("");
   const [tableExpanded, setTableExpanded] = useState(false);
   const [activityExpanded, setActivityExpanded] = useState(false);
+  const [queueExpanded, setQueueExpanded] = useState(false);
   const [tick, setTick] = useState(generatedAt);
   // Never earlier than the data itself (after a refresh the data is newer than the last tick).
   const clock = Math.max(tick, generatedAt);
@@ -92,6 +95,9 @@ export function FollowupDashboard({ locale, messages, data, feed, initialBranch,
   const events = useMemo(() => recentEvents(data.events, { branchId, period }, generatedAt), [data.events, branchId, period, generatedAt]);
   const visibleRows = tableExpanded || query ? rows : rows.slice(0, TABLE_PREVIEW);
   const visibleEvents = activityExpanded ? events : events.slice(0, ACTIVITY_PREVIEW);
+  // The queue follows the branch filter (the period does not apply: lateness is about now).
+  const visibleQueue = useMemo(() => (queue ?? []).filter((item) => !branchId || item.branchId === branchId), [queue, branchId]);
+  const escalation = messages.adminDashboardActivity;
 
   function runSearch() {
     const target = findSearchTarget(scopedVehicles, data.centers, query);
@@ -286,7 +292,7 @@ export function FollowupDashboard({ locale, messages, data, feed, initialBranch,
       </section>
 
       <section className="content-grid">
-        <article className="panel span-all" id="followup-activity">
+        <article className="panel admin-dashboard-activity-panel" id="followup-activity">
           <div className="panel-head">
             <div className="panel-title">
               <h2>{copy.activity.title}</h2>
@@ -323,6 +329,47 @@ export function FollowupDashboard({ locale, messages, data, feed, initialBranch,
                 );
               })}
             </div>
+          )}
+        </article>
+
+        <article className="panel admin-dashboard-activity-panel" id="followup-support">
+          <div className="panel-head">
+            <div className="panel-title">
+              <h2>{copy.support.title}</h2>
+              <p>{copy.support.description}{branchId ? ` · ${branchName.get(branchId) ?? ""}` : ""}</p>
+            </div>
+            {visibleQueue.length > ACTIVITY_PREVIEW ? (
+              <button type="button" className="text-link" aria-expanded={queueExpanded} aria-controls="followup-support-list" onClick={() => setQueueExpanded((value) => !value)}>
+                {queueExpanded ? copy.activity.showLess : copy.activity.showAll}
+              </button>
+            ) : null}
+          </div>
+          {visibleQueue.length === 0 ? (
+            <div className="empty-state centered admin-dashboard-activity-empty" role="status"><strong>{queue === null ? copy.support.unavailable : copy.support.empty}</strong></div>
+          ) : (
+            <ul className="admin-escalation-list" id="followup-support-list">
+              {(queueExpanded ? visibleQueue : visibleQueue.slice(0, ACTIVITY_PREVIEW)).map((item) => {
+                const code = cardCode(item.cardNumber);
+                const body = (
+                  <>
+                    <strong><bdi>{code}</bdi> · <bdi>{item.plate}</bdi> — {item.status === "escalated" ? escalation.escalationReasons[item.reason] : copy.support.awaiting}</strong>
+                    <small>
+                      {item.branchName} · {item.supervisorName ? fill(escalation.escalationSupervisor, { name: item.supervisorName }) : escalation.escalationNoSupervisor}
+                      {item.lateSince ? ` · ${fill(escalation.escalationLate, { time: format.dateTime(item.lateSince) })}` : ""}
+                    </small>
+                    {item.requestedAt ? <small>{fill(escalation.escalationRequested, { name: item.requestedBy ?? "—", time: format.dateTime(item.requestedAt) })}</small> : null}
+                  </>
+                );
+                return (
+                  <li key={item.cardId}>
+                    {links.cards ? <Link href={`/cards/${item.cardId}`} aria-label={fill(copy.support.openCard, { code })}>{body}</Link> : <div>{body}</div>}
+                    {item.status === "escalated"
+                      ? <span className="status sm tone-danger">{fill(copy.support.escalated, { time: format.ago(item.since, clock) })}</span>
+                      : <span className="status sm tone-warning">{fill(copy.support.requestBy, { time: format.dateTime(item.deadline) })}</span>}
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </article>
       </section>

@@ -1,4 +1,5 @@
 import { isTaskTypeKey, type TaskType, type TaskTypeNames } from "../work/model";
+import { parseLocalDateTime } from "../maintenance/model";
 
 /**
  * Tasks the Admin assigns from the branch page (إسناد مهمة). User decisions
@@ -26,14 +27,27 @@ export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number];
 export const DESCRIPTION_MIN = 2;
 export const DESCRIPTION_MAX = 1000;
 
-export type AssignmentError = "invalidDescription" | "invalidTaskType" | "invalidAssignee" | "invalidBackup" | "invalidVehicle" | "cardClosed" | "noBranch" | "notTeamMember" | "notFound" | "notAllowed" | "alreadyMoved" | "forbidden" | "failed";
+export type AssignmentError = "invalidDescription" | "invalidDueDate" | "invalidTaskType" | "invalidAssignee" | "invalidBackup" | "invalidVehicle" | "cardClosed" | "noBranch" | "notTeamMember" | "notFound" | "notAllowed" | "alreadyMoved" | "forbidden" | "failed";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type AssignmentInput = Readonly<{ branchId: string; assigneeId: string; backupId: string | null; taskType: TaskType | null; description: string; vehicleId: string | null }>;
+export type AssignmentInput = Readonly<{ branchId: string; assigneeId: string; backupId: string | null; taskType: TaskType | null; description: string; vehicleId: string | null; dueAt: string | null }>;
+
+/** A due date (user decision 2026-12-12) is optional, at least this far ahead, and at most a year ahead. */
+export const DUE_MIN_LEAD_MS = 5 * 60_000;
+export const DUE_MAX_AHEAD_MS = 366 * 86_400_000;
+
+/** An optional due date: a `datetime-local` value in Saudi time, in the allowed range; undefined when invalid. */
+export function parseDueAt(value: unknown, now: number): string | null | undefined {
+  if (value !== undefined && value !== null && typeof value !== "string") return undefined;
+  const iso = parseLocalDateTime(value ?? "");
+  if (iso === null || iso === undefined) return iso;
+  const at = Date.parse(iso);
+  return at < now + DUE_MIN_LEAD_MS || at > now + DUE_MAX_AHEAD_MS ? undefined : iso;
+}
 
 /** Validates the assign form; whether both people are on the branch team is checked by the server. */
-export function parseAssignmentInput(raw: Readonly<Record<string, unknown>>): { ok: true; value: AssignmentInput } | { ok: false; error: AssignmentError } {
+export function parseAssignmentInput(raw: Readonly<Record<string, unknown>>, now: number = Date.now()): { ok: true; value: AssignmentInput } | { ok: false; error: AssignmentError } {
   const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
   const branchId = text(raw.branchId).toLowerCase();
   if (!UUID.test(branchId)) return { ok: false, error: "notTeamMember" };
@@ -47,7 +61,9 @@ export function parseAssignmentInput(raw: Readonly<Record<string, unknown>>): { 
   if (vehicleRaw && !UUID.test(vehicleRaw)) return { ok: false, error: "invalidVehicle" };
   const description = parseDescription(raw.description);
   if (description === null) return { ok: false, error: "invalidDescription" };
-  return { ok: true, value: { branchId, assigneeId, backupId: backupRaw || null, taskType: typeRaw || null, description, vehicleId: vehicleRaw || null } };
+  const dueAt = parseDueAt(raw.dueAt, now);
+  if (dueAt === undefined) return { ok: false, error: "invalidDueDate" };
+  return { ok: true, value: { branchId, assigneeId, backupId: backupRaw || null, taskType: typeRaw || null, description, vehicleId: vehicleRaw || null, dueAt } };
 }
 
 /** A task description: trimmed, inner spaces collapsed, 2–1000 characters; null when invalid. */
@@ -99,6 +115,8 @@ export type AssignedTask = Readonly<{
   startedBy: string | null;
   completedAt: string | null;
   completedBy: string | null;
+  /** Set by the Admin when assigning (optional); a task not completed by then is late. */
+  dueAt: string | null;
   /** The vehicle the task is about (Driver tasks), with its plate; null when none. */
   vehicleId: string | null;
   plate: string | null;

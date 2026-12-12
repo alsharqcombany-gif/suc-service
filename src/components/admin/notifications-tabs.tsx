@@ -8,6 +8,7 @@ import { parseFeedId, type Feed, type FeedItem } from "@/features/notifications/
 import type { Direction, Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { GeneralNotificationsFeed } from "./general-notifications-feed";
+import { AlertSoundToggle } from "@/components/layout/notification-pulse";
 
 type TabKey = "urgent" | "operational" | "accounts";
 
@@ -121,12 +122,14 @@ export function NotificationsTabs({
       const ref = parseFeedId(item.id);
       if (ref && ref.source === "support") router.push(`/support?ticket=${encodeURIComponent(ref.id)}`);
     }
-    // Follow-up opens the stalled card read-only; the Supervisor opens their own card.
-    if (item.source === "card" && linkSection !== "admin") {
-      const ref = parseFeedId(item.id);
-      const base = linkSection === "followup" ? "/cards" : "/maintenance-cards";
-      if (ref && ref.source === "card") router.push(`${base}/${encodeURIComponent(ref.id)}`);
+    // Follow-up opens the late card read-only (where "Request update" is); the Supervisor opens their own card;
+    // the Admin opens the dashboard, whose "Support requests" panel lists escalated cards.
+    if (item.source === "card") {
+      if (linkSection === "admin") router.push("/");
+      else router.push(`${linkSection === "followup" ? "/cards" : "/maintenance-cards"}/${encodeURIComponent(item.cardId)}`);
     }
+    // The Admin who assigned a task sees it on the branch page; anyone else on their dashboard.
+    if (item.source === "task") router.push(!item.mine && linkSection === "admin" ? `/branches/${encodeURIComponent(item.branchId)}` : "/");
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) {
@@ -154,6 +157,8 @@ export function NotificationsTabs({
         showControls={false}
         showHeaderImage={false}
         action={(
+          <div className="notification-actions">
+          <AlertSoundToggle messages={notificationsMessages} />
           <div className="notification-tabs" role="tablist" aria-label={tabListLabel}>
             {tabs.map((tab, index) => (
               <button
@@ -172,6 +177,7 @@ export function NotificationsTabs({
                 {tab.label}
               </button>
             ))}
+          </div>
           </div>
         )}
       />

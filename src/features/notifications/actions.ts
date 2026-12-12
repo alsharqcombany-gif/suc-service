@@ -5,7 +5,7 @@ import { hasPermission } from "@/features/auth/permissions";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { cardInScope } from "@/features/maintenance/server";
-import { parseFeedId, type Feed } from "./model";
+import { feedPulse, parseFeedId, type Feed, type FeedPulse } from "./model";
 import { canReadFeed, loadFeedFor, markDirectRead, markStalledRead, reportNotificationError } from "./server";
 
 /** Signed in with an operational (Admin, Follow-up) or own (Supervisor) notifications feed. */
@@ -14,7 +14,7 @@ async function authorizeFeed(readOnly = false) {
   return auth.ok && canReadFeed(auth.user.role) ? auth : null;
 }
 
-/** The signed-in reader's feed (Admin, Follow-up, and Supervisor; polled by the notifications page). */
+/** The signed-in reader's feed (every role with a notifications page; polled by that page). */
 export async function fetchOperationalFeed(): Promise<{ ok: true; data: Feed } | { ok: false; error: "forbidden" | "failed" }> {
   const auth = await authorizeFeed(true);
   if (!auth) return { ok: false, error: "forbidden" };
@@ -23,6 +23,18 @@ export async function fetchOperationalFeed(): Promise<{ ok: true; data: Feed } |
   } catch (error) {
     reportNotificationError("feed", error);
     return { ok: false, error: "failed" };
+  }
+}
+
+/** Unread counts and ids for the sidebar badge and the alert sound (polled on every page); null when not allowed or failed. */
+export async function fetchNotificationPulse(): Promise<FeedPulse | null> {
+  const auth = await authorizeFeed(true);
+  if (!auth) return null;
+  try {
+    return feedPulse((await loadFeedFor(auth.user)).items);
+  } catch (error) {
+    reportNotificationError("pulse", error);
+    return null;
   }
 }
 

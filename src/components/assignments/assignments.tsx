@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, NextIcon, SendIcon } from "@/components/fleet/modal-icons";
-import { fill, formatters } from "@/components/fleet/format";
+import { fill, formatters, toLocalInput } from "@/components/fleet/format";
+import { isTaskLate } from "@/features/notifications/alerts";
 import { advanceMyTask, assignTask } from "@/features/assignments/actions";
 import { canAdvance, countByStatus, DESCRIPTION_MAX, sortAssignments, ASSIGNMENT_STATUSES, type AssignedTask, type AssignmentError, type AssignmentStatus } from "@/features/assignments/model";
 import type { BranchTeamMember } from "@/features/assignments/server";
@@ -24,6 +25,16 @@ function vehicleLine(task: AssignedTask, messages: Messages): string | null {
   const copy = messages.assignments.mine;
   const parts = [task.plate ? fill(copy.vehicle, { plate: task.plate }) : null, task.cardNumber !== null ? fill(copy.card, { number: String(task.cardNumber) }) : null].filter(Boolean);
   return parts.length ? parts.join(" · ") : null;
+}
+
+/** The due date, for its meta line; null when the task has none or is completed. */
+function dueLine(task: AssignedTask, messages: Messages, format: ReturnType<typeof formatters>): string | null {
+  return task.dueAt && task.status !== "completed" ? fill(messages.assignments.dueAt, { time: format.dateTime(task.dueAt) }) : null;
+}
+
+/** "Overdue" next to a late task's status; `now` is the time the list was shown. */
+function LateBadge({ task, now, messages }: Readonly<{ task: AssignedTask; now: number; messages: Messages }>) {
+  return isTaskLate(task, now) ? <span className="status sm tone-danger">{messages.assignments.overdue}</span> : null;
 }
 
 /** The latest step of a task, for its meta line. */
@@ -60,6 +71,7 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
   const [backupId, setBackupId] = useState("");
   const [taskType, setTaskType] = useState("");
   const [vehicleId, setVehicleId] = useState("");
+  const [dueAt, setDueAt] = useState("");
   const eligible = team.filter((person) => person.role !== null);
   const forDriver = eligible.find((person) => person.id === assigneeId)?.role === "driver";
   const option = (person: BranchTeamMember) => `${person.name}${person.role ? ` · ${copy.roles[person.role]}` : ""}`;
@@ -72,6 +84,7 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
     setBackupId("");
     setTaskType("");
     setVehicleId("");
+    setDueAt("");
   }
 
   function close() {
@@ -101,7 +114,7 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
     setBusy(true);
     setError(null);
     try {
-      const result = await assignTask({ branchId, assigneeId, backupId, taskType: data.get("taskType"), description, vehicleId: forDriver ? vehicleId : "" });
+      const result = await assignTask({ branchId, assigneeId, backupId, taskType: data.get("taskType"), description, vehicleId: forDriver ? vehicleId : "", dueAt });
       if (result.ok) {
         reset();
         onAssigned(assignee.name);
@@ -217,6 +230,20 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
                     </label>
                   ) : null}
                   <label className="field">
+                    <span className="field-label">{copy.form.dueAt}</span>
+                    <input
+                      className="input"
+                      name="dueAt"
+                      type="datetime-local"
+                      value={dueAt}
+                      min={toLocalInput(new Date().toISOString())}
+                      onChange={(event) => setDueAt(event.currentTarget.value)}
+                      aria-describedby="assign-due-hint"
+                      aria-invalid={error === "invalidDueDate" || undefined}
+                    />
+                    <small id="assign-due-hint" className="field-hint">{copy.form.dueHint}</small>
+                  </label>
+                  <label className="field">
                     <span className="field-label">{copy.form.description} <span className="required">*</span></span>
                     <textarea
                       className="textarea"
@@ -277,6 +304,7 @@ function StatusCounts({ tasks, messages }: Readonly<{ tasks: readonly AssignedTa
 export function BranchAssignmentsList({ tasks, locale, messages }: Readonly<{ tasks: readonly AssignedTask[]; locale: Locale; messages: Messages }>) {
   const copy = messages.assignments;
   const format = formatters(locale);
+  const [now] = useState(() => Date.now());
   if (tasks.length === 0) return <div className="empty-state centered branch-detail-empty"><strong>{copy.branch.empty}</strong></div>;
   return (
     <>
@@ -288,9 +316,12 @@ export function BranchAssignmentsList({ tasks, locale, messages }: Readonly<{ ta
             <div>
               <strong className="assignment-description" dir="auto">{task.description}</strong>
               <small>{[typeLabel(task, locale, messages), fill(copy.branch.responsible, { name: task.assignee }), task.backup ? fill(copy.branch.backup, { name: task.backup }) : null, vehicleLine(task, messages)].filter(Boolean).join(" · ")}</small>
-              <small>{timeline(task, messages, format)}</small>
+              <small>{[timeline(task, messages, format), dueLine(task, messages, format)].filter(Boolean).join(" · ")}</small>
             </div>
-            <span className={`status sm ${STATUS_TONE[task.status]}`}>{copy.statuses[task.status]}</span>
+            <span className="assignment-actions">
+              <LateBadge task={task} now={now} messages={messages} />
+              <span className={`status sm ${STATUS_TONE[task.status]}`}>{copy.statuses[task.status]}</span>
+            </span>
           </li>
         ))}
       </ul>
@@ -319,6 +350,7 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
 }>) {
   const copy = messages.assignments;
   const format = formatters(locale);
+  const [now] = useState(() => Date.now());
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -362,10 +394,11 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
                   <strong className="assignment-description" dir="auto">{task.description}</strong>
                   <small>{[typeLabel(task, locale, messages), task.branch, asBackup ? fill(copy.mine.asBackup, { name: task.assignee }) : task.backup ? fill(copy.mine.backup, { name: task.backup }) : null].filter(Boolean).join(" · ")}</small>
                   {vehicleLine(task, messages) ? <small>{vehicleLine(task, messages)}</small> : null}
-                  <small>{timeline(task, messages, format)}</small>
+                  <small>{[timeline(task, messages, format), dueLine(task, messages, format)].filter(Boolean).join(" · ")}</small>
                   {tripTask && canAdvance(task, userId) ? <small className="field-hint">{copy.mine.vehicleTaskHint}</small> : null}
                 </div>
                 <span className="assignment-actions">
+                  <LateBadge task={task} now={now} messages={messages} />
                   <span className={`status sm ${STATUS_TONE[task.status]}`}>{copy.statuses[task.status]}</span>
                   {/* Driver vehicle tasks: the trip action and the task action are separate; ending a trip never completes the task. */}
                   {tripTask && canAdvance(task, userId) ? (

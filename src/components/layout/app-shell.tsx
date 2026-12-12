@@ -24,7 +24,6 @@ import {
 import type { Messages } from "@/i18n/types";
 import { isFieldRole, type SystemRoleKey } from "@/lib/roles";
 import { VIEW_AS_EXIT_PATH } from "@/features/view-as/model";
-import { signOut } from "@/features/auth/actions";
 import { fieldNavigation, type FieldPageKey } from "@/features/field/dashboard";
 import { fieldPageTitle } from "@/components/layout/field-page-title";
 import { getRoleHomePath, getSupportPath } from "@/features/auth/routes";
@@ -32,8 +31,10 @@ import { fetchSupportUnreadCount } from "@/features/support/actions";
 import { fetchSupervisorNavCounts, type SupervisorNavCounts } from "@/features/maintenance/nav-actions";
 import type { CurrentUser } from "@/features/auth/session";
 import { AuthSessionListener } from "@/components/auth/auth-session-listener";
+import { ProfileMenu } from "@/components/layout/profile-menu";
 import { FieldAccessProvider } from "@/components/supervisor/field-tracking";
 import { hasPermission } from "@/features/auth/permissions";
+import { useNotificationPulse } from "@/components/layout/notification-pulse";
 
 type AppShellProps = Readonly<{
   children: ReactNode;
@@ -177,17 +178,20 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
   const currentRole = activeRole ?? user.role ?? "followup";
   const supportUnread = useSupportUnreadCount(user.permissions.includes("support:use"));
   const supervisorCounts = useSupervisorNavCounts(user.role === "supervisor");
+  // Unread notifications and messages for every role with a notifications feed, with the alert sound (not while viewing another account).
+  const pulse = useNotificationPulse(user.permissions.includes("notifications:operational") || user.permissions.includes("notifications:own"), user.id, !user.viewedBy);
+  const notificationsBadge = <NavCount value={pulse?.unread} label={messages.notificationsCenter.unreadBadge} alert />;
+  const messagesBadge = <NavCount value={pulse?.messages} label={messages.notificationsCenter.unreadMessagesBadge} />;
+  const sharedNavCount = (page: string) => (page === "notifications" ? notificationsBadge : page === "communications" ? messagesBadge : page === "support" ? supportBadge : null);
   const supervisorNavCount = (page: SupervisorPageKey | "dashboard") => {
     const labels = messages.supervisor.nav;
     switch (page) {
       case "maintenance-cards": return <NavCount value={supervisorCounts?.openCards} label={labels.openCards} />;
       case "workshops": return <NavCount value={supervisorCounts?.lateWorkshops} label={labels.lateWorkshops} />;
-      case "communications": return <NavCount value={supervisorCounts?.unreadMessages} label={labels.unreadMessages} />;
-      case "notifications": return <NavCount value={supervisorCounts?.unreadNotifications} label={labels.unreadNotifications} alert />;
-      case "support": return supportBadge;
-      default: return null;
+      default: return sharedNavCount(page);
     }
   };
+  const topbarCount = supportUnread + (pulse?.unread ?? 0);
   const profileBranch = user.profile?.branch?.trim() || null;
   const fieldRole = isFieldRole(user.role) ? user.role : null;
   const supportBadge = supportUnread > 0 ? (
@@ -287,7 +291,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
             <span>{messages.navigation.roles[currentRole]}</span>
           </span>
         </Link>
-        {supportUnread > 0 ? <span className="nav-badge alert mobile-topbar-badge" aria-hidden="true">{supportUnread}</span> : null}
+        {topbarCount > 0 ? <span className="nav-badge alert mobile-topbar-badge" aria-hidden="true">{topbarCount > 99 ? "99+" : topbarCount}</span> : null}
       </header>
       <div className="sidebar-backdrop" hidden={!drawerOpen} aria-hidden="true" onClick={() => setMobileOpen(false)} />
       <aside className="sidebar" id="app-sidebar">
@@ -318,7 +322,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
             {/* Ticket notifications (new tickets and replies) reach the Developer through the shared feed. */}
             <Link className={onDeveloperNotifications ? "active" : ""} href={getAdminPagePath(locale, "notifications")} aria-current={onDeveloperNotifications ? "page" : undefined} onClick={() => setMobileOpen(false)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page="notifications" /></svg>
-              {messages.navigation.adminPages.notifications}
+              {messages.navigation.adminPages.notifications}{notificationsBadge}
             </Link>
             <Link className={onSupportPage ? "active" : ""} href={getSupportPath(locale, user.role)} aria-current={onSupportPage ? "page" : undefined} onClick={() => setMobileOpen(false)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page="support" /></svg>
@@ -334,7 +338,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page={page} /></svg>
               {messages.navigation.adminPages[page]}
-              {page === "support" ? supportBadge : null}
+              {sharedNavCount(page)}
             </Link>
           )) : user.role === "followup" ? (["dashboard", ...FOLLOWUP_PAGE_KEYS] as const).map((page) => {
             const isActive = activeFollowupPage === page;
@@ -343,7 +347,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
               <Link className={isActive ? "active" : ""} href={href} aria-current={isActive ? "page" : undefined} key={page} onClick={() => setMobileOpen(false)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><FollowupNavigationIcon page={page} /></svg>
                 {page === "dashboard" ? messages.navigation.adminPages.dashboard : messages.navigation.followupPages[page]}
-                {page === "support" ? supportBadge : null}
+                {sharedNavCount(page)}
               </Link>
             );
           }) : user.role === "supervisor" ? (["dashboard", ...SUPERVISOR_PAGE_KEYS] as const).map((page) => {
@@ -363,35 +367,21 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
               <Link className={isActive ? "active" : ""} href={href} aria-current={isActive ? "page" : undefined} key={page} onClick={() => setMobileOpen(false)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><FieldNavigationIcon page={page} /></svg>
                 {fieldPageTitle(messages, page, fieldRole)}
-                {page === "support" ? supportBadge : null}
+                {sharedNavCount(page)}
               </Link>
             );
           }) : null}
         </nav>
 
-        <div className="profile sidebar-profile" role="group" aria-label={user.name ?? messages.navigation.roles[user.role ?? currentRole]}>
-          <Link
-            className={`sidebar-profile-link${activeProfile ? " active" : ""}`}
-            href={getLocalizedPath(locale, "account-profile")}
-            aria-label={messages.onboarding.profileViewTitle}
-            aria-current={activeProfile ? "page" : undefined}
-            onClick={() => setMobileOpen(false)}
-          >
-            <span className="avatar" aria-hidden="true">{(user.name ?? user.email ?? "?").charAt(0).toUpperCase()}</span>
-            <span>
-              <strong>{user.name ?? messages.navigation.roles[user.role ?? currentRole]}</strong>
-              <small>{user.role ? [messages.navigation.roles[user.role], profileBranch].filter(Boolean).join(" · ") : null}</small>
-            </span>
-          </Link>
-          <form className="sidebar-signout" action={signOut}>
-            <input type="hidden" name="locale" value={locale} />
-            <button className="icon-btn sm" type="submit" aria-label={messages.auth.signOut} title={messages.auth.signOut}>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4" />
-              </svg>
-            </button>
-          </form>
-        </div>
+        <ProfileMenu
+          locale={locale}
+          messages={messages}
+          user={user}
+          active={activeProfile}
+          name={user.name ?? messages.navigation.roles[user.role ?? currentRole]}
+          detail={user.role ? [messages.navigation.roles[user.role], profileBranch].filter(Boolean).join(" · ") : null}
+          onNavigate={() => setMobileOpen(false)}
+        />
       </aside>
 
       <button

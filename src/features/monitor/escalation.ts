@@ -14,6 +14,11 @@
 export const SUPERVISOR_IDLE_HOURS = 48;
 export const FOLLOWUP_HOURS = 24;
 export const RESPONSE_HOURS = 24;
+/**
+ * The supervisor is reminded this many hours before becoming late (user
+ * decision 2026-12-12: at 24 hours without activity, before Follow-up is told).
+ */
+export const SUPERVISOR_REMINDER_HOURS = 24;
 const HOUR_MS = 3_600_000;
 
 export type EscalationInput = Readonly<{
@@ -44,6 +49,13 @@ function lateAt(dueAt: string | null, lastActivity: number): number {
   const idle = lastActivity + SUPERVISOR_IDLE_HOURS * HOUR_MS;
   const due = dueAt === null ? NaN : Date.parse(dueAt);
   return Number.isFinite(due) && lastActivity < due ? Math.min(due, idle) : idle;
+}
+
+/** When the supervisor of an open card is reminded, and when they become late (epoch ms). */
+export function supervisorDeadlines(input: EscalationInput): Readonly<{ remindAt: number; lateAt: number }> {
+  const lastActivity = Date.parse(input.lastActivityAt);
+  const late = lateAt(input.dueAt, lastActivity);
+  return { remindAt: Math.max(lastActivity, late - SUPERVISOR_REMINDER_HOURS * HOUR_MS), lateAt: late };
 }
 
 export function cardEscalation(input: EscalationInput, now: number): EscalationState {

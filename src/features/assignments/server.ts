@@ -103,11 +103,12 @@ type TaskRow = {
   assignee_id: string; backup_id: string | null; status: AssignmentStatus; created_by: string; created_at: string;
   started_at: string | null; started_by: string | null; completed_at: string | null; completed_by: string | null;
   vehicle_id: string | null;
+  due_at: string | null;
   branch: { name: string } | null;
   vehicle: { plate_number: string } | null;
   card: { card_number: number | string } | null;
 };
-const TASK_COLUMNS = "id,branch_id,task_type,task_type_names,description,assignee_id,backup_id,status,created_by,created_at,started_at,started_by,completed_at,completed_by,vehicle_id,branch:branches(name),vehicle:vehicles(plate_number),card:maintenance_cards(card_number)";
+const TASK_COLUMNS = "id,branch_id,task_type,task_type_names,description,assignee_id,backup_id,status,created_by,created_at,started_at,started_by,completed_at,completed_by,vehicle_id,due_at,branch:branches(name),vehicle:vehicles(plate_number),card:maintenance_cards(card_number)";
 
 async function toTasks(client: Client, rows: readonly TaskRow[]): Promise<AssignedTask[]> {
   const people = new Set<string>();
@@ -132,6 +133,7 @@ async function toTasks(client: Client, rows: readonly TaskRow[]): Promise<Assign
     startedBy: name(row.started_by),
     completedAt: row.completed_at,
     completedBy: name(row.completed_by),
+    dueAt: row.due_at,
     vehicleId: row.vehicle_id,
     plate: row.vehicle?.plate_number ?? null,
     cardNumber: row.card ? Number(row.card.card_number) : null,
@@ -195,6 +197,7 @@ export async function createAssignment(adminId: string, input: AssignmentInput):
     assignee_id: input.assigneeId,
     backup_id: input.backupId,
     vehicle_id: input.vehicleId,
+    due_at: input.dueAt,
     created_by: adminId,
   }).select("id").single();
   if (error || !data) {

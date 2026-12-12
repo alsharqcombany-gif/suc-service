@@ -20,13 +20,12 @@ import { loadSupervisorField, reportTrackingError } from "@/features/tracking/se
 import { dashboardPermission, hasPermission } from "@/features/auth/permissions";
 import { requireUser } from "@/features/auth/session";
 import { fieldPanels } from "@/features/field/dashboard";
-import { listRegistrationRequests } from "@/features/registration/server";
 import { loadAdminDashboard, reportMonitorError } from "@/features/monitor/server";
-import { loadViewAsOptions, reportViewAsError } from "@/features/view-as/server";
+import { loadPageHeaderContext } from "@/features/header/server";
 import { feedSummary } from "@/features/notifications/model";
 import { loadFeedFor, reportNotificationError } from "@/features/notifications/server";
 import { getMessages } from "@/i18n/dictionaries";
-import { getLocalizedPath, type Locale } from "@/i18n/config";
+import type { Locale } from "@/i18n/config";
 import { isFieldRole, type DashboardKey } from "@/lib/roles";
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -95,12 +94,9 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
     );
   }
 
-  // Admin. Registration review (Admin, and Developer for support); listRegistrationRequests() re-checks the permission itself.
-  const canReview = hasPermission(user.role, "accounts:review");
-  const pendingRequests = canReview ? await listRegistrationRequests() : null;
-
-  // Live fleet/maintenance figures and the "open alerts" count; each fails independently (the card shows a dash).
-  const [dashboardData, feed, viewAs] = await Promise.all([
+  // Admin. Live fleet/maintenance figures, the "open alerts" count, and the header's bell and
+  // "Switch account" choices (shared with the other Admin pages); each fails independently.
+  const [dashboardData, feed, header] = await Promise.all([
     loadAdminDashboard({ branch: single(query.branch), period: single(query.period) }).catch((error: unknown) => { reportMonitorError("admin-dashboard", error); return null; }),
     user.role && hasPermission(user.role, "notifications:operational")
       ? loadFeedFor({ id: user.id, role: user.role }).then(
@@ -108,10 +104,7 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
         (error: unknown) => { reportNotificationError("admin-dashboard", error); return null; },
       )
       : Promise.resolve(null),
-    // "Switch account" (view only) for Admin and Developer; the action re-checks on start.
-    user.role && hasPermission(user.role, "accounts:view-as")
-      ? loadViewAsOptions().catch((error: unknown) => { reportViewAsError("options", error); return null; })
-      : Promise.resolve(undefined),
+    loadPageHeaderContext(user, locale),
   ]);
 
   return (
@@ -121,9 +114,9 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
         messages={messages}
         data={dashboardData}
         feed={feed}
-        notificationsHref={canReview ? getLocalizedPath(locale, "notifications") : undefined}
-        notificationCount={canReview && pendingRequests?.ok ? pendingRequests.requests.length : undefined}
-        viewAs={viewAs}
+        notificationsHref={header.notificationsHref}
+        notificationCount={header.notificationCount}
+        viewAs={header.viewAs}
       />
     </AppShell>
   );

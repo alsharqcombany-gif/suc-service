@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canAdvance, countByStatus, nextStatus, parseAssignmentInput, parseTransportInput, sortAssignments, type AssignedTask } from "./model";
+import { canAdvance, countByStatus, nextStatus, parseAssignmentInput, parseDueAt, parseTransportInput, sortAssignments, type AssignedTask } from "./model";
 
 const BRANCH = "11111111-1111-4111-8111-111111111111";
 const ALI = "22222222-2222-4222-8222-222222222222";
@@ -9,7 +9,7 @@ const OTHER = "44444444-4444-4444-8444-444444444444";
 
 test("parseAssignmentInput accepts a description with optional type and backup", () => {
   const minimal = parseAssignmentInput({ branchId: BRANCH, assigneeId: ALI, description: "  نظّف   المستودع  " });
-  assert.deepEqual(minimal, { ok: true, value: { branchId: BRANCH, assigneeId: ALI, backupId: null, taskType: null, description: "نظّف المستودع", vehicleId: null } });
+  assert.deepEqual(minimal, { ok: true, value: { branchId: BRANCH, assigneeId: ALI, backupId: null, taskType: null, description: "نظّف المستودع", vehicleId: null, dueAt: null } });
 
   const full = parseAssignmentInput({ branchId: BRANCH.toUpperCase(), assigneeId: ALI, backupId: SARA, taskType: "standard_wash", description: "Wash the van" });
   assert.equal(full.ok, true);
@@ -55,7 +55,7 @@ function task(id: string, status: AssignedTask["status"], createdAt: string, com
   return {
     id, branchId: BRANCH, branch: "الدمام", taskType: null, taskTypeNames: null, description: id,
     assigneeId: ALI, assignee: "Ali", backupId: SARA, backup: "Sara", status, createdBy: "Admin", createdAt,
-    startedAt: null, startedBy: null, completedAt, completedBy: null, vehicleId: null, plate: null, cardNumber: null,
+    startedAt: null, startedBy: null, completedAt, completedBy: null, dueAt: null, vehicleId: null, plate: null, cardNumber: null,
   };
 }
 
@@ -81,4 +81,20 @@ test("sortAssignments lists open tasks oldest first, then completed newest first
   ];
   assert.deepEqual(sortAssignments(tasks).map((item) => item.id), ["new-early", "new-late", "progress", "done-new", "done-old"]);
   assert.deepEqual(countByStatus(tasks), { new: 2, in_progress: 1, completed: 2 });
+});
+
+test("parseDueAt: optional, Saudi time, at least 5 minutes and at most a year ahead (2026-12-12)", () => {
+  const now = Date.UTC(2026, 11, 12, 9, 0); // 12:00 in Riyadh
+  assert.equal(parseDueAt(undefined, now), null);
+  assert.equal(parseDueAt("", now), null);
+  assert.equal(parseDueAt("2026-12-12T15:30", now), "2026-12-12T12:30:00.000Z", "read as Saudi time (UTC+3)");
+  assert.equal(parseDueAt("2026-12-12T12:03", now), undefined, "less than 5 minutes ahead");
+  assert.equal(parseDueAt("2026-12-11T15:30", now), undefined, "in the past");
+  assert.equal(parseDueAt("2028-01-01T10:00", now), undefined, "more than a year ahead");
+  assert.equal(parseDueAt("2026-02-30T10:00", now), undefined, "not a real date");
+  assert.equal(parseDueAt(42, now), undefined);
+  const base = { branchId: BRANCH, assigneeId: ALI, description: "ok" };
+  assert.deepEqual(parseAssignmentInput({ ...base, dueAt: "yesterday" }, now), { ok: false, error: "invalidDueDate" });
+  const parsed = parseAssignmentInput({ ...base, dueAt: "2026-12-13T08:00" }, now);
+  assert.equal(parsed.ok && parsed.value.dueAt, "2026-12-13T05:00:00.000Z");
 });

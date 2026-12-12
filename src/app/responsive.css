@@ -136,7 +136,6 @@
   .suc-ds .nav :is(a, button) svg { display: block; width: 20px; height: 20px; flex: none; }
   .suc-ds .sidebar-profile { margin-top: auto; }
   .suc-ds .sidebar-profile-link { min-height: 48px; }
-  .suc-ds .sidebar-signout .icon-btn { width: 44px; height: 44px; }
 
   /* The workspace uses the full width under the app bar, in both directions. */
   [dir] .suc-ds .workspace { margin: 0; }

@@ -124,6 +124,8 @@ export type Messages = {
     showSidebar: string;
     openMenu: string;
     closeMenu: string;
+    /** Sidebar profile menu button (search, notifications, language, switch account, profile, sign out). */
+    accountMenu: string;
   };
   developerPage: {
     overviewTitle: string;
@@ -1016,8 +1018,20 @@ export type Messages = {
     /** {count} unread messages from {name}. */
     messagesTitle: string;
     /** {days}: days without an update. */
-    staleCardTitle: string;
     staleSupportTitle: string;
+    /** Maintenance card alerts by escalation stage. {number}: card number; {deadline}: date and time. */
+    cardAlerts: Record<"due_soon" | "late" | "request_update" | "escalated", string>;
+    /** Why a card was escalated to the Admin. */
+    escalationReasons: Record<"no_followup_request" | "no_supervisor_response", string>;
+    /** Assigned task alerts. {name}: who started / completed it, or the responsible person; {deadline}: the due date. */
+    taskAlerts: Record<"started" | "completed" | "late" | "lateMine", string>;
+    /** {deadline}: a task's due date (description line). */
+    taskDue: string;
+    /** Sidebar badges. {count}: unread notifications / messages. */
+    unreadBadge: string;
+    unreadMessagesBadge: string;
+    /** Alert sound switch on the notifications page. */
+    sound: Readonly<{ label: string; on: string; off: string; hint: string }>;
     /** {number}: the ticket number. A ticket created by someone else, not opened yet. */
     ticketNewTitle: string;
     /** {number}: a reply or status change on a ticket the reader follows. */

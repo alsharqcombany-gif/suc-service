@@ -21,6 +21,13 @@ type DashboardHeaderProps = Readonly<{
 }>;
 
 export function DashboardHeader({ title, description, messages, showControls = true, showHeaderImage = true, compact = !showControls, notificationsHref, notificationCount, action, filters, search }: DashboardHeaderProps) {
+  const heading = action ? (
+    <div className="intro-heading-row">
+      <h1 id="page-title">{title}</h1>
+      <div className="intro-actions">{action}</div>
+    </div>
+  ) : <h1 id="page-title">{title}</h1>;
+
   const controls = messages.headerControls;
   const headerClassName = [
     "intro",
@@ -33,12 +40,7 @@ export function DashboardHeader({ title, description, messages, showControls = t
     <section className={headerClassName} aria-labelledby="page-title">
       <div className="intro-content">
         <div>
-          {action ? (
-            <div className="intro-heading-row">
-              <h1 id="page-title">{title}</h1>
-              <div className="intro-actions">{action}</div>
-            </div>
-          ) : <h1 id="page-title">{title}</h1>}
+          {heading}
           <p>{description}</p>
         </div>
         {showControls && filters ? filters : null}
@@ -77,38 +79,65 @@ export function DashboardHeader({ title, description, messages, showControls = t
       </div>
 
       {showControls && search ? search : null}
-      {showControls && !search && <div className="intro-search">
-        <div className="global-search-wrap">
-          <label className="intro-search-box">
-            <span className="sr-only">{controls.searchLabel}</span>
-            <input type="search" autoComplete="off" placeholder={controls.searchPlaceholder} />
-            <button type="button" aria-label={controls.searchButton} title={controls.searchButton}>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="11" cy="11" r="7" />
-                <path d="m16 16 4 4" />
-              </svg>
-            </button>
-          </label>
-        </div>
-        <div className="intro-icon-group">
-          {notificationsHref ? (
-            <Link className="intro-notification" href={notificationsHref} aria-label={controls.notifications} title={controls.notifications}>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-                <path d="M10 21h4" />
-              </svg>
-              {notificationCount ? <i aria-hidden="true">{notificationCount}</i> : null}
-            </Link>
-          ) : <button type="button" className="intro-notification" aria-label={`${controls.notifications}, ${controls.unreadNotifications}`} title={controls.notifications}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-              <path d="M10 21h4" />
-            </svg>
-            <i aria-hidden="true">8</i>
-          </button>}
-          <HeaderLocaleSwitcher label={messages.common.languageLabel} />
-        </div>
-      </div>}
+      {showControls && !search && <HeaderSearch messages={messages} notificationsHref={notificationsHref} notificationCount={notificationCount} placeholderCount={8} />}
     </section>
+  );
+}
+
+/**
+ * The header's search capsule: search field, notification bell and language.
+ * `placeholderCount` keeps the dashboards' static bell badge where no live count exists.
+ */
+function HeaderSearch({ messages, notificationsHref, notificationCount, placeholderCount }: Readonly<{ messages: Messages; notificationsHref?: string; notificationCount?: number; placeholderCount?: number }>) {
+  return (
+    <div className="intro-search">
+      <HeaderSearchBox messages={messages} />
+      <HeaderUtilities messages={messages} notificationsHref={notificationsHref} notificationCount={notificationCount} placeholderCount={placeholderCount} />
+    </div>
+  );
+}
+
+/** The global search field. */
+export function HeaderSearchBox({ messages }: Readonly<{ messages: Messages }>) {
+  const controls = messages.headerControls;
+  return (
+    <div className="global-search-wrap">
+      <label className="intro-search-box">
+        <span className="sr-only">{controls.searchLabel}</span>
+        <input type="search" autoComplete="off" placeholder={controls.searchPlaceholder} />
+        <button type="button" aria-label={controls.searchButton} title={controls.searchButton}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m16 16 4 4" />
+          </svg>
+        </button>
+      </label>
+    </div>
+  );
+}
+
+/** Notification bell and language selector. */
+function HeaderUtilities({ messages, notificationsHref, notificationCount, placeholderCount }: Readonly<{ messages: Messages; notificationsHref?: string; notificationCount?: number; placeholderCount?: number }>) {
+  const controls = messages.headerControls;
+  const unread = notificationCount ?? placeholderCount;
+  return (
+    <div className="intro-icon-group">
+      {notificationsHref ? (
+        <Link className="intro-notification" href={notificationsHref} aria-label={controls.notifications} title={controls.notifications}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+            <path d="M10 21h4" />
+          </svg>
+          {notificationCount ? <i aria-hidden="true">{notificationCount}</i> : null}
+        </Link>
+      ) : <button type="button" className="intro-notification" aria-label={unread ? `${controls.notifications}, ${controls.unreadNotifications}` : controls.notifications} title={controls.notifications}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+          <path d="M10 21h4" />
+        </svg>
+        {unread ? <i aria-hidden="true">{unread}</i> : null}
+      </button>}
+      <HeaderLocaleSwitcher label={messages.common.languageLabel} />
+    </div>
   );
 }

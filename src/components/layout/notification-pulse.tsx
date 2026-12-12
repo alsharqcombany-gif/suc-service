@@ -1,0 +1,213 @@
+"use client";
+
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { fetchNotificationPulse } from "@/features/notifications/actions";
+import { pulseTone, type AlertTone as Tone, type FeedPulse } from "@/features/notifications/model";
+import type { Messages } from "@/i18n/types";
+
+/**
+ * Sidebar notification counts and the alert sound (user decision 2026-12-12):
+ * a soft chime for new notifications, a stronger repeating tone for urgent
+ * ones, and a mute switch on the notifications page remembered per device.
+ *
+ * Every page of a role with a notifications feed polls the pulse while it is
+ * visible. Ids already heard are kept for the tab session, so moving between
+ * pages never repeats a sound. The first check of a session plays the urgent
+ * tone once when urgent alerts are waiting, so pending critical items are
+ * heard on sign-in. Browsers only allow sound after the user has interacted
+ * with the page; a tone due before that plays at the first click or key press.
+ */
+
+const PULSE_REFRESH_MS = 30_000;
+const SEEN_LIMIT = 300;
+const MUTE_KEY = "suc.alert-sound";
+const MUTE_EVENT = "suc:alert-sound";
+
+
+// ── Mute switch ───────────────────────────────────────────────────────────────
+function readMuted(): boolean {
+  try {
+    return window.localStorage.getItem(MUTE_KEY) === "off";
+  } catch {
+    return false;
+  }
+}
+
+function subscribeMuted(callback: () => void) {
+  const onStorage = (event: StorageEvent) => { if (event.key === MUTE_KEY) callback(); };
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(MUTE_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(MUTE_EVENT, callback);
+  };
+}
+
+function setMuted(muted: boolean) {
+  try {
+    if (muted) window.localStorage.setItem(MUTE_KEY, "off");
+    else window.localStorage.removeItem(MUTE_KEY);
+  } catch {
+    // Storage unavailable (private mode): the choice lasts for this page only.
+  }
+  window.dispatchEvent(new Event(MUTE_EVENT));
+}
+
+/** The alert sound switch shown on the notifications page. */
+export function AlertSoundToggle({ messages }: Readonly<{ messages: Messages }>) {
+  const copy = messages.notificationsCenter.sound;
+  const muted = useSyncExternalStore(subscribeMuted, readMuted, () => false);
+  return (
+    <button
+      type="button"
+      className={`btn compact ${muted ? "secondary" : "primary"} alert-sound-toggle`}
+      role="switch"
+      aria-checked={!muted}
+      title={copy.hint}
+      onClick={() => {
+        setMuted(!muted);
+        if (muted) playTone("chime");
+      }}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 9v6h4l5 4V5L8 9H4Z" />
+        {muted ? <path d="m17 9 4 6M21 9l-4 6" /> : <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />}
+      </svg>
+      <span>{copy.label}: {muted ? copy.off : copy.on}</span>
+    </button>
+  );
+}
+
+// ── Sound ─────────────────────────────────────────────────────────────────────
+let audio: AudioContext | null = null;
+let pending: Tone | null = null;
+
+function context(): AudioContext | null {
+  if (audio) return audio;
+  const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return null;
+  audio = new Ctor();
+  return audio;
+}
+
+function note(ctx: AudioContext, frequency: number, start: number, length: number, volume: number, type: OscillatorType) {
+  const oscillator = ctx.createOscillator();
+  const gain = ctx.createGain();
+  oscillator.type = type;
+  oscillator.frequency.value = frequency;
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(volume, start + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
+  oscillator.connect(gain).connect(ctx.destination);
+  oscillator.start(start);
+  oscillator.stop(start + length + 0.02);
+}
+
+function render(ctx: AudioContext, tone: Tone) {
+  const start = ctx.currentTime + 0.02;
+  if (tone === "chime") {
+    note(ctx, 880, start, 0.18, 0.12, "sine");
+    note(ctx, 1318.5, start + 0.14, 0.28, 0.1, "sine");
+    return;
+  }
+  // Urgent: three rising pairs, louder and harsher than the chime.
+  for (let round = 0; round < 3; round += 1) {
+    const at = start + round * 0.55;
+    note(ctx, 740, at, 0.16, 0.22, "square");
+    note(ctx, 988, at + 0.2, 0.22, 0.22, "square");
+  }
+}
+
+function playTone(tone: Tone) {
+  if (readMuted()) return;
+  const ctx = context();
+  if (!ctx) return;
+  if (ctx.state !== "running") {
+    // Not yet allowed: keep the most important tone for the first interaction.
+    pending = pending === "urgent" ? "urgent" : tone;
+    void ctx.resume().then(() => { if (ctx.state === "running") flush(); }, () => undefined);
+    return;
+  }
+  render(ctx, tone);
+}
+
+function flush() {
+  if (!pending || !audio || audio.state !== "running") return;
+  const tone = pending;
+  pending = null;
+  if (!readMuted()) render(audio, tone);
+}
+
+/** Unlocks audio at the first interaction and plays a tone that was due before it. */
+function useAudioUnlock(enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return;
+    const unlock = () => {
+      const ctx = context();
+      if (!ctx) return;
+      void ctx.resume().then(flush, () => undefined);
+    };
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("keydown", unlock);
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, [enabled]);
+}
+
+// ── Heard ids (per tab session and account) ─────────────────────────────────
+function seenKey(userId: string) {
+  return `suc.alerts-heard:${userId}`;
+}
+
+function loadSeen(userId: string): Set<string> | null {
+  try {
+    const raw = window.sessionStorage.getItem(seenKey(userId));
+    return raw === null ? null : new Set(JSON.parse(raw) as string[]);
+  } catch {
+    return null;
+  }
+}
+
+function saveSeen(userId: string, seen: Set<string>) {
+  try {
+    window.sessionStorage.setItem(seenKey(userId), JSON.stringify([...seen].slice(-SEEN_LIMIT)));
+  } catch {
+    // Without storage, every page load is a new session.
+  }
+}
+
+/**
+ * The reader's notification pulse (refreshed while the page is visible), with
+ * the alert sound. `sound` false: counts only (for example while viewing
+ * another account). Null until loaded.
+ */
+export function useNotificationPulse(enabled: boolean, userId: string, sound: boolean): FeedPulse | null {
+  const [pulse, setPulse] = useState<FeedPulse | null>(null);
+  useAudioUnlock(enabled && sound);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      void fetchNotificationPulse().then((value) => {
+        if (!active || !value) return;
+        setPulse(value);
+        if (!sound) return;
+        const { tone, seen } = pulseTone(value, loadSeen(userId));
+        saveSeen(userId, seen);
+        if (tone) playTone(tone);
+      }, () => undefined);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, PULSE_REFRESH_MS);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [enabled, userId, sound]);
+  return pulse;
+}

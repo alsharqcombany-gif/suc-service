@@ -7,7 +7,7 @@ import { WorkshopsWorkspace } from "@/components/fleet/workshops-workspace";
 import type { FleetView } from "@/components/fleet/view";
 import { hasPermission, type Permission } from "@/features/auth/permissions";
 import type { CurrentUser } from "@/features/auth/session";
-import { loadFollowupDashboard, loadMonitorCard, loadMonitorWorkshop, loadMonitorWorkshops, loadVehicleDetail, loadVehiclesWorkspace, reportMonitorError, type Viewer } from "@/features/monitor/server";
+import { loadFollowupDashboard, loadFollowupQueue, loadMonitorCard, loadMonitorWorkshop, loadMonitorWorkshops, loadVehicleDetail, loadVehiclesWorkspace, reportMonitorError, type Viewer } from "@/features/monitor/server";
 import { parsePeriod } from "@/features/monitor/dashboard";
 import { loadFeedFor, reportNotificationError } from "@/features/notifications/server";
 import { feedSummary } from "@/features/notifications/model";
@@ -84,8 +84,9 @@ async function attempt<T>(report: (error: unknown) => void, load: () => Promise<
 }
 
 /**
- * The Follow-up dashboard: live fleet figures (every branch, no costs) and the
- * viewer's unread operational notifications. The notification count fails
+ * The Follow-up dashboard: live fleet figures (every branch, no costs), the
+ * late cards awaiting Follow-up ("Support requests"), and the viewer's unread
+ * operational notifications. The queue and the notification count fail
  * independently of the fleet data.
  */
 export async function FollowupDashboardPage({ locale, messages, user, branch, period }: Base & Readonly<{ branch: string | undefined; period: string | undefined }>) {
@@ -102,11 +103,14 @@ export async function FollowupDashboardPage({ locale, messages, user, branch, pe
       : Promise.resolve(null),
   ]);
   if (!result) return <LoadError messages={messages} href={"/"} />;
+  // "Support requests": the late cards Follow-up must act on; fails on its own (the card shows an error).
+  const queue = await loadFollowupQueue(result.value, Date.parse(result.value.generatedAt)).catch((error: unknown) => { reportMonitorError("followup-queue", error); return null; });
   return (
     <FollowupDashboard
       locale={locale}
       messages={messages}
       data={result.value}
+      queue={queue}
       feed={feed}
       initialBranch={branch ?? ""}
       initialPeriod={parsePeriod(period)}

@@ -89,15 +89,17 @@ export const PERMISSIONS = [
   /** Bookmark vehicles and maintenance cards and list them on the Saved page (own bookmarks only). */
   "saved:use",
   /**
-   * Operational notifications feed: new messages, maintenance cards open 4
-   * days without an update, the reader's direct notifications, and support
-   * ticket activity the reader may see.
+   * Operational notifications feed: new messages, late maintenance cards at
+   * the reader's escalation stage (Follow-up: request an update; Admin:
+   * escalated), assigned task alerts, the reader's direct notifications, and
+   * support ticket activity the reader may see.
    */
   "notifications:operational",
   /**
-   * Own notifications feed (Maintenance Supervisor): new messages, the
-   * reader's direct notifications, their own support ticket activity, and
-   * maintenance cards in their own scope open 4 days without an update.
+   * Own notifications feed (Maintenance Supervisor, Worker, Driver): new
+   * messages, the reader's direct notifications, their own support ticket
+   * activity, late assigned tasks, and (Supervisor) reminders and late alerts
+   * for maintenance cards in their own scope.
    */
   "notifications:own",
   /** Record one's own completed work with a photo, and follow its review. */
