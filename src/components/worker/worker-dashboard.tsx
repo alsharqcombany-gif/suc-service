@@ -24,6 +24,8 @@ type Props = Readonly<{
   userId: string;
   /** Tasks assigned from the branch page; null: could not be loaded; undefined: this viewer cannot receive tasks. */
   assignments?: AssignedTask[] | null;
+  /** Open assigned tasks due today and past due (server time); null when the assignments could not be loaded. */
+  due?: Readonly<{ dueToday: number; overdue: number }> | null;
 }>;
 
 function Dots() {
@@ -35,10 +37,11 @@ function Dots() {
  * to me". "+ Add new task" starts a task; the task in progress is finished
  * (photos, inspection) or cancelled from its row, then goes to Follow-up review. Every figure comes
  * from the Worker's own `worker_work_reports` rows; "assigned" counts the
- * open tasks assigned from the branch page (إسناد مهمة). The due-today figure
- * shows a dash: assigned tasks have no due date, and nothing is invented.
+ * open tasks assigned from the branch page (إسناد مهمة); "due today" counts
+ * those whose Admin-set due date falls today (Saudi time), with the overdue
+ * ones in its note.
  */
-export function WorkerDashboard({ locale, messages, vehicles, participants, branches, taskTypes, data, userId, assignments }: Props) {
+export function WorkerDashboard({ locale, messages, vehicles, participants, branches, taskTypes, data, userId, assignments, due }: Props) {
   const copy = messages.monitor.workerDashboard;
   const roleName = messages.navigation.roles.worker;
   const addTask = useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes });
@@ -55,7 +58,7 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
       value: assignedCounts ? n(assignedCounts.new + assignedCounts.in_progress) : unavailable,
       note: assignedCounts ? fill(messages.assignments.openNote, { new: n(assignedCounts.new), inProgress: n(assignedCounts.in_progress) }) : copy.notes.noSource,
     },
-    { key: "due", label: copy.metrics.dueToday, value: unavailable, note: copy.notes.noSource },
+    { key: "due", label: copy.metrics.dueToday, value: due ? n(due.dueToday) : unavailable, note: due ? fill(copy.notes.overdue, { count: n(due.overdue) }) : copy.notes.noSource },
     { key: "completed", label: copy.metrics.completedToday, value: data ? n(data.completedToday) : unavailable, note: copy.notes.completedToday },
     { key: "pending", label: copy.metrics.pending, value: data ? n(data.counts.pending) : unavailable, note: copy.notes.pending },
     { key: "approved", label: copy.metrics.approved, value: data ? n(data.counts.approved) : unavailable, note: data ? fill(copy.notes.approved, { rejected: n(data.counts.rejected) }) : "" },

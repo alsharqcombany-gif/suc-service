@@ -5,18 +5,18 @@ import type { SystemRoleKey } from "@/lib/roles";
 import { displayNames } from "@/features/tracking/server";
 import { ACTIVE_SUPPORT_STATUSES, type SupportActor } from "@/features/support/model";
 import { loadTicketFeed } from "@/features/support/server";
-import { loadScope, scopeFilter } from "@/features/maintenance/server";
 import type { NotificationCategory, NotificationPriority } from "@/i18n/types";
-import { SUPERVISOR_IDLE_HOURS, SUPERVISOR_REMINDER_HOURS, escalationInputOf } from "@/features/monitor/escalation";
-import { DAY_MS, STALE_TICKET_DAYS, idleDays, messagePreview, sortFeed, staleItemId, taskItemId, type Feed, type FeedItem } from "./model";
-import { cardAlertFor, cardAudienceOf, taskAlertsFor, type CardAudience } from "./alerts";
+import { delayAudienceLevel, type Delay } from "@/features/delays/model";
+import { listDecidedExtensions, listOpenDelays, listPendingExtensions, loadDelaySettings } from "@/features/delays/server";
+import { DAY_MS, STALE_TICKET_DAYS, delayItemId, extensionItemId, idleDays, messagePreview, sortFeed, staleItemId, taskItemId, type Feed, type FeedItem } from "./model";
+import { taskAlertsFor } from "./alerts";
 
 /**
  * Operational notifications (Admin, Follow-up) and own notifications
- * (Maintenance Supervisor). Tables are server-only; callers authorize first,
- * then this module reads with the service role and scopes everything to the
- * given reader (their conversations, their read marks, their direct
- * notifications, and, for own feeds, the cards they supervise).
+ * (Maintenance Supervisor, Worker, Driver). Tables are server-only; callers
+ * authorize first, then this module reads with the service role and scopes
+ * everything to the given reader (their conversations, their read marks,
+ * their direct notifications, the delays they hear about).
  */
 
 export class NotificationStoreError extends Error {
@@ -93,84 +93,71 @@ async function messageItems(client: Client, readerId: string, now: number): Prom
   });
 }
 
-/** Which maintenance cards a feed covers: every card, or only those in a reader's supervision scope. */
-export type FeedCardScope = "all" | Readonly<{ ownerId: string }>;
-
-/** PostgREST `or` filter for the cards a feed covers; null when none are in scope. */
-async function cardFilterFor(client: Client, cards: FeedCardScope): Promise<string | null | "all"> {
-  if (cards === "all") return "all";
-  return scopeFilter(await loadScope(client, { id: cards.ownerId, unrestricted: false }), { vehicle: "vehicle_id", branch: "branch_id" });
+/**
+ * Open delays the reader hears about (user decision 2026-12-13): their own
+ * from L1, and from `minLevel` (Follow-up L2, Admin L3) any delay. One item
+ * per level reached, so an escalation is unread again. Road incidents and
+ * level 3 are urgent.
+ */
+async function delayItems(readerId: string, minLevel: 2 | 3 | null): Promise<FeedItem[]> {
+  const delays = await listOpenDelays(minLevel ? { minLevel, orResponsible: readerId } : { responsibleId: readerId });
+  return delays.map((delay: Delay): FeedItem => ({
+    id: delayItemId(delay.id, delay.level),
+    source: "delay",
+    category: delay.kind === "road" ? "trips" : "maintenance",
+    priority: delay.level === 3 || delay.kind === "road" ? "urgent" : "normal",
+    occurredAt: delay.levelAt,
+    read: false,
+    delayId: delay.id,
+    kind: delay.kind,
+    type: delay.type,
+    level: delay.level,
+    paused: delay.paused,
+    cardId: delay.cardId,
+    number: delay.cardNumber,
+    tripId: delay.tripId,
+    vehicle: delay.plate,
+    branch: delay.branchName,
+    reason: delay.reason,
+    responsible: delay.responsible,
+    mine: delay.responsibleId === readerId,
+  }));
 }
 
-const CARD_LIMIT = 2000;
-/** Upper bound for the events of the cards read to evaluate escalations (same as the dashboards). */
-const CARD_EVENT_LIMIT = 10000;
 const HOUR_MS = 3_600_000;
 
-type AlertCardRow = {
-  id: string; card_number: number | string; title: string; stage: string; due_at: string | null; updated_at: string;
-  vehicle: { plate_number: string } | null; branch: { name: string } | null;
-};
-
 /**
- * Open maintenance cards at the reader's stage of the late-card escalation
- * (`cardAlertFor`): the same rule and inputs as the dashboards' escalation
- * panels, so a card alerts here exactly when it is late there.
+ * Extension requests: pending ones for those who decide them (Follow-up at
+ * once; the Admin once undecided for `extensionDecisionHours`), and decisions
+ * on the reader's own requests in the window.
  */
-async function cardAlertItems(client: Client, now: number, audience: CardAudience, cards: FeedCardScope): Promise<FeedItem[]> {
-  const cardFilter = await cardFilterFor(client, cards);
-  if (cardFilter === null) return [];
-  let query = client.from("maintenance_cards").select("id,card_number,title,stage,due_at,updated_at,vehicle:vehicles(plate_number),branch:branches(name)")
-    .eq("status", "open").order("updated_at", { ascending: true }).limit(CARD_LIMIT);
-  if (cardFilter !== "all") {
-    query = query.or(cardFilter);
-  } else {
-    // Without a scope, read only cards that can have reached the first stage for this reader (the Supervisor's
-    // reminder starts earliest). Events can only make a card's activity later, so this never drops a late card.
-    const lead = audience === "supervisor" ? SUPERVISOR_REMINDER_HOURS : 0;
-    const idleBefore = new Date(now - (SUPERVISOR_IDLE_HOURS - lead) * HOUR_MS).toISOString();
-    const dueBefore = new Date(now + lead * HOUR_MS).toISOString();
-    query = query.or(`updated_at.lt."${idleBefore}",due_at.lt."${dueBefore}"`);
+async function extensionItems(readerId: string, decides: "followup" | "admin" | null, now: number): Promise<FeedItem[]> {
+  const [pending, decided, settings] = await Promise.all([
+    decides ? listPendingExtensions() : Promise.resolve([]),
+    listDecidedExtensions({ since: new Date(now - MESSAGE_WINDOW_DAYS * DAY_MS).toISOString(), requestedBy: readerId, limit: 50 }),
+    decides === "admin" ? loadDelaySettings() : Promise.resolve(null),
+  ]);
+  const adminAfter = (settings?.settings.maintenance.extensionDecisionHours ?? 24) * HOUR_MS;
+  const items: FeedItem[] = [];
+  for (const request of pending) {
+    if (request.requestedById === readerId) continue;
+    const due = decides === "admin" ? Date.parse(request.createdAt) + adminAfter : Date.parse(request.createdAt);
+    if (due > now) continue;
+    items.push({
+      id: extensionItemId(request.id, "pending"), source: "extension", category: "approvals", priority: decides === "admin" ? "urgent" : "normal",
+      occurredAt: new Date(due).toISOString(), read: false, requestId: request.id, cardId: request.cardId, number: request.cardNumber, vehicle: request.plate,
+      state: "pending", requestedDueAt: request.requestedDueAt, requester: request.requestedBy, mine: false,
+    });
   }
-  const result = await query;
-  if (result.error) throw new NotificationStoreError("cards", result.error.code);
-  const rows = (result.data ?? []) as unknown as AlertCardRow[];
-  if (rows.length === 0) return [];
-
-  type EventRow = { card_id: string; kind: string; created_at: string };
-  const eventsOf = new Map<string, { kind: string; createdAt: string }[]>();
-  const ids = rows.map((row) => row.id);
-  // Chunked so the id list stays well inside URL limits; an incomplete read fails rather than missing activity.
-  for (let index = 0; index < ids.length; index += 200) {
-    const { data, error, count } = await client.from("maintenance_card_events").select("card_id,kind,created_at", { count: "exact" })
-      .in("card_id", ids.slice(index, index + 200)).limit(CARD_EVENT_LIMIT);
-    if (error) throw new NotificationStoreError("cardEvents", error.code);
-    const list = (data ?? []) as EventRow[];
-    if ((count ?? 0) > list.length) throw new NotificationStoreError("cardEvents", "incomplete");
-    for (const row of list) eventsOf.set(row.card_id, [...(eventsOf.get(row.card_id) ?? []), { kind: row.kind, createdAt: row.created_at }]);
+  for (const request of decided) {
+    if (request.status === "pending" || !request.decidedAt) continue;
+    items.push({
+      id: extensionItemId(request.id, request.status), source: "extension", category: "approvals", priority: "normal",
+      occurredAt: request.decidedAt, read: false, requestId: request.id, cardId: request.cardId, number: request.cardNumber, vehicle: request.plate,
+      state: request.status, requestedDueAt: request.requestedDueAt, requester: request.decidedBy ?? "—", mine: true,
+    });
   }
-
-  return rows.flatMap((row): FeedItem[] => {
-    const input = escalationInputOf({ stage: row.stage, dueAt: row.due_at, updatedAt: row.updated_at }, eventsOf.get(row.id) ?? []);
-    const alert = cardAlertFor(audience, input, now);
-    if (!alert) return [];
-    return [{
-      id: staleItemId("c", row.id, alert.at),
-      source: "card",
-      category: "maintenance",
-      priority: alert.priority,
-      occurredAt: new Date(alert.at).toISOString(),
-      read: false,
-      cardId: row.id,
-      number: Number(row.card_number),
-      title: row.title,
-      vehicle: row.vehicle?.plate_number ?? null,
-      branch: row.branch?.name ?? null,
-      alert: alert.kind,
-      deadline: alert.deadline,
-      reason: alert.reason,
-    }];
-  });
+  return items;
 }
 
 /** Active support tickets with no update for STALE_TICKET_DAYS (support desk only). */
@@ -287,21 +274,25 @@ async function supportItems(actor: SupportActor, now: number): Promise<FeedItem[
 /**
  * The reader's feed. `withMessages`: the reader may use Communications.
  * `support`: the reader may use Technical Support (`manage`: the support desk).
- * `cards`: which maintenance card alerts the reader receives (none when omitted).
+ * `delays`: the lowest level of anyone's delays the reader hears about (their own always).
+ * `extensions`: who decides extension requests (pending ones are shown), or null.
  * `tasks`: the reader takes part in assigned tasks (assigns them or carries them out).
  */
 export async function loadFeed(readerId: string, withMessages: boolean, options: {
   support?: { manage: boolean };
-  cards?: Readonly<{ audience: CardAudience; scope: FeedCardScope }>;
+  delays?: Readonly<{ minLevel: 2 | 3 | null }>;
+  extensions?: "followup" | "admin" | null;
   tasks?: boolean;
   now?: number;
 } = {}): Promise<Feed> {
   const now = options.now ?? Date.now();
   const support = options.support;
   const client = createSupabaseAdminClient();
-  const [messages, cards, stalledSupport, tasks, direct, tickets] = await Promise.all([
+  const [messages, delays, extensions, stalledSupport, tasks, direct, tickets] = await Promise.all([
     withMessages ? messageItems(client, readerId, now) : Promise.resolve([]),
-    options.cards ? cardAlertItems(client, now, options.cards.audience, options.cards.scope) : Promise.resolve([]),
+    // Delays and extension requests fail on their own (logged): the rest of the feed still loads.
+    options.delays ? delayItems(readerId, options.delays.minLevel).catch((error: unknown) => { reportNotificationError("delays", error); return [] as FeedItem[]; }) : Promise.resolve([]),
+    extensionItems(readerId, options.extensions ?? null, now).catch((error: unknown) => { reportNotificationError("extensions", error); return [] as FeedItem[]; }),
     support?.manage ? stalledSupportItems(client, now) : Promise.resolve([]),
     options.tasks ? taskItems(client, readerId, now) : Promise.resolve([]),
     directItems(client, readerId, now),
@@ -309,7 +300,7 @@ export async function loadFeed(readerId: string, withMessages: boolean, options:
   ]);
 
   // Read marks of derived items (their ids carry the stage or event time).
-  const derived = [...cards, ...stalledSupport, ...tasks];
+  const derived = [...delays, ...extensions, ...stalledSupport, ...tasks];
   const readKeys = new Set<string>();
   for (let index = 0; index < derived.length; index += 200) {
     const { data, error } = await client.from("notification_item_reads").select("item_key").eq("user_id", readerId).in("item_key", derived.slice(index, index + 200).map((item) => item.id));
@@ -327,30 +318,33 @@ export function canReadFeed(role: SystemRoleKey | null): boolean {
 
 /**
  * The feed for a signed-in reader, with the sources their permissions allow.
- * Caller authorizes with `canReadFeed`. Card alerts follow the reader's role
- * (`cardAudienceOf`); without `notifications:operational` they are limited to
- * the cards the reader supervises.
+ * Caller authorizes with `canReadFeed`. Delays follow the reader's role
+ * (`delayAudienceLevel`) plus their own; extension requests go to whoever
+ * decides them.
  */
 export function loadFeedFor(reader: { id: string; role: SystemRoleKey }): Promise<Feed> {
-  const audience = cardAudienceOf(reader.role);
+  const overrides = hasPermission(reader.role, "maintenance:extension-override");
   return loadFeed(reader.id, hasPermission(reader.role, "communications:manage"), {
     support: hasPermission(reader.role, "support:use") ? { manage: hasPermission(reader.role, "support:manage") } : undefined,
-    cards: audience ? { audience, scope: hasPermission(reader.role, "notifications:operational") ? "all" : { ownerId: reader.id } } : undefined,
+    delays: { minLevel: delayAudienceLevel(reader.role) },
+    extensions: overrides ? "admin" : hasPermission(reader.role, "maintenance:extension-decide") ? "followup" : null,
     tasks: hasPermission(reader.role, "tasks:assign") || hasPermission(reader.role, "tasks:assigned") || hasPermission(reader.role, "tasks:assign-transport"),
   });
 }
 
 /**
- * Marks a derived notification (card alert, stalled support ticket, assigned
- * task alert) read for this reader (idempotent). False when the card or ticket
- * is unknown or no longer open, or the task is not one of the reader's.
+ * Marks a derived notification (delay, extension request, stalled support
+ * ticket, assigned task alert) read for this reader (idempotent). False when
+ * the record is unknown, or the task is not one of the reader's. The caller
+ * checks the reader may see a delay or request.
  */
-export async function markStalledRead(readerId: string, source: "card" | "support" | "task", id: string, key: string): Promise<boolean> {
+export async function markStalledRead(readerId: string, source: "delay" | "extension" | "support" | "task", id: string, key: string): Promise<boolean> {
   const client = createSupabaseAdminClient();
   const found = source === "task"
     ? await client.from("assigned_tasks").select("id").eq("id", id).or(`created_by.eq.${readerId},assignee_id.eq.${readerId},backup_id.eq.${readerId}`).maybeSingle()
-    : await client.from(source === "card" ? "maintenance_cards" : "support_tickets").select("id").eq("id", id)
-      .in("status", source === "card" ? ["open"] : [...ACTIVE_SUPPORT_STATUSES]).maybeSingle();
+    : source === "delay" ? await client.from("delays").select("id").eq("id", id).maybeSingle()
+    : source === "extension" ? await client.from("card_extension_requests").select("id").eq("id", id).maybeSingle()
+    : await client.from("support_tickets").select("id").eq("id", id).in("status", [...ACTIVE_SUPPORT_STATUSES]).maybeSingle();
   if (found.error) throw new NotificationStoreError("markTicket", found.error.code);
   if (!found.data) return false;
   const insert = await client.from("notification_item_reads").upsert({ user_id: readerId, item_key: key }, { onConflict: "user_id,item_key", ignoreDuplicates: true });

@@ -27,6 +27,7 @@ export function LocationIcon() { return <svg {...svg}><path d="M12 21s7-6.2 7-12
 export function BranchIcon() { return <svg {...svg}><path d="M3 21h18M5 21V8l7-5 7 5v13" /><path d="M9 21v-6h6v6" /></svg>; }
 export function WrenchIcon() { return <svg {...svg}><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" /></svg>; }
 export function CarIcon() { return <svg {...svg}><path d="M3 13l2-6h14l2 6v5h-3M3 13v5h3M3 13h18" /><circle cx="7.5" cy="18" r="1.5" /><circle cx="16.5" cy="18" r="1.5" /></svg>; }
+export function ClockIcon() { return <svg {...svg}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>; }
 export function RouteIcon() { return <svg {...svg}><circle cx="6" cy="19" r="2" /><circle cx="18" cy="5" r="2" /><path d="M8 19h8a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h8" /></svg>; }
 export function UserSwitchIcon() { return <svg {...svg}><circle cx="15" cy="8" r="3.5" /><path d="M9 20a6 6 0 0 1 12 0" /><path d="M2 8h6m-2-2 2 2-2 2M8 14H2m2-2-2 2 2 2" /></svg>; }
 export function StarIcon() { return <svg {...svg}><path d="m12 3 2.8 5.8 6.2.9-4.5 4.4 1 6.2L12 17.4l-5.5 2.9 1-6.2L3 9.7l6.2-.9z" /></svg>; }

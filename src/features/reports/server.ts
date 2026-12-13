@@ -152,12 +152,12 @@ export async function loadMonthReport(request: Readonly<{ range: ReportRange; br
         select("vehicles", "id,branch_id,created_at").lt("created_at", end).order("id").range(from, to)),
       // Cards that were open at some point in the range.
       fetchAll<CardRow>("maintenance_cards", (from, to) =>
-        select("maintenance_cards", cardColumns).lt("opened_at", end).or(`closed_at.is.null,closed_at.gte.${start}`).order("id").range(from, to)),
+        select("maintenance_cards", cardColumns).eq("is_test", false).lt("opened_at", end).or(`closed_at.is.null,closed_at.gte.${start}`).order("id").range(from, to)),
       // Trips in progress at some point in the range.
       fetchAll<TripRow>("trips", (from, to) =>
         select("trips", "id,driver_id,vehicle_id,branch_id,started_at,ended_at").lt("started_at", end).or(`ended_at.is.null,ended_at.gte.${start}`).order("id").range(from, to)),
       fetchAll<TaskRow>("maintenance_tasks", (from, to) =>
-        select("maintenance_tasks", "id,completed_at,completed_by,card:maintenance_cards!inner(branch_id)").gte("completed_at", start).lt("completed_at", end).order("id").range(from, to)),
+        select("maintenance_tasks", "id,completed_at,completed_by,card:maintenance_cards!inner(branch_id)").eq("card.is_test", false).gte("completed_at", start).lt("completed_at", end).order("id").range(from, to)),
       // Worker tasks finished in the range.
       fetchAll<WorkRow>("worker_work_reports", (from, to) =>
         select("worker_work_reports", "id,worker_id,status,rating").in("status", ["pending", "approved", "rejected"]).gte("completed_at", start).lt("completed_at", end).order("id").range(from, to)),

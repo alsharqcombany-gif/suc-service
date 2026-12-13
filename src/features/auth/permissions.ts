@@ -81,25 +81,37 @@ export const PERMISSIONS = [
    */
   "fleet:view",
   /**
-   * "Request update" on a late maintenance card (Follow-up Department, user
-   * decision 2026-12-10). Notifies the vehicle's supervisor and starts the
-   * response deadline; see `features/monitor/escalation.ts`.
+   * "Request update" on a maintenance card (Follow-up Department, user
+   * decision 2026-12-10): a logged request that notifies the vehicle's
+   * supervisor. Escalation itself is the delay monitor's (2026-12-13).
    */
   "maintenance:request-update",
+  /**
+   * Decide a Maintenance Supervisor's extension request (approve or reject,
+   * with a note). Follow-up decides; the Admin can too (2026-12-13).
+   */
+  "maintenance:extension-decide",
+  /** Reverse the latest extension decision on an open card (Admin, 2026-12-13). */
+  "maintenance:extension-override",
+  /**
+   * Delay monitoring settings (2026-12-13): the maintenance threshold bands,
+   * caps, hold and overdue rules, and the road incident thresholds.
+   */
+  "delays:settings",
   /** Bookmark vehicles and maintenance cards and list them on the Saved page (own bookmarks only). */
   "saved:use",
   /**
-   * Operational notifications feed: new messages, late maintenance cards at
-   * the reader's escalation stage (Follow-up: request an update; Admin:
-   * escalated), assigned task alerts, the reader's direct notifications, and
+   * Operational notifications feed: new messages, delays at the reader's
+   * level (Follow-up: level 2 and road incidents; Admin: level 3) and
+   * extension requests to decide, assigned task alerts, the reader's direct notifications, and
    * support ticket activity the reader may see.
    */
   "notifications:operational",
   /**
    * Own notifications feed (Maintenance Supervisor, Worker, Driver): new
    * messages, the reader's direct notifications, their own support ticket
-   * activity, late assigned tasks, and (Supervisor) reminders and late alerts
-   * for maintenance cards in their own scope.
+   * activity, late assigned tasks, and the delays they are responsible for
+   * (with the decisions on their extension requests).
    */
   "notifications:own",
   /** Record one's own completed work with a photo, and follow its review. */
@@ -112,6 +124,13 @@ export const PERMISSIONS = [
    * of each type. Changes never alter ratings already received.
    */
   "evaluations:manage",
+  /**
+   * Fault categories (Admin profile, 2026-12-13): each category's range of
+   * days and default for a new card's expected completion date, whether the
+   * Maintenance Supervisor picks the days, adding categories (names in the
+   * four languages), hiding them, and deleting an added one no card uses.
+   */
+  "fault-types:manage",
   /**
    * Excellence & evaluation dashboard: the daily ranking and the monthly top 3
    * of the Workers of the caller's own branch (server-held
@@ -153,8 +172,8 @@ export type Permission = (typeof PERMISSIONS)[number];
  * honored only for the designated account (see `resolveEffectiveRole`).
  */
 export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permission[]>> = {
-  admin: ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage"],
-  followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "fleet:view", "maintenance:request-update", "saved:use", "notifications:operational", "work:review"],
+  admin: ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage"],
+  followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "fleet:view", "maintenance:request-update", "maintenance:extension-decide", "saved:use", "notifications:operational", "work:review"],
   supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own", "notifications:own", "tasks:assigned", "tasks:assign-transport"],
   worker: ["dashboard:worker", "support:use", "work:submit", "trips:own", "tracking:report", "excellence:view", "notifications:own", "tasks:assigned"],
   // Driver trips (user decision 2026-12-10): same concept as Worker, plus required odometer readings and a vehicle.

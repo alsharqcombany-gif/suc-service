@@ -1,14 +1,17 @@
 import type { NotificationCategory, NotificationPeriod, NotificationPriority } from "@/i18n/types";
-import type { CardAlertKind, TaskAlertKind } from "./alerts";
-import type { EscalationReason } from "@/features/monitor/escalation";
+import type { TaskAlertKind } from "./alerts";
+import type { DelayKind, DelayLevel, DelayType, ExtensionStatus } from "@/features/delays/model";
 
 /**
  * Admin operational notifications (pure, no I/O). They cover what needs
  * action, derived from live data when the page loads (user decision,
  * 2026-12-06):
  *   - new messages in the reader's conversations,
- *   - open maintenance cards at the reader's stage of the late-card
- *     escalation (role-specific, see `alerts.ts`; user decision 2026-12-12),
+ *   - open delays at the reader's level (user decision 2026-12-13: the
+ *     responsible person from L1, Follow-up from L2, Admin at L3; see
+ *     `features/delays/model.ts`), one item per level reached,
+ *   - extension requests: pending ones for Follow-up (and the Admin once
+ *     overdue for a decision), decisions for the person who asked,
  *   - support tickets open without any update for `STALE_TICKET_DAYS`
  *     (support desk only),
  *   - assigned tasks: started, completed, or late (see `alerts.ts`),
@@ -27,7 +30,11 @@ type Base = Readonly<{ id: string; category: NotificationCategory; priority: Not
 
 export type FeedItem =
   | (Base & Readonly<{ source: "message"; contactId: string; senderName: string; preview: string; unreadCount: number }>)
-  | (Base & Readonly<{ source: "card"; cardId: string; number: number; title: string; vehicle: string | null; branch: string | null; alert: CardAlertKind; deadline: string | null; reason: EscalationReason | null }>)
+  | (Base & Readonly<{
+    source: "delay"; delayId: string; kind: DelayKind; type: DelayType; level: DelayLevel; paused: boolean; cardId: string | null; number: number | null;
+    tripId: string | null; vehicle: string | null; branch: string | null; reason: string | null; responsible: string | null; mine: boolean;
+  }>)
+  | (Base & Readonly<{ source: "extension"; requestId: string; cardId: string; number: number | null; vehicle: string | null; state: ExtensionStatus; requestedDueAt: string; requester: string; mine: boolean }>)
   | (Base & Readonly<{ source: "task"; taskId: string; branchId: string; alert: TaskAlertKind; description: string; person: string | null; dueAt: string | null; mine: boolean }>)
   | (Base & Readonly<{ source: "support"; subject: string; idleDays: number }>)
   | (Base & Readonly<{ source: "direct"; title: string; body: string | null }>)
@@ -39,24 +46,29 @@ const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
 export type FeedRef =
   | Readonly<{ source: "message"; contactId: string }>
-  | Readonly<{ source: "card" | "support"; id: string; key: string }>
+  | Readonly<{ source: "support"; id: string; key: string }>
+  | Readonly<{ source: "delay" | "extension"; id: string; key: string }>
   | Readonly<{ source: "direct"; id: string }>
   | Readonly<{ source: "ticket"; id: string }>
   | Readonly<{ source: "task"; id: string; key: string }>;
 
 /**
- * Feed ids: "m:<contact>", "c:<card>:<stage start ms>", "s:<ticket>:<last activity ms>", "n:<notification>", "t:<support ticket>",
- * "a:<assigned task>:<s|c|l>:<event ms>" (started, completed, late).
- * A card's id carries the start of its escalation stage, so each new stage (or a new cycle after an update) is unread again;
- * a stalled support ticket's id carries its last activity for the same reason.
+ * Feed ids: "m:<contact>", "d:<delay>:<level>", "x:<extension request>:<p|a|r>", "s:<ticket>:<last activity ms>",
+ * "n:<notification>", "t:<support ticket>", "a:<assigned task>:<s|c|l>:<event ms>" (started, completed, late).
+ * A delay's id carries its level, so each escalation is unread again; an extension request's id carries its state
+ * (pending, approved, rejected); a stalled support ticket's id carries its last activity.
  */
 export function parseFeedId(value: unknown): FeedRef | null {
   if (typeof value !== "string" || value.length > 120) return null;
   const lower = value.toLowerCase();
   let match = new RegExp(`^m:(${UUID})$`).exec(lower);
   if (match) return { source: "message", contactId: match[1] };
-  match = new RegExp(`^([cs]):(${UUID}):([1-9][0-9]{0,15})$`).exec(lower);
-  if (match && Number.isSafeInteger(Number(match[3]))) return { source: match[1] === "c" ? "card" : "support", id: match[2], key: lower };
+  match = new RegExp(`^s:(${UUID}):([1-9][0-9]{0,15})$`).exec(lower);
+  if (match && Number.isSafeInteger(Number(match[2]))) return { source: "support", id: match[1], key: lower };
+  match = new RegExp(`^d:(${UUID}):[123]$`).exec(lower);
+  if (match) return { source: "delay", id: match[1], key: lower };
+  match = new RegExp(`^x:(${UUID}):[par]$`).exec(lower);
+  if (match) return { source: "extension", id: match[1], key: lower };
   match = new RegExp(`^a:(${UUID}):[scl]:([1-9][0-9]{0,15})$`).exec(lower);
   if (match && Number.isSafeInteger(Number(match[2]))) return { source: "task", id: match[1], key: lower };
   match = new RegExp(`^t:(${UUID})$`).exec(lower);
@@ -65,8 +77,18 @@ export function parseFeedId(value: unknown): FeedRef | null {
   return match ? { source: "direct", id: match[1] } : null;
 }
 
-export function staleItemId(kind: "c" | "s", id: string, lastActivity: number): string {
+export function staleItemId(kind: "s", id: string, lastActivity: number): string {
   return `${kind}:${id.toLowerCase()}:${lastActivity}`;
+}
+
+export function delayItemId(id: string, level: DelayLevel): string {
+  return `d:${id.toLowerCase()}:${level}`;
+}
+
+const EXTENSION_CODES: Record<ExtensionStatus, "p" | "a" | "r"> = { pending: "p", approved: "a", rejected: "r" };
+
+export function extensionItemId(id: string, state: ExtensionStatus): string {
+  return `x:${id.toLowerCase()}:${EXTENSION_CODES[state]}`;
 }
 
 const TASK_ALERT_CODES: Record<TaskAlertKind, "s" | "c" | "l"> = { started: "s", completed: "c", late: "l" };
@@ -105,10 +127,10 @@ export function sortFeed(items: readonly FeedItem[]): FeedItem[] {
   return [...items].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt) || a.id.localeCompare(b.id));
 }
 
-/** Unread items of a feed: all, urgent, and maintenance card alerts (dashboard "open alerts"). */
+/** Unread items of a feed: all, urgent, and delays (dashboard "open alerts"). */
 export function feedSummary(items: readonly FeedItem[]): Readonly<{ unread: number; urgent: number; stalled: number }> {
   const unread = items.filter((item) => !item.read);
-  return { unread: unread.length, urgent: unread.filter((item) => item.priority === "urgent").length, stalled: unread.filter((item) => item.source === "card").length };
+  return { unread: unread.length, urgent: unread.filter((item) => item.priority === "urgent").length, stalled: unread.filter((item) => item.source === "delay").length };
 }
 
 /** What the sidebar badge and the alert sound need: unread counts and the unread item ids (urgent ones marked). */

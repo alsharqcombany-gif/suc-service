@@ -1,5 +1,6 @@
 import { isTaskTypeKey, type TaskType, type TaskTypeNames } from "../work/model";
 import { parseLocalDateTime } from "../maintenance/model";
+import { riyadhDateKey } from "../reports/model";
 
 /**
  * Tasks the Admin assigns from the branch page (إسناد مهمة). User decisions
@@ -134,6 +135,24 @@ export function sortAssignments(tasks: readonly AssignedTask[]): AssignedTask[] 
     }
     return rank(a.status) - rank(b.status) || Date.parse(a.createdAt) - Date.parse(b.createdAt);
   });
+}
+
+/**
+ * Worker dashboard "Tasks due today" (2026-12-13, now that tasks carry a due
+ * date): open tasks due on today's Saudi calendar day, and open tasks already
+ * past their due date (including earlier days).
+ */
+export function dueCounts(tasks: readonly Pick<AssignedTask, "status" | "dueAt">[], now: number): Readonly<{ dueToday: number; overdue: number }> {
+  const today = riyadhDateKey(now);
+  let dueToday = 0;
+  let overdue = 0;
+  for (const task of tasks) {
+    if (task.status === "completed" || task.dueAt === null) continue;
+    const due = Date.parse(task.dueAt);
+    if (riyadhDateKey(due) === today) dueToday += 1;
+    if (due <= now) overdue += 1;
+  }
+  return { dueToday, overdue };
 }
 
 export function countByStatus(tasks: readonly AssignedTask[]): Record<AssignmentStatus, number> {

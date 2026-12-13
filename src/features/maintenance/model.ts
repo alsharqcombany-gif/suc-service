@@ -1,3 +1,5 @@
+import { isFaultTypeKey, type FaultType, type FaultTypeNames } from "./fault-types";
+
 /**
  * Maintenance cards (pure, no I/O): workflow, form parsing, and list helpers.
  *
@@ -16,8 +18,7 @@ export type OpenStage = Exclude<Stage, "closed" | "on_hold">;
 export const HOLD_REASONS = ["financial_approval", "parts", "admin_approval", "resources", "other"] as const;
 export type HoldReason = (typeof HOLD_REASONS)[number];
 
-export const FAULT_TYPES = ["periodic", "damage", "accident"] as const;
-export type FaultType = (typeof FAULT_TYPES)[number];
+export type { BuiltinFaultType, FaultType, FaultTypeNames } from "./fault-types";
 
 export const PRIORITIES = ["medium", "high", "urgent"] as const;
 export type Priority = (typeof PRIORITIES)[number];
@@ -31,7 +32,7 @@ export const AT_WORKSHOP_STAGES: readonly Stage[] = ["in_progress", "inspection"
 export const CARD_ERRORS = [
   "invalid", "plate", "branch", "description", "workshop", "technicians", "branch_mismatch", "vehicle_scope",
   "open_card_exists", "not_found", "stale", "invalid_transition", "hold_reason", "inspection_required",
-  "tasks_incomplete", "closed", "inspection", "task", "forbidden", "failed",
+  "tasks_incomplete", "closed", "inspection", "task", "fault_type", "fault_days", "forbidden", "failed",
 ] as const;
 export type CardError = (typeof CARD_ERRORS)[number];
 
@@ -166,7 +167,8 @@ export function parseCardForm(source: FieldSource, options: { requireVehicle: bo
   if (description.length < 2 || description.length > 4000) return { ok: false, error: "description" };
   const faultType = source.faultType;
   const priority = source.priority;
-  if (!isOneOf(FAULT_TYPES, faultType) || !isOneOf(PRIORITIES, priority)) return { ok: false, error: "invalid" };
+  if (!isFaultTypeKey(faultType)) return { ok: false, error: "fault_type" };
+  if (!isOneOf(PRIORITIES, priority)) return { ok: false, error: "invalid" };
   const centerRaw = text(source.centerId);
   if (centerRaw && !isUuid(centerRaw)) return { ok: false, error: "workshop" };
   const transportRaw = text(source.transportBy);
@@ -252,6 +254,8 @@ export type CardSummary = Readonly<{
   branchId: string;
   branchName: string;
   faultType: FaultType;
+  /** Names of a category the Admin added (null for built-in ones). */
+  faultTypeNames: FaultTypeNames | null;
   priority: Priority;
   stage: Stage;
   holdReason: HoldReason | null;

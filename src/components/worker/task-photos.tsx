@@ -51,8 +51,12 @@ type FieldProps = Readonly<{
   min: number | null;
   count: number;
   previews: readonly string[];
-  /** Requirement line (always shown, so the layout never shifts). */
-  hint: string;
+  /** Requirement line (always shown when given, so the layout never shifts). */
+  hint?: string;
+  /** Most photos on this side; null = no limit. Defaults to the work-report limit. */
+  max?: number | null;
+  /** Show the "Preview photos" toggle (off where the page already shows the photos). */
+  preview?: boolean;
   busyLabel: string | null;
   disabled?: boolean;
   onFiles: (files: File[]) => void;
@@ -63,21 +67,22 @@ type FieldProps = Readonly<{
 const ACCEPTED = ["image/jpeg", "image/png", "image/webp"];
 
 /**
- * One side's photos (before or after) as a dropzone: drop photos or tap to
- * open the camera or gallery. The requirement and count lines always keep
+ * The app's one photo picker (user decision 2026-12-13: the Worker's design,
+ * used by every photo upload): a dropzone where photos are dropped, or a tap
+ * opens the camera or gallery. The requirement and count lines always keep
  * their space; thumbnails open below only on "Preview photos".
  */
-export function TaskPhotoField({ messages, title, min, count, previews, hint, busyLabel, disabled, onFiles, onRemove }: FieldProps) {
+export function TaskPhotoField({ messages, title, min, count, previews, hint, max = MAX_PHOTOS, preview = true, busyLabel, disabled, onFiles, onRemove }: FieldProps) {
   const copy = messages.monitor.work;
   const inputId = useId();
   const [dragging, setDragging] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const required = min !== null && min > 0;
-  const blocked = disabled || count >= MAX_PHOTOS;
+  const blocked = disabled || (max !== null && count >= max);
   const status = required ? fill(copy.photosProgress, { count, min: min ?? 0 }) : min === 0 ? `${fill(copy.photosCount, { count })} · ${copy.optional}` : fill(copy.photosCount, { count });
 
   function take(list: FileList | null | undefined) {
-    const files = [...(list ?? [])].filter((file) => ACCEPTED.includes(file.type)).slice(0, Math.max(0, MAX_PHOTOS - count));
+    const files = [...(list ?? [])].filter((file) => ACCEPTED.includes(file.type)).slice(0, max === null ? undefined : Math.max(0, max - count));
     if (files.length > 0) onFiles(files);
   }
 
@@ -107,9 +112,9 @@ export function TaskPhotoField({ messages, title, min, count, previews, hint, bu
           </strong>
           <span>{busyLabel ?? copy.dropHint}</span>
           <small className={`task-drop-meta${required && count < (min ?? 0) ? " is-short" : ""}`}>
-            {status} · {hint}
+            {hint ? `${status} · ${hint}` : status}
           </small>
-          <small className="task-drop-meta">{fill(copy.dropFormats, { max: MAX_PHOTOS })}</small>
+          <small className="task-drop-meta">{max === null ? copy.dropFormatsAny : fill(copy.dropFormats, { max })}</small>
         </label>
         <input id={inputId} className="sr-only" type="file" accept={ACCEPTED.join(",")} capture="environment" multiple onChange={choose} disabled={blocked} />
         <label htmlFor={inputId} className="task-drop-art" aria-hidden="true">
@@ -117,11 +122,11 @@ export function TaskPhotoField({ messages, title, min, count, previews, hint, bu
           <span className="task-drop-art-front"><span className="task-drop-sun" /><span className="task-drop-hill" /></span>
           <span className="task-drop-plus"><PlusIcon size={22} /></span>
         </label>
-        <button type="button" className="task-drop-preview" onClick={() => setShowPreview((value) => !value)} disabled={previews.length === 0} aria-expanded={showPreview && previews.length > 0}>
+        {preview ? <button type="button" className="task-drop-preview" onClick={() => setShowPreview((value) => !value)} disabled={previews.length === 0} aria-expanded={showPreview && previews.length > 0}>
           <EyeIcon size={18} /> {showPreview && previews.length > 0 ? copy.hidePreview : copy.previewPhotos}{previews.length > 0 ? ` (${previews.length})` : ""}
-        </button>
+        </button> : null}
       </div>
-      {showPreview && previews.length > 0 ? (
+      {preview && showPreview && previews.length > 0 ? (
         <div className="work-photo-grid">
           {previews.map((src, index) => (
             <figure key={src} className="work-photo-thumb">

@@ -12,7 +12,7 @@ const vehicle = (id: string, extra: Partial<DashboardVehicle> = {}): DashboardVe
 });
 
 const card = (id: string, vehicleId: string, extra: Partial<DashboardCard> = {}): DashboardCard => ({
-  id, number: 1000, vehicleId, branchId: "b1", stage: "in_progress", holdReason: null, priority: "medium", faultType: "damage",
+  id, number: 1000, vehicleId, branchId: "b1", stage: "in_progress", holdReason: null, priority: "medium", faultType: "damage", faultTypeNames: null,
   centerName: "ورشة", dueAt: null, workshopEntryAt: "2026-12-02T00:00:00Z", followUpAfterHours: null,
   openedAt: "2026-12-02T00:00:00Z", stageChangedAt: "2026-12-02T00:00:00Z", updatedAt: "2026-12-05T00:00:00Z", closedAt: null, ...extra,
 });

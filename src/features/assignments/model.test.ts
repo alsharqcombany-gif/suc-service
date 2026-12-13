@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canAdvance, countByStatus, nextStatus, parseAssignmentInput, parseDueAt, parseTransportInput, sortAssignments, type AssignedTask } from "./model";
+import { canAdvance, countByStatus, dueCounts, nextStatus, parseAssignmentInput, parseDueAt, parseTransportInput, sortAssignments, type AssignedTask } from "./model";
 
 const BRANCH = "11111111-1111-4111-8111-111111111111";
 const ALI = "22222222-2222-4222-8222-222222222222";
@@ -97,4 +97,18 @@ test("parseDueAt: optional, Saudi time, at least 5 minutes and at most a year ah
   assert.deepEqual(parseAssignmentInput({ ...base, dueAt: "yesterday" }, now), { ok: false, error: "invalidDueDate" });
   const parsed = parseAssignmentInput({ ...base, dueAt: "2026-12-13T08:00" }, now);
   assert.equal(parsed.ok && parsed.value.dueAt, "2026-12-13T05:00:00.000Z");
+});
+
+test("Worker due-today counts open tasks due on today's Saudi day, and overdue ones (2026-12-13)", () => {
+  const now = Date.parse("2026-12-13T09:00:00Z"); // 12:00 in Riyadh
+  const task = (status: "new" | "in_progress" | "completed", dueAt: string | null) => ({ status, dueAt });
+  const counts = dueCounts([
+    task("new", "2026-12-13T18:00:00Z"), // today 21:00 Riyadh, not yet due
+    task("in_progress", "2026-12-13T06:00:00Z"), // today 09:00 Riyadh, already late
+    task("completed", "2026-12-13T10:00:00Z"), // done: ignored
+    task("new", "2026-12-13T21:30:00Z"), // 00:30 tomorrow in Riyadh: not today
+    task("new", "2026-12-10T09:00:00Z"), // earlier day: overdue only
+    task("new", null),
+  ], now);
+  assert.deepEqual(counts, { dueToday: 2, overdue: 2 });
 });

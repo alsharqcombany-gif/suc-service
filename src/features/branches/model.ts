@@ -6,7 +6,7 @@ import { BRANCH_REGIONS, BRANCH_STATUSES, type BranchRegion, type BranchStatus }
  * this layer gives clear errors before a round trip.
  */
 
-export type BranchFormError = "invalid" | "duplicate" | "invalidSupervisor" | "conflict" | "forbidden" | "failed";
+export type BranchFormError = "invalid" | "duplicate" | "invalidSupervisor" | "supervisorTaken" | "inUse" | "conflict" | "forbidden" | "failed";
 
 export type BranchInput = Readonly<{
   id: string | null;
@@ -65,4 +65,18 @@ export function parseBranchInput(input: {
 /** Status a branch gets when it is (re)activated or deactivated from the row action. */
 export function toggledStatus(active: boolean): BranchStatus {
   return active ? "active" : "inactive";
+}
+
+/**
+ * One supervisor per branch (user rule 2026-12-13): the other branch a
+ * supervisor already leads, or null. `branchId` is the branch being saved
+ * (null when creating), which may keep its own supervisor.
+ */
+export function supervisorTakenBy<T extends Readonly<{ id: string; supervisorId: string | null }>>(
+  branches: readonly T[],
+  supervisorId: string | null,
+  branchId: string | null,
+): T | null {
+  if (supervisorId === null) return null;
+  return branches.find((branch) => branch.id !== branchId && branch.supervisorId === supervisorId) ?? null;
 }

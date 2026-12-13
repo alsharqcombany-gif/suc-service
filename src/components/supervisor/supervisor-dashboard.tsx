@@ -5,13 +5,15 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { fill, formatters } from "@/components/fleet/format";
-import { FAULT_TONE, PRIORITY_TONE, STAGE_TONE, WORKSHOP_STATE_TONE } from "@/components/fleet/tones";
+import { faultTone, PRIORITY_TONE, STAGE_TONE, WORKSHOP_STATE_TONE } from "@/components/fleet/tones";
 import { busyWorkshops, cardAlerts, daysPastDue, dashboardCards, supervisorMetrics, type CardAlert } from "@/features/maintenance/dashboard";
 import { cardCode, EMPTY_FILTERS, filterCards, type CardSummary } from "@/features/maintenance/model";
 import type { WorkshopSummary } from "@/features/workshops/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
+import { HeaderInbox } from "@/components/layout/header-inbox";
+import { faultTypeLabel } from "@/features/maintenance/fault-types";
 
 type Props = Readonly<{
   locale: Locale;
@@ -22,7 +24,6 @@ type Props = Readonly<{
   workshops: readonly WorkshopSummary[] | null;
   generatedAt: string;
   /** Field work (trip, GPS, photos), kept below the maintenance overview. */
-  fieldPanel?: ReactNode;
   /** Tasks assigned to the Supervisor from the branch page (إسناد مهمة). */
   assignedPanel?: ReactNode;
 }>;
@@ -45,7 +46,7 @@ const ALERT_TONE: Record<CardAlert["kind"], string> = {
 };
 
 /** Maintenance Supervisor dashboard (design: prime-branch-design/Maintenance Officer, #dashboard). Every figure comes from the supervisor's own data. */
-export function SupervisorDashboard({ locale, messages, cards, workshops, generatedAt, fieldPanel, assignedPanel }: Props) {
+export function SupervisorDashboard({ locale, messages, cards, workshops, generatedAt, assignedPanel }: Props) {
   const copy = messages.supervisor.dashboard;
   const fleet = messages.fleet;
   const router = useRouter();
@@ -130,9 +131,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
         </label>
       </div>
       <div className="intro-icon-group">
-        <Link className="intro-notification" href="/notifications" aria-label={copy.notifications} title={copy.notifications}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></svg>
-        </Link>
+        <HeaderInbox messages={messages} fallbackHref="/notifications" />
         <HeaderLocaleSwitcher label={messages.common.languageLabel} locale={locale} />
       </div>
     </div>
@@ -146,6 +145,11 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
       default: return fill(copy.alerts.bodies[alert.kind], values);
     }
   }
+
+  const columns = copy.table.columns;
+  const faultHeader = `${columns.faultType} · ${columns.workshop}`;
+  const statusHeader = `${columns.status} · ${columns.priority}`;
+  const dueHeader = `${columns.due} · ${columns.updated}`;
 
   return (
     <>
@@ -165,8 +169,9 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
         </section>
       ) : null}
 
-      <section className="content-grid">
-        <article className="panel span-all" id="supervisor-cards" aria-busy={refreshing}>
+      {/* Two equal columns in both rows, so the four panels line up (user request 2026-12-13). */}
+      <section className={`content-grid${assignedPanel ? " supervisor-split" : ""}`}>
+        <article className={`panel${assignedPanel ? "" : " span-all"}`} id="supervisor-cards" aria-busy={refreshing}>
           <div className="panel-head">
             <div className="panel-title">
               <h2>{copy.table.title}</h2>
@@ -184,17 +189,15 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
           ) : (
             <>
               <div className="table-scroll table-cards">
-                <table className="supervisor-cards-table" style={{ ["--table-min-width" as string]: "1180px" }}>
+                {/* Fits its half of the dashboard without scrolling (user request 2026-12-13): related columns share a cell. */}
+                <table className="supervisor-cards-table">
                   <thead>
                     <tr>
                       <th scope="col">{copy.table.columns.card}</th>
                       <th scope="col">{copy.table.columns.vehicle}</th>
-                      <th scope="col">{copy.table.columns.faultType}</th>
-                      <th scope="col">{copy.table.columns.workshop}</th>
-                      <th scope="col">{copy.table.columns.priority}</th>
-                      <th scope="col">{copy.table.columns.status}</th>
-                      <th scope="col">{copy.table.columns.due}</th>
-                      <th scope="col">{copy.table.columns.updated}</th>
+                      <th scope="col">{faultHeader}</th>
+                      <th scope="col">{statusHeader}</th>
+                      <th scope="col">{dueHeader}</th>
                       <th scope="col" className="num">{copy.table.columns.cost}</th>
                     </tr>
                   </thead>
@@ -217,12 +220,24 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
                           <td data-label={copy.table.columns.vehicle}>
                             <span className="cell-primary"><strong>{card.plate}</strong><small>{card.branchName}</small></span>
                           </td>
-                          <td data-label={copy.table.columns.faultType}><span className={`status xs no-dot ${FAULT_TONE[card.faultType]}`}>{fleet.faultTypes[card.faultType]}</span></td>
-                          <td data-label={copy.table.columns.workshop}>{card.centerName ?? <span className="cell-muted">—</span>}</td>
-                          <td data-label={copy.table.columns.priority}><span className={`status sm ${PRIORITY_TONE[card.priority]}`}>{fleet.priorities[card.priority]}</span></td>
-                          <td data-label={copy.table.columns.status}><span className={`status sm ${STAGE_TONE[card.stage]}`}>{fleet.stages[card.stage]}</span></td>
-                          <td className={lateDays ? "cell-overdue" : undefined} data-label={copy.table.columns.due}>{format.date(card.dueAt)}</td>
-                          <td className="cell-muted" data-label={copy.table.columns.updated}>{format.ago(card.updatedAt, clock)}</td>
+                          <td data-label={faultHeader}>
+                            <span className="supervisor-cell-stack">
+                              <span className={`status xs no-dot ${faultTone(card.faultType)}`}>{faultTypeLabel(card.faultType, card.faultTypeNames, locale, fleet.faultTypes)}</span>
+                              <small>{card.centerName ?? "—"}</small>
+                            </span>
+                          </td>
+                          <td data-label={statusHeader}>
+                            <span className="supervisor-cell-stack">
+                              <span className={`status sm ${STAGE_TONE[card.stage]}`}>{fleet.stages[card.stage]}</span>
+                              <span className={`status xs ${PRIORITY_TONE[card.priority]}`}>{fleet.priorities[card.priority]}</span>
+                            </span>
+                          </td>
+                          <td data-label={dueHeader}>
+                            <span className="cell-primary">
+                              <strong className={lateDays ? "cell-overdue" : undefined}>{format.date(card.dueAt)}</strong>
+                              <small>{format.ago(card.updatedAt, clock)}</small>
+                            </span>
+                          </td>
                           <td className="num" data-label={copy.table.columns.cost}>{format.money(card.estimatedCost)}</td>
                         </tr>
                       );
@@ -240,9 +255,10 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
             </>
           )}
         </article>
+        {assignedPanel}
       </section>
 
-      <section className="content-grid">
+      <section className="content-grid supervisor-split">
         <article className="panel" id="supervisor-alerts">
           <div className="panel-head">
             <div className="panel-title">
@@ -310,9 +326,6 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
           )}
         </article>
       </section>
-
-      {assignedPanel}
-      {fieldPanel ? <section className="content-grid" aria-label={messages.fieldPanel.title}>{fieldPanel}</section> : null}
     </>
   );
 }

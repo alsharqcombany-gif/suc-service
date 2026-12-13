@@ -1,7 +1,7 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Messages } from "@/i18n/types";
 import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
+import { HeaderInbox } from "@/components/layout/header-inbox";
 
 type DashboardHeaderProps = Readonly<{
   title: string;
@@ -79,20 +79,20 @@ export function DashboardHeader({ title, description, messages, showControls = t
       </div>
 
       {showControls && search ? search : null}
-      {showControls && !search && <HeaderSearch messages={messages} notificationsHref={notificationsHref} notificationCount={notificationCount} placeholderCount={8} />}
+      {showControls && !search && <HeaderSearch messages={messages} notificationsHref={notificationsHref} notificationCount={notificationCount} />}
     </section>
   );
 }
 
 /**
- * The header's search capsule: search field, notification bell and language.
- * `placeholderCount` keeps the dashboards' static bell badge where no live count exists.
+ * The header's search capsule: search field, notification bell, chat icon and language.
+ * `notificationCount`: pending account requests (readers who review them), added to the live bell count.
  */
-function HeaderSearch({ messages, notificationsHref, notificationCount, placeholderCount }: Readonly<{ messages: Messages; notificationsHref?: string; notificationCount?: number; placeholderCount?: number }>) {
+function HeaderSearch({ messages, notificationsHref, notificationCount }: Readonly<{ messages: Messages; notificationsHref?: string; notificationCount?: number }>) {
   return (
     <div className="intro-search">
       <HeaderSearchBox messages={messages} />
-      <HeaderUtilities messages={messages} notificationsHref={notificationsHref} notificationCount={notificationCount} placeholderCount={placeholderCount} />
+      <HeaderUtilities messages={messages} notificationsHref={notificationsHref} notificationCount={notificationCount} />
     </div>
   );
 }
@@ -116,27 +116,11 @@ export function HeaderSearchBox({ messages }: Readonly<{ messages: Messages }>) 
   );
 }
 
-/** Notification bell and language selector. */
-function HeaderUtilities({ messages, notificationsHref, notificationCount, placeholderCount }: Readonly<{ messages: Messages; notificationsHref?: string; notificationCount?: number; placeholderCount?: number }>) {
-  const controls = messages.headerControls;
-  const unread = notificationCount ?? placeholderCount;
+/** Notification bell, chat icon and language selector. */
+function HeaderUtilities({ messages, notificationsHref, notificationCount }: Readonly<{ messages: Messages; notificationsHref?: string; notificationCount?: number }>) {
   return (
     <div className="intro-icon-group">
-      {notificationsHref ? (
-        <Link className="intro-notification" href={notificationsHref} aria-label={controls.notifications} title={controls.notifications}>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-            <path d="M10 21h4" />
-          </svg>
-          {notificationCount ? <i aria-hidden="true">{notificationCount}</i> : null}
-        </Link>
-      ) : <button type="button" className="intro-notification" aria-label={unread ? `${controls.notifications}, ${controls.unreadNotifications}` : controls.notifications} title={controls.notifications}>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-          <path d="M10 21h4" />
-        </svg>
-        {unread ? <i aria-hidden="true">{unread}</i> : null}
-      </button>}
+      <HeaderInbox messages={messages} accountRequests={notificationCount} fallbackHref={notificationsHref} />
       <HeaderLocaleSwitcher label={messages.common.languageLabel} />
     </div>
   );

@@ -1,6 +1,8 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { branchHref } from "@/components/admin/branch-people";
 import { fill, SAUDI_TIME_ZONE } from "@/components/fleet/format";
 import { COMPLETION_PERIODS, type AdminDashboardSummary, type CompletionPeriod } from "@/features/monitor/admin-dashboard";
 import { getDirection, type Locale } from "@/i18n/config";
@@ -44,6 +46,7 @@ function NoData({ messages }: Readonly<{ messages: Messages }>) {
 export function AdminDashboardCharts({ locale, messages, summary }: Props) {
   const reports = messages.adminDashboardReports;
   const [period, setPeriod] = useState<CompletionPeriod>("month");
+  const router = useRouter();
   const number = new Intl.NumberFormat(locale);
   const pct = (value: number) => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(value / 100);
   const rtl = getDirection(locale) === "rtl";
@@ -54,6 +57,7 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
   const points = single ? summary?.trend[period] ?? [] : [];
   const hasCards = single ? points.some((point) => point.handled > 0) : rows.some((row) => row.handled > 0);
   const columns = single ? points.length : rows.length;
+  const linked = hasCards && !single;
   const plotStart = rtl ? EDGE : AXIS_GUTTER;
   const plotEnd = rtl ? WIDTH - AXIS_GUTTER : WIDTH - EDGE;
   const step = columns ? (plotEnd - plotStart) / columns : 0;
@@ -80,16 +84,6 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
       : `${chartTitle}: ${rows.map((row) => `${row.name} ${row.rate === null ? reports.completionNoCards : pct(row.rate)}`).join("، ")}`;
 
   const fleet = summary?.fleetStatus;
-  const fleetValues = fleet ? [fleet.operational, fleet.inMaintenance, fleet.needsFollowUp] : [0, 0, 0];
-  const fleetTotal = fleetValues.reduce((sum, value) => sum + value, 0);
-  let start = 0;
-  const slices = fleetValues.map((value, index) => {
-    const share = fleetTotal ? value / fleetTotal : 0;
-    const slice = { key: FLEET_KEYS[index], value, share, start, percent: Math.round(share * 100) };
-    start += share;
-    return slice;
-  });
-  const fleetLabel = reports.fleetStatuses.map((status, index) => `${status} ${number.format(fleetValues[index])} (${pct(slices[index].percent)})`).join("، ");
 
   return (
     <section className="content-grid admin-dashboard-reports" aria-label={messages.navigation.adminPages.reports}>
@@ -108,14 +102,15 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
             ))}
           </div>
         </header>
+        {/* Branch bars link to the branch page (user request 2026-12-13): the chart is then a group of links, not an image. */}
         <div
           className="admin-report-chart admin-report-chart--bars"
-          role="img"
+          role={linked ? "group" : "img"}
           aria-label={chartLabel}
         >
-          <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true" className={hasCards ? "admin-report-plot" : undefined}>
+          <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="xMidYMid meet" aria-hidden={linked ? undefined : "true"} className={hasCards ? "admin-report-plot" : undefined}>
             {TICKS.map((tick) => (
-              <g key={tick}>
+              <g key={tick} aria-hidden="true">
                 <path className={tick === 0 ? "admin-report-axis" : undefined} d={`M${plotStart} ${yOf(tick)}H${plotEnd}`} />
                 {hasCards ? <text className="admin-report-tick" x={axisX} y={yOf(tick) + 4} direction="ltr" textAnchor={rtl ? "start" : "end"}>{pct(tick)}</text> : null}
               </g>
@@ -139,9 +134,23 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
             ) : hasCards ? rows.map((row, index) => {
               const x = centerOf(index);
               const labelY = PLOT_BOTTOM + 14;
+              const href = branchHref(row.branchId);
+              const summaryText = `${row.name}: ${row.rate === null ? reports.completionNoCards : `${pct(row.rate)} · ${fill(reports.completionDetail, { completed: number.format(row.completed), handled: number.format(row.handled) })}`}`;
               return (
-                <g key={row.branchId}>
-                  <title>{`${row.name}: ${row.rate === null ? reports.completionNoCards : `${pct(row.rate)} · ${fill(reports.completionDetail, { completed: number.format(row.completed), handled: number.format(row.handled) })}`}`}</title>
+                <a
+                  key={row.branchId}
+                  className="admin-report-link"
+                  href={href}
+                  aria-label={summaryText}
+                  onClick={(event) => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    router.push(href);
+                  }}
+                >
+                  <title>{summaryText}</title>
+                  {/* The whole column, label included, is the click target. */}
+                  <rect className="admin-report-hit" x={x - step / 2} y={PLOT_TOP} width={step} height={HEIGHT - PLOT_TOP} />
                   {row.rate !== null ? (
                     <>
                       <rect className="admin-report-bar" x={x - barWidth / 2} y={yOf(row.rate)} width={barWidth} height={Math.max(PLOT_BOTTOM - yOf(row.rate), 0)} rx={6} />
@@ -153,7 +162,7 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
                   <text className="admin-report-label" x={x} y={labelY} textAnchor="end" transform={`rotate(${rtl ? 45 : -45} ${x} ${labelY})`}>
                     {row.name.length > 18 ? `${row.name.slice(0, 17)}…` : row.name}
                   </text>
-                </g>
+                </a>
               );
             }) : null}
           </svg>
@@ -161,47 +170,84 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
         </div>
       </article>
 
-      <article className="panel admin-report-panel">
-        <header className="panel-head">
-          <div className="panel-title">
-            <h2>{reports.fleetStatusTitle}</h2>
-            <p>{reports.fleetStatusDescription}</p>
-          </div>
-          {fleetTotal ? <span className="status sm tone-info">{fill(reports.fleetTotal, { count: number.format(fleetTotal) })}</span> : null}
-        </header>
-        <div className="admin-report-chart admin-report-chart--fleet" role="img" aria-label={`${reports.fleetStatusTitle}: ${fleetTotal ? fleetLabel : reports.noDataTitle}`}>
-          {fleetTotal ? (
-            <>
-              <ul className="admin-report-legend" aria-hidden="true">
-                {reports.fleetStatuses.map((status, index) => (
-                  <li key={status} className={`admin-report-legend--${FLEET_KEYS[index]}`}>{status} · {pct(slices[index].percent)}</li>
-                ))}
-              </ul>
-              <svg viewBox="0 0 300 300" aria-hidden="true" className="admin-report-pie">
-                {slices.map((slice) => {
-                  if (slice.share <= 0) return null;
-                  const className = `admin-report-slice admin-report-slice--${slice.key}`;
-                  if (slice.share >= 1) return <circle key={slice.key} className={className} cx={CENTER} cy={CENTER} r={RADIUS} />;
-                  const [x1, y1] = pointAt(slice.start, RADIUS);
-                  const [x2, y2] = pointAt(slice.start + slice.share, RADIUS);
-                  const large = slice.share > 0.5 ? 1 : 0;
-                  return <path key={slice.key} className={className} d={`M${CENTER} ${CENTER}L${x1} ${y1}A${RADIUS} ${RADIUS} 0 ${large} 1 ${x2} ${y2}Z`} />;
-                })}
-                {slices.map((slice) => {
-                  if (slice.share < MIN_LABEL_SHARE) return null;
-                  const [x, y] = slice.share >= 1 ? [CENTER, CENTER] : pointAt(slice.start + slice.share / 2, LABEL_RADIUS);
-                  return <text key={slice.key} className="admin-report-pie-value" x={x} y={y} textAnchor="middle" dominantBaseline="central">{pct(slice.percent)}</text>;
-                })}
-              </svg>
-            </>
-          ) : (
-            <svg viewBox="0 0 300 300" aria-hidden="true">
-              <circle cx="150" cy="150" r="108" />
-            </svg>
-          )}
-          {fleetTotal ? null : <NoData messages={messages} />}
-        </div>
-      </article>
+      <FleetStatusPanel
+        locale={locale}
+        messages={messages}
+        title={reports.fleetStatusTitle}
+        description={reports.fleetStatusDescription}
+        values={fleet ? [fleet.operational, fleet.inMaintenance, fleet.needsFollowUp] : null}
+      />
     </section>
+  );
+}
+
+/**
+ * Vehicles by status as a pie (operational, in maintenance, needs follow-up),
+ * shared by the Admin dashboard (every branch) and the branch page (one branch).
+ * `values` is null when the counts could not be loaded.
+ */
+export function FleetStatusPanel({ locale, messages, title, description, values }: Readonly<{
+  locale: Locale;
+  messages: Messages;
+  title: string;
+  description: string;
+  values: readonly [number, number, number] | null;
+}>) {
+  const reports = messages.adminDashboardReports;
+  const number = new Intl.NumberFormat(locale);
+  const pct = (value: number) => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(value / 100);
+  const fleetValues = values ?? [0, 0, 0];
+  const fleetTotal = fleetValues.reduce((sum, value) => sum + value, 0);
+  const shareOf = (value: number) => (fleetTotal ? value / fleetTotal : 0);
+  // Each slice starts where the ones before it end (clockwise from the top).
+  const slices = fleetValues.map((value, index) => {
+    const share = shareOf(value);
+    const start = fleetValues.slice(0, index).reduce((sum, previous) => sum + shareOf(previous), 0);
+    return { key: FLEET_KEYS[index], value, share, start, percent: Math.round(share * 100) };
+  });
+  const fleetLabel = reports.fleetStatuses.map((status, index) => `${status} ${number.format(fleetValues[index])} (${pct(slices[index].percent)})`).join("، ");
+
+  return (
+    <article className="panel admin-report-panel">
+      <header className="panel-head">
+        <div className="panel-title">
+          <h2>{title}</h2>
+          <p>{description}</p>
+        </div>
+        {fleetTotal ? <span className="status sm tone-info">{fill(reports.fleetTotal, { count: number.format(fleetTotal) })}</span> : null}
+      </header>
+      <div className="admin-report-chart admin-report-chart--fleet" role="img" aria-label={`${title}: ${fleetTotal ? fleetLabel : reports.noDataTitle}`}>
+        {fleetTotal ? (
+          <>
+            <ul className="admin-report-legend" aria-hidden="true">
+              {reports.fleetStatuses.map((status, index) => (
+                <li key={status} className={`admin-report-legend--${FLEET_KEYS[index]}`}>{status} · {pct(slices[index].percent)}</li>
+              ))}
+            </ul>
+            <svg viewBox="0 0 300 300" aria-hidden="true" className="admin-report-pie">
+              {slices.map((slice) => {
+                if (slice.share <= 0) return null;
+                const className = `admin-report-slice admin-report-slice--${slice.key}`;
+                if (slice.share >= 1) return <circle key={slice.key} className={className} cx={CENTER} cy={CENTER} r={RADIUS} />;
+                const [x1, y1] = pointAt(slice.start, RADIUS);
+                const [x2, y2] = pointAt(slice.start + slice.share, RADIUS);
+                const large = slice.share > 0.5 ? 1 : 0;
+                return <path key={slice.key} className={className} d={`M${CENTER} ${CENTER}L${x1} ${y1}A${RADIUS} ${RADIUS} 0 ${large} 1 ${x2} ${y2}Z`} />;
+              })}
+              {slices.map((slice) => {
+                if (slice.share < MIN_LABEL_SHARE) return null;
+                const [x, y] = slice.share >= 1 ? [CENTER, CENTER] : pointAt(slice.start + slice.share / 2, LABEL_RADIUS);
+                return <text key={slice.key} className="admin-report-pie-value" x={x} y={y} textAnchor="middle" dominantBaseline="central">{pct(slice.percent)}</text>;
+              })}
+            </svg>
+          </>
+        ) : (
+          <svg viewBox="0 0 300 300" aria-hidden="true">
+            <circle cx="150" cy="150" r="108" />
+          </svg>
+        )}
+        {fleetTotal ? null : <NoData messages={messages} />}
+      </div>
+    </article>
   );
 }

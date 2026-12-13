@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adminDashboardSummary, adminFinancialSummary, branchCompletion, completionTrend } from "./admin-dashboard";
+import { adminDashboardSummary, adminFinancialSummary, branchCompletion, completionTrend, netCardPayments } from "./admin-dashboard";
 import type { DashboardCard, DashboardVehicle } from "./dashboard";
 
 const NOW = Date.parse("2026-12-10T09:00:00Z");
@@ -13,7 +13,7 @@ const vehicle = (id: string, extra: Partial<DashboardVehicle> = {}): DashboardVe
 });
 
 const card = (id: string, vehicleId: string, extra: Partial<DashboardCard> = {}): DashboardCard => ({
-  id, number: 1, vehicleId, branchId: "b1", stage: "in_progress", holdReason: null, priority: "medium", faultType: "damage",
+  id, number: 1, vehicleId, branchId: "b1", stage: "in_progress", holdReason: null, priority: "medium", faultType: "damage", faultTypeNames: null,
   centerName: null, dueAt: null, workshopEntryAt: null, followUpAfterHours: null,
   openedAt: iso(NOW - 3 * DAY), stageChangedAt: iso(NOW - 3 * DAY), updatedAt: iso(NOW - DAY), closedAt: null, ...extra,
 });
@@ -36,11 +36,10 @@ test("summary: fleet, cards, waiting, late vehicles, and coverage from stored da
   const summary = adminDashboardSummary({ vehicles, cards, centers: [{ id: "w", name: "W", branchId: null }], branches, now: NOW });
 
   assert.deepEqual(summary.vehicles, { total: 4, branches: 2, atWorkshop: 1 });
-  assert.deepEqual(summary.cards, { open: 3, total: 4, pastDue: 2 });
+  // Opened 3 days ago, so none was open 30 days ago.
+  assert.deepEqual(summary.cards, { open: 3, total: 4, pastDue: 2, openAtStart: 0 });
   assert.deepEqual(summary.waitingWorkshop, { count: 1, pastDue: 1, onHold: 1 });
   assert.deepEqual(summary.needsAction, { count: 2, urgent: 1, high: 1 });
-  // Closed card: workshop entry → closing = 24 h.
-  assert.deepEqual(summary.turnaround, { hours: 24, centers: 1 });
   assert.deepEqual(summary.branches, { active: 3, covered: 2 });
   assert.deepEqual(summary.atWorkshop, { count: 1, fleetPercent: 25 });
   // Needs follow-up: a (overdue) and b (flagged and overdue); c has an open card; d is operational.
@@ -48,7 +47,7 @@ test("summary: fleet, cards, waiting, late vehicles, and coverage from stored da
   assert.deepEqual(summary.fleetStatus, { operational: 1, inMaintenance: 1, needsFollowUp: 2 });
 });
 
-test("summary: branch filter scopes every figure; period sets the turnaround window", () => {
+test("summary: branch filter scopes every figure", () => {
   const vehicles = [vehicle("a"), vehicle("b", { branchId: "b2" })];
   const cards = [
     card("1", "a", { priority: "urgent" }),
@@ -59,20 +58,17 @@ test("summary: branch filter scopes every figure; period sets the turnaround win
 
   const b2 = adminDashboardSummary({ ...input, branchId: "b2" });
   assert.deepEqual(b2.vehicles, { total: 1, branches: 1, atWorkshop: 0 });
-  assert.deepEqual(b2.cards, { open: 0, total: 1, pastDue: 0 });
+  // Opened 12 days ago: not yet open at the start of the default 30 days.
+  assert.deepEqual(b2.cards, { open: 0, total: 1, pastDue: 0, openAtStart: 0 });
   assert.deepEqual(b2.branches, { active: 1, covered: 1 });
-  assert.equal(b2.turnaround.centers, 2);
   assert.deepEqual(b2.completion.month.map((row) => row.branchId), ["b2"]);
 
-  // Closed 10 days ago: inside 30 days, outside 7.
-  assert.equal(adminDashboardSummary({ ...input, period: 30 }).turnaround.hours, 24);
-  assert.equal(adminDashboardSummary({ ...input, period: 7 }).turnaround.hours, null);
   assert.equal(adminDashboardSummary(input).needsAction.urgent, 1);
 });
 
-test("summary: empty data gives zeros and no rates or turnaround", () => {
+test("summary: empty data gives zeros and no rates", () => {
   const summary = adminDashboardSummary({ vehicles: [], cards: [], centers: [], branches, now: NOW });
-  assert.equal(summary.turnaround.hours, null);
+  assert.equal(summary.cards.openAtStart, 0);
   assert.equal(summary.atWorkshop.fleetPercent, null);
   assert.ok(summary.completion.month.every((row) => row.rate === null && row.handled === 0));
 });
@@ -144,6 +140,22 @@ test("money: estimate, paid, outstanding on estimated cards, and shares", () => 
   assert.equal(money.vehicles, 3);
 });
 
+test("money: the Vault balance and funding gap stay separate from card payments", () => {
+  const cards = [
+    { branchId: "b1", vehicleId: "a", estimatedCostSar: 3000, paidSar: 0 },
+    { branchId: "b2", vehicleId: "b", estimatedCostSar: 850, paidSar: 0 },
+  ];
+  const vault = { balanceSar: 3000, depositsSar: 3000, outflowsSar: 0, balanceAtStartSar: null };
+  const short = adminFinancialSummary(cards, vault);
+  assert.equal(short.paidToDateSar, 0);
+  assert.equal(short.outstandingSar, 3850);
+  assert.equal(short.vault?.balanceSar, 3000);
+  assert.equal(short.fundingGapSar, 850);
+  assert.equal(adminFinancialSummary(cards, { ...vault, balanceSar: 5000 }).fundingGapSar, 0);
+  assert.equal(adminFinancialSummary(cards).fundingGapSar, null);
+  assert.equal(adminFinancialSummary([], vault).fundingGapSar, null);
+});
+
 test("money: no estimates gives no totals or shares", () => {
   const money = adminFinancialSummary([]);
   assert.equal(money.estimatedCostSar, null);
@@ -159,4 +171,29 @@ test("fleet status: a late supervisor puts the vehicle in needs follow-up; slice
   const late = adminDashboardSummary({ ...base, supervisorLateVehicleIds: new Set(["a"]) });
   assert.deepEqual(late.fleetStatus, { operational: 1, inMaintenance: 0, needsFollowUp: 2 });
   assert.equal(late.fleetStatus.operational + late.fleetStatus.inMaintenance + late.fleetStatus.needsFollowUp, vehicles.length);
+});
+
+test("change arrows: cards open at the start of the period", () => {
+  const cards = [
+    card("1", "a", { openedAt: iso(NOW - 40 * DAY) }), // still open: counted
+    card("2", "a", { openedAt: iso(NOW - 40 * DAY), stage: "closed", closedAt: iso(NOW - 5 * DAY) }), // closed after the start: counted
+    card("3", "a", { openedAt: iso(NOW - 40 * DAY), stage: "closed", closedAt: iso(NOW - 35 * DAY) }), // closed before: not
+    card("4", "a", { openedAt: iso(NOW - 2 * DAY) }), // opened after: not
+  ];
+  const summary = adminDashboardSummary({ vehicles: [], cards, centers: [], branches, now: NOW, period: 30 });
+  assert.equal(summary.cards.open, 2);
+  assert.equal(summary.cards.openAtStart, 2);
+});
+
+test("change arrows: net card payments count only cards in scope, reversals subtract", () => {
+  const entries = [
+    { cardId: "c1", amountSar: 1000, reversal: false },
+    { cardId: "c1", amountSar: 250.5, reversal: true },
+    { cardId: "c2", amountSar: 400, reversal: false },
+    { cardId: "test", amountSar: 9999, reversal: false },
+  ];
+  assert.equal(netCardPayments(entries, new Set(["c1", "c2"])), 1149.5);
+  assert.equal(netCardPayments(entries, new Set(["c2"])), 400);
+  assert.equal(netCardPayments([], new Set(["c1"])), 0);
+  assert.equal(adminFinancialSummary([], null).paidInPeriodSar, null);
 });

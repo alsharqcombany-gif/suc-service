@@ -33,7 +33,7 @@ describe("roles and permissions", () => {
   });
 
   it("limits every business role to its own dashboard (existing five roles unchanged)", () => {
-    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage"]);
+    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage"]);
     for (const role of DASHBOARD_KEYS) {
       assert.deepEqual(accessibleDashboards(role), [role]);
       for (const other of DASHBOARD_KEYS) {
@@ -83,7 +83,8 @@ describe("roles and permissions", () => {
     for (const role of ROLE_KEYS) {
       const followup = role === "followup" || role === "developer";
       assert.equal(hasPermission(role, "fleet:view"), followup, role);
-      assert.equal(hasPermission(role, "saved:use"), followup, role);
+      // Admin bookmarks vehicles from the branch page (user decision 2026-12-13).
+      assert.equal(hasPermission(role, "saved:use"), followup || role === "admin", role);
       assert.equal(hasPermission(role, "work:review"), followup, role);
       assert.equal(hasPermission(role, "work:submit"), role === "worker" || role === "developer", role);
       assert.equal(hasPermission(role, "notifications:operational"), ["admin", "followup", "developer"].includes(role), role);

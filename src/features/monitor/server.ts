@@ -7,8 +7,9 @@ import { displayNames } from "@/features/tracking/server";
 import { loadWorkshop, loadWorkshops, type WorkshopDetail, type WorkshopsWorkspace } from "@/features/workshops/server";
 import { buildVehicleRows, withoutMoney, type VehicleRecord, type VehicleRow, type VehicleStatus } from "./model";
 import { DASHBOARD_PERIODS, parsePeriod, recentEvents, type DashboardCard, type DashboardPeriod, type DashboardCenter, type DashboardEvent, type DashboardVehicle } from "./dashboard";
-import { cardEscalation, escalationInputOf, UPDATE_REQUEST_EVENT, type EscalationReason, type EscalationState } from "./escalation";
-import { adminDashboardSummary, adminFinancialSummary, type AdminDashboardSummary, type AdminFinancialSummary } from "./admin-dashboard";
+import { delayedVehicleIds, listDecidedExtensions, listOpenDelays, listPendingExtensions, loadCardDelays, reportDelayError, type CardDelays } from "@/features/delays/server";
+import type { Delay, ExtensionRequest } from "@/features/delays/model";
+import { adminDashboardSummary, adminFinancialSummary, netCardPayments, type AdminDashboardSummary, type AdminFinancialSummary, type CardPaymentEntry, type VaultFunds } from "./admin-dashboard";
 import { authorize } from "@/features/auth/session";
 import { hasPermission } from "@/features/auth/permissions";
 
@@ -156,24 +157,25 @@ export type MonitorCard = Readonly<{
   branches: BranchOption[];
   centers: CenterOption[];
   generatedAt: string;
-  /** Where the card stands in the late-card escalation (Follow-up "Request update"). */
-  escalation: EscalationState;
+  /** The card's delay monitoring (open delay, history, extension requests); null when it could not be read. */
+  delays: CardDelays | null;
 }>;
 
 export async function loadMonitorCard(viewer: Viewer, cardId: string): Promise<MonitorCard | null> {
   const client = createSupabaseAdminClient();
-  const [card, saved, branches, centers] = await Promise.all([
+  const [card, saved, branches, centers, delays] = await Promise.all([
     loadCardDetail(actorOf(viewer), cardId),
     savedIds(viewer.id, "maintenance_card"),
     listBranchOptions(client),
     listCenterOptions(client),
+    loadCardDelays(cardId).catch((error: unknown) => { reportDelayError("card", error); return null; }),
   ]);
   if (!card) return null;
   const visible: CardDetail = viewer.showMoney ? card : { ...withoutMoney(card), paid: 0 };
   const now = Date.now();
   return {
     card: visible, saved: saved.has(cardId), branches, centers, generatedAt: new Date(now).toISOString(),
-    escalation: cardEscalation(escalationInputOf(card, card.events), now),
+    delays,
   };
 }
 
@@ -209,7 +211,8 @@ export async function loadFollowupDashboard(viewer: Viewer, now: number = Date.n
   const client = createSupabaseAdminClient();
   const [vehicles, cards, branches, centers, events] = await Promise.all([
     client.from("vehicles").select(VEHICLE_COLUMNS).order("plate_number").limit(5000),
-    listCards(client, actorOf(viewer), { limit: 5000 }),
+    // A summary: test/demo cards are left out (2026-12-13).
+    listCards(client, actorOf(viewer), { limit: 5000, excludeTest: true }),
     listBranchOptions(client),
     listCenterOptions(client),
     client.from("maintenance_card_events").select("id,card_id,kind,from_stage,to_stage,actor_id,created_at")
@@ -228,7 +231,7 @@ export async function loadFollowupDashboard(viewer: Viewer, now: number = Date.n
     vehicles: records.map(({ id, plate, description, status, branchId, branchName, supervisorName, updatedAt }) => ({ id, plate, description, status, branchId, branchName, supervisorName, updatedAt })),
     cards: cards.map((card) => ({
       id: card.id, number: card.number, vehicleId: card.vehicleId, branchId: card.branchId, stage: card.stage, holdReason: card.holdReason,
-      priority: card.priority, faultType: card.faultType, centerName: card.centerName, dueAt: card.dueAt, workshopEntryAt: card.workshopEntryAt,
+      priority: card.priority, faultType: card.faultType, faultTypeNames: card.faultTypeNames, centerName: card.centerName, dueAt: card.dueAt, workshopEntryAt: card.workshopEntryAt,
       followUpAfterHours: card.followUpAfterHours, openedAt: card.openedAt, stageChangedAt: card.stageChangedAt, updatedAt: card.updatedAt, closedAt: card.closedAt,
     })),
     events: eventRows.map((row) => {
@@ -257,135 +260,31 @@ export type AdminDashboardData = Readonly<{
   financial: AdminFinancialSummary | null;
   /** Card events of the filter's branch and period, newest first (at most ADMIN_ACTIVITY_LIMIT). */
   events: DashboardEvent[];
-  /** Open cards of the filter's branch escalated to the Admin (late supervisor and Follow-up), longest-escalated first; null when they could not be read. */
-  escalations: EscalatedCard[] | null;
+  /** Open delays of the filter's branch escalated to the Admin (level 3), longest at that level first; null when they could not be read. */
+  escalations: Delay[] | null;
+  /** Pending extension requests and decisions of the last week (the Admin can reverse the latest); null when they could not be read. */
+  extensions: ExtensionRequest[] | null;
+  /** Who reads the dashboard, for the extension decisions (the server checks each decision again). */
+  decisions: Readonly<{ viewerId: string; canDecide: boolean; canOverride: boolean }>;
   generatedAt: string;
 }>;
 
 const ADMIN_ACTIVITY_LIMIT = 8;
-/** Upper bound for the events of open cards read to evaluate escalations. */
-const ESCALATION_EVENT_LIMIT = 10000;
+/** Decided extension requests shown on the Admin dashboard: the last week. */
+const DECIDED_EXTENSION_DAYS = 7;
 
-export type EscalatedCard = Readonly<{
-  cardId: string;
-  cardNumber: number;
-  plate: string;
-  vehicleId: string;
-  branchId: string;
-  branchName: string;
-  supervisorName: string | null;
-  reason: EscalationReason;
-  /** When the card was escalated, when the supervisor became late, and the Follow-up request (if any). */
-  since: string;
-  lateSince: string | null;
-  requestedAt: string | null;
-  requestedBy: string | null;
-}>;
-
-/** An open card on which the supervisor is late, with where it stands in the escalation. */
-type LateCard = Readonly<{
-  card: DashboardCard;
-  vehicle: DashboardVehicle | undefined;
-  state: Exclude<EscalationState, { status: "on_track" }>;
-  /** Who made the card's pending "Request update", if anyone. */
-  requestedBy: string | null;
-}>;
+/** Follow-up's "Support requests" queue: open delays from level 2 (maintenance and road) and pending extension requests. */
+export type DelayQueue = Readonly<{ delays: Delay[]; extensions: ExtensionRequest[] }>;
 
 /**
- * Open cards on which the supervisor is late (every escalation state but "on
- * track"). Reads every event of the open cards, so activity older than the
- * dashboard's activity window still counts.
+ * Follow-up's own queue (2026-12-13, replaces the 48-hour late-card rule):
+ * delays that reached Follow-up (level 2 and above), highest level and longest
+ * at it first, and extension requests awaiting a decision, oldest first.
+ * The caller authorizes `fleet:view`.
  */
-async function loadLateCards(data: FollowupDashboardData, now: number): Promise<LateCard[]> {
-  const open = data.cards.filter((card) => card.stage !== "closed");
-  if (open.length === 0) return [];
-  const client = createSupabaseAdminClient();
-  type Row = { card_id: string; kind: string; actor_id: string | null; created_at: string };
-  const rows: Row[] = [];
-  const ids = open.map((card) => card.id);
-  // Chunked so the id list stays well inside URL limits.
-  for (let index = 0; index < ids.length; index += 200) {
-    const { data: page, error, count } = await client.from("maintenance_card_events")
-      .select("card_id,kind,actor_id,created_at", { count: "exact" })
-      .in("card_id", ids.slice(index, index + 200))
-      .limit(ESCALATION_EVENT_LIMIT);
-    if (error) throw new MonitorStoreError("escalation events", error.code);
-    const list = (page ?? []) as Row[];
-    if ((count ?? 0) > list.length) throw new MonitorStoreError("escalation events", "incomplete");
-    rows.push(...list);
-  }
-  const byCard = new Map<string, Row[]>();
-  for (const row of rows) byCard.set(row.card_id, [...(byCard.get(row.card_id) ?? []), row]);
-  const vehicleById = new Map(data.vehicles.map((vehicle) => [vehicle.id, vehicle]));
-
-  const late = open.flatMap((card) => {
-    const events = byCard.get(card.id) ?? [];
-    const state = cardEscalation(escalationInputOf(card, events.map((event) => ({ kind: event.kind, createdAt: event.created_at }))), now);
-    if (state.status === "on_track") return [];
-    const requestedAt = state.status === "awaiting_followup" ? null : state.requestedAt;
-    const request = requestedAt === null ? undefined : events.find((event) => event.kind === UPDATE_REQUEST_EVENT && Date.parse(event.created_at) === Date.parse(requestedAt));
-    return [{ card, state, requesterId: request?.actor_id ?? null }];
-  });
-  const names = await displayNames(client, [...new Set(late.map((item) => item.requesterId).filter((id): id is string => id !== null))]);
-  return late.map(({ card, state, requesterId }) => ({
-    card, state, vehicle: vehicleById.get(card.vehicleId),
-    requestedBy: requesterId ? names.get(requesterId)?.name ?? null : null,
-  }));
-}
-
-/** Open cards escalated to the Admin, longest-escalated first, and the vehicles whose supervisor is (or was) late. */
-async function loadEscalations(data: FollowupDashboardData, now: number): Promise<{ escalated: EscalatedCard[]; supervisorLate: Set<string> }> {
-  const late = await loadLateCards(data, now);
-  const escalated = late
-    .flatMap(({ card, vehicle, state, requestedBy }): EscalatedCard[] => state.status !== "escalated" ? [] : [{
-      cardId: card.id, cardNumber: card.number, plate: vehicle?.plate ?? "—", vehicleId: card.vehicleId,
-      branchId: card.branchId, branchName: vehicle?.branchName ?? "—", supervisorName: vehicle?.supervisorName ?? null,
-      reason: state.reason, since: state.since, lateSince: state.lateSince, requestedAt: state.requestedAt, requestedBy,
-    }])
-    .sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
-  return { escalated, supervisorLate: new Set(late.map((item) => item.card.vehicleId)) };
-}
-
-/** A card in the Follow-up dashboard's "Support requests" queue. */
-export type FollowupQueueItem = Readonly<{
-  cardId: string;
-  cardNumber: number;
-  plate: string;
-  branchId: string;
-  branchName: string;
-  supervisorName: string | null;
-  lateSince: string | null;
-  requestedAt: string | null;
-  requestedBy: string | null;
-}> & (
-  /** The supervisor is late; Follow-up should "Request update" by `deadline`. */
-  | Readonly<{ status: "awaiting_followup"; deadline: string }>
-  /** Escalated to the Admin since `since`. */
-  | Readonly<{ status: "escalated"; reason: EscalationReason; since: string }>
-);
-
-/**
- * Follow-up's own queue (user decision 2026-12-12): open cards on which the
- * supervisor is late and Follow-up still has to "Request update" (earliest
- * deadline first), then cards already escalated to the Admin (longest-escalated
- * first). Cards waiting on the supervisor's answer to a request are left out.
- * The caller authorizes `fleet:view`; `data` is the Follow-up dashboard data.
- */
-export async function loadFollowupQueue(data: FollowupDashboardData, now: number = Date.now()): Promise<FollowupQueueItem[]> {
-  const late = await loadLateCards(data, now);
-  const items = late.flatMap(({ card, vehicle, state, requestedBy }): FollowupQueueItem[] => {
-    const base = {
-      cardId: card.id, cardNumber: card.number, plate: vehicle?.plate ?? "—", branchId: card.branchId,
-      branchName: vehicle?.branchName ?? "—", supervisorName: vehicle?.supervisorName ?? null,
-      lateSince: state.lateSince, requestedAt: state.status === "awaiting_followup" ? null : state.requestedAt, requestedBy,
-    };
-    if (state.status === "awaiting_followup") return [{ ...base, status: "awaiting_followup", deadline: state.deadline }];
-    if (state.status === "escalated") return [{ ...base, status: "escalated", reason: state.reason, since: state.since }];
-    return [];
-  });
-  const order = (item: FollowupQueueItem) => (item.status === "awaiting_followup" ? 0 : 1);
-  const at = (item: FollowupQueueItem) => Date.parse(item.status === "awaiting_followup" ? item.deadline : item.since);
-  return items.sort((a, b) => order(a) - order(b) || at(a) - at(b));
+export async function loadFollowupQueue(): Promise<DelayQueue> {
+  const [delays, extensions] = await Promise.all([listOpenDelays({ minLevel: 2 }), listPendingExtensions()]);
+  return { delays, extensions };
 }
 
 /** "Request update" (Follow-up). The caller authorizes `maintenance:request-update`. */
@@ -396,6 +295,46 @@ export async function requestCardUpdate(actorId: string, cardId: string, note: s
   if (known) return known as "not_found" | "closed" | "already_requested" | "invalid";
   throw new MonitorStoreError("request update", error.code);
 }
+/**
+ * The Vault ledger totals (`vault_summary()`, net of reversals) and the running
+ * balance as it stood at `periodStart` (the last entry recorded before it;
+ * entry numbers follow commit order). The caller authorized `vault:manage`.
+ */
+async function loadVaultFunds(periodStart: number): Promise<VaultFunds> {
+  const client = createSupabaseAdminClient();
+  const [summary, before] = await Promise.all([
+    client.rpc("vault_summary"),
+    client.from("vault_transactions").select("balance_after").lte("created_at", new Date(periodStart).toISOString()).order("number", { ascending: false }).limit(1),
+  ]);
+  if (summary.error) throw new MonitorStoreError("vault", summary.error.code);
+  const row = ((summary.data ?? []) as Record<string, number | string | null>[])[0];
+  if (!row) throw new MonitorStoreError("vault", "empty");
+  const amount = (value: number | string | null | undefined) => Number(value ?? 0);
+  // The start balance fails on its own: the arrow is left out, the balance still shows.
+  if (before.error) reportMonitorError("vault-start", new MonitorStoreError("vault start", before.error.code));
+  const startRow = ((before.data ?? []) as { balance_after: number | string }[])[0];
+  return {
+    balanceSar: amount(row.balance),
+    depositsSar: amount(row.deposits),
+    outflowsSar: amount(row.expenses) + amount(row.allocations),
+    balanceAtStartSar: before.error ? null : amount(startRow?.balance_after ?? 0),
+  };
+}
+
+/** Card payments (expenses and their reversals) recorded after `periodStart`. Caller authorized `reports:financial`. */
+async function loadCardPaymentsSince(periodStart: number): Promise<CardPaymentEntry[]> {
+  const { data, error, count } = await createSupabaseAdminClient().from("vault_transactions")
+    .select("maintenance_card_id,amount_sar,kind", { count: "exact" })
+    .not("maintenance_card_id", "is", null)
+    .or("kind.eq.expense,reversed_kind.eq.expense")
+    .gt("created_at", new Date(periodStart).toISOString())
+    .limit(MONEY_ROW_LIMIT);
+  if (error) throw new MonitorStoreError("card-payments", error.code);
+  const rows = (data ?? []) as { maintenance_card_id: string; amount_sar: number | string; kind: string }[];
+  if ((count ?? 0) > rows.length) throw new MonitorStoreError("card-payments", "incomplete");
+  return rows.map((row) => ({ cardId: row.maintenance_card_id, amountSar: Number(row.amount_sar), reversal: row.kind === "reversal" }));
+}
+
 /** Upper bound for the money query; a larger result fails rather than showing partial totals. */
 const MONEY_ROW_LIMIT = 10000;
 
@@ -410,36 +349,61 @@ export async function loadAdminDashboard(request: Readonly<{ branch?: string; pe
   const auth = await authorize("reports:view");
   if (!auth.ok) return null;
   const includeFinancial = hasPermission(auth.user.role, "reports:financial");
-  const [data, money] = await Promise.all([
+  const includeVault = includeFinancial && hasPermission(auth.user.role, "vault:manage");
+  const period = parsePeriod(request.period);
+  const periodStart = now - period * 86_400_000;
+  const [data, money, vault, payments] = await Promise.all([
     loadFollowupDashboard({ id: auth.user.id, showMoney: false }, now),
     includeFinancial
-      ? createSupabaseAdminClient().from("maintenance_cards").select("branch_id,vehicle_id,estimated_cost_sar,paid_sar", { count: "exact" }).limit(MONEY_ROW_LIMIT)
+      ? createSupabaseAdminClient().from("maintenance_cards").select("id,branch_id,vehicle_id,estimated_cost_sar,paid_sar", { count: "exact" }).eq("is_test", false).limit(MONEY_ROW_LIMIT)
       : Promise.resolve(null),
+    // The Vault fails on its own: the card money still shows, the Vault figures show dashes.
+    includeVault ? loadVaultFunds(periodStart).catch((error: unknown) => { reportMonitorError("vault", error); return null; }) : Promise.resolve(null),
+    // So do the period's payments: only the "paid" arrow is left out.
+    includeFinancial ? loadCardPaymentsSince(periodStart).catch((error: unknown) => { reportMonitorError("card-payments", error); return null; }) : Promise.resolve(null),
   ]);
   const branchId = request.branch && data.branches.some((branch) => branch.id === request.branch) ? request.branch : "";
-  const filter: AdminDashboardFilter = { branchId, period: parsePeriod(request.period) };
+  const filter: AdminDashboardFilter = { branchId, period };
   let financial: AdminFinancialSummary | null = null;
   if (money) {
     if (money.error) throw new MonitorStoreError("money", money.error.code);
-    type MoneyRow = { branch_id: string; vehicle_id: string; estimated_cost_sar: number | string | null; paid_sar: number | string | null };
+    type MoneyRow = { id: string; branch_id: string; vehicle_id: string; estimated_cost_sar: number | string | null; paid_sar: number | string | null };
     const rows = (money.data ?? []) as MoneyRow[];
     if ((money.count ?? 0) > rows.length) throw new MonitorStoreError("money", "incomplete");
-    financial = adminFinancialSummary(rows.filter((row) => !branchId || row.branch_id === branchId).map((row) => ({
+    const inScope = rows.filter((row) => !branchId || row.branch_id === branchId);
+    // Only the cards in scope (test cards are not loaded), as the "paid" figure itself.
+    const paidInPeriod = payments ? netCardPayments(payments, new Set(inScope.map((row) => row.id))) : null;
+    financial = adminFinancialSummary(inScope.map((row) => ({
       branchId: row.branch_id,
       vehicleId: row.vehicle_id,
       estimatedCostSar: row.estimated_cost_sar === null ? null : Number(row.estimated_cost_sar),
       paidSar: Number(row.paid_sar ?? 0),
-    })));
+    })), vault, paidInPeriod);
   }
-  // Escalations fail on their own: the rest of the dashboard still shows.
-  const escalation = await loadEscalations(data, now).catch((error: unknown) => { reportMonitorError("escalations", error); return null; });
+  // Delays and extension requests fail on their own: the rest of the dashboard still shows.
+  const since = new Date(now - DECIDED_EXTENSION_DAYS * 86_400_000).toISOString();
+  const [escalations, delayed, pendingExtensions, decidedExtensions] = await Promise.all([
+    listOpenDelays({ minLevel: 3 }).catch((error: unknown) => { reportMonitorError("escalations", error); return null; }),
+    delayedVehicleIds().catch((error: unknown) => { reportMonitorError("delayed-vehicles", error); return undefined; }),
+    listPendingExtensions().catch((error: unknown) => { reportMonitorError("extensions", error); return null; }),
+    listDecidedExtensions({ since, limit: 50 }).catch((error: unknown) => { reportMonitorError("extensions", error); return null; }),
+  ]);
+  const extensions = pendingExtensions && decidedExtensions
+    ? [...pendingExtensions, ...decidedExtensions.filter((request) => request.status !== "pending")].filter((request) => !branchId || request.branchId === branchId)
+    : null;
   return {
     filter,
     branches: data.branches,
-    escalations: escalation ? escalation.escalated.filter((item) => !branchId || item.branchId === branchId) : null,
+    escalations: escalations ? escalations.filter((item) => !branchId || item.branchId === branchId) : null,
+    extensions,
+    decisions: {
+      viewerId: auth.user.id,
+      canDecide: hasPermission(auth.user.role, "maintenance:extension-decide"),
+      canOverride: hasPermission(auth.user.role, "maintenance:extension-override"),
+    },
     summary: adminDashboardSummary({
       vehicles: data.vehicles, cards: data.cards, centers: data.centers, branches: data.branches, now,
-      supervisorLateVehicleIds: escalation?.supervisorLate, branchId, period: filter.period,
+      supervisorLateVehicleIds: delayed, branchId, period: filter.period,
     }),
     financial,
     events: recentEvents(data.events, filter, now).slice(0, ADMIN_ACTIVITY_LIMIT),

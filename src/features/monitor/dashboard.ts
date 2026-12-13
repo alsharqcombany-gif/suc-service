@@ -1,4 +1,4 @@
-import { AT_WORKSHOP_STAGES, isPastDue, nextFollowUpAt, type FaultType, type HoldReason, type Priority, type Stage } from "../maintenance/model";
+import { AT_WORKSHOP_STAGES, isPastDue, nextFollowUpAt, type FaultType, type FaultTypeNames, type HoldReason, type Priority, type Stage } from "../maintenance/model";
 import type { VehicleStatus } from "./model";
 
 /**
@@ -39,6 +39,7 @@ export type DashboardCard = Readonly<{
   holdReason: HoldReason | null;
   priority: Priority;
   faultType: FaultType;
+  faultTypeNames: FaultTypeNames | null;
   centerName: string | null;
   dueAt: string | null;
   workshopEntryAt: string | null;
@@ -95,6 +96,7 @@ export type FollowUpRow = Readonly<{
   cardId: string | null;
   centerName: string | null;
   faultType: FaultType | null;
+  faultTypeNames: FaultTypeNames | null;
   stage: Stage | null;
   /** The vehicle is flagged "needs follow-up" by its supervisor. */
   flagged: boolean;
@@ -127,6 +129,7 @@ export function followUpRows(vehicles: readonly DashboardVehicle[], cards: reado
       cardId: open?.id ?? null,
       centerName: open?.centerName ?? null,
       faultType: open?.faultType ?? null,
+      faultTypeNames: open?.faultTypeNames ?? null,
       stage: open?.stage ?? null,
       flagged,
       late: open ? isPastDue(open, now) : false,

@@ -3,7 +3,7 @@
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FleetModal, ModalActions } from "@/components/fleet/modal";
+import { FleetModal, ModalActions, ModalTabPanel, ModalTabs } from "@/components/fleet/modal";
 import { CancelIcon, NextIcon, SendIcon } from "@/components/fleet/modal-icons";
 import { fill, formatters, toLocalInput } from "@/components/fleet/format";
 import { isTaskLate } from "@/features/notifications/alerts";
@@ -142,31 +142,20 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
       {open ? (
         <form className="assign-task-form" onSubmit={submit} aria-busy={busy || undefined}>
           <fieldset className="fleet-fieldset" disabled={busy}>
-            <div className="assign-steps" role="tablist" aria-label={copy.form.title}>
-              <button
-                className="assign-step"
-                type="button"
-                role="tab"
-                id="assign-people-tab"
-                aria-controls="assign-step-panel"
-                aria-selected={step === 1}
-                onClick={() => { setError(null); setStep(1); }}
-              ><PeopleIcon />{copy.form.peopleSection}</button>
-              <button
-                className="assign-step"
-                type="button"
-                role="tab"
-                id="assign-details-tab"
-                aria-controls="assign-step-panel"
-                aria-selected={step === 2}
-                disabled={step === 1}
-                onClick={() => { setError(null); setStep(2); }}
-              ><ListIcon />{copy.form.detailsSection}</button>
-            </div>
-            <div id="assign-step-panel" role="tabpanel" aria-labelledby={step === 1 ? "assign-people-tab" : "assign-details-tab"} tabIndex={0}>
             <div className="assign-task-body">
-              {step === 1 ? <section className="assign-section">
-                <div className="assign-section-body">
+              <div>
+              <ModalTabs
+                idPrefix="assign"
+                label={copy.form.title}
+                tabs={[
+                  { id: "people", label: copy.form.peopleSection, icon: <PeopleIcon /> },
+                  { id: "details", label: copy.form.detailsSection, icon: <ListIcon />, disabled: step === 1 },
+                ]}
+                active={step === 1 ? "people" : "details"}
+                onSelect={(id) => { setError(null); setStep(id === "people" ? 1 : 2); }}
+              />
+              <ModalTabPanel idPrefix="assign" tab="people" active={step === 1}>
+              {step === 1 ? <>
                   <label className="field">
                     <span className="field-label">{copy.form.responsible} <span className="required">*</span></span>
                     <span className="assign-select">
@@ -199,11 +188,10 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
                     </span>
                     <small id="assign-backup-hint" className="field-hint">{copy.form.backupHint}</small>
                   </label>
-                </div>
-              </section> : null}
-
-              {step === 2 ? <section className="assign-section">
-                <div className="assign-section-body">
+              </> : null}
+              </ModalTabPanel>
+              <ModalTabPanel idPrefix="assign" tab="details" active={step === 2}>
+              {step === 2 ? <>
                   <label className="field">
                     <span className="field-label">{copy.form.type}</span>
                     <span className="assign-select">
@@ -259,10 +247,10 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
                     />
                     <small className="assign-task-count"><DocIcon />{fill(copy.form.descriptionCount, { count: String(description.length), max: String(DESCRIPTION_MAX) })}</small>
                   </label>
-                </div>
-              </section> : null}
+              </> : null}
+              </ModalTabPanel>
+              </div>
               {error ? <p className="notice tone-danger" role="alert">{copy.errors[error]}</p> : null}
-            </div>
             </div>
             <ModalActions>
               {step === 1 ? (

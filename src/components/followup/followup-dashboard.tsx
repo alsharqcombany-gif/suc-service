@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { fill, formatters } from "@/components/fleet/format";
-import { FAULT_TONE, STAGE_TONE } from "@/components/fleet/tones";
+import { faultTone, STAGE_TONE } from "@/components/fleet/tones";
 import { useToast } from "@/components/fleet/toast";
 import { cardCode } from "@/features/maintenance/model";
 import {
@@ -18,10 +18,13 @@ import {
   type DashboardPeriod,
   type FollowUpRow,
 } from "@/features/monitor/dashboard";
-import type { FollowupDashboardData, FollowupQueueItem } from "@/features/monitor/server";
+import type { DelayQueue, FollowupDashboardData } from "@/features/monitor/server";
+import { DelayList, ExtensionDecisions } from "@/components/delays/delay-list";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
+import { HeaderInbox } from "@/components/layout/header-inbox";
+import { faultTypeLabel } from "@/features/maintenance/fault-types";
 
 /** Unread operational notifications of the viewer (all branches); null when they could not be loaded. */
 export type FeedSummary = Readonly<{ unread: number; urgent: number; stalled: number }>;
@@ -30,8 +33,10 @@ type Props = Readonly<{
   locale: Locale;
   messages: Messages;
   data: FollowupDashboardData;
-  /** Late cards awaiting Follow-up and cards escalated to the Admin ("Support requests"); null when they could not be loaded. */
-  queue: FollowupQueueItem[] | null;
+  /** Delays that reached Follow-up (level 2+) and pending extension requests ("Support requests"); null when they could not be loaded. */
+  queue: DelayQueue | null;
+  /** Who reads the dashboard, for extension decisions (the server checks each decision again). */
+  decisions: Readonly<{ viewerId: string; canDecide: boolean }>;
   feed: FeedSummary | null;
   initialBranch: string;
   initialPeriod: DashboardPeriod;
@@ -51,7 +56,7 @@ function Dots() {
 type Metric = Readonly<{ key: string; label: string; value: ReactNode; notes: [string, string][]; href?: string; title?: string }>;
 
 /** Follow-up dashboard (design: prime-branch-design/new dash, #dashboard-view). Every figure comes from `data`; no costs are received. */
-export function FollowupDashboard({ locale, messages, data, queue, feed, initialBranch, initialPeriod, links }: Props) {
+export function FollowupDashboard({ locale, messages, data, queue, decisions, feed, initialBranch, initialPeriod, links }: Props) {
   const copy = messages.monitor.dashboard;
   const fleet = messages.fleet;
   const router = useRouter();
@@ -95,9 +100,9 @@ export function FollowupDashboard({ locale, messages, data, queue, feed, initial
   const events = useMemo(() => recentEvents(data.events, { branchId, period }, generatedAt), [data.events, branchId, period, generatedAt]);
   const visibleRows = tableExpanded || query ? rows : rows.slice(0, TABLE_PREVIEW);
   const visibleEvents = activityExpanded ? events : events.slice(0, ACTIVITY_PREVIEW);
-  // The queue follows the branch filter (the period does not apply: lateness is about now).
-  const visibleQueue = useMemo(() => (queue ?? []).filter((item) => !branchId || item.branchId === branchId), [queue, branchId]);
-  const escalation = messages.adminDashboardActivity;
+  // The queue follows the branch filter (the period does not apply: delays are about now).
+  const visibleQueue = useMemo(() => (queue?.delays ?? []).filter((item) => !branchId || item.branchId === branchId), [queue, branchId]);
+  const visibleExtensions = useMemo(() => (queue?.extensions ?? []).filter((item) => !branchId || item.branchId === branchId), [queue, branchId]);
 
   function runSearch() {
     const target = findSearchTarget(scopedVehicles, data.centers, query);
@@ -174,12 +179,7 @@ export function FollowupDashboard({ locale, messages, data, queue, feed, initial
         </label>
       </div>
       <div className="intro-icon-group">
-        {links.notifications ? (
-          <Link className="intro-notification" href={links.notifications} aria-label={feed && feed.unread ? fill(copy.unread, { count: n(feed.unread) }) : copy.notifications} title={copy.notifications}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></svg>
-            {feed && feed.unread ? <i aria-hidden="true">{feed.unread > 99 ? "99+" : n(feed.unread)}</i> : null}
-          </Link>
-        ) : null}
+        <HeaderInbox messages={messages} fallbackHref={links.notifications} />
         <HeaderLocaleSwitcher label={messages.common.languageLabel} locale={locale} />
       </div>
     </div>
@@ -265,7 +265,7 @@ export function FollowupDashboard({ locale, messages, data, queue, feed, initial
                             </span>
                           </td>
                           <td data-label={copy.table.columns.center}>{row.centerName ?? "—"}</td>
-                          <td data-label={copy.table.columns.faultType}>{row.faultType ? <span className={`status xs no-dot ${FAULT_TONE[row.faultType]}`}>{fleet.faultTypes[row.faultType]}</span> : "—"}</td>
+                          <td data-label={copy.table.columns.faultType}>{row.faultType ? <span className={`status xs no-dot ${faultTone(row.faultType)}`}>{faultTypeLabel(row.faultType, row.faultTypeNames, locale, fleet.faultTypes)}</span> : "—"}</td>
                           <td data-label={copy.table.columns.supervisor}>{row.supervisorName ?? <span className="cell-muted">{messages.monitor.vehicles.unassigned}</span>}</td>
                           <td data-label={copy.table.columns.status}>{statusBadge(row)}</td>
                           <td className="num" data-label={copy.table.columns.cards}>{n(row.cardCount)}</td>
@@ -344,32 +344,32 @@ export function FollowupDashboard({ locale, messages, data, queue, feed, initial
               </button>
             ) : null}
           </div>
-          {visibleQueue.length === 0 ? (
+          {visibleQueue.length === 0 && visibleExtensions.length === 0 ? (
             <div className="empty-state centered admin-dashboard-activity-empty" role="status"><strong>{queue === null ? copy.support.unavailable : copy.support.empty}</strong></div>
           ) : (
-            <ul className="admin-escalation-list" id="followup-support-list">
-              {(queueExpanded ? visibleQueue : visibleQueue.slice(0, ACTIVITY_PREVIEW)).map((item) => {
-                const code = cardCode(item.cardNumber);
-                const body = (
-                  <>
-                    <strong><bdi>{code}</bdi> · <bdi>{item.plate}</bdi> — {item.status === "escalated" ? escalation.escalationReasons[item.reason] : copy.support.awaiting}</strong>
-                    <small>
-                      {item.branchName} · {item.supervisorName ? fill(escalation.escalationSupervisor, { name: item.supervisorName }) : escalation.escalationNoSupervisor}
-                      {item.lateSince ? ` · ${fill(escalation.escalationLate, { time: format.dateTime(item.lateSince) })}` : ""}
-                    </small>
-                    {item.requestedAt ? <small>{fill(escalation.escalationRequested, { name: item.requestedBy ?? "—", time: format.dateTime(item.requestedAt) })}</small> : null}
-                  </>
-                );
-                return (
-                  <li key={item.cardId}>
-                    {links.cards ? <Link href={`/cards/${item.cardId}`} aria-label={fill(copy.support.openCard, { code })}>{body}</Link> : <div>{body}</div>}
-                    {item.status === "escalated"
-                      ? <span className="status sm tone-danger">{fill(copy.support.escalated, { time: format.ago(item.since, clock) })}</span>
-                      : <span className="status sm tone-warning">{fill(copy.support.requestBy, { time: format.dateTime(item.deadline) })}</span>}
-                  </li>
-                );
-              })}
-            </ul>
+            <>
+              {visibleExtensions.length > 0 ? (
+                <ExtensionDecisions
+                  locale={locale}
+                  messages={messages}
+                  requests={visibleExtensions}
+                  viewerId={decisions.viewerId}
+                  canDecide={decisions.canDecide}
+                  canOverride={false}
+                  links={links.cards ? "followup" : "admin"}
+                />
+              ) : null}
+              {visibleQueue.length > 0 ? (
+                <DelayList
+                  locale={locale}
+                  messages={messages}
+                  delays={queueExpanded ? visibleQueue : visibleQueue.slice(0, ACTIVITY_PREVIEW)}
+                  now={clock}
+                  links="followup"
+                  id="followup-support-list"
+                />
+              ) : null}
+            </>
           )}
         </article>
       </section>

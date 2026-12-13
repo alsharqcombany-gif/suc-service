@@ -19,16 +19,24 @@ export type BranchDirectoryRow = Readonly<{
   maintenanceCenterId: string | null;
   /** Maintenance center name, or "—". */
   workshop: string;
-  /** No trusted source for branch staff yet. */
+  /** Worker accounts whose server-held branch is this branch; null when they could not be counted. */
   workers: number | null;
   vehicles: number;
   operationalVehicles?: number | null;
   inMaintenanceVehicles?: number | null;
-  /** The definition of "delayed" is still open. */
+  /** Vehicles with an open delay (maintenance or road, delay monitor 2026-12-13); null when they could not be counted. */
   delayedVehicles?: number | null;
   openCards: number;
-  /** The definition of completion is still open. */
+  /**
+   * Rolling 30-day completion percentage (`features/branches/performance.ts`): null when the
+   * branch handled no cards in the window or the figures could not be loaded.
+   */
   completion: number | null;
+  /** The same rate for the previous 30 days, and the change in percentage points. */
+  completionPrevious?: number | null;
+  completionChange?: number | null;
+  /** The rate as it stood at the end of each of the last 30 days, oldest first; null when not loaded. */
+  completionDaily?: readonly Readonly<{ at: number; handled: number; completed: number; rate: number | null }>[] | null;
   totalCost?: number | null;
   paid?: number | null;
   remaining?: number | null;

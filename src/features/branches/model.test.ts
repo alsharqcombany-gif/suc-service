@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeName, parseBranchInput, sameName, toggledStatus } from "./model";
+import { normalizeName, parseBranchInput, sameName, supervisorTakenBy, toggledStatus } from "./model";
 
 const id = "4f6c1e1a-1c2b-4c3d-8e9f-0a1b2c3d4e5f";
 const base = { id: "", name: "عرعر الخمسين", region: "north", status: "active", supervisorId: "", maintenanceCenterName: "", expectedUpdatedAt: "" };
@@ -50,4 +50,13 @@ test("name comparison ignores case and spacing", () => {
 test("toggle maps to active/inactive", () => {
   assert.equal(toggledStatus(true), "active");
   assert.equal(toggledStatus(false), "inactive");
+});
+
+test("one supervisor per branch: another branch's supervisor is taken; the branch's own is not", () => {
+  const branches = [{ id: "b1", supervisorId: "s1" }, { id: "b2", supervisorId: null }];
+  assert.equal(supervisorTakenBy(branches, "s1", "b2")?.id, "b1");
+  assert.equal(supervisorTakenBy(branches, "s1", null)?.id, "b1");
+  assert.equal(supervisorTakenBy(branches, "s1", "b1"), null);
+  assert.equal(supervisorTakenBy(branches, "s2", "b2"), null);
+  assert.equal(supervisorTakenBy(branches, null, "b2"), null);
 });

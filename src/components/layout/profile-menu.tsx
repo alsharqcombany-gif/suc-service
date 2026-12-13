@@ -40,6 +40,7 @@ export function ProfileMenu({ locale, messages, user, active, name, detail, onNa
   const [context, setContext] = useState<PageHeaderContext | null | undefined>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open || context !== undefined) return;
@@ -47,6 +48,13 @@ export function ProfileMenu({ locale, messages, user, active, name, detail, onNa
     void fetchProfileMenuContext(locale).then((value) => { if (current) setContext(value); }, () => { if (current) setContext(null); });
     return () => { current = false; };
   }, [open, context, locale]);
+
+  // In the drawer the menu opens in place (small screens); bring all of it into view.
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => menuRef.current?.scrollIntoView({ block: "nearest" }));
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -75,7 +83,7 @@ export function ProfileMenu({ locale, messages, user, active, name, detail, onNa
 
   return (
     <div className="profile sidebar-profile" ref={rootRef}>
-      <div className="profile-menu" id={MENU_ID} hidden={!open} aria-busy={open && context === undefined ? true : undefined}>
+      <div className="profile-menu" id={MENU_ID} ref={menuRef} hidden={!open} aria-busy={open && context === undefined ? true : undefined}>
         <div className="profile-menu-search">
           <HeaderSearchBox messages={messages} />
         </div>

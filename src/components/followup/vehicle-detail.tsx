@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
-import { FAULT_TONE, PRIORITY_TONE, STAGE_TONE } from "@/components/fleet/tones";
+import { faultTone, PRIORITY_TONE, STAGE_TONE } from "@/components/fleet/tones";
 import { useToast } from "@/components/fleet/toast";
 import { cardCode, isPastDue } from "@/features/maintenance/model";
 import type { VehicleDetail } from "@/features/monitor/server";
@@ -11,6 +11,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { SaveToggle } from "./save-toggle";
 import { BackIcon } from "@/components/fleet/modal-icons";
+import { faultTypeLabel } from "@/features/maintenance/fault-types";
 
 type Props = Readonly<{
   locale: Locale;
@@ -24,6 +25,8 @@ type Props = Readonly<{
   cardHref?: ((cardId: string) => string) | null;
   /** Bookmarks need `saved:use`. */
   canSave?: boolean;
+  /** Save buttons on the maintenance history rows; Admin saves vehicles only (2026-12-13). Defaults to `canSave`. */
+  canSaveCards?: boolean;
 }>;
 
 const STATUS_TONE = { operational: "tone-success", in_maintenance: "tone-info", needs_follow_up: "tone-warning" } as const;
@@ -31,7 +34,7 @@ const STATUS_TONE = { operational: "tone-success", in_maintenance: "tone-info", 
 const followupCardHref = (cardId: string) => `/cards/${cardId}`;
 
 /** Vehicle record (Follow-up, and Admin from a branch): details, maintenance history, supervisor, activity, and trips (read-only). */
-export function VehicleDetailView({ locale, messages, detail, showMoney, canMessage, back, cardHref = followupCardHref, canSave = true }: Props) {
+export function VehicleDetailView({ locale, messages, detail, showMoney, canMessage, back, cardHref = followupCardHref, canSave = true, canSaveCards = canSave }: Props) {
   const copy = messages.monitor.vehicleDetail;
   const fleet = messages.fleet;
   const router = useRouter();
@@ -96,13 +99,13 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, canMess
                       return (
                         <tr key={card.id} className={href ? "is-clickable" : undefined} onClick={href ? () => router.push(href) : undefined}>
                           <td><span className="cell-primary">{href ? <Link href={href} onClick={(event) => event.stopPropagation()}><strong>{cardCode(card.number)}</strong></Link> : <strong>{cardCode(card.number)}</strong>}<small>{card.title}</small></span></td>
-                          <td data-label={columns[1]}><span className={`status xs no-dot ${FAULT_TONE[card.faultType]}`}>{fleet.faultTypes[card.faultType]}</span></td>
+                          <td data-label={columns[1]}><span className={`status xs no-dot ${faultTone(card.faultType)}`}>{faultTypeLabel(card.faultType, card.faultTypeNames, locale, fleet.faultTypes)}</span></td>
                           <td data-label={columns[2]}><span className={`status sm ${PRIORITY_TONE[card.priority]}`}>{fleet.priorities[card.priority]}</span></td>
                           <td data-label={columns[3]}><span className={`status sm ${STAGE_TONE[card.stage]}`}>{fleet.stages[card.stage]}</span></td>
                           <td data-label={columns[4]}>{card.centerName ?? "—"}</td>
                           <td className={late ? "cell-overdue" : undefined} data-label={columns[5]}>{format.date(card.dueAt)}</td>
                           {showMoney ? <td className="num" data-label={columns[6]}>{format.money(card.estimatedCost)}</td> : null}
-                          {canSave ? <td className="cell-action"><SaveToggle kind="maintenance_card" id={card.id} initial={savedCards.has(card.id)} messages={messages} compact onError={toast.show} /></td> : null}
+                          {canSaveCards ? <td className="cell-action"><SaveToggle kind="maintenance_card" id={card.id} initial={savedCards.has(card.id)} messages={messages} compact onError={toast.show} /></td> : null}
                         </tr>
                       );
                     })}

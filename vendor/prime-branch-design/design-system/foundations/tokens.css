@@ -356,7 +356,7 @@
   --suc-driver-header-height: 190px;
   --suc-worker-header-height: 190px;
   --suc-shared-header-height: 190px;
-  --suc-header-image: url('../../assets/Untitled20.png');
+  --suc-header-image: url('../../assets/header-car.png');
 
   /* Follow-up reference geometry as consumed by dashboard-theme.css (base values, not
      the rendered desktop values; see reference-audit.md before reusing these) */

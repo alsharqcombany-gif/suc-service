@@ -17,8 +17,10 @@ import { listWorkers, loadWorkerReports, reportWorkError } from "@/features/work
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { RequestUpdate } from "./request-update";
+import { CardDelayPanel } from "@/components/delays/card-delay-panel";
+import { hearsDelay } from "@/features/delays/model";
 import { SaveToggle } from "./save-toggle";
-import { SavedWorkspace } from "./saved-workspace";
+import { SavedWorkspace, type SavedVariant } from "./saved-workspace";
 import { VehicleDetailView } from "./vehicle-detail";
 import { VehiclesWorkspace } from "./vehicles-workspace";
 import { WorkerDirectory, WorkerJobs } from "./worker-review";
@@ -104,13 +106,14 @@ export async function FollowupDashboardPage({ locale, messages, user, branch, pe
   ]);
   if (!result) return <LoadError messages={messages} href={"/"} />;
   // "Support requests": the late cards Follow-up must act on; fails on its own (the card shows an error).
-  const queue = await loadFollowupQueue(result.value, Date.parse(result.value.generatedAt)).catch((error: unknown) => { reportMonitorError("followup-queue", error); return null; });
+  const queue = await loadFollowupQueue().catch((error: unknown) => { reportMonitorError("followup-queue", error); return null; });
   return (
     <FollowupDashboard
       locale={locale}
       messages={messages}
       data={result.value}
       queue={queue}
+      decisions={{ viewerId: user.id, canDecide: allowed(user, "maintenance:extension-decide") }}
       feed={feed}
       initialBranch={branch ?? ""}
       initialPeriod={parsePeriod(period)}
@@ -155,7 +158,9 @@ export async function MonitorCardPage({ locale, messages, user, cardId }: Base &
       />
     );
   }
-  const { card, saved, branches, centers, generatedAt, escalation } = result.value;
+  const { card, saved, branches, centers, generatedAt, delays } = result.value;
+  // Acknowledge and notes need the reader to hear the delay at its level (Follow-up from level 2); the server checks again.
+  const hears = delays?.open ? hearsDelay(user.id, user.role, delays.open) : false;
   return (
     <CardDetailView
       locale={locale}
@@ -167,9 +172,27 @@ export async function MonitorCardPage({ locale, messages, user, cardId }: Base &
       canUploadPhotos={false}
       view={fleetViewOf(user)}
       actions={allowed(user, "saved:use") ? <SaveToggle kind="maintenance_card" id={card.id} initial={saved} messages={messages} /> : null}
-      notice={allowed(user, "maintenance:request-update")
-        ? <RequestUpdate locale={locale} messages={messages} cardId={card.id} stage={card.stage} escalation={escalation} />
-        : null}
+      notice={(
+        <>
+          {allowed(user, "maintenance:request-update") ? <RequestUpdate locale={locale} messages={messages} cardId={card.id} stage={card.stage} /> : null}
+          <CardDelayPanel
+            locale={locale}
+            messages={messages}
+            cardId={card.id}
+            cardOpen={card.stage !== "closed"}
+            dueAt={card.dueAt}
+            data={delays}
+            viewerId={user.id}
+            can={{
+              requestExtension: false,
+              decide: allowed(user, "maintenance:extension-decide"),
+              override: allowed(user, "maintenance:extension-override"),
+              acknowledge: hears && allowed(user, "notifications:operational"),
+              note: hears,
+            }}
+          />
+        </>
+      )}
     />
   );
 }
@@ -206,11 +229,11 @@ export async function CenterDetailPage({ locale, messages, user, centerId }: Bas
   return <WorkshopDetailView locale={locale} messages={messages} detail={detail} generatedAt={generatedAt} view={fleetViewOf(user)} />;
 }
 
-export async function SavedPage({ locale, messages, user }: Base) {
+export async function SavedPage({ locale, messages, user, variant = "followup" }: Base & Readonly<{ variant?: SavedVariant }>) {
   if (!allowed(user, "saved:use")) return <Forbidden messages={messages} />;
   const result = await attempt((error) => reportSavedError("page", error), () => listSaved(user.id));
   if (!result) return <LoadError messages={messages} href={`/saved`} />;
-  return <SavedWorkspace locale={locale} messages={messages} entries={result.value} generatedAt={new Date().toISOString()} />;
+  return <SavedWorkspace locale={locale} messages={messages} entries={result.value} generatedAt={new Date().toISOString()} variant={variant} />;
 }
 
 export async function WorkerReviewPage({ locale, messages, user }: Base) {

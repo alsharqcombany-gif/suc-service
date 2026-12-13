@@ -5,11 +5,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { authorize } from "@/features/auth/session";
 import { defaultLocale, isLocale, type Locale } from "@/i18n/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { isUuid, parseBranchInput, sameName, toggledStatus, type BranchFormError, type BranchInput } from "./model";
+import { isUuid, parseBranchInput, sameName, supervisorTakenBy, toggledStatus, type BranchFormError, type BranchInput } from "./model";
 import { BranchStoreError, fetchMaintenanceCenters, fetchSupervisorOptions, reportBranchError } from "./server";
 
 export type BranchFormState = Readonly<{ error?: BranchFormError; done?: "created" | "updated"; nonce?: number }> | undefined;
-export type BranchStatusState = Readonly<{ error?: BranchFormError; done?: "activated" | "deactivated"; nonce?: number }> | undefined;
+export type BranchStatusState = Readonly<{ error?: BranchFormError; done?: "activated" | "deactivated" | "deleted"; nonce?: number }> | undefined;
 
 function read(formData: FormData, name: string): string {
   const value = formData.get(name);
@@ -25,6 +25,8 @@ function readLocale(formData: FormData): Locale {
 function errorFromStore(error: unknown): BranchFormError {
   if (!(error instanceof BranchStoreError)) return "failed";
   if (error.code === "23505") return "duplicate";
+  // Raised by the branch supervisor trigger when the supervisor already leads another branch.
+  if (error.code === "23P01") return "supervisorTaken";
   if (error.code === "42501") return "forbidden";
   if (error.code === "23514" || error.code === "23502" || error.code === "22P02") return "invalid";
   if (error.code === "23503") return "invalid";
@@ -46,17 +48,26 @@ async function resolveMaintenanceCenter(client: SupabaseClient, name: string | n
   throw new BranchStoreError("createCenter", error?.code);
 }
 
-async function validateSupervisor(client: SupabaseClient, branch: BranchInput): Promise<boolean> {
-  if (branch.supervisorId === null) return true;
+/**
+ * The chosen supervisor may lead this branch: a Maintenance Supervisor account
+ * who leads no other branch (one supervisor per branch, user rule 2026-12-13).
+ * A branch may keep the supervisor it already has, so an existing assignment is
+ * never undone by an unrelated edit; the database trigger applies the same rule.
+ */
+async function validateSupervisor(client: SupabaseClient, branch: BranchInput): Promise<"ok" | "invalid" | "taken"> {
+  if (branch.supervisorId === null) return "ok";
+  if (branch.id !== null) {
+    const { data, error } = await client.from("branches").select("supervisor_id").eq("id", branch.id).maybeSingle();
+    if (error) throw new BranchStoreError("readSupervisor", error.code);
+    if ((data as { supervisor_id: string | null } | null)?.supervisor_id === branch.supervisorId) return "ok";
+  }
   const options = await fetchSupervisorOptions(client);
-  const option = options.find((candidate) => candidate.id === branch.supervisorId);
-  if (!option) return false;
-  if (option.assignable) return true;
-  // A former supervisor may stay on a branch they already lead, but cannot be newly assigned.
-  if (branch.id === null) return false;
-  const { data, error } = await client.from("branches").select("supervisor_id").eq("id", branch.id).maybeSingle();
+  // A former supervisor may stay on a branch they already lead (above), but cannot be newly assigned.
+  if (!options.some((candidate) => candidate.id === branch.supervisorId && candidate.assignable)) return "invalid";
+  const { data, error } = await client.from("branches").select("id,supervisor_id").eq("supervisor_id", branch.supervisorId).limit(10);
   if (error) throw new BranchStoreError("readSupervisor", error.code);
-  return (data as { supervisor_id: string | null } | null)?.supervisor_id === branch.supervisorId;
+  const others = ((data ?? []) as { id: string; supervisor_id: string | null }[]).map((row) => ({ id: row.id, supervisorId: row.supervisor_id }));
+  return supervisorTakenBy(others, branch.supervisorId, branch.id) ? "taken" : "ok";
 }
 
 /** Create (no id) or edit (id + the `updated_at` the form was loaded with) a branch. */
@@ -78,7 +89,8 @@ export async function saveBranch(_state: BranchFormState, formData: FormData): P
 
   try {
     const client = await createSupabaseServerClient();
-    if (!(await validateSupervisor(client, branch))) return { error: "invalidSupervisor", nonce: Date.now() };
+    const supervisor = await validateSupervisor(client, branch);
+    if (supervisor !== "ok") return { error: supervisor === "taken" ? "supervisorTaken" : "invalidSupervisor", nonce: Date.now() };
     const maintenanceCenterId = await resolveMaintenanceCenter(client, branch.maintenanceCenterName);
     const values = {
       name: branch.name,
@@ -112,7 +124,7 @@ export async function saveBranch(_state: BranchFormState, formData: FormData): P
   return { done: branch.id === null ? "created" : "updated", nonce: Date.now() };
 }
 
-/** Activate or deactivate a branch. Branches are never deleted; other records reference them. */
+/** Activate or deactivate a branch. A branch that is in use is deactivated rather than deleted (`deleteBranch`). */
 export async function setBranchActive(_state: BranchStatusState, formData: FormData): Promise<BranchStatusState> {
   const auth = await authorize("branches:manage");
   if (!auth.ok) return { error: "forbidden", nonce: Date.now() };
@@ -145,4 +157,40 @@ export async function setBranchActive(_state: BranchStatusState, formData: FormD
 
   revalidatePath(`/${readLocale(formData)}/admin/branches`);
   return { done: active ? "activated" : "deactivated", nonce: Date.now() };
+}
+
+/**
+ * Delete a branch (user request 2026-12-13). Only a branch nothing uses can be
+ * deleted: no vehicles, maintenance cards, tasks, Vault entries, delays, task
+ * types, trips, conversations, or accounts held on it. Anything else is
+ * refused with "inUse" so history is never lost; such a branch is deactivated
+ * instead. `delete_branch()` (migration 20261213160000) checks the caller's
+ * role, the references, and the `updated_at` the page was loaded with, in one
+ * transaction.
+ */
+export async function deleteBranch(_state: BranchStatusState, formData: FormData): Promise<BranchStatusState> {
+  const auth = await authorize("branches:manage");
+  if (!auth.ok) return { error: "forbidden", nonce: Date.now() };
+
+  const id = read(formData, "id");
+  const expectedUpdatedAt = read(formData, "updatedAt");
+  if (!isUuid(id) || Number.isNaN(Date.parse(expectedUpdatedAt))) return { error: "invalid", nonce: Date.now() };
+
+  try {
+    const client = await createSupabaseServerClient();
+    const { data, error } = await client.rpc("delete_branch", { p_branch: id, p_expected_updated_at: expectedUpdatedAt });
+    if (error) throw new BranchStoreError("delete", error.code);
+    const outcome = typeof data === "string" ? data : "";
+    if (outcome === "in_use") return { error: "inUse", nonce: Date.now() };
+    if (outcome === "conflict" || outcome === "not_found") return { error: "conflict", nonce: Date.now() };
+    if (outcome === "forbidden") return { error: "forbidden", nonce: Date.now() };
+    if (outcome !== "deleted") throw new BranchStoreError("delete", "unexpected");
+  } catch (error) {
+    const formError = errorFromStore(error);
+    if (formError === "failed") reportBranchError("delete", error);
+    return { error: formError, nonce: Date.now() };
+  }
+
+  revalidatePath(`/${readLocale(formData)}/admin/branches`);
+  return { done: "deleted", nonce: Date.now() };
 }

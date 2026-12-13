@@ -11,7 +11,7 @@ const vehicle = (id: string, extra: Partial<VehicleRecord> = {}): VehicleRecord 
 });
 
 const card = (id: string, vehicleId: string, extra: Partial<CardSummary> = {}): CardSummary => ({
-  id, number: 1000, title: "t", plate: "p", vehicleId, branchId: "b1", branchName: "الرياض", faultType: "damage", priority: "medium",
+  id, number: 1000, title: "t", plate: "p", vehicleId, branchId: "b1", branchName: "الرياض", faultType: "damage", faultTypeNames: null, priority: "medium",
   stage: "in_progress", holdReason: null, holdNote: null, holdResumeStage: null, centerId: "c1", centerName: "ورشة", centerKind: "external",
   dueAt: null, workshopEntryAt: "2026-12-02T00:00:00Z", followUpAfterHours: null, estimatedCost: 500, actualCost: 450,
   openedAt: "2026-12-02T00:00:00Z", stageChangedAt: "2026-12-02T00:00:00Z", updatedAt: "2026-12-05T00:00:00Z", closedAt: null, ...extra,

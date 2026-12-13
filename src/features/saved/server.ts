@@ -50,7 +50,7 @@ export async function setSaved(userId: string, kind: SavedKind, id: string, save
   return "ok";
 }
 
-type VehicleRow = { id: string; plate_number: string; status: string; description: string | null; branch: { name: string } | null };
+type VehicleRow = { id: string; plate_number: string; status: string; description: string | null; branch_id: string | null; branch: { name: string } | null };
 type CardRow = { id: string; card_number: number; title: string; stage: string; updated_at: string; vehicle: { plate_number: string } | null; branch: { name: string } | null };
 
 /** The user's bookmarks with current details. Bookmarks whose record no longer exists are left out. */
@@ -65,7 +65,7 @@ export async function listSaved(userId: string): Promise<SavedEntry[]> {
   const cardIds = rows.filter((row) => row.entity_type === "maintenance_card").map((row) => row.entity_id);
   const [vehicles, cards] = await Promise.all([
     vehicleIds.length
-      ? client.from("vehicles").select("id,plate_number,status,description,branch:branches(name)").in("id", vehicleIds)
+      ? client.from("vehicles").select("id,plate_number,status,description,branch_id,branch:branches(name)").in("id", vehicleIds)
       : Promise.resolve({ data: [], error: null }),
     cardIds.length
       ? client.from("maintenance_cards").select("id,card_number,title,stage,updated_at,vehicle:vehicles(plate_number),branch:branches(name)").in("id", cardIds)
@@ -75,7 +75,7 @@ export async function listSaved(userId: string): Promise<SavedEntry[]> {
   if (cards.error) throw new SavedStoreError("cards", cards.error.code);
   const entries: SavedEntry[] = [
     ...((vehicles.data ?? []) as unknown as VehicleRow[]).map((row): SavedVehicle => ({
-      kind: "vehicle", id: row.id, savedAt: savedAt.get(`vehicle:${row.id}`) ?? "", plate: row.plate_number, branch: row.branch?.name ?? null, status: row.status, description: row.description,
+      kind: "vehicle", id: row.id, savedAt: savedAt.get(`vehicle:${row.id}`) ?? "", plate: row.plate_number, branchId: row.branch_id, branch: row.branch?.name ?? null, status: row.status, description: row.description,
     })),
     ...((cards.data ?? []) as unknown as CardRow[]).map((row): SavedCard => ({
       kind: "maintenance_card", id: row.id, savedAt: savedAt.get(`maintenance_card:${row.id}`) ?? "", number: Number(row.card_number), title: row.title,

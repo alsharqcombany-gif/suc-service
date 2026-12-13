@@ -2,9 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
-import { fill, formatters } from "@/components/fleet/format";
 import { requestCardUpdateAction } from "@/features/monitor/actions";
-import { canRequestUpdate, type EscalationState } from "@/features/monitor/escalation";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
@@ -13,17 +11,16 @@ type Props = Readonly<{
   messages: Messages;
   cardId: string;
   stage: string;
-  escalation: EscalationState;
 }>;
 
 /**
- * Follow-up "Request update" on a maintenance card, with where the card stands
- * in the escalation (late supervisor → Follow-up request → supervisor response
- * → Admin). The server re-checks permission, state, and duplicates.
+ * Follow-up "Request update" on a maintenance card: a logged request to the
+ * supervisor (card history, supervisor notification). Escalation itself is the
+ * delay monitor's (see the card's delay panel). The server re-checks
+ * permission, state, and duplicates.
  */
-export function RequestUpdate({ locale, messages, cardId, stage, escalation }: Props) {
+export function RequestUpdate({ messages, cardId, stage }: Props) {
   const copy = messages.monitor.requestUpdate;
-  const format = formatters(locale);
   const router = useRouter();
   const noteId = useId();
   const [open, setOpen] = useState(false);
@@ -31,14 +28,7 @@ export function RequestUpdate({ locale, messages, cardId, stage, escalation }: P
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const status = escalation.status === "awaiting_followup"
-    ? fill(copy.awaitingFollowup, { late: format.dateTime(escalation.lateSince), deadline: format.dateTime(escalation.deadline) })
-    : escalation.status === "awaiting_supervisor"
-      ? fill(copy.awaitingSupervisor, { requested: format.dateTime(escalation.requestedAt), deadline: format.dateTime(escalation.deadline) })
-      : escalation.status === "escalated"
-        ? fill(copy.escalated, { since: format.dateTime(escalation.since) })
-        : null;
-  const allowed = canRequestUpdate(escalation, stage);
+  const allowed = stage !== "closed";
 
   function send() {
     setFeedback(null);
@@ -55,11 +45,10 @@ export function RequestUpdate({ locale, messages, cardId, stage, escalation }: P
     });
   }
 
-  if (!allowed && !status && !feedback) return null;
+  if (!allowed && !feedback) return null;
 
   return (
     <div className="request-update">
-      {status ? <p className={`request-update-status ${escalation.status === "escalated" ? "tone-danger" : "tone-warning"}`} role="status">{status}</p> : null}
       {feedback ? <p className={`request-update-status tone-${feedback.tone}`} role={feedback.tone === "danger" ? "alert" : "status"}>{feedback.text}</p> : null}
       {allowed && !open ? (
         <button type="button" className="btn primary" onClick={() => { setOpen(true); setFeedback(null); }}>{copy.button}</button>

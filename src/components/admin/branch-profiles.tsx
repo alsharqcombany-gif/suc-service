@@ -181,7 +181,7 @@ function PersonProfile({ locale, messages, person }: Readonly<{ locale: Locale; 
   );
 }
 
-export async function BranchVehiclePage({ locale, messages, branchId, vehicleId, canMessage }: Base & Readonly<{ vehicleId: string; canMessage: boolean }>) {
+export async function BranchVehiclePage({ locale, messages, branchId, vehicleId, canMessage, canSave }: Base & Readonly<{ vehicleId: string; canMessage: boolean; canSave: boolean }>) {
   const result = await loadBranchVehicle(branchId, vehicleId);
   if (!result.ok) return <Failure messages={messages} reason={result.reason} href={`/branches/${branchId}/vehicles/${vehicleId}`} />;
   const copy = messages.branchProfiles;
@@ -197,7 +197,8 @@ export async function BranchVehiclePage({ locale, messages, branchId, vehicleId,
       canMessage={canMessage}
       back={{ href: branchHref(result.value.branchId), label: copy.backToBranch }}
       cardHref={null}
-      canSave={false}
+      canSave={canSave}
+      canSaveCards={false}
     />
   );
 }

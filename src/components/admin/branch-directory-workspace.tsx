@@ -3,16 +3,17 @@
 import { createContext, startTransition, useActionState, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Locale } from "@/i18n/config";
 import { BRANCH_REGIONS, BRANCH_STATUSES, type BranchDirectoryRow, type BranchSupervisorOption, type MaintenanceCenterOption } from "@/data/branch-directory";
-import { saveBranch, setBranchActive, type BranchFormState } from "@/features/branches/actions";
-import type { BranchFormError } from "@/features/branches/model";
+import { deleteBranch, saveBranch, setBranchActive, type BranchFormState } from "@/features/branches/actions";
+import { supervisorTakenBy, type BranchFormError } from "@/features/branches/model";
 import type { Messages } from "@/i18n/types";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { useSearchParams } from "next/navigation";
 import { BranchDetailWorkspace } from "@/components/admin/branch-detail-workspace";
 import { branchHref } from "@/components/admin/branch-people";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
+import { fill } from "@/components/fleet/format";
 import { ModalActions, ModalHeader } from "@/components/fleet/modal";
-import { BranchIcon, CancelIcon, CheckIcon, EditIcon, PlusIcon, SaveIcon, StopIcon } from "@/components/fleet/modal-icons";
+import { BranchIcon, CancelIcon, CheckIcon, EditIcon, PlusIcon, SaveIcon, StopIcon, TrashIcon } from "@/components/fleet/modal-icons";
 
 type BranchDirectoryContextValue = Readonly<{
   rows: readonly BranchDirectoryRow[];
@@ -23,6 +24,7 @@ type BranchDirectoryContextValue = Readonly<{
   openEditDialog: (branch: BranchDirectoryRow) => void;
   openBranchPage: (branch: BranchDirectoryRow) => void;
   toggleBranchActive: (branch: BranchDirectoryRow) => void | Promise<void>;
+  removeBranch: (branch: BranchDirectoryRow) => void | Promise<void>;
 }>;
 
 const BranchDirectoryContext = createContext<BranchDirectoryContextValue | null>(null);
@@ -51,7 +53,11 @@ export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, 
     }
     return result;
   }, undefined);
-  const [statusState, statusAction, statusPending] = useActionState(setBranchActive, undefined);
+  const [toggleState, toggleAction, togglePending] = useActionState(setBranchActive, undefined);
+  const [deleteState, deleteAction, deletePending] = useActionState(deleteBranch, undefined);
+  const statusPending = togglePending || deletePending;
+  // The row actions share one error line: the latest outcome wins.
+  const statusState = (deleteState?.nonce ?? 0) > (toggleState?.nonce ?? 0) ? deleteState : toggleState;
   const [handledSaveNonce, setHandledSaveNonce] = useState<number | undefined>(undefined);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -107,7 +113,24 @@ export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, 
     formData.set("updatedAt", branch.updatedAt);
     formData.set("active", String(activate));
     formData.set("locale", locale);
-    startTransition(() => statusAction(formData));
+    startTransition(() => toggleAction(formData));
+  }
+
+  async function removeBranch(branch: BranchDirectoryRow) {
+    const confirmed = await confirm({
+      title: `${copy.deleteBranch}: ${branch.name}`,
+      message: copy.deleteConfirm,
+      confirmLabel: copy.deleteAction,
+      cancelLabel: copy.cancel,
+      tone: "danger",
+      icon: <TrashIcon />,
+    });
+    if (!confirmed) return;
+    const formData = new FormData();
+    formData.set("id", branch.id);
+    formData.set("updatedAt", branch.updatedAt);
+    formData.set("locale", locale);
+    startTransition(() => deleteAction(formData));
   }
 
   function closeAddDialog() {
@@ -134,9 +157,11 @@ export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, 
     ? [{ id: editingBranch.supervisorId, label: editingBranch.supervisor, assignable: false }, ...supervisors]
     : supervisors;
   const formError = clientError || (saveError ? copy.formErrors[saveError] : "");
+  // One supervisor per branch: a supervisor leading another branch is shown with it, and cannot be chosen.
+  const takenBy = (supervisorId: string) => supervisorTakenBy(rows, supervisorId, editingBranch?.id ?? null);
 
   return (
-    <BranchDirectoryContext.Provider value={{ rows, messages, statusPending, statusError: statusState?.error, openAddDialog, openEditDialog, openBranchPage, toggleBranchActive }}>
+    <BranchDirectoryContext.Provider value={{ rows, messages, statusPending, statusError: statusState?.error, openAddDialog, openEditDialog, openBranchPage, toggleBranchActive, removeBranch }}>
       {activeBranch ? (
         <BranchDetailWorkspace
           branch={activeBranch}
@@ -186,7 +211,14 @@ export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, 
               <span className="field-label">{copy.supervisorLabel}</span>
               <select className="select" name="supervisorId" defaultValue={editingBranch?.supervisorId ?? ""}>
                 <option value="">{copy.noSupervisor}</option>
-                {supervisorChoices.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                {supervisorChoices.map((option) => {
+                  const other = option.id === editingBranch?.supervisorId ? null : takenBy(option.id);
+                  return (
+                    <option key={option.id} value={option.id} disabled={other !== null}>
+                      {other ? `${option.label} — ${fill(copy.supervisorTakenOption, { branch: other.name })}` : option.label}
+                    </option>
+                  );
+                })}
               </select>
             </label>
             <label className="field">

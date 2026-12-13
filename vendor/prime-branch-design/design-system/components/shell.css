@@ -238,7 +238,7 @@
   background:
     linear-gradient(180deg, transparent 64%, var(--suc-color-canvas) 100%),
     linear-gradient(90deg, #f5f6f8c9 0%, #f5f6f866 50%, #f5f6f838 100%),
-    url('../../assets/Untitled20.png') 80% 14% / 112% auto no-repeat;
+    url('../../assets/header-car.png') 80% 14% / 112% auto no-repeat;
   opacity: .9;
   -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 9%, #000 91%, transparent 100%);
   mask-image: linear-gradient(90deg, transparent 0%, #000 9%, #000 91%, transparent 100%);

@@ -37,6 +37,8 @@
     "src/data/branch-directory.ts",
     "src/features/branches/model.ts",
     "src/features/branches/model.test.ts",
+    "src/features/branches/performance.ts",
+    "src/features/branches/performance.test.ts",
     "src/features/communications/model.ts",
     "src/features/communications/model.test.ts",
     "src/features/notifications/model.ts",
@@ -60,6 +62,8 @@
     "src/features/live-camera/model.test.ts",
     "src/features/maintenance/model.ts",
     "src/features/maintenance/model.test.ts",
+    "src/features/maintenance/fault-types.ts",
+    "src/features/maintenance/fault-types.test.ts",
     "src/features/maintenance/dashboard.ts",
     "src/features/maintenance/dashboard.test.ts",
     "src/features/workshops/model.ts",
@@ -72,8 +76,6 @@
     "src/features/monitor/dashboard.test.ts",
     "src/features/monitor/admin-dashboard.ts",
     "src/features/monitor/admin-dashboard.test.ts",
-    "src/features/monitor/escalation.ts",
-    "src/features/monitor/escalation.test.ts",
     "src/features/saved/model.ts",
     "src/features/saved/model.test.ts",
     "src/features/work/model.ts",
@@ -89,7 +91,11 @@
     "src/features/view-as/model.ts",
     "src/features/view-as/model.test.ts",
     "src/features/vault/model.ts",
-    "src/features/vault/model.test.ts"
+    "src/features/vault/model.test.ts",
+    "src/features/delays/model.ts",
+    "src/features/delays/model.test.ts",
+    "src/features/tracking/speed-limits.ts",
+    "src/features/tracking/speed-limits.test.ts"
   ],
   "exclude": [
     "src/features/audit/server.ts"

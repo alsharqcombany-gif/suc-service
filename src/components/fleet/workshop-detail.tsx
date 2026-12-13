@@ -16,6 +16,7 @@ import { useToast } from "./toast";
 import { PRIORITY_TONE, STAGE_TONE, WORKSHOP_STATE_TONE } from "./tones";
 import { WorkshopFormDialog } from "./workshop-form-dialog";
 import { fleetPaths, SUPERVISOR_VIEW, type FleetView } from "./view";
+import { faultTypeLabel } from "@/features/maintenance/fault-types";
 
 function workshopEditable(canEdit: boolean, view: FleetView): boolean {
   return canEdit && !view.readOnly;
@@ -140,7 +141,7 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
                       <tr key={card.id} className="is-clickable" onClick={() => router.push(paths.card(card.id))}>
                         <td><Link href={paths.card(card.id)} onClick={(event) => event.stopPropagation()}><strong>{cardCode(card.number)}</strong></Link></td>
                         <td data-label={cardColumns[1]}><span className="cell-primary"><strong>{card.plate}</strong><small>{card.branchName}</small></span></td>
-                        <td data-label={cardColumns[2]}>{copy.faultTypes[card.faultType]}</td>
+                        <td data-label={cardColumns[2]}>{faultTypeLabel(card.faultType, card.faultTypeNames, locale, copy.faultTypes)}</td>
                         <td data-label={cardColumns[3]}><span className={`status sm ${STAGE_TONE[card.stage]}`}>{copy.stages[card.stage]}</span></td>
                         <td data-label={cardColumns[4]}><span className={`status sm ${PRIORITY_TONE[card.priority]}`}>{copy.priorities[card.priority]}</span></td>
                         <td className="cell-muted" data-label={cardColumns[5]}>{format.ago(card.updatedAt, now)}</td>

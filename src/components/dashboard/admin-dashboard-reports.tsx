@@ -1,10 +1,11 @@
-import Link from "next/link";
 import { AdminDashboardCharts } from "@/components/dashboard/admin-dashboard-charts";
 import { fill, formatters } from "@/components/fleet/format";
 import { cardCode } from "@/features/maintenance/model";
 import type { AdminDashboardSummary } from "@/features/monitor/admin-dashboard";
 import type { DashboardEvent } from "@/features/monitor/dashboard";
-import type { EscalatedCard } from "@/features/monitor/server";
+import { DelayList, ExtensionDecisions } from "@/components/delays/delay-list";
+import type { Delay, ExtensionRequest } from "@/features/delays/model";
+import type { AdminDashboardData } from "@/features/monitor/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
@@ -17,20 +18,27 @@ type AdminDashboardReportsProps = Readonly<{
   events: DashboardEvent[] | null;
   /** When the data was read, for relative times. */
   generatedAt: number;
-  /** Cards escalated to the Admin (late supervisor and Follow-up); null when unavailable. */
-  escalations: EscalatedCard[] | null;
+  /** Delays escalated to the Admin (level 3); null when unavailable. */
+  escalations: Delay[] | null;
+  /** Pending and recently decided extension requests; null when unavailable. */
+  extensions: ExtensionRequest[] | null;
+  decisions: AdminDashboardData["decisions"] | null;
 }>;
 
-export function AdminDashboardReports({ locale, messages, summary, events, generatedAt, escalations }: AdminDashboardReportsProps) {
+export function AdminDashboardReports({ locale, messages, summary, events, generatedAt, escalations, extensions, decisions }: AdminDashboardReportsProps) {
   const fleet = messages.fleet;
   const format = formatters(locale);
   const activity = messages.adminDashboardActivity;
+  const delays = messages.delays;
+  const hasEvents = events !== null && events.length > 0;
+  const hasExtensions = extensions !== null && extensions.length > 0 && decisions !== null;
 
   return (
     <>
       <AdminDashboardCharts locale={locale} messages={messages} summary={summary} />
 
       <section className="content-grid admin-dashboard-activity" aria-label={`${activity.activitiesTitle} ${activity.supportTitle}`}>
+        {/* One card (user request 2026-12-13): extension requests are part of Recent activity, listed first since they may await a decision. */}
         <article className="panel admin-dashboard-activity-panel">
           <header className="panel-head">
             <div className="panel-title">
@@ -38,7 +46,21 @@ export function AdminDashboardReports({ locale, messages, summary, events, gener
               <p>{activity.activitiesDescription}</p>
             </div>
           </header>
-          {events && events.length > 0 ? (
+          {hasExtensions ? (
+            <section className="admin-activity-group" aria-label={delays.extension.listTitle}>
+              <h3 className="admin-activity-subhead">{delays.extension.listTitle}</h3>
+              <ExtensionDecisions
+                locale={locale}
+                messages={messages}
+                requests={extensions}
+                viewerId={decisions.viewerId}
+                canDecide={decisions.canDecide}
+                canOverride={decisions.canOverride}
+                links="admin"
+              />
+            </section>
+          ) : null}
+          {hasEvents ? (
             <div className="timeline">
               {events.map((event) => {
                 const text = event.kind === "stage_changed" && event.fromStage && event.toStage
@@ -55,39 +77,28 @@ export function AdminDashboardReports({ locale, messages, summary, events, gener
                 );
               })}
             </div>
-          ) : (
+          ) : null}
+          {!hasEvents && !hasExtensions ? (
             <div className="empty-state centered admin-dashboard-activity-empty">
               <strong>{activity.activitiesEmpty}</strong>
             </div>
-          )}
+          ) : null}
+          {/* Extension requests that could not be read are said so, without hiding the card events. */}
+          {extensions === null ? <p className="admin-activity-note">{delays.dashboard.unavailable}</p> : null}
         </article>
 
         <article className="panel admin-dashboard-activity-panel">
           <header className="panel-head">
             <div className="panel-title">
-              <h2>{activity.supportTitle}</h2>
+              <h2>{delays.dashboard.escalatedTitle}</h2>
               <p>{activity.supportDescription}</p>
             </div>
           </header>
           {escalations && escalations.length > 0 ? (
-            <ul className="admin-escalation-list">
-              {escalations.map((item) => (
-                <li key={item.cardId}>
-                  <Link href={`/branches/${item.branchId}/vehicles/${item.vehicleId}`} aria-label={fill(activity.escalationOpen, { plate: item.plate })}>
-                    <strong><bdi>{cardCode(item.cardNumber)}</bdi> · <bdi>{item.plate}</bdi> — {activity.escalationReasons[item.reason]}</strong>
-                    <small>
-                      {item.branchName} · {item.supervisorName ? fill(activity.escalationSupervisor, { name: item.supervisorName }) : activity.escalationNoSupervisor}
-                      {item.lateSince ? ` · ${fill(activity.escalationLate, { time: format.dateTime(item.lateSince) })}` : ""}
-                    </small>
-                    {item.requestedAt ? <small>{fill(activity.escalationRequested, { name: item.requestedBy ?? "—", time: format.dateTime(item.requestedAt) })}</small> : null}
-                  </Link>
-                  <span className="status sm tone-danger">{fill(activity.escalationSince, { time: format.ago(item.since, generatedAt) })}</span>
-                </li>
-              ))}
-            </ul>
+            <DelayList locale={locale} messages={messages} delays={escalations} now={generatedAt} links="admin" />
           ) : (
             <div className="empty-state centered admin-dashboard-activity-empty">
-              <strong>{escalations === null ? activity.escalationUnavailable : activity.supportEmpty}</strong>
+              <strong>{escalations === null ? delays.dashboard.unavailable : delays.dashboard.empty}</strong>
             </div>
           )}
         </article>

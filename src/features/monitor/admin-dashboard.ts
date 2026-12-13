@@ -6,28 +6,38 @@ import { dashboardMetrics, DEFAULT_PERIOD, type DashboardCard, type DashboardPer
  * Admin dashboard (pure, no I/O): the summary cards and charts, derived only
  * from stored vehicles, maintenance cards, active maintenance centers, and
  * branches. Shares its definitions with the Follow-up dashboard
- * (`dashboardMetrics`), the workshop page (turnaround), and Reports (money).
+ * (`dashboardMetrics`) and Reports (money).
  *
  * Definitions:
  * - "Waiting for the workshop": open cards in the `to_workshop` stage.
  * - Filters: the branch filter scopes every figure to one branch (fleet,
  *   cards, centers serving it, completion rows). The period filter (7/30/90
- *   days) sets the turnaround window; the other cards are current counts.
- * - "Workshop turnaround": mean hours from workshop entry (or opening when
- *   no entry was recorded) to closing, for cards closed in the period.
- *   There is no stored service agreement, so "within agreement" has no value.
+ *   days) sets the window of the change arrows; the cards are current counts.
+ * - Change arrows (user request 2026-12-13): only figures that can be rebuilt
+ *   exactly as they stood at the start of the period. Open cards: a card was
+ *   open then if it had been opened and not yet closed. (Vault figures: see
+ *   `VaultFunds`.) The average workshop response card was removed the same day.
  * - "Completion by branch": of the cards a branch handled in the period
  *   (open at some point in it), the share closed in it. No cards → no rate.
  * - "Completion trend": the same rate for the cards in scope (one branch when
  *   filtered), per equal slot of the period, oldest first: a week in 7 days,
  *   a month (30 days) in 6 slots of 5 days, a year in 12 slots.
  * - "Needs follow-up" (one definition for the fleet pie and the cards): the
- *   vehicle is flagged by its supervisor, has an overdue open card, or its
- *   supervisor is late under the escalation rule (./escalation.ts). The pie
+ *   vehicle is flagged by its supervisor, has an overdue open card, or has
+ *   an open delay (delay monitor, 2026-12-13). The pie
  *   splits the fleet without overlap: needs follow-up, else in maintenance
  *   (an open card or stored status), else operational.
- * - Money: every recorded card (estimate, paid to date, outstanding on cards
- *   with an estimate), as in Reports. Only for viewers with `reports:financial`.
+ * - Money: every recorded card except test/demo cards (estimate, paid to
+ *   date, outstanding on cards with an estimate), as in Reports. Only for
+ *   viewers with `reports:financial`. The Vault and the cards stay separate
+ *   (user decision 2026-12-13): an estimate is never a payment; "paid" is
+ *   only the Vault expenses recorded against cards, net of reversals (the
+ *   card's `paid_sar`); nothing is deducted when a card opens or closes.
+ * - Vault balance: the ledger's available balance (every deposit, expense,
+ *   allocation, and reversal), company-wide even when a branch is filtered.
+ *   Only for viewers who also hold `vault:manage`.
+ * - Funding gap: the outstanding estimate the Vault balance does not cover,
+ *   max(outstanding − balance, 0). No estimate or no Vault → no value.
  */
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -45,6 +55,14 @@ const TREND_SLOTS: Readonly<Record<CompletionPeriod, number>> = { week: 7, month
 
 export type MoneyCard = Readonly<{ branchId: string; vehicleId: string; estimatedCostSar: number | null; paidSar: number }>;
 
+/**
+ * The Vault ledger totals the dashboard shows (net of reversals).
+ * `balanceAtStartSar`: the running balance after the last entry recorded
+ * before the period began (0 when there was none), for the change arrow;
+ * null when it could not be read.
+ */
+export type VaultFunds = Readonly<{ balanceSar: number; depositsSar: number; outflowsSar: number; balanceAtStartSar: number | null }>;
+
 export type AdminFinancialSummary = ReportFinancials & Readonly<{
   /** Branches and vehicles with at least one cost recorded (estimate or payment). */
   branches: number;
@@ -52,14 +70,22 @@ export type AdminFinancialSummary = ReportFinancials & Readonly<{
   /** Paid and outstanding as a whole percentage of the estimate; null without an estimate. */
   paidPercent: number | null;
   outstandingPercent: number | null;
+  /** Null when the viewer may not see the Vault or it could not be read. */
+  vault: VaultFunds | null;
+  fundingGapSar: number | null;
+  /**
+   * Change of "paid" during the period: Vault expenses recorded against these
+   * cards in it, net of reversals recorded in it. Null when it could not be read.
+   */
+  paidInPeriodSar: number | null;
 }>;
 
 export type AdminDashboardSummary = Readonly<{
   vehicles: Readonly<{ total: number; branches: number; atWorkshop: number }>;
-  cards: Readonly<{ open: number; total: number; pastDue: number }>;
+  /** `openAtStart`: cards open at the start of the period, for the change arrow. */
+  cards: Readonly<{ open: number; total: number; pastDue: number; openAtStart: number }>;
   waitingWorkshop: Readonly<{ count: number; pastDue: number; onHold: number }>;
   needsAction: Readonly<{ count: number; urgent: number; high: number }>;
-  turnaround: Readonly<{ hours: number | null; centers: number }>;
   branches: Readonly<{ active: number; covered: number }>;
   atWorkshop: Readonly<{ count: number; fleetPercent: number | null }>;
   /** Vehicles with an overdue open card, and vehicles needing follow-up (see the definition above). */
@@ -77,18 +103,30 @@ export type AdminDashboardInput = Readonly<{
   /** Active branches, already in display order. */
   branches: readonly Readonly<{ id: string; name: string }>[];
   now: number;
-  /** Vehicles whose supervisor is late under the escalation rule; omitted when unknown. */
+  /** Vehicles with an open delay (maintenance or road); omitted when unknown. */
   supervisorLateVehicleIds?: ReadonlySet<string>;
   /** Limit every figure to one branch; empty or omitted for all branches. */
   branchId?: string;
-  /** Turnaround window in days; defaults to the dashboard's default period. */
+  /** Window of the change arrows in days; defaults to the dashboard's default period. */
   period?: DashboardPeriod;
 }>;
 
+/** A card payment entry of the Vault ledger: an expense (+) or the reversal of one (−). */
+export type CardPaymentEntry = Readonly<{ cardId: string; amountSar: number; reversal: boolean }>;
+
+/** Net payments recorded against the given cards (ids of the cards in scope). */
+export function netCardPayments(entries: readonly CardPaymentEntry[], cardIds: ReadonlySet<string>): number {
+  const total = entries.reduce((sum, entry) => (cardIds.has(entry.cardId) ? sum + (entry.reversal ? -entry.amountSar : entry.amountSar) : sum), 0);
+  return Math.round(total * 100) / 100;
+}
+
 const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : null);
 
-/** Cards handled in [since, until] (opened by its end, not closed before its start) and how many of them closed in it. */
-function completionIn(cards: readonly DashboardCard[], since: number, until: number) {
+/**
+ * Cards handled in [since, until] (opened by its end, not closed before its start) and how many of them closed in it.
+ * Also used by the Admin branch directory (`features/branches/performance.ts`), so both show the same rate.
+ */
+export function completionIn(cards: readonly Pick<DashboardCard, "openedAt" | "closedAt">[], since: number, until: number) {
   let handled = 0;
   let completed = 0;
   for (const card of cards) {
@@ -135,11 +173,8 @@ export function adminDashboardSummary(input: AdminDashboardInput): AdminDashboar
   const open = cards.filter((card) => card.stage !== "closed");
   const waiting = open.filter((card) => card.stage === "to_workshop");
 
-  const since = now - period * DAY_MS;
-  const durations = cards
-    .filter((card) => card.closedAt !== null && Date.parse(card.closedAt) >= since && Date.parse(card.closedAt) <= now)
-    .map((card) => (Date.parse(card.closedAt!) - Date.parse(card.workshopEntryAt ?? card.openedAt)) / 3_600_000)
-    .filter((hours) => Number.isFinite(hours) && hours >= 0);
+  const periodStart = now - period * DAY_MS;
+  const openAtStart = cards.filter((card) => Date.parse(card.openedAt) <= periodStart && (card.closedAt === null || Date.parse(card.closedAt) > periodStart)).length;
 
   const activeBranchIds = new Set(branches.map((branch) => branch.id));
   const lateVehicles = new Set(open.filter((card) => isPastDue(card, now)).map((card) => card.vehicleId));
@@ -155,13 +190,9 @@ export function adminDashboardSummary(input: AdminDashboardInput): AdminDashboar
 
   return {
     vehicles: { total: metrics.vehicles, branches: metrics.branches, atWorkshop },
-    cards: { open: metrics.openCards, total: cards.length, pastDue: metrics.pastDue },
+    cards: { open: metrics.openCards, total: cards.length, pastDue: metrics.pastDue, openAtStart },
     waitingWorkshop: { count: waiting.length, pastDue: waiting.filter((card) => isPastDue(card, now)).length, onHold: metrics.onHold },
     needsAction: { count: metrics.needsAction, urgent: metrics.urgent, high: metrics.high },
-    turnaround: {
-      hours: durations.length ? Math.round((durations.reduce((sum, hours) => sum + hours, 0) / durations.length) * 10) / 10 : null,
-      centers: metrics.activeCenters,
-    },
     branches: { active: branches.length, covered: new Set(vehicles.map((vehicle) => vehicle.branchId).filter((id) => activeBranchIds.has(id))).size },
     atWorkshop: { count: atWorkshop, fleetPercent: percent(atWorkshop, vehicles.length) },
     lateVehicles: { count: lateVehicles.size, needsFollowUp: fleetStatus.needsFollowUp },
@@ -179,7 +210,7 @@ export function adminDashboardSummary(input: AdminDashboardInput): AdminDashboar
   };
 }
 
-export function adminFinancialSummary(cards: readonly MoneyCard[]): AdminFinancialSummary {
+export function adminFinancialSummary(cards: readonly MoneyCard[], vault: VaultFunds | null = null, paidInPeriodSar: number | null = null): AdminFinancialSummary {
   const totals = sumFinancials(cards.map((card, index) => ({
     id: String(index), vehicleId: card.vehicleId, branchId: card.branchId, openedAt: 0, closedAt: null, dueAt: null,
     estimatedCostSar: card.estimatedCostSar, paidSar: card.paidSar,
@@ -192,5 +223,8 @@ export function adminFinancialSummary(cards: readonly MoneyCard[]): AdminFinanci
     vehicles: new Set(costed.map((card) => card.vehicleId)).size,
     paidPercent: estimate ? percent(totals.paidToDateSar, estimate) : null,
     outstandingPercent: estimate && totals.outstandingSar !== null ? percent(totals.outstandingSar, estimate) : null,
+    vault,
+    fundingGapSar: vault && totals.outstandingSar !== null ? Math.max(Math.round((totals.outstandingSar - vault.balanceSar) * 100) / 100, 0) : null,
+    paidInPeriodSar,
   };
 }

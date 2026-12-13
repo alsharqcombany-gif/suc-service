@@ -1,78 +1,13 @@
-import type { SystemRoleKey } from "../../lib/roles";
-import { cardEscalation, supervisorDeadlines, type EscalationInput, type EscalationReason } from "../monitor/escalation";
 import type { NotificationPriority } from "@/i18n/types";
 
 /**
- * Role-specific alerts (pure, no I/O). User decision 2026-12-12: every role
- * gets its own alerts, staged so the people responsible hear about a problem
- * before it reaches the next level.
- *
- * Open maintenance cards follow the escalation in `monitor/escalation.ts`:
- *   - Maintenance Supervisor: a reminder 24 hours before becoming late, then
- *     "late"; then "escalated" if nobody acted. (Follow-up's "Request update"
- *     already sends the supervisor a direct notification, so the time spent
- *     waiting for the supervisor's answer is not repeated here.)
- *   - Follow-up Department: "request an update" (with the deadline) as soon
- *     as the supervisor is late, then "escalated".
- *   - Admin: "escalated" (supervisor and Follow-up both late), the highest
- *     priority alert.
- *
- * Assigned tasks (due date set by the Admin when assigning):
+ * Assigned-task alerts (pure, no I/O). User decision 2026-12-12 (due date set
+ * by the Admin when assigning):
  *   - the person who assigned the task: started, completed, and late;
  *   - the responsible and backup person: late.
+ * Maintenance card alerts are delay records since 2026-12-13 (see
+ * `features/delays/model.ts` and the database monitor).
  */
-
-/** Which card alerts a reader receives; null for none. The Developer sees the Admin's. */
-export type CardAudience = "admin" | "followup" | "supervisor";
-
-export function cardAudienceOf(role: SystemRoleKey | null): CardAudience | null {
-  switch (role) {
-    case "admin":
-    case "developer":
-      return "admin";
-    case "followup":
-      return "followup";
-    case "supervisor":
-      return "supervisor";
-    default:
-      return null;
-  }
-}
-
-export type CardAlertKind = "due_soon" | "late" | "request_update" | "escalated";
-
-export type CardAlert = Readonly<{
-  kind: CardAlertKind;
-  priority: NotificationPriority;
-  /** When this stage began (epoch ms): the item's time, and part of its id so each stage is unread anew. */
-  at: number;
-  /** The next deadline in this stage, when there is one. */
-  deadline: string | null;
-  reason: EscalationReason | null;
-}>;
-
-/** The alert an open card raises for a reader, or null when it raises none. */
-export function cardAlertFor(audience: CardAudience, input: EscalationInput, now: number): CardAlert | null {
-  if (input.stage === "closed") return null;
-  const state = cardEscalation(input, now);
-  if (state.status === "escalated") {
-    return { kind: "escalated", priority: "urgent", at: Date.parse(state.since), deadline: null, reason: state.reason };
-  }
-  switch (audience) {
-    case "supervisor": {
-      if (state.status === "awaiting_followup") return { kind: "late", priority: "urgent", at: Date.parse(state.lateSince), deadline: null, reason: null };
-      if (state.status !== "on_track") return null;
-      const { remindAt, lateAt } = supervisorDeadlines(input);
-      return now >= remindAt ? { kind: "due_soon", priority: "normal", at: remindAt, deadline: new Date(lateAt).toISOString(), reason: null } : null;
-    }
-    case "followup":
-      return state.status === "awaiting_followup"
-        ? { kind: "request_update", priority: "urgent", at: Date.parse(state.lateSince), deadline: state.deadline, reason: null }
-        : null;
-    case "admin":
-      return null;
-  }
-}
 
 export type TaskAlertKind = "started" | "completed" | "late";
 

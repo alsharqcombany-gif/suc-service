@@ -5,6 +5,7 @@ import type { BranchDirectoryRow, BranchStatus } from "@/data/branch-directory";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { useBranchDirectory } from "./branch-directory-workspace";
+import { CompletionChange } from "./branch-completion-trend";
 
 type Props = Readonly<{ locale: Locale; messages: Messages }>;
 
@@ -81,7 +82,7 @@ export function BranchDirectory({ locale, messages }: Props) {
           <div className="table-scroll">
             <table className="branch-directory-table" style={{ "--table-min-width": "0px", "--table-min-width-mobile": "0px" } as CSSProperties}>
               <colgroup>
-                {["7%", "5%", "9%", "4%", "4%", "5%", "5%", "4%", "6%", "7%", "5%", "7%", "6%", "6%", "8%", "12%"].map((width, index) => <col key={index} style={{ width }} />)}
+                {["9%", "5%", "11%", "4%", "4%", "5%", "5%", "4%", "6%", "7%", "5%", "7%", "6%", "6%", "8%", "8%"].map((width, index) => <col key={index} style={{ width }} />)}
               </colgroup>
               <thead>
                 <tr>
@@ -129,7 +130,7 @@ export function BranchDirectory({ locale, messages }: Props) {
                     <td className="num" data-label={copy.columns.delayedVehicles}>{branch.delayedVehicles == null ? "—" : numberFormat.format(branch.delayedVehicles)}</td>
                     <td className="num" data-label={copy.columns.openCards}>{numberFormat.format(branch.openCards)}</td>
                     <td data-label={copy.columns.workshop}>{branch.workshop}</td>
-                    <td className="num" data-label={copy.columns.completion}>{branch.completion == null ? "—" : percentFormat.format(branch.completion / 100)}</td>
+                    <td className="num" data-label={copy.columns.completion}>{branch.completion == null ? "—" : <>{percentFormat.format(branch.completion / 100)} <CompletionChange locale={locale} messages={messages} branch={branch} /></>}</td>
                     <td className="num" data-label={copy.columns.totalCost}>{branch.totalCost == null ? "—" : currencyFormat.format(branch.totalCost)}</td>
                     <td className="num" data-label={copy.columns.paid}>{branch.paid == null ? "—" : currencyFormat.format(branch.paid)}</td>
                     <td className="num" data-label={copy.columns.remaining}>{branch.remaining == null ? "—" : currencyFormat.format(branch.remaining)}</td>
@@ -152,24 +153,27 @@ export function BranchDirectory({ locale, messages }: Props) {
 const statusTone: Readonly<Record<BranchStatus, string>> = { active: "tone-success", attention: "tone-warning", inactive: "tone-neutral" };
 
 function BranchRowActions({ branch }: Readonly<{ branch: BranchDirectoryRow }>) {
-  const { messages, openEditDialog, toggleBranchActive, statusPending } = useBranchDirectory();
+  const { messages, openEditDialog, toggleBranchActive, removeBranch, statusPending } = useBranchDirectory();
   const copy = messages.branchDirectory;
   const inactive = branch.status === "inactive";
 
   return (
     <div className="branch-row-action-buttons">
-      <button className="btn compact" type="button" aria-label={`${copy.editBranch}: ${branch.name}`} onClick={() => openEditDialog(branch)}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4.2-.8L19 8.4a2.1 2.1 0 0 0-3-3L5.2 16.2 4 20Z" /></svg>{copy.editAction}
+      <button className="btn compact branch-icon-action" type="button" title={copy.editAction} aria-label={`${copy.editBranch}: ${branch.name}`} onClick={() => openEditDialog(branch)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4.2-.8L19 8.4a2.1 2.1 0 0 0-3-3L5.2 16.2 4 20Z" /></svg>
       </button>
       {inactive ? (
-        <button className="btn compact" type="button" disabled={statusPending} aria-busy={statusPending || undefined} aria-label={`${copy.activateBranch}: ${branch.name}`} onClick={() => void toggleBranchActive(branch)}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7.3a8 8 0 1 0 11.4 0" /></svg>{copy.activateAction}
+        <button className="btn compact branch-icon-action" type="button" title={copy.activateAction} disabled={statusPending} aria-busy={statusPending || undefined} aria-label={`${copy.activateBranch}: ${branch.name}`} onClick={() => void toggleBranchActive(branch)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7.3a8 8 0 1 0 11.4 0" /></svg>
         </button>
       ) : (
-        <button className="btn compact danger" type="button" disabled={statusPending} aria-busy={statusPending || undefined} aria-label={`${copy.deactivateBranch}: ${branch.name}`} onClick={() => void toggleBranchActive(branch)}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7.3a8 8 0 1 0 11.4 0" /></svg>{copy.deactivateAction}
+        <button className="btn compact danger branch-icon-action" type="button" title={copy.deactivateAction} disabled={statusPending} aria-busy={statusPending || undefined} aria-label={`${copy.deactivateBranch}: ${branch.name}`} onClick={() => void toggleBranchActive(branch)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7.3a8 8 0 1 0 11.4 0" /></svg>
         </button>
       )}
+      <button className="btn compact branch-icon-action branch-delete-action" type="button" title={copy.deleteAction} disabled={statusPending} aria-busy={statusPending || undefined} aria-label={`${copy.deleteBranch}: ${branch.name}`} onClick={() => void removeBranch(branch)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+      </button>
     </div>
   );
 }

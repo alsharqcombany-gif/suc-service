@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DAY_MS, STALE_TICKET_DAYS, feedPeriod, feedPulse, idleDays, pulseTone, messagePreview, parseFeedId, sortFeed, staleItemId, taskItemId, type FeedItem } from "./model";
+import { DAY_MS, STALE_TICKET_DAYS, feedPeriod, feedPulse, idleDays, pulseTone, messagePreview, parseFeedId, sortFeed, staleItemId, taskItemId, type FeedItem, delayItemId, extensionItemId } from "./model";
 
 const HOUR = 60 * 60_000;
 const ID = "4f6c1e1a-1c2b-4c3d-8e9f-0a1b2c3d4e5f";
@@ -23,18 +23,26 @@ test("a ticket is stalled only after four full days without an update", () => {
 });
 
 test("a ticket that stalls again after an update is a new notification", () => {
-  const first = staleItemId("c", ID.toUpperCase(), 1000);
-  assert.equal(first, `c:${ID}:1000`);
-  assert.notEqual(staleItemId("c", ID, 2000), first);
+  const first = staleItemId("s", ID.toUpperCase(), 1000);
+  assert.equal(first, `s:${ID}:1000`);
+  assert.notEqual(staleItemId("s", ID, 2000), first);
+});
+
+test("each delay level and each extension state is a new notification (2026-12-13)", () => {
+  assert.equal(delayItemId(ID.toUpperCase(), 2), `d:${ID}:2`);
+  assert.notEqual(delayItemId(ID, 3), delayItemId(ID, 2));
+  assert.equal(extensionItemId(ID, "pending"), `x:${ID}:p`);
+  assert.notEqual(extensionItemId(ID, "approved"), extensionItemId(ID, "rejected"));
 });
 
 test("feed ids", () => {
   assert.deepEqual(parseFeedId(`m:${ID}`), { source: "message", contactId: ID });
-  assert.deepEqual(parseFeedId(`c:${ID}:1765000000000`), { source: "card", id: ID, key: `c:${ID}:1765000000000` });
+  assert.deepEqual(parseFeedId(`d:${ID}:3`), { source: "delay", id: ID, key: `d:${ID}:3` });
+  assert.deepEqual(parseFeedId(`x:${ID.toUpperCase()}:a`), { source: "extension", id: ID, key: `x:${ID}:a` });
   assert.deepEqual(parseFeedId(`s:${ID.toUpperCase()}:5`), { source: "support", id: ID, key: `s:${ID}:5` });
   assert.deepEqual(parseFeedId(`n:${ID}`), { source: "direct", id: ID });
   assert.deepEqual(parseFeedId(`t:${ID.toUpperCase()}`), { source: "ticket", id: ID });
-  for (const bad of ["t:42", `c:${ID}`, `c:${ID}:0`, `c:${ID}:-1`, `s:${ID}:99999999999999999`, "m:not-a-uuid", `x:${ID}`, 42, null]) {
+  for (const bad of ["t:42", `c:${ID}:1765000000000`, `d:${ID}:4`, `d:${ID}`, `x:${ID}:q`, `s:${ID}:99999999999999999`, "m:not-a-uuid", `x:${ID}`, 42, null]) {
     assert.equal(parseFeedId(bad), null, String(bad));
   }
 });

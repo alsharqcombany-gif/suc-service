@@ -35,6 +35,8 @@ import { ProfileMenu } from "@/components/layout/profile-menu";
 import { FieldAccessProvider } from "@/components/supervisor/field-tracking";
 import { hasPermission } from "@/features/auth/permissions";
 import { useNotificationPulse } from "@/components/layout/notification-pulse";
+import { HeaderInboxProvider } from "@/components/layout/header-inbox";
+import type { FeedLinkSection } from "@/components/admin/feed-item-href";
 
 type AppShellProps = Readonly<{
   children: ReactNode;
@@ -179,7 +181,8 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
   const supportUnread = useSupportUnreadCount(user.permissions.includes("support:use"));
   const supervisorCounts = useSupervisorNavCounts(user.role === "supervisor");
   // Unread notifications and messages for every role with a notifications feed, with the alert sound (not while viewing another account).
-  const pulse = useNotificationPulse(user.permissions.includes("notifications:operational") || user.permissions.includes("notifications:own"), user.id, !user.viewedBy);
+  const feedEnabled = user.permissions.includes("notifications:operational") || user.permissions.includes("notifications:own");
+  const pulse = useNotificationPulse(feedEnabled, user.id, !user.viewedBy);
   const notificationsBadge = <NavCount value={pulse?.unread} label={messages.notificationsCenter.unreadBadge} alert />;
   const messagesBadge = <NavCount value={pulse?.messages} label={messages.notificationsCenter.unreadMessagesBadge} />;
   const sharedNavCount = (page: string) => (page === "notifications" ? notificationsBadge : page === "communications" ? messagesBadge : page === "support" ? supportBadge : null);
@@ -425,12 +428,22 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
           </div>
         ) : null}
         <main>
+          {/* Header bell and chat icon (2026-12-13): the same pulse as the sidebar badges, for roles with a notifications feed. */}
+          <HeaderInboxProvider value={feedEnabled ? { locale, pulse, linkSection: feedLinkSection(currentRole), canChat: user.permissions.includes("communications:manage") } : null}>
           {/* Field tracking (location and camera) runs on every page of a role that reports its location: Maintenance Supervisor, Worker (2026-12-09), and Driver (2026-12-10), and for the Developer while viewing any of them. Never while viewing another account ("view as"): the viewer's own device must not report for them. */}
           {!user.viewedBy && (user.role === "developer" ? currentRole === "supervisor" || currentRole === "worker" || currentRole === "driver" : hasPermission(user.role, "tracking:report"))
             ? <FieldAccessProvider messages={messages} userId={user.id}>{children}</FieldAccessProvider>
             : children}
+          </HeaderInboxProvider>
         </main>
       </div>
     </div>
   );
+}
+
+/** The pages feed items open for the role being shown (Developer works from Admin's pages). */
+function feedLinkSection(role: string): FeedLinkSection {
+  if (role === "followup" || role === "supervisor") return role;
+  if (role === "worker" || role === "driver") return "field";
+  return "admin";
 }

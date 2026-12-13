@@ -3,6 +3,8 @@
 import { authorize } from "@/features/auth/session";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isUuid, parseActualCost, parseCardForm, parseInspection, parseStageInput, parseTaskTitle, type CardError } from "./model";
+import { daysForNewCard, dueAfterDays } from "./fault-types";
+import { getFaultCategory } from "./fault-types-server";
 import {
   addTask,
   completeTask,
@@ -51,7 +53,12 @@ export async function createMaintenanceCard(input: unknown): Promise<CardActionR
     const source = fields(input);
     const parsed = parseCardForm(source, { requireVehicle: true, internalCenterIds: await internalCenterIds(createSupabaseAdminClient()) });
     if (!parsed.ok) return parsed;
-    return createCard(who, parsed.value);
+    // Fault categories (2026-12-13): the expected completion date comes from the category's days, never from the browser.
+    const category = await getFaultCategory(parsed.value.faultType);
+    if (!category || category.hidden) return { ok: false, error: "fault_type" };
+    const days = daysForNewCard(category, source.faultDays);
+    if (days === null) return { ok: false, error: "fault_days" };
+    return createCard(who, { ...parsed.value, dueAt: dueAfterDays(Date.now(), days) });
   });
 }
 

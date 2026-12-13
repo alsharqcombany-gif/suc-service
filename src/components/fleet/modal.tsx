@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { DialogIcon } from "@/components/fleet/modal-icons";
 
 type Props = Readonly<{
@@ -89,4 +89,66 @@ export function ModalHeader({ titleId, title, description, descriptionId, icon, 
  */
 export function ModalActions({ children, className }: Readonly<{ children: ReactNode; className?: string }>) {
   return <footer className={`modal-footer${className ? ` ${className}` : ""}`}>{children}</footer>;
+}
+
+export type ModalTab<T extends string> = Readonly<{ id: T; label: string; icon?: ReactNode; disabled?: boolean }>;
+
+const tabId = (prefix: string, id: string) => `${prefix}-tab-${id}`;
+const panelId = (prefix: string, id: string) => `${prefix}-panel-${id}`;
+
+/**
+ * The standard tab strip for dialogs with a lot of input (modelled on the
+ * "إسناد مهمة" dialog): equal-width tabs on a tinted bar, the selected tab
+ * filled with the brand colour, followed directly by its `ModalTabPanel`.
+ * Arrow keys (direction-aware), Home and End move between enabled tabs.
+ */
+export function ModalTabs<T extends string>({ idPrefix, label, tabs, active, onSelect }: Readonly<{
+  idPrefix: string;
+  label: string;
+  tabs: readonly ModalTab<T>[];
+  active: T;
+  onSelect: (id: T) => void;
+}>) {
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const enabled = tabs.filter((tab) => !tab.disabled);
+    const index = enabled.findIndex((tab) => tab.id === active);
+    const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
+    const step = { ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[event.key];
+    let next: ModalTab<T> | undefined;
+    if (step !== undefined) next = enabled[(index + step + enabled.length) % enabled.length];
+    else if (event.key === "Home") next = enabled[0];
+    else if (event.key === "End") next = enabled[enabled.length - 1];
+    if (!next) return;
+    event.preventDefault();
+    onSelect(next.id);
+    document.getElementById(tabId(idPrefix, next.id))?.focus();
+  }
+
+  return (
+    <div className="modal-tabs" role="tablist" aria-label={label} onKeyDown={onKeyDown}>
+      {tabs.map((tab) => (
+        <button
+          key={tab.id}
+          className="modal-tab"
+          type="button"
+          role="tab"
+          id={tabId(idPrefix, tab.id)}
+          aria-controls={panelId(idPrefix, tab.id)}
+          aria-selected={tab.id === active}
+          tabIndex={tab.id === active ? 0 : -1}
+          disabled={tab.disabled}
+          onClick={() => onSelect(tab.id)}
+        >{tab.icon}{tab.label}</button>
+      ))}
+    </div>
+  );
+}
+
+/** The panel of one `ModalTabs` tab. Inactive panels stay mounted but hidden, so their form fields keep their values. */
+export function ModalTabPanel({ idPrefix, tab, active, children }: Readonly<{ idPrefix: string; tab: string; active: boolean; children?: ReactNode }>) {
+  return (
+    <section className="modal-tab-panel" role="tabpanel" id={panelId(idPrefix, tab)} aria-labelledby={tabId(idPrefix, tab)} data-tab={tab} hidden={!active} tabIndex={0}>
+      {children}
+    </section>
+  );
 }

@@ -1,16 +1,22 @@
 "use client";
 
-import { useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent, type InvalidEvent } from "react";
 import { createMaintenanceCard, updateMaintenanceCard } from "@/features/maintenance/actions";
-import { FAULT_TYPES, PRIORITIES, TRANSPORT_OPTIONS, type FaultType, type Priority, type Transport } from "@/features/maintenance/model";
+import { PRIORITIES, TRANSPORT_OPTIONS, type FaultType, type FaultTypeNames, type Priority, type Transport } from "@/features/maintenance/model";
+import { faultTypeLabel, type FaultCategory } from "@/features/maintenance/fault-types";
+import type { Locale } from "@/i18n/config";
 import { PHOTO_MAX_BYTES } from "@/features/photos/model";
 import type { BranchOption, CenterOption } from "@/features/maintenance/server";
 import type { FleetMessages } from "@/i18n/types";
+import { TaskPhotoField } from "@/components/worker/task-photos";
+import type { Messages } from "@/i18n/types";
 import { fill, toDateInput, toLocalInput } from "./format";
-import { FleetModal, ModalActions } from "./modal";
-import { CancelIcon, EditIcon, PlusIcon, SaveIcon, WrenchIcon } from "./modal-icons";
+import { FleetModal, ModalActions, ModalTabPanel, ModalTabs } from "./modal";
+import { CancelIcon, CarIcon, ClockIcon, EditIcon, NextIcon, PlusIcon, SaveIcon, WrenchIcon } from "./modal-icons";
 
 const MAX_PHOTOS = 6;
+const TABS = ["info", "fault", "estimates"] as const;
+type Tab = (typeof TABS)[number];
 
 export type EditableCard = Readonly<{
   id: string;
@@ -19,6 +25,7 @@ export type EditableCard = Readonly<{
   branchName: string;
   description: string | null;
   faultType: FaultType;
+  faultTypeNames?: FaultTypeNames | null;
   priority: Priority;
   centerId: string | null;
   transportBy: Transport | null;
@@ -38,8 +45,13 @@ type Props = Readonly<{
   /** Called after a successful save with a confirmation message and the card id. */
   onSaved: (message: string, cardId: string) => void;
   copy: FleetMessages;
+  /** For the shared photo dropzone's own labels. */
+  messages: Messages;
   branches: readonly BranchOption[];
   centers: readonly CenterOption[];
+  /** Fault categories (Admin profile); hidden ones are offered only as the card's current category. */
+  faultTypes: readonly FaultCategory[];
+  locale: Locale;
   card?: EditableCard;
 }>;
 
@@ -60,17 +72,36 @@ async function uploadPhotos(cardId: string, files: readonly File[]): Promise<num
   return failed;
 }
 
-export function CardFormDialog({ open, onClose, onSaved, copy, branches, centers, card }: Props) {
+export function CardFormDialog({ open, onClose, onSaved, copy, messages, branches, centers, faultTypes, locale, card }: Props) {
   const form = copy.cardForm;
   const editing = card !== undefined;
-  const [faultType, setFaultType] = useState<FaultType>(card?.faultType ?? "damage");
+  // Categories offered: visible ones, plus the card's own (even if hidden since, or missing from the list).
+  const categories = faultTypes.filter((category) => !category.hidden || category.key === card?.faultType);
+  const choices: Pick<FaultCategory, "key" | "names">[] = card && !categories.some((category) => category.key === card.faultType)
+    ? [{ key: card.faultType, names: card.faultTypeNames ?? null }, ...categories]
+    : categories;
+  const [faultType, setFaultType] = useState<FaultType>(card?.faultType ?? (categories.find((category) => category.key === "damage") ?? categories[0])?.key ?? "");
+  const category = faultTypes.find((item) => item.key === faultType);
+  const [days, setDays] = useState(String(category?.defaultDays ?? ""));
+
+  function chooseFault(key: FaultType) {
+    setFaultType(key);
+    const next = faultTypes.find((item) => item.key === key);
+    if (next) setDays(String(next.defaultDays));
+  }
   const [kind, setKind] = useState<"" | "internal" | "external">("");
   const [centerId, setCenterId] = useState(card?.centerId ?? "");
   const [technicians, setTechnicians] = useState((card?.technicians ?? []).join("\n"));
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [tab, setTab] = useState<Tab>("info");
+  // A new card opens its tabs in order; an existing card can jump to any tab.
+  const [reached, setReached] = useState(editing ? TABS.length - 1 : 0);
+  const formRef = useRef<HTMLFormElement>(null);
+  const revealing = useRef(false);
+  const tabIndex = TABS.indexOf(tab);
+  const lastTab = tabIndex === TABS.length - 1;
 
   // A card keeps showing a workshop that was deactivated after it was chosen.
   const currentCenter = card?.centerId && !centers.some((center) => center.id === card.centerId)
@@ -86,10 +117,15 @@ export function CardFormDialog({ open, onClose, onSaved, copy, branches, centers
     if (center?.kind === "internal" && technicians.trim() === "" && center.technicians.length > 0) setTechnicians(center.technicians.join("\n"));
   }
 
-  function choosePhotos(list: FileList | null) {
-    const chosen = Array.from(list ?? []).filter((file) => file.size <= PHOTO_MAX_BYTES).slice(0, MAX_PHOTOS);
-    setFiles(chosen);
-    if (list && (list.length > MAX_PHOTOS || chosen.length < Math.min(list.length, MAX_PHOTOS))) setError(copy.detail.photoErrors.tooLarge);
+  // Local previews of the chosen photos; released when the selection changes or the dialog closes.
+  const previews = useMemo(() => files.map((file) => URL.createObjectURL(file)), [files]);
+  useEffect(() => () => previews.forEach((url) => URL.revokeObjectURL(url)), [previews]);
+
+  /** Adds photos to the selection (the dropzone keeps it within MAX_PHOTOS); photos over the size limit are skipped. */
+  function addPhotos(chosen: File[]) {
+    const fitting = chosen.filter((file) => file.size <= PHOTO_MAX_BYTES);
+    setFiles((current) => [...current, ...fitting].slice(0, MAX_PHOTOS));
+    setError(fitting.length < chosen.length ? copy.detail.photoErrors.tooLarge : null);
   }
 
   function close() {
@@ -98,10 +134,42 @@ export function CardFormDialog({ open, onClose, onSaved, copy, branches, centers
     onClose();
   }
 
+  function showTab(next: Tab) {
+    setError(null);
+    setTab(next);
+  }
+
+  /** Checks the fields of the open tab, then opens the next one. */
+  function continueToNext() {
+    const panel = formRef.current?.querySelector<HTMLElement>(`[data-tab="${tab}"]`);
+    const fields = Array.from(panel?.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea") ?? []);
+    const invalid = fields.find((field) => !field.checkValidity());
+    if (invalid) {
+      invalid.reportValidity();
+      return;
+    }
+    const next = Math.min(tabIndex + 1, TABS.length - 1);
+    setReached((current) => Math.max(current, next));
+    showTab(TABS[next]);
+  }
+
+  /** On submit, the browser reports the first invalid field; if it sits in a hidden tab, open that tab first. */
+  function revealInvalid(event: InvalidEvent<HTMLFormElement>) {
+    if (revealing.current) return;
+    revealing.current = true;
+    const field = event.target as unknown as HTMLInputElement;
+    const panel = field.closest<HTMLElement>("[data-tab]");
+    requestAnimationFrame(() => {
+      revealing.current = false;
+      if (panel?.hidden) field.reportValidity();
+    });
+    if (panel?.hidden) showTab(panel.dataset.tab as Tab);
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget).entries());
-    const values = { ...data, faultType, centerId, technicians };
+    const values = { ...data, faultType, centerId, technicians, ...(editing ? {} : { faultDays: days }) };
     startTransition(async () => {
       if (editing) {
         const result = await updateMaintenanceCard(card.id, { ...values, updatedAt: card.updatedAt });
@@ -130,138 +198,189 @@ export function CardFormDialog({ open, onClose, onSaved, copy, branches, centers
       busy={pending}
       icon={editing ? <EditIcon /> : <WrenchIcon />}
     >
-      <form className="fleet-form" onSubmit={submit} aria-busy={pending || undefined}>
-        <fieldset className="fleet-form-section">
-          <legend>{form.infoSection}</legend>
-          <div className="form-row">
-            {editing ? (
-              <>
-                <div className="field"><span className="field-label">{form.plate}</span><strong className="fleet-static">{card.plate}</strong></div>
-                <div className="field"><span className="field-label">{form.branch}</span><strong className="fleet-static">{card.branchName}</strong></div>
-              </>
-            ) : (
-              <>
-                <label className="field">
-                  <span className="field-label">{form.plate} <span className="required">*</span></span>
-                  <input className="input" name="plate" required minLength={2} maxLength={20} placeholder={form.platePlaceholder} autoComplete="off" />
-                  <span className="hint">{form.plateHint}</span>
-                </label>
-                <label className="field">
-                  <span className="field-label">{form.branch} <span className="required">*</span></span>
-                  <select className="select" name="branchId" required defaultValue="">
-                    <option value="" disabled>{form.chooseBranch}</option>
-                    {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-                  </select>
-                </label>
-              </>
-            )}
-          </div>
-          <label className="field">
-            <span className="field-label">{form.description} <span className="required">*</span></span>
-            <textarea className="textarea" name="description" required minLength={2} maxLength={4000} rows={3} placeholder={form.descriptionPlaceholder} defaultValue={card?.description ?? ""} />
-          </label>
-          {!editing ? (
-            <div className="field">
-              <span className="field-label">{form.photos}</span>
-              <div className="fleet-upload-row">
-                <button className="btn secondary" type="button" onClick={() => fileRef.current?.click()}>▧ {form.addPhotos}</button>
-                <span className="hint">{files.length ? fill(form.photosSelected, { count: files.length }) : form.photosHint}</span>
-              </div>
-              <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(event) => choosePhotos(event.currentTarget.files)} />
+      <form ref={formRef} className="fleet-form card-form" onSubmit={submit} onInvalidCapture={revealInvalid} aria-busy={pending || undefined}>
+        <div>
+          <ModalTabs
+            idPrefix="fleet-card"
+            label={editing ? form.editTitle : form.createTitle}
+            tabs={[
+              { id: "info", label: form.infoSection, icon: <CarIcon /> },
+              { id: "fault", label: form.faultTab, icon: <WrenchIcon />, disabled: reached < 1 },
+              { id: "estimates", label: form.estimatesSection, icon: <ClockIcon />, disabled: reached < 2 },
+            ]}
+            active={tab}
+            onSelect={showTab}
+          />
+
+          <ModalTabPanel idPrefix="fleet-card" tab="info" active={tab === "info"}>
+            <div className="form-row">
+              {editing ? (
+                <>
+                  <div className="field"><span className="field-label">{form.plate}</span><strong className="fleet-static">{card.plate}</strong></div>
+                  <div className="field"><span className="field-label">{form.branch}</span><strong className="fleet-static">{card.branchName}</strong></div>
+                </>
+              ) : (
+                <>
+                  <label className="field">
+                    <span className="field-label">{form.plate} <span className="required">*</span></span>
+                    <input className="input" name="plate" required minLength={2} maxLength={20} placeholder={form.platePlaceholder} autoComplete="off" />
+                    <span className="hint">{form.plateHint}</span>
+                  </label>
+                  <label className="field">
+                    <span className="field-label">{form.branch} <span className="required">*</span></span>
+                    <select className="select" name="branchId" required defaultValue="">
+                      <option value="" disabled>{form.chooseBranch}</option>
+                      {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                    </select>
+                  </label>
+                </>
+              )}
             </div>
-          ) : null}
-        </fieldset>
-
-        <fieldset className="fleet-form-section">
-          <legend>{form.faultSection}</legend>
-          <div className="option-grid fleet-choice-row" role="group" aria-label={form.faultSection}>
-            {FAULT_TYPES.map((value) => (
-              <button key={value} type="button" aria-pressed={faultType === value} onClick={() => setFaultType(value)}>{copy.faultTypes[value]}</button>
-            ))}
-          </div>
-        </fieldset>
-
-        <fieldset className="fleet-form-section">
-          <legend>{form.workshopSection}</legend>
-          <div className="form-row">
             <label className="field">
-              <span className="field-label">{form.workshopKind}</span>
-              <select className="select" value={kind} onChange={(event) => setKind(event.currentTarget.value as typeof kind)}>
-                <option value="">{form.anyKind}</option>
-                <option value="internal">{copy.workshopKinds.internal}</option>
-                <option value="external">{copy.workshopKinds.external}</option>
-              </select>
+              <span className="field-label">{form.description} <span className="required">*</span></span>
+              <textarea className="textarea" name="description" required minLength={2} maxLength={4000} rows={3} placeholder={form.descriptionPlaceholder} defaultValue={card?.description ?? ""} />
             </label>
-            <label className="field">
-              <span className="field-label">{form.workshop}</span>
-              <select className="select" value={centerId} onChange={(event) => chooseCenter(event.currentTarget.value)}>
-                <option value="">{form.noWorkshop}</option>
-                {centerChoices.map((center) => <option key={center.id} value={center.id}>{center.name} · {copy.workshopKinds[center.kind]}</option>)}
-              </select>
-            </label>
-          </div>
-        </fieldset>
-
-        <fieldset className="fleet-form-section">
-          <legend>{form.estimatesSection}</legend>
-          <div className="form-row">
-            <label className="field">
-              <span className="field-label">{form.transport}</span>
-              <select className="select" name="transportBy" defaultValue={card?.transportBy ?? ""}>
-                <option value="">{form.noTransport}</option>
-                {TRANSPORT_OPTIONS.map((value) => <option key={value} value={value}>{copy.transport[value]}</option>)}
-              </select>
-            </label>
-            <label className="field">
-              <span className="field-label">{form.priority}</span>
-              <select className="select" name="priority" defaultValue={card?.priority ?? "medium"}>
-                {PRIORITIES.map((value) => <option key={value} value={value}>{copy.priorities[value]}</option>)}
-              </select>
-            </label>
-            <label className="field">
-              <span className="field-label">{form.duration}</span>
-              <input className="input" name="expectedDurationHours" type="number" min={0.5} max={10000} step={0.5} inputMode="decimal" defaultValue={card?.expectedDurationHours ?? ""} />
-            </label>
-            <label className="field">
-              <span className="field-label">{form.cost}</span>
-              <input className="input" name="estimatedCost" type="number" min={0} step={0.01} inputMode="decimal" defaultValue={card?.estimatedCost ?? ""} />
-            </label>
-            {editing ? (
-              <label className="field">
-                <span className="field-label">{form.actualCost}</span>
-                <input className="input" name="actualCost" type="number" min={0} step={0.01} inputMode="decimal" defaultValue={card?.actualCost ?? ""} />
-              </label>
+            {!editing ? (
+              <TaskPhotoField
+                messages={messages}
+                title={form.photos}
+                min={0}
+                max={MAX_PHOTOS}
+                count={files.length}
+                previews={previews}
+                hint={form.photosNote}
+                busyLabel={null}
+                disabled={pending}
+                onFiles={addPhotos}
+                onRemove={(index) => setFiles((current) => current.filter((_, at) => at !== index))}
+              />
             ) : null}
+          </ModalTabPanel>
+
+          <ModalTabPanel idPrefix="fleet-card" tab="fault" active={tab === "fault"}>
+            {/* Fault category and (new card) its days side by side (user request 2026-12-13). */}
+            <div className="form-row">
+              <label className="field">
+                <span className="field-label">{form.faultSection} <span className="required">*</span></span>
+                <select className="select" required value={faultType} onChange={(event) => chooseFault(event.currentTarget.value)}>
+                  {choices.map((choice) => (
+                    <option key={choice.key} value={choice.key}>{faultTypeLabel(choice.key, choice.names, locale, copy.faultTypes)}</option>
+                  ))}
+                </select>
+              </label>
+              {/* Fault categories (2026-12-13): a new card's expected completion date comes from the category's days. */}
+              {!editing && category ? (
+                category.supervisorChooses ? (
+                  <label className="field">
+                    <span className="field-label">{form.faultDays} <span className="required">*</span></span>
+                    <input
+                      className="input"
+                      type="number"
+                      inputMode="numeric"
+                      required
+                      min={category.minDays}
+                      max={category.maxDays}
+                      step={1}
+                      value={days}
+                      onChange={(event) => setDays(event.currentTarget.value)}
+                      aria-describedby="fleet-card-days-hint"
+                    />
+                    <span className="hint" id="fleet-card-days-hint">{fill(form.faultDaysRange, { min: category.minDays, max: category.maxDays })}</span>
+                  </label>
+                ) : (
+                  <div className="field">
+                    <span className="field-label">{form.faultDays}</span>
+                    <strong className="fleet-static">{fill(form.faultDaysFixed, { days: category.defaultDays })}</strong>
+                  </div>
+                )
+              ) : null}
+            </div>
+            <div className="form-row">
+              <label className="field">
+                <span className="field-label">{form.workshopKind}</span>
+                <select className="select" value={kind} onChange={(event) => setKind(event.currentTarget.value as typeof kind)}>
+                  <option value="">{form.anyKind}</option>
+                  <option value="internal">{copy.workshopKinds.internal}</option>
+                  <option value="external">{copy.workshopKinds.external}</option>
+                </select>
+              </label>
+              <label className="field">
+                <span className="field-label">{form.workshop}</span>
+                <select className="select" value={centerId} onChange={(event) => chooseCenter(event.currentTarget.value)}>
+                  <option value="">{form.noWorkshop}</option>
+                  {centerChoices.map((center) => <option key={center.id} value={center.id}>{center.name} · {copy.workshopKinds[center.kind]}</option>)}
+                </select>
+              </label>
+            </div>
             <label className="field">
-              <span className="field-label">{form.entry}</span>
-              <input className="input" name="workshopEntryAt" type="datetime-local" defaultValue={toLocalInput(card?.workshopEntryAt ?? null)} />
+              <span className="field-label">{form.technicians}{internal ? <span className="required"> *</span> : null}</span>
+              <textarea className="textarea" rows={3} value={technicians} onChange={(event) => setTechnicians(event.currentTarget.value)} required={internal} placeholder={form.techniciansPlaceholder} aria-describedby="fleet-card-technicians-hint" />
+              <span className="hint" id="fleet-card-technicians-hint">{internal ? form.techniciansHintInternal : form.techniciansHintExternal}</span>
             </label>
+          </ModalTabPanel>
+
+          <ModalTabPanel idPrefix="fleet-card" tab="estimates" active={tab === "estimates"}>
+            <div className="form-row">
+              <label className="field">
+                <span className="field-label">{form.transport}</span>
+                <select className="select" name="transportBy" defaultValue={card?.transportBy ?? ""}>
+                  <option value="">{form.noTransport}</option>
+                  {TRANSPORT_OPTIONS.map((value) => <option key={value} value={value}>{copy.transport[value]}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                <span className="field-label">{form.priority}</span>
+                <select className="select" name="priority" defaultValue={card?.priority ?? "medium"}>
+                  {PRIORITIES.map((value) => <option key={value} value={value}>{copy.priorities[value]}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                <span className="field-label">{form.duration}</span>
+                <input className="input" name="expectedDurationHours" type="number" min={0.5} max={10000} step={0.5} inputMode="decimal" defaultValue={card?.expectedDurationHours ?? ""} />
+              </label>
+              <label className="field">
+                <span className="field-label">{form.cost}</span>
+                <input className="input" name="estimatedCost" type="number" min={0} step={0.01} inputMode="decimal" defaultValue={card?.estimatedCost ?? ""} />
+              </label>
+              {editing ? (
+                <label className="field">
+                  <span className="field-label">{form.actualCost}</span>
+                  <input className="input" name="actualCost" type="number" min={0} step={0.01} inputMode="decimal" defaultValue={card?.actualCost ?? ""} />
+                </label>
+              ) : null}
+              <label className="field">
+                <span className="field-label">{form.entry}</span>
+                <input className="input" name="workshopEntryAt" type="datetime-local" defaultValue={toLocalInput(card?.workshopEntryAt ?? null)} />
+              </label>
+              <label className="field">
+                <span className="field-label">{form.followUp}</span>
+                <input className="input" name="followUpAfterHours" type="number" min={1} max={720} step={1} placeholder={form.followUpPlaceholder} defaultValue={card?.followUpAfterHours ?? ""} />
+              </label>
+              {/* A new card's date comes from its fault category (tab 2); an existing card without one can still set it once. */}
+              {editing ? (
+                <label className="field">
+                  <span className="field-label">{form.due}</span>
+                  {/* Delay monitoring (2026-12-13): once set, the date moves only through an approved extension. */}
+                  <input className="input" name="dueAt" type="date" defaultValue={toDateInput(card?.dueAt ?? null)} disabled={Boolean(card?.dueAt)} aria-describedby={card?.dueAt ? "fleet-due-locked" : undefined} />
+                  {card?.dueAt ? <small className="hint" id="fleet-due-locked">{form.dueLocked}</small> : null}
+                </label>
+              ) : null}
+            </div>
             <label className="field">
-              <span className="field-label">{form.followUp}</span>
-              <input className="input" name="followUpAfterHours" type="number" min={1} max={720} step={1} placeholder={form.followUpPlaceholder} defaultValue={card?.followUpAfterHours ?? ""} />
+              <span className="field-label">{form.notes}</span>
+              <textarea className="textarea" name="notes" rows={2} maxLength={2000} defaultValue={card?.notes ?? ""} />
             </label>
-            <label className="field">
-              <span className="field-label">{form.due}</span>
-              <input className="input" name="dueAt" type="date" defaultValue={toDateInput(card?.dueAt ?? null)} />
-            </label>
-          </div>
-          <label className="field">
-            <span className="field-label">
-              {form.technicians}{internal ? <span className="required"> *</span> : null}
-              <span className="hint">{internal ? form.techniciansHintInternal : form.techniciansHintExternal}</span>
-            </span>
-            <textarea className="textarea" rows={3} value={technicians} onChange={(event) => setTechnicians(event.currentTarget.value)} required={internal} placeholder={form.techniciansPlaceholder} />
-          </label>
-          <label className="field">
-            <span className="field-label">{form.notes}</span>
-            <textarea className="textarea" name="notes" rows={2} maxLength={2000} defaultValue={card?.notes ?? ""} />
-          </label>
-          <p className="hint fleet-hint">{form.timesNote}</p>
-        </fieldset>
+            <p className="hint fleet-hint">{form.timesNote}</p>
+          </ModalTabPanel>
+        </div>
 
         {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
         <ModalActions>
-          <button className="btn primary" type="submit" disabled={pending} aria-busy={pending || undefined}>{editing ? <SaveIcon /> : <PlusIcon />}{pending ? copy.common.saving : editing ? form.update : form.create}</button>
+          {editing || lastTab ? (
+            <button className="btn primary" type="submit" disabled={pending} aria-busy={pending || undefined}>{editing ? <SaveIcon /> : <PlusIcon />}{pending ? copy.common.saving : editing ? form.update : form.create}</button>
+          ) : (
+            <button className="btn primary" type="button" onClick={continueToNext}><NextIcon />{form.continue}</button>
+          )}
           <button className="btn secondary" type="button" onClick={close} disabled={pending}><CancelIcon />{copy.common.cancel}</button>
         </ModalActions>
       </form>

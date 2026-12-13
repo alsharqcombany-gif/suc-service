@@ -6,7 +6,6 @@ import type { BranchFormError } from "@/features/branches/model";
 import type { BranchStatus } from "@/data/branch-directory";
 import type { SupportError, SupportStatus, TicketFilter } from "@/features/support/model";
 import type { AdminPageKey, DeveloperPageKey, FollowupPageKey, SupervisorPageKey } from "@/i18n/config";
-import type { EscalationReason } from "@/features/monitor/escalation";
 import type { FieldPageKey } from "@/features/field/dashboard";
 import type { DashboardKey, SystemRoleKey } from "@/lib/roles";
 import type { fleet as fleetSource } from "@/i18n/messages/fleet/ar";
@@ -18,6 +17,7 @@ import type { branchProfiles as branchProfilesSource } from "@/i18n/messages/bra
 import type { driver as driverSource } from "@/i18n/messages/driver/ar";
 import type { viewAs as viewAsSource } from "@/i18n/messages/view-as/ar";
 import type { vault as vaultSource } from "@/i18n/messages/vault/ar";
+import type { delays as delaysSource } from "@/i18n/messages/delays/ar";
 
 /** Maintenance cards, workshops, and My Trips strings; the Arabic dictionary defines the keys. */
 export type FleetMessages = typeof fleetSource;
@@ -33,6 +33,9 @@ export type AssignmentMessages = typeof assignmentsSource;
 export type ViewAsMessages = typeof viewAsSource;
 /** Vault (الخزنة, Admin money ledger); the Arabic dictionary defines the keys. */
 export type VaultMessages = typeof vaultSource;
+
+/** Delay monitoring: types come from the Arabic source dictionary. */
+export type DelayMessages = typeof delaysSource;
 /** Driver dashboard, trips, and vehicle pages; the Arabic dictionary defines the keys. */
 export type DriverMessages = typeof driverSource;
 /** Admin branch page cards and team member / vehicle profiles; the Arabic dictionary defines the keys. */
@@ -42,8 +45,8 @@ export type AuthFieldKey = "email" | "password";
 export type NotificationCategory = "maintenance" | "workshop" | "parts" | "trips" | "approvals" | "messages" | "support" | "tasks";
 export type NotificationPeriod = "today" | "yesterday" | "earlier";
 export type AdminDashboardMetricId =
-  | "vehicles" | "openCards" | "alerts" | "waitingWorkshop" | "needsAction" | "turnaround"
-  | "branches" | "atWorkshop" | "lateVehicles" | "totalCost" | "paid" | "outstanding";
+  | "vehicles" | "openCards" | "alerts" | "waitingWorkshop" | "needsAction"
+  | "branches" | "atWorkshop" | "lateVehicles" | "totalCost" | "paid" | "vaultBalance" | "fundingGap";
 
 export type NotificationPriority = "normal" | "urgent";
 
@@ -58,6 +61,7 @@ export type Messages = {
   branchProfiles: BranchProfileMessages;
   viewAs: ViewAsMessages;
   vault: VaultMessages;
+  delays: DelayMessages;
   adminDashboardMetrics: readonly {
     /** Which live figure the card shows (see `components/dashboard/admin-dashboard.tsx`). */
     id: AdminDashboardMetricId;
@@ -77,6 +81,12 @@ export type Messages = {
     trendUp: string;
     trendDown: string;
     trendFlat: string;
+    /** Dashboard card change arrows: "{change}" is the unsigned difference. */
+    metricChangeUp: string;
+    metricChangeDown: string;
+    metricChangeFlat: string;
+    /** Window of the change arrows: "{days}" is the selected period. */
+    metricChangeSince: string;
     periodsLabel: string;
     periods: readonly [string, string, string];
     fleetStatuses: readonly [string, string, string];
@@ -95,14 +105,6 @@ export type Messages = {
     supportTitle: string;
     supportDescription: string;
     supportEmpty: string;
-    escalationReasons: Readonly<Record<EscalationReason, string>>;
-    escalationSupervisor: string;
-    escalationNoSupervisor: string;
-    escalationLate: string;
-    escalationRequested: string;
-    escalationSince: string;
-    escalationOpen: string;
-    escalationUnavailable: string;
   };
   common: {
     demoLabel: string;
@@ -195,8 +197,17 @@ export type Messages = {
     searchPlaceholder: string;
     searchLabel: string;
     searchButton: string;
+    messages: string;
+    unreadCount: string;
+    recentNotifications: string;
+    recentMessages: string;
+    viewAllNotifications: string;
+    openCommunications: string;
+    inboxLoading: string;
+    inboxError: string;
+    noMessages: string;
+    accountRequests: string;
     notifications: string;
-    unreadNotifications: string;
     calendar: string;
     branch: string;
     allBranches: string;
@@ -213,6 +224,8 @@ export type Messages = {
   roleDashboards: Record<DashboardKey, {
     description: string;
     summaryLabel: string;
+    /** Admin only: the money cards' row (card estimates and the Vault). */
+    moneyLabel?: string;
     metrics: readonly [string, string, string];
     panels: readonly [
       { title: string; description: string },
@@ -311,6 +324,11 @@ export type Messages = {
     deactivateBranch: string;
     deactivateAction: string;
     deactivateConfirm: string;
+    deleteBranch: string;
+    deleteAction: string;
+    deleteConfirm: string;
+    /** Beside a supervisor who already leads another branch: "{branch}" is its name. */
+    supervisorTakenOption: string;
     saving: string;
     duplicateBranch: string;
     formErrors: Record<BranchFormError, string>;
@@ -342,6 +360,16 @@ export type Messages = {
     vehiclesNote: string;
     openCardsNote: string;
     completionNote: string;
+    completionChangeNote: string;
+    completionSame: string;
+    completionPrevious: string;
+    completionTrendTitle: string;
+    completionTrendDescription: string;
+    reportsTitle: string;
+    vehicleStatusTitle: string;
+    vehicleStatusDescription: string;
+    completionTrendEmpty: string;
+    completionTrendError: string;
     totalCostNote: string;
     paidNote: string;
     remainingNote: string;
@@ -763,6 +791,8 @@ export type Messages = {
     remaining: string;
     lastSpeed: string;
     speedValue: string;
+    /** Actual speed against the road limit, when a limit is known. */
+    speedWithLimit: string;
     eta: string;
     tripStart: string;
     noResults: string;
@@ -1019,10 +1049,6 @@ export type Messages = {
     messagesTitle: string;
     /** {days}: days without an update. */
     staleSupportTitle: string;
-    /** Maintenance card alerts by escalation stage. {number}: card number; {deadline}: date and time. */
-    cardAlerts: Record<"due_soon" | "late" | "request_update" | "escalated", string>;
-    /** Why a card was escalated to the Admin. */
-    escalationReasons: Record<"no_followup_request" | "no_supervisor_response", string>;
     /** Assigned task alerts. {name}: who started / completed it, or the responsible person; {deadline}: the due date. */
     taskAlerts: Record<"started" | "completed" | "late" | "lateMine", string>;
     /** {deadline}: a task's due date (description line). */

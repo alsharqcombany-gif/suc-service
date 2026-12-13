@@ -11,7 +11,7 @@ test("saved kinds: only vehicles and maintenance cards", () => {
 
 test("saved entries: newest first, filtered by kind", () => {
   const entries: SavedEntry[] = [
-    { kind: "vehicle", id: "a", savedAt: "2026-12-01T00:00:00Z", plate: "A", branch: null, status: "operational", description: null },
+    { kind: "vehicle", id: "a", savedAt: "2026-12-01T00:00:00Z", plate: "A", branchId: null, branch: null, status: "operational", description: null },
     { kind: "maintenance_card", id: "b", savedAt: "2026-12-03T00:00:00Z", number: 1001, title: "x", plate: "A", branch: null, stage: "detected", updatedAt: "2026-12-03T00:00:00Z" },
   ];
   assert.deepEqual(sortSaved(entries).map((entry) => entry.id), ["b", "a"]);

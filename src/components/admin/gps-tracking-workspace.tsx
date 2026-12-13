@@ -1,5 +1,7 @@
 "use client";
 
+import { DEFAULT_DELAY_SETTINGS } from "@/features/delays/model";
+import { speedVerdict } from "@/features/tracking/speed-limits";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { GpsLiveMap } from "@/components/admin/gps-live-map";
 import { fetchLiveTracking, saveGeofence } from "@/features/tracking/actions";
@@ -7,6 +9,9 @@ import { distanceM } from "@/features/tracking/geo";
 import type { LivePerson, LiveTracking, ZoneRecord } from "@/features/tracking/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+
+/** Speed display thresholds (the stored road settings apply to incidents; the display uses the defaults). */
+const ROAD = DEFAULT_DELAY_SETTINGS.road;
 
 /** `canView` false: the account lacks `tracking:manage`; the page shows the empty state and does not poll. */
 type Props = Readonly<{ messages: Messages; locale: Locale; initial: LiveTracking | null; canView: boolean; /** Trips list path, e.g. `/ar/admin/trips`. */ tripsPath: string }>;
@@ -206,7 +211,7 @@ export function GpsTrackingWorkspace({ messages, locale, initial, canView, trips
                             </>
                           ) : null}
                           <div className="trip-live-bottom">
-                            <span>{live.lastSpeed} <strong>{person.speedKmh !== null ? live.speedValue.replace("{speed}", String(person.speedKmh)) : "—"}</strong></span>
+                            <span>{live.lastSpeed} <strong className={speedVerdict(person.speedKmh, person.speedLimitKmh, ROAD.speedToleranceKmh, ROAD.criticalOverKmh) === "ok" || person.speedLimitKmh === null ? undefined : "is-over"}>{person.speedKmh === null ? "—" : person.speedLimitKmh !== null ? live.speedWithLimit.replace("{speed}", String(person.speedKmh)).replace("{limit}", String(person.speedLimitKmh)) : live.speedValue.replace("{speed}", String(person.speedKmh))}</strong></span>
                             {progress?.etaAt != null
                               ? <span>{live.eta} <strong>{timeFormat.format(new Date(progress.etaAt))}</strong></span>
                               : person.lastSeenAt ? <span>{live.lastSeen.replace("{time}", timeFormat.format(new Date(person.lastSeenAt)))}</span> : null}

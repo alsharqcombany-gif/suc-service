@@ -1,4 +1,5 @@
-import type { FaultType, Priority, Stage } from "@/features/maintenance/model";
+import type { Priority, Stage } from "@/features/maintenance/model";
+import { isBuiltinFaultType, type BuiltinFaultType, type FaultType } from "@/features/maintenance/fault-types";
 import type { WorkshopState } from "@/features/workshops/model";
 import type { TripStatus } from "@/features/trips/model";
 
@@ -17,7 +18,12 @@ export const STAGE_TONE: Record<Stage, string> = {
 
 export const PRIORITY_TONE: Record<Priority, string> = { urgent: "tone-danger", high: "tone-warning", medium: "tone-brand" };
 
-export const FAULT_TONE: Record<FaultType, string> = { periodic: "tone-info", damage: "tone-warning", accident: "tone-danger" };
+const BUILTIN_FAULT_TONE: Record<BuiltinFaultType, string> = { periodic: "tone-info", damage: "tone-warning", accident: "tone-danger" };
+
+/** Built-in fault categories keep their tone; categories the Admin added are neutral. */
+export function faultTone(key: FaultType): string {
+  return isBuiltinFaultType(key) ? BUILTIN_FAULT_TONE[key] : "tone-neutral";
+}
 
 export const WORKSHOP_STATE_TONE: Record<WorkshopState, string> = { active: "tone-success", late: "tone-warning", inactive: "tone-neutral" };
 

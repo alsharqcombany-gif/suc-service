@@ -1,5 +1,5 @@
 import "server-only";
-import type { AssignedTask } from "@/features/assignments/model";
+import { dueCounts, type AssignedTask } from "@/features/assignments/model";
 import { MyWork } from "@/components/worker/my-work";
 import { WorkerDashboard } from "@/components/worker/worker-dashboard";
 import { listBranchChoices, listOwnReports, listParticipantChoices, listTaskTypeOptions, listVehicleChoices, loadWorkerDashboard, reportWorkError } from "@/features/work/server";
@@ -31,5 +31,6 @@ export async function WorkerDashboardContent({ locale, messages, userId, branchI
     loadWorkerDashboard(userId, Date.parse(generatedAt)).catch((error: unknown) => { reportWorkError("dashboard", error); return null; }),
   ]);
 
-  return <WorkerDashboard locale={locale} messages={messages} vehicles={vehicles} participants={participants} branches={branches} taskTypes={taskTypes} data={data} userId={userId} assignments={assignments} />;
+  const due = assignments ? dueCounts(assignments, Date.parse(generatedAt)) : null;
+  return <WorkerDashboard locale={locale} messages={messages} vehicles={vehicles} participants={participants} branches={branches} taskTypes={taskTypes} data={data} userId={userId} assignments={assignments} due={due} />;
 }

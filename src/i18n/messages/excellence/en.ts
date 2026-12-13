@@ -31,7 +31,7 @@ export const excellence: ExcellenceMessages = {
     loadError: "The ranking could not be loaded. Try again later.",
   },
   cards: {
-    title: "Tasks and Evaluations",
+    title: "Worker Tasks and Evaluations",
     description: "The task types workers choose from when starting a task, and each type's rating from 1 to 5. A worker receives the type's rating when the Follow-up department approves the task.",
     note: "Changing a rating or hiding a task never changes ratings workers have already received or tasks already recorded.",
     add: "Add a task",

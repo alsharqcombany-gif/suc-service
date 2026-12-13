@@ -5,6 +5,7 @@ import { CommunicationsLoading, CommunicationsPage } from "@/components/admin/co
 import { GpsTrackingPage } from "@/components/admin/gps-tracking-page";
 import { ReportsLoading, ReportsPage, type ReportsQuery } from "@/components/admin/reports-page";
 import { SupportPage } from "@/components/support/support-page";
+import { FollowupLoading, SavedPage } from "@/components/followup/pages";
 import { VaultPage, type VaultQuery } from "@/components/admin/vault-page";
 import type { CurrentUser } from "@/features/auth/session";
 import type { Locale } from "@/i18n/config";
@@ -62,6 +63,14 @@ export function AdminSectionPage({ title, section, locale, messages, initialCont
     );
   }
 
+  // Saved (2026-12-13): vehicles the Admin bookmarked on the branch vehicle profile.
+  if (section === "saved" && user) {
+    return (
+      <Suspense fallback={<FollowupLoading messages={messages} />}>
+        <SavedPage locale={locale} messages={messages} user={user} variant="admin" />
+      </Suspense>
+    );
+  }
   if (section === "support" && user) {
     return <SupportPage locale={locale} messages={messages} user={user} title={title} initialTicketId={initialTicketId} />;
   }

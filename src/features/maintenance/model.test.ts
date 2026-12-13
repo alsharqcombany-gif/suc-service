@@ -27,7 +27,7 @@ const BRANCH = "22222222-2222-4222-8222-222222222222";
 function card(overrides: Partial<CardSummary>): CardSummary {
   return {
     id: "c", number: 1001, title: "t", plate: "ABC 1", vehicleId: "v", branchId: BRANCH, branchName: "B",
-    faultType: "damage", priority: "medium", stage: "detected", holdReason: null, holdNote: null, holdResumeStage: null,
+    faultType: "damage", faultTypeNames: null, priority: "medium", stage: "detected", holdReason: null, holdNote: null, holdResumeStage: null,
     centerId: null, centerName: null, centerKind: null, dueAt: null, workshopEntryAt: null, followUpAfterHours: null,
     estimatedCost: null, actualCost: null, openedAt: "2026-12-01T00:00:00Z", stageChangedAt: "2026-12-01T00:00:00Z",
     updatedAt: "2026-12-01T00:00:00Z", closedAt: null, ...overrides,

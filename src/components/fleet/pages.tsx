@@ -13,11 +13,18 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { CardDetailView } from "./card-detail";
+import { CardDelayPanel } from "@/components/delays/card-delay-panel";
+import { RoadIncidentsSection } from "@/components/delays/road-incidents-section";
+import { loadCardDelays, reportDelayError } from "@/features/delays/server";
 import { CardsWorkspace } from "./cards-workspace";
 import { WorkerTrips } from "@/components/worker/worker-trips";
 import { MyTripsWorkspace } from "./my-trips-workspace";
+import { FieldOperationsPanel } from "@/components/supervisor/field-operations-panel";
+import { loadPhotoCards, reportPhotoError } from "@/features/photos/server";
+import { loadSupervisorField, reportTrackingError } from "@/features/tracking/server";
 import { WorkshopDetailView } from "./workshop-detail";
 import { WorkshopsWorkspace } from "./workshops-workspace";
+import { listFaultCategories } from "@/features/maintenance/fault-types-server";
 import { BackIcon } from "@/components/fleet/modal-icons";
 
 /**
@@ -86,11 +93,13 @@ export async function CardDetailPage({ locale, messages, user, cardId }: Base & 
   if (!allowed(user, "maintenance:manage")) return <Forbidden messages={messages} />;
   const result = await attempt((error) => reportMaintenanceError("detailPage", error), async () => {
     const client = createSupabaseAdminClient();
-    const [card, branches, centers] = await Promise.all([loadCardDetail(actorOf(user), cardId), listBranchOptions(client), listCenterOptions(client)]);
-    return { card, branches, centers, generatedAt: new Date().toISOString() };
+    const [card, branches, centers, faultTypes] = await Promise.all([loadCardDetail(actorOf(user), cardId), listBranchOptions(client), listCenterOptions(client), listFaultCategories()]);
+    // Delays only for a card in scope (loadCardDetail returned it); they fail on their own.
+    const delays = card ? await loadCardDelays(card.id).catch((error: unknown) => { reportDelayError("card", error); return null; }) : null;
+    return { card, branches, centers, faultTypes, delays, generatedAt: new Date().toISOString() };
   });
   if (!result) return <LoadError messages={messages} href={`/maintenance-cards/${cardId}`} />;
-  const { card, branches, centers, generatedAt } = result.value;
+  const { card, branches, centers, faultTypes, delays, generatedAt } = result.value;
   // Driver transport (2026-12-10): only from an open card; Drivers of the supervisor's own branch.
   const canTransport = card !== null && card.stage !== "closed" && allowed(user, "tasks:assign-transport");
   const drivers = canTransport
@@ -112,8 +121,21 @@ export async function CardDetailPage({ locale, messages, user, cardId }: Base & 
       card={card}
       branches={branches}
       centers={centers}
+      faultTypes={faultTypes}
       generatedAt={generatedAt}
       canUploadPhotos={allowed(user, "maintenance-photos:upload")}
+      notice={(
+        <CardDelayPanel
+          locale={locale}
+          messages={messages}
+          cardId={card.id}
+          cardOpen={card.stage !== "closed"}
+          dueAt={card.dueAt}
+          data={delays}
+          viewerId={user.id}
+          can={{ requestExtension: true, decide: false, override: false, acknowledge: false, note: false }}
+        />
+      )}
       actions={canTransport ? (
         <AssignDriverButton
           cardId={card.id}
@@ -157,9 +179,22 @@ export async function MyTripsPage({ locale, messages, user, taskId }: Base & Rea
   const scope = tripScopeOf(permissionsForRole(user.role), user.role);
   const result = await attempt((error) => reportTripsError("page", error), () => loadMyTrips(actorOf(user), undefined, scope, user.branchId));
   if (!result) return <LoadError messages={messages} href={`/trips`} />;
+  // Road incidents on the traveler's own trips (reason entry), above the trips.
+  const incidents = <RoadIncidentsSection locale={locale} messages={messages} />;
   // Driver: start with vehicle and odometer (from an assigned task or a branch vehicle), end with the arrival reading.
-  if (scope === "driver") return <DriverTrips locale={locale} messages={messages} data={result.value} initialTaskId={taskId ?? null} />;
+  if (scope === "driver") return <>{incidents}<DriverTrips locale={locale} messages={messages} data={result.value} initialTaskId={taskId ?? null} /></>;
   // Worker (scope "own"): the trip log from the Worker prototype.
-  if (scope === "own") return <WorkerTrips locale={locale} messages={messages} data={result.value} />;
-  return <MyTripsWorkspace locale={locale} messages={messages} data={result.value} canStart={allowed(user, "tracking:report")} />;
+  if (scope === "own") return <>{incidents}<WorkerTrips locale={locale} messages={messages} data={result.value} /></>;
+  // Field work (location, trip, maintenance photos): only while a trip is open (user request 2026-12-13; it was on the Supervisor dashboard).
+  const fieldPanel = result.value.activeTripId !== null && allowed(user, "tracking:report") ? await fieldOperationsPanel(locale, messages, user) : null;
+  return <>{incidents}{fieldPanel}<MyTripsWorkspace locale={locale} messages={messages} data={result.value} canStart={allowed(user, "tracking:report")} /></>;
+}
+
+/** The field work panel: trip destinations, the active trip, and cards open for photos. Each part fails independently. */
+async function fieldOperationsPanel(locale: Locale, messages: Messages, user: CurrentUser) {
+  const [field, cards] = await Promise.all([
+    loadSupervisorField(user.id).catch((error: unknown) => { reportTrackingError("field", error); return null; }),
+    loadPhotoCards(user.id, user.role === "developer").catch((error: unknown) => { reportPhotoError("cards", error); return null; }),
+  ]);
+  return <section className="content-grid" aria-label={messages.fieldPanel.title}><FieldOperationsPanel locale={locale} messages={messages} field={field} cards={cards} /></section>;
 }

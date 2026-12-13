@@ -1,4 +1,6 @@
 import "server-only";
+import { getFaultCategory, listFaultCategories } from "./fault-types-server";
+import type { FaultCategory } from "./fault-types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { displayNames, endCardTrips, endTrip, startLinkedTrip, type LinkedTripTarget } from "@/features/tracking/server";
@@ -10,6 +12,7 @@ import {
   type CardFormValues,
   type CardSummary,
   type FaultType,
+  type FaultTypeNames,
   type HoldReason,
   type InspectionInput,
   type Priority,
@@ -95,6 +98,8 @@ const SUMMARY_COLUMNS = [
   "hold_resume_stage", "maintenance_center_id", "due_at", "workshop_entry_at", "follow_up_after_hours", "estimated_cost_sar",
   "actual_cost_sar", "opened_at", "stage_changed_at", "updated_at", "closed_at",
   "vehicle:vehicles(plate_number)", "branch:branches(name)", "center:maintenance_centers(name,kind)",
+  // Names of a category the Admin added (migration 20261213180000); null for built-in ones.
+  "fault:maintenance_fault_types(names)",
 ].join(",");
 
 type SummaryRow = {
@@ -122,6 +127,7 @@ type SummaryRow = {
   vehicle: { plate_number: string } | null;
   branch: { name: string } | null;
   center: { name: string; kind: "internal" | "external" } | null;
+  fault: { names: FaultTypeNames | null } | null;
 };
 
 function toSummary(row: SummaryRow): CardSummary {
@@ -134,6 +140,7 @@ function toSummary(row: SummaryRow): CardSummary {
     branchId: row.branch_id,
     branchName: row.branch?.name ?? "—",
     faultType: row.fault_type,
+    faultTypeNames: row.fault?.names ?? null,
     priority: row.priority,
     stage: row.stage,
     holdReason: row.hold_reason,
@@ -155,12 +162,14 @@ function toSummary(row: SummaryRow): CardSummary {
 }
 
 /** Cards in the actor's scope, newest activity first. */
-export async function listCards(client: Client, actor: Actor, options: { centerId?: string; limit?: number } = {}): Promise<CardSummary[]> {
+/** `excludeTest`: leave out test/demo cards (`is_test`), for summaries and reports only. */
+export async function listCards(client: Client, actor: Actor, options: { centerId?: string; limit?: number; excludeTest?: boolean } = {}): Promise<CardSummary[]> {
   const filter = scopeFilter(await loadScope(client, actor), { vehicle: "vehicle_id", branch: "branch_id" });
   if (filter === null) return [];
   let query = client.from("maintenance_cards").select(SUMMARY_COLUMNS).order("updated_at", { ascending: false }).limit(options.limit ?? 1000);
   if (filter !== "all") query = query.or(filter);
   if (options.centerId) query = query.eq("maintenance_center_id", options.centerId);
+  if (options.excludeTest) query = query.eq("is_test", false);
   const { data, error } = await query;
   if (error) throw new MaintenanceStoreError("listCards", error.code);
   return ((data ?? []) as unknown as SummaryRow[]).map(toSummary);
@@ -182,12 +191,12 @@ export async function listCenterOptions(client: Client): Promise<CenterOption[]>
     .map((row) => ({ id: row.id, name: row.name, kind: row.kind, technicians: row.technicians ?? [], branchId: row.branch_id }));
 }
 
-export type CardsWorkspace = Readonly<{ cards: CardSummary[]; branches: BranchOption[]; centers: CenterOption[]; generatedAt: string }>;
+export type CardsWorkspace = Readonly<{ cards: CardSummary[]; branches: BranchOption[]; centers: CenterOption[]; faultTypes: FaultCategory[]; generatedAt: string }>;
 
 export async function loadCardsWorkspace(actor: Actor): Promise<CardsWorkspace> {
   const client = createSupabaseAdminClient();
-  const [cards, branches, centers] = await Promise.all([listCards(client, actor), listBranchOptions(client), listCenterOptions(client)]);
-  return { cards, branches, centers, generatedAt: new Date().toISOString() };
+  const [cards, branches, centers, faultTypes] = await Promise.all([listCards(client, actor), listBranchOptions(client), listCenterOptions(client), listFaultCategories()]);
+  return { cards, branches, centers, faultTypes, generatedAt: new Date().toISOString() };
 }
 
 export type CardTask = Readonly<{ id: string; title: string; completedAt: string | null; completedBy: string | null; createdAt: string }>;
@@ -340,6 +349,16 @@ export async function updateCard(actor: Actor, cardId: string, input: CardFormVa
     // A deactivated workshop can stay on a card that already uses it, but cannot be newly chosen.
     if (!center.data || (!unchanged && (center.data as { status: string }).status !== "active")) return { ok: false, error: "workshop" };
   }
+  // Delay monitoring (2026-12-13): the expected completion is set once; afterwards only an approved extension moves it.
+  const due = await client.from("maintenance_cards").select("due_at,fault_type").eq("id", cardId).maybeSingle();
+  if (due.error) throw new MaintenanceStoreError("currentDue", due.error.code);
+  const currentCard = due.data as { due_at: string | null; fault_type: string } | null;
+  const dueLocked = currentCard?.due_at != null;
+  // A card keeps a category hidden after it was chosen, but cannot be moved to a hidden one (also enforced by the database).
+  if (currentCard && currentCard.fault_type !== input.faultType) {
+    const category = await getFaultCategory(input.faultType);
+    if (!category || category.hidden) return { ok: false, error: "fault_type" };
+  }
   const { data, error } = await client
     .from("maintenance_cards")
     .update({
@@ -354,7 +373,7 @@ export async function updateCard(actor: Actor, cardId: string, input: CardFormVa
       actual_cost_sar: actualCost,
       workshop_entry_at: input.workshopEntryAt,
       follow_up_after_hours: input.followUpAfterHours,
-      due_at: input.dueAt,
+      ...(dueLocked ? {} : { due_at: input.dueAt }),
       technicians: input.technicians,
       notes: input.notes,
     })

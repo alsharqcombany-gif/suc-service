@@ -3,8 +3,8 @@
 import { authorize } from "@/features/auth/session";
 import { hasPermission } from "@/features/auth/permissions";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { cardInScope } from "@/features/maintenance/server";
+import { hearsDelay } from "@/features/delays/model";
+import { getDelay, getExtension } from "@/features/delays/server";
 import { feedPulse, parseFeedId, type Feed, type FeedPulse } from "./model";
 import { canReadFeed, loadFeedFor, markDirectRead, markStalledRead, reportNotificationError } from "./server";
 
@@ -54,10 +54,15 @@ export async function markNotificationRead(feedId: unknown): Promise<{ ok: true 
       if (error) return error.code === "42501" ? { ok: false, error: "forbidden" } : (reportNotificationError("markMessage", error), { ok: false, error: "failed" });
       return { ok: true };
     }
-    // An own feed lists only the cards the reader supervises; the same scope applies here.
-    if (ref.source === "card" && !hasPermission(auth.user.role, "notifications:operational")
-      && !(await cardInScope(createSupabaseAdminClient(), { id: auth.user.id, unrestricted: false }, ref.id))) {
-      return { ok: false, error: "invalid" };
+    // Only delays and extension requests the reader is shown can be marked read.
+    if (ref.source === "delay") {
+      const delay = await getDelay(ref.id);
+      if (!delay || !(delay.responsibleId === auth.user.id || hearsDelay(auth.user.id, auth.user.role, delay))) return { ok: false, error: "invalid" };
+    }
+    if (ref.source === "extension") {
+      const request = await getExtension(ref.id);
+      const decides = hasPermission(auth.user.role, "maintenance:extension-decide");
+      if (!request || !(request.requestedBy === auth.user.id || decides)) return { ok: false, error: "invalid" };
     }
     const found = ref.source === "direct" ? await markDirectRead(auth.user.id, ref.id) : await markStalledRead(auth.user.id, ref.source, ref.id, ref.key);
     return found ? { ok: true } : { ok: false, error: "invalid" };

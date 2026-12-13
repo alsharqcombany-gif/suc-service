@@ -9,6 +9,8 @@ import { hasPermission } from "@/features/auth/permissions";
 import { listTaskTypeCards, reportExcellenceError } from "@/features/excellence/server";
 import { EvaluationCards } from "@/components/excellence/evaluation-cards";
 import { listBranchChoices, reportWorkError } from "@/features/work/server";
+import { FaultCategoryCards } from "@/components/maintenance/fault-category-cards";
+import { listFaultCategories, reportFaultTypeError } from "@/features/maintenance/fault-types-server";
 
 export default async function AccountProfilePage({ params, searchParams }: { params: Promise<{ locale: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { locale: localeParam } = await params;
@@ -40,6 +42,11 @@ export default async function AccountProfilePage({ params, searchParams }: { par
       listBranchChoices().catch((error: unknown) => { reportWorkError("branches", error); return null; }),
     ])
     : [undefined, null];
+  // Admin profile → Fault categories (2026-12-13): days per category for a new card's expected completion date.
+  const canManageFaultTypes = user.role === "admin" && hasPermission(user.role, "fault-types:manage");
+  const faultCategories = canManageFaultTypes
+    ? await listFaultCategories().catch((error: unknown) => { reportFaultTypeError("profile", error); return null; })
+    : undefined;
 
   return (
     <AppShell locale={localeParam} messages={messages} activeRole={user.role} activeProfile activeAdminPage={null} user={user}>
@@ -54,7 +61,12 @@ export default async function AccountProfilePage({ params, searchParams }: { par
         editing={editing}
         saved={query.saved === "1"}
         branchLocked={branchLocked}
-        evaluations={evaluations !== undefined ? <EvaluationCards locale={localeParam} messages={messages} types={evaluations} branches={typeBranches} /> : undefined}
+        evaluations={evaluations !== undefined || faultCategories !== undefined ? (
+          <>
+            {faultCategories !== undefined ? <FaultCategoryCards locale={localeParam} messages={messages} categories={faultCategories} /> : null}
+            {evaluations !== undefined ? <EvaluationCards locale={localeParam} messages={messages} types={evaluations} branches={typeBranches} /> : null}
+          </>
+        ) : undefined}
         branchOptions={branchOptions ? (branchOptions.ok ? branchOptions : { ok: false }) : undefined}
       />
     </AppShell>

@@ -1,6 +1,10 @@
 import "server-only";
+import { delayedVehicleCounts } from "@/features/delays/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { authorize } from "@/features/auth/session";
+import { authorize, serverBranchId } from "@/features/auth/session";
+import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
+import { isBannedUntil } from "@/features/view-as/model";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type {
   BranchDirectoryRow,
@@ -9,6 +13,7 @@ import type {
   MaintenanceCenterOption,
 } from "@/data/branch-directory";
 import { isBranchRegion, isBranchStatus } from "./model";
+import { branchPerformance, countWorkersByBranch, shownSupervisors, COMPLETION_LOOKBACK_DAYS, type BranchPerformance, type PerformanceCard } from "./performance";
 
 /**
  * Branch data access. Every query runs with the signed-in user's session
@@ -99,8 +104,55 @@ export async function fetchMaintenanceCenters(client: SupabaseClient): Promise<M
   return (data ?? []) as MaintenanceCenterOption[];
 }
 
-async function fetchDirectory(client: SupabaseClient): Promise<BranchDirectoryData> {
-  const [branches, summary, supervisors, centers] = await Promise.all([
+const DAY_MS = 24 * 60 * 60_000;
+const PAGE = 1000;
+
+function reportDirectoryError(source: string, error: unknown) {
+  console.error(JSON.stringify({ level: "error", source: `branches:${source}`, message: error instanceof Error ? error.message.slice(0, 200) : undefined }));
+}
+
+type StaffByBranch = { workers: Map<string, number>; supervisors: Map<string, string[]> };
+
+/** Active Worker counts and Supervisor accounts per server-held branch (disabled accounts are not counted). Caller authorized `branches:manage`. */
+async function staffByBranch(now: number): Promise<StaffByBranch> {
+  const client = createSupabaseAdminClient();
+  const users: { id: string; role: string | null; branchId: string | null }[] = [];
+  for (let page = 1; page <= 50; page += 1) {
+    const { data, error } = await client.auth.admin.listUsers({ page, perPage: PAGE });
+    if (error) throw new BranchStoreError("workers", error.code);
+    for (const user of data.users) {
+      if (isBannedUntil((user as { banned_until?: unknown }).banned_until, now)) continue;
+      users.push({ id: user.id, role: resolveRoleFromAppMetadata(user.app_metadata), branchId: serverBranchId(user.app_metadata) });
+    }
+    if (data.users.length < PAGE) {
+      const supervisors = new Map<string, string[]>();
+      for (const user of users) if (user.role === "supervisor" && user.branchId) supervisors.set(user.branchId, [...(supervisors.get(user.branchId) ?? []), user.id]);
+      return { workers: countWorkersByBranch(users), supervisors };
+    }
+  }
+  throw new BranchStoreError("workers", "incomplete");
+}
+
+/** Rolling completion per branch from the cards that can affect it (`performance.ts`). Caller authorized `branches:manage`. */
+async function performanceOf(branchIds: readonly string[], now: number): Promise<Map<string, BranchPerformance>> {
+  const client = createSupabaseAdminClient();
+  const since = new Date(now - COMPLETION_LOOKBACK_DAYS * DAY_MS).toISOString();
+  const cards: PerformanceCard[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await client.from("maintenance_cards").select("id,branch_id,opened_at,closed_at").eq("is_test", false)
+      .lte("opened_at", new Date(now).toISOString()).or(`closed_at.is.null,closed_at.gte."${since}"`)
+      .order("id").range(from, from + PAGE - 1);
+    if (error) throw new BranchStoreError("performance", error.code);
+    const rows = (data ?? []) as { branch_id: string; opened_at: string; closed_at: string | null }[];
+    for (const row of rows) cards.push({ branchId: row.branch_id, openedAt: row.opened_at, closedAt: row.closed_at });
+    if (rows.length < PAGE) break;
+    if (from >= 100 * PAGE) throw new BranchStoreError("performance", "tooLarge");
+  }
+  return branchPerformance(cards, branchIds, now);
+}
+
+async function fetchDirectory(client: SupabaseClient, now: number = Date.now()): Promise<BranchDirectoryData> {
+  const [branches, summary, supervisors, centers, vehicleSupervisors] = await Promise.all([
     client
       .from("branches")
       .select("id,name,region,status,supervisor_id,maintenance_center_id,updated_at,maintenance_center:maintenance_centers!branches_maintenance_center_id_fkey(name)")
@@ -113,16 +165,35 @@ async function fetchDirectory(client: SupabaseClient): Promise<BranchDirectoryDa
       .limit(1000),
     fetchSupervisorOptions(client),
     fetchMaintenanceCenters(client),
+    client.from("vehicles").select("branch_id,supervisor_id").not("supervisor_id", "is", null).limit(10000),
   ]);
   if (branches.error) throw new BranchStoreError("list", branches.error.code);
   if (summary.error) throw new BranchStoreError("summary", summary.error.code);
 
   const summaryById = new Map(((summary.data ?? []) as SummaryRow[]).map((row) => [row.branch_id, row]));
+  const branchRows = (branches.data ?? []) as unknown as BranchRow[];
+  // Staff, completion and delays fail on their own: the directory still shows, with dashes for them.
+  const [staff, performance, delayed] = await Promise.all([
+    staffByBranch(now).catch((error: unknown) => { reportDirectoryError("workers", error); return null; }),
+    performanceOf(branchRows.map((row) => row.id), now).catch((error: unknown) => { reportDirectoryError("performance", error); return null; }),
+    delayedVehicleCounts().catch((error: unknown) => { reportDirectoryError("delays", error); return null; }),
+  ]);
   const supervisorById = new Map(supervisors.map((option) => [option.id, option.label]));
+  const workers = staff?.workers ?? null;
+  // Without an assigned supervisor, the list shows those the branch page's team shows (vehicles, then accounts).
+  if (vehicleSupervisors.error) reportDirectoryError("vehicle-supervisors", vehicleSupervisors.error);
+  const vehicleRows = (vehicleSupervisors.error ? [] : vehicleSupervisors.data ?? []) as { branch_id: string; supervisor_id: string }[];
+  // One supervisor per branch (user rule 2026-12-13): a supervisor assigned to a branch is not shown on another one.
+  const assignedSupervisors = new Set(branchRows.map((row) => row.supervisor_id).filter((id): id is string => id !== null));
+  const fallbackSupervisors = (branchId: string) => [
+    ...vehicleRows.filter((vehicle) => vehicle.branch_id === branchId).map((vehicle) => vehicle.supervisor_id),
+    ...(staff?.supervisors.get(branchId) ?? []),
+  ].filter((id) => !assignedSupervisors.has(id));
 
-  const rows = ((branches.data ?? []) as unknown as BranchRow[]).flatMap((row): BranchDirectoryRow[] => {
+  const rows = branchRows.flatMap((row): BranchDirectoryRow[] => {
     if (!isBranchRegion(row.region) || !isBranchStatus(row.status)) return [];
     const totals = summaryById.get(row.id);
+    const result = performance?.get(row.id);
     const totalCost = toNumber(totals?.estimated_cost_sar ?? null);
     const paid = toNumber(totals?.paid_sar ?? null);
     return [{
@@ -131,16 +202,19 @@ async function fetchDirectory(client: SupabaseClient): Promise<BranchDirectoryDa
       region: row.region,
       status: row.status,
       supervisorId: row.supervisor_id,
-      supervisor: row.supervisor_id ? (supervisorById.get(row.supervisor_id) ?? "—") : "—",
+      supervisor: shownSupervisors(row.supervisor_id, fallbackSupervisors(row.id), supervisorById).map((id) => supervisorById.get(id)).join(" · ") || "—",
       maintenanceCenterId: row.maintenance_center_id,
       workshop: row.maintenance_center?.name ?? "—",
-      workers: null,
+      workers: workers ? workers.get(row.id) ?? 0 : null,
       vehicles: totals?.vehicles ?? 0,
       operationalVehicles: totals?.operational_vehicles ?? null,
       inMaintenanceVehicles: totals?.in_maintenance_vehicles ?? null,
-      delayedVehicles: null,
+      delayedVehicles: delayed ? delayed.get(row.id) ?? 0 : null,
       openCards: totals?.open_cards ?? 0,
-      completion: null,
+      completion: result?.rate ?? null,
+      completionPrevious: result?.previousRate ?? null,
+      completionChange: result?.change ?? null,
+      completionDaily: result?.daily ?? null,
       totalCost,
       paid,
       remaining: totalCost !== null && paid !== null ? totalCost - paid : null,

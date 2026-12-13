@@ -11,7 +11,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 const card = (id: string, extra: Partial<CardSummary> = {}): CardSummary => ({
   id, number: 1000, title: "عطل", plate: `P-${id}`, vehicleId: `v-${id}`, branchId: "b1", branchName: "الرياض",
-  faultType: "damage", priority: "medium", stage: "in_progress", holdReason: null, holdNote: null, holdResumeStage: null,
+  faultType: "damage", faultTypeNames: null, priority: "medium", stage: "in_progress", holdReason: null, holdNote: null, holdResumeStage: null,
   centerId: "c1", centerName: "ورشة", centerKind: "external", dueAt: null, workshopEntryAt: null, followUpAfterHours: null,
   estimatedCost: null, actualCost: null, openedAt: iso(NOW - 2 * DAY), stageChangedAt: iso(NOW - HOUR), updatedAt: iso(NOW - HOUR), closedAt: null,
   ...extra,

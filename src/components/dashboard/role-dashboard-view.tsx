@@ -3,7 +3,6 @@ import { AppShell } from "@/components/layout/app-shell";
 import { AdminDashboard } from "@/components/dashboard/admin-dashboard";
 import { FieldDashboard } from "@/components/dashboard/field-dashboard";
 import { FollowupDashboardPage } from "@/components/followup/pages";
-import { FieldOperationsPanel } from "@/components/supervisor/field-operations-panel";
 import { SupervisorDashboard } from "@/components/supervisor/supervisor-dashboard";
 import { listCards, reportMaintenanceError } from "@/features/maintenance/server";
 import { loadWorkshops, reportWorkshopError } from "@/features/workshops/server";
@@ -15,8 +14,6 @@ import { reportTripsError } from "@/features/trips/server";
 import { MyAssignmentsPanel } from "@/components/assignments/assignments";
 import { countByStatus, type AssignedTask } from "@/features/assignments/model";
 import { listMyAssignments, reportAssignmentError } from "@/features/assignments/server";
-import { loadPhotoCards, reportPhotoError } from "@/features/photos/server";
-import { loadSupervisorField, reportTrackingError } from "@/features/tracking/server";
 import { dashboardPermission, hasPermission } from "@/features/auth/permissions";
 import { requireUser } from "@/features/auth/session";
 import { fieldPanels } from "@/features/field/dashboard";
@@ -50,19 +47,18 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
   }
   if (role === "supervisor") {
     const actor = { id: user.id, unrestricted: user.role === "developer" };
-    const [cards, workshops, fieldPanel, assignments] = await Promise.all([
+    const [cards, workshops, assignments] = await Promise.all([
       hasPermission(user.role, "maintenance:manage")
         ? listCards(createSupabaseAdminClient(), actor).catch((error: unknown) => { reportMaintenanceError("dashboard", error); return null; })
         : Promise.resolve(null),
       hasPermission(user.role, "workshops:manage")
         ? loadWorkshops(actor).then((data) => data.workshops, (error: unknown) => { reportWorkshopError("dashboard", error); return null; })
         : Promise.resolve(null),
-      hasPermission(user.role, "tracking:report") ? supervisorFieldPanel(locale, messages, user.id, user.role === "developer") : Promise.resolve(null),
       myAssignments(user),
     ]);
     return (
       <AppShell locale={locale} messages={messages} activeRole={role} activeSupervisorPage="dashboard" user={user}>
-        <SupervisorDashboard locale={locale} messages={messages} cards={cards} workshops={workshops} generatedAt={new Date().toISOString()} fieldPanel={fieldPanel}
+        <SupervisorDashboard locale={locale} messages={messages} cards={cards} workshops={workshops} generatedAt={new Date().toISOString()}
           assignedPanel={assignments === undefined ? null : <MyAssignmentsPanel tasks={assignments} userId={user.id} locale={locale} messages={messages} />} />
       </AppShell>
     );
@@ -129,13 +125,4 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
 async function myAssignments(user: { id: string; role: Parameters<typeof hasPermission>[0] }): Promise<AssignedTask[] | null | undefined> {
   if (!hasPermission(user.role, "tasks:assigned")) return undefined;
   return listMyAssignments(user.id).catch((error: unknown) => { reportAssignmentError("dashboard", error); return null; });
-}
-
-/** Supervisor field work: trip destinations, the active trip, and cards open for photos. Each part fails independently. */
-async function supervisorFieldPanel(locale: Parameters<typeof FieldOperationsPanel>[0]["locale"], messages: Awaited<ReturnType<typeof getMessages>>, userId: string, unrestricted: boolean) {
-  const [field, cards] = await Promise.all([
-    loadSupervisorField(userId).catch((error: unknown) => { reportTrackingError("field", error); return null; }),
-    loadPhotoCards(userId, unrestricted).catch((error: unknown) => { reportPhotoError("cards", error); return null; }),
-  ]);
-  return <FieldOperationsPanel locale={locale} messages={messages} field={field} cards={cards} />;
 }

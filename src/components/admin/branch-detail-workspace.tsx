@@ -11,6 +11,8 @@ import type { BranchDirectoryRow } from "@/data/branch-directory";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { BackIcon } from "@/components/fleet/modal-icons";
+import { BranchCompletionTrend, signedChange } from "@/components/admin/branch-completion-trend";
+import { FleetStatusPanel } from "@/components/dashboard/admin-dashboard-charts";
 
 type Props = Readonly<{
   branch: BranchDirectoryRow;
@@ -66,7 +68,13 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
     { label: copy.columns.workers, value: formatCount(branch.workers), note: copy.workersNote },
     { label: copy.columns.vehicles, value: numberFormat.format(branch.vehicles), note: copy.vehiclesNote },
     { label: copy.vehicleStatus, value: `${formatCount(branch.operationalVehicles)} ${copy.columns.operationalVehicles}`, note: vehicleStatusNote },
-    { label: copy.columns.completion, value: branch.completion == null ? "—" : percentFormat.format(branch.completion / 100), note: copy.completionNote },
+    {
+      label: copy.columns.completion,
+      value: branch.completion == null ? "—" : percentFormat.format(branch.completion / 100),
+      note: branch.completionChange == null ? copy.completionNote
+        : branch.completionChange === 0 ? copy.completionSame
+        : fill(copy.completionChangeNote, { change: signedChange(locale, branch.completionChange) }),
+    },
     { label: copy.columns.totalCost, value: branch.totalCost == null ? "—" : currencyFormat.format(branch.totalCost), note: copy.totalCostNote },
     { label: copy.columns.paid, value: branch.paid == null ? "—" : currencyFormat.format(branch.paid), note: copy.paidNote },
     { label: copy.columns.remaining, value: branch.remaining == null ? "—" : currencyFormat.format(branch.remaining), note: copy.remainingNote },
@@ -94,6 +102,17 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
             <span className="stat-note">{item.note}</span>
           </article>
         ))}
+      </section>
+      {/* Reports (user request 2026-12-13): the completion trend beside the vehicle status pie, the dashboard layout. */}
+      <section className="content-grid branch-detail-reports" aria-label={copy.reportsTitle}>
+        <BranchCompletionTrend locale={locale} messages={messages} branch={branch} />
+        <FleetStatusPanel
+          locale={locale}
+          messages={messages}
+          title={copy.vehicleStatusTitle}
+          description={copy.vehicleStatusDescription}
+          values={vehicleStatusValues(branch)}
+        />
       </section>
       <section className="branch-detail-grid" aria-label={copy.detailTitle}>
         <article className="panel branch-detail-panel">
@@ -179,4 +198,14 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
       ) : null}
     </>
   );
+}
+
+/**
+ * The branch's vehicles by stored status. The three statuses are exclusive, so
+ * "needs follow-up" is the rest; null when the status counts are unavailable.
+ */
+function vehicleStatusValues(branch: BranchDirectoryRow): readonly [number, number, number] | null {
+  if (branch.operationalVehicles == null || branch.inMaintenanceVehicles == null) return null;
+  const rest = Math.max(branch.vehicles - branch.operationalVehicles - branch.inMaintenanceVehicles, 0);
+  return [branch.operationalVehicles, branch.inMaintenanceVehicles, rest];
 }

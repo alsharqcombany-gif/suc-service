@@ -15,7 +15,7 @@ type Props = Readonly<{
 }>;
 
 /** Title and description in the reader's language. */
-function describe(item: FeedItem, messages: Messages, locale: Locale): { title: string; description: string } {
+export function describe(item: FeedItem, messages: Messages, locale: Locale): { title: string; description: string } {
   const copy = messages.notificationsCenter;
   const number = new Intl.NumberFormat(locale);
   switch (item.source) {
@@ -24,11 +24,30 @@ function describe(item: FeedItem, messages: Messages, locale: Locale): { title: 
         title: (item.unreadCount > 1 ? copy.messagesTitle.replace("{count}", number.format(item.unreadCount)) : copy.messageTitle).replace("{name}", item.senderName),
         description: item.preview,
       };
-    case "card":
+    case "delay": {
+      const feed = messages.delays.feed;
+      const type = messages.delays.types[item.type];
+      const template = item.kind === "maintenance" ? (item.mine ? feed.maintenanceMine : feed.maintenance) : (item.mine ? feed.roadMine : feed.road);
       return {
-        title: copy.cardAlerts[item.alert].replace("{number}", String(item.number)).replace("{deadline}", item.deadline ? deadlineLabel(item.deadline, locale) : "—"),
-        description: [item.reason ? copy.escalationReasons[item.reason] : null, item.title, item.vehicle, item.branch].filter(Boolean).join(" · "),
+        title: template.replace("{number}", item.number === null ? "—" : String(item.number)).replace("{type}", type),
+        description: [
+          messages.delays.levelLabel.replace("{level}", number.format(item.level)).replace("{who}", messages.delays.levels[item.level]),
+          item.paused ? feed.paused : null,
+          item.reason,
+          item.responsible && !item.mine ? feed.responsible.replace("{name}", item.responsible) : null,
+          item.vehicle,
+          item.branch,
+        ].filter(Boolean).join(" · "),
       };
+    }
+    case "extension": {
+      const feed = messages.delays.feed;
+      const template = item.state === "pending" ? feed.extensionPending : item.state === "approved" ? feed.extensionApproved : feed.extensionRejected;
+      return {
+        title: template.replace("{number}", item.number === null ? "—" : String(item.number)).replace("{date}", deadlineLabel(item.requestedDueAt, locale)),
+        description: [item.mine ? null : feed.by.replace("{name}", item.requester), item.vehicle].filter(Boolean).join(" · "),
+      };
+    }
     case "task": {
       const due = item.dueAt ? deadlineLabel(item.dueAt, locale) : "—";
       const key = item.alert === "late" && item.mine ? "lateMine" : item.alert;
@@ -55,7 +74,7 @@ function deadlineLabel(value: string, locale: Locale): string {
 }
 
 /** "an hour ago" today, "yesterday", otherwise the date (Saudi time). */
-function timeLabel(at: number, now: number, locale: Locale): string {
+export function timeLabel(at: number, now: number, locale: Locale): string {
   const period = feedPeriod(at, now);
   const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
   if (period === "today") {
@@ -66,7 +85,7 @@ function timeLabel(at: number, now: number, locale: Locale): string {
   return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: FEED_TIME_ZONE }).format(at);
 }
 
-function NotificationIcon({ category }: Readonly<{ category: keyof Messages["notificationsCenter"]["categories"] }>) {
+export function NotificationIcon({ category }: Readonly<{ category: keyof Messages["notificationsCenter"]["categories"] }>) {
   switch (category) {
     case "maintenance":
       return <><path d="M14 6a5 5 0 0 0-6 6L3 17l4 4 5-5a5 5 0 0 0 6-6l-3 3-4-4 3-3Z" /><path d="m5 19 1 1" /></>;

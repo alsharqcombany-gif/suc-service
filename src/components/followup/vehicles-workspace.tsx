@@ -5,14 +5,15 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { fill, formatters } from "@/components/fleet/format";
-import { FAULT_TONE, PRIORITY_TONE, STAGE_TONE } from "@/components/fleet/tones";
+import { faultTone, PRIORITY_TONE, STAGE_TONE } from "@/components/fleet/tones";
 import { useToast } from "@/components/fleet/toast";
-import { cardCode, EMPTY_FILTERS, FAULT_TYPES, filterCards, isPastDue, sortCards, STAGES, type CardFilters } from "@/features/maintenance/model";
+import { cardCode, EMPTY_FILTERS, filterCards, isPastDue, sortCards, STAGES, type CardFilters } from "@/features/maintenance/model";
 import { EMPTY_VEHICLE_FILTERS, filterVehicles, VEHICLE_STATUSES, vehicleStats, type VehicleFilters, type VehicleRow } from "@/features/monitor/model";
 import type { VehiclesWorkspace as VehiclesData } from "@/features/monitor/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { SaveToggle } from "./save-toggle";
+import { faultTypeLabel, faultTypeOptions } from "@/features/maintenance/fault-types";
 
 type Tab = "vehicles" | "cards";
 
@@ -123,7 +124,7 @@ export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props)
                 {copy.faultType}
                 <select className="select" value={filters.faultType} onChange={(event) => { const value = event.currentTarget.value as VehicleFilters["faultType"]; setFilters((current) => ({ ...current, faultType: value })); }}>
                   <option value="">{fleet.common.all}</option>
-                  {FAULT_TYPES.map((value) => <option key={value} value={value}>{fleet.faultTypes[value]}</option>)}
+                  {faultTypeOptions(data.vehicles, locale, fleet.faultTypes).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
               </label>
             </div>
@@ -157,7 +158,7 @@ export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props)
                             <span className={`status sm ${row.late ? "tone-danger" : STATUS_TONE[row.status]}`}>{row.late ? copy.late : fleet.vehicleStatuses[row.status]}</span>
                           </td>
                           <td data-label={vehicleColumns[4]}>{row.centerName ?? "—"}</td>
-                          <td data-label={vehicleColumns[5]}>{row.faultType ? <span className={`status xs no-dot ${FAULT_TONE[row.faultType]}`}>{fleet.faultTypes[row.faultType]}</span> : "—"}</td>
+                          <td data-label={vehicleColumns[5]}>{row.faultType ? <span className={`status xs no-dot ${faultTone(row.faultType)}`}>{faultTypeLabel(row.faultType, row.faultTypeNames, locale, fleet.faultTypes)}</span> : "—"}</td>
                           <td className="num" data-label={vehicleColumns[6]}>{format.number(row.cardCount)}</td>
                           <td data-label={vehicleColumns[7]}>{format.date(row.workshopEntryAt)}</td>
                           <td className={row.late ? "cell-overdue" : undefined} data-label={vehicleColumns[8]}>{format.date(row.dueAt)}</td>
@@ -189,7 +190,7 @@ export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props)
                 {copy.faultType}
                 <select className="select" value={cardFilters.faultType} onChange={(event) => { const value = event.currentTarget.value; setCardFilters((current) => ({ ...current, faultType: value })); }}>
                   <option value="">{fleet.common.all}</option>
-                  {FAULT_TYPES.map((value) => <option key={value} value={value}>{fleet.faultTypes[value]}</option>)}
+                  {faultTypeOptions(data.cards, locale, fleet.faultTypes).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
               </label>
               <label className="field compact">

@@ -13,19 +13,29 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { SaveToggle } from "./save-toggle";
 
-type Props = Readonly<{ locale: Locale; messages: Messages; entries: SavedEntry[]; generatedAt: string }>;
+/** `admin`: vehicles only, opened on the Admin branch vehicle profile (2026-12-13); Admin has no card pages. */
+export type SavedVariant = "followup" | "admin";
+
+type Props = Readonly<{ locale: Locale; messages: Messages; entries: SavedEntry[]; generatedAt: string; variant?: SavedVariant }>;
 
 const isStage = (value: string): value is Stage => (STAGES as readonly string[]).includes(value);
 const isVehicleStatus = (value: string): value is VehicleStatus => (VEHICLE_STATUSES as readonly string[]).includes(value);
 
-/** Follow-up Saved: the user's bookmarked vehicles and maintenance cards. */
-export function SavedWorkspace({ locale, messages, entries: initial, generatedAt }: Props) {
+/** Where a saved entry opens for this variant; null when the viewer has no page for it. */
+function entryHref(entry: SavedEntry, variant: SavedVariant): string | null {
+  if (variant === "followup") return entry.kind === "vehicle" ? `/vehicles/${entry.id}` : `/cards/${entry.id}`;
+  return entry.kind === "vehicle" && entry.branchId ? `/branches/${entry.branchId}/vehicles/${entry.id}` : null;
+}
+
+/** Saved: the user's bookmarked vehicles and maintenance cards (Follow-up), or vehicles (Admin). */
+export function SavedWorkspace({ locale, messages, entries: initial, generatedAt, variant = "followup" }: Props) {
   const copy = messages.monitor.saved;
   const fleet = messages.fleet;
   const toast = useToast();
   const format = formatters(locale);
   const now = Date.parse(generatedAt);
-  const [entries, setEntries] = useState(initial);
+  const admin = variant === "admin";
+  const [entries, setEntries] = useState(() => (admin ? initial.filter((entry) => entry.kind === "vehicle") : initial));
   const [kind, setKind] = useState<SavedKind | "all">("all");
   const shown = filterSaved(entries, kind);
 
@@ -38,11 +48,13 @@ export function SavedWorkspace({ locale, messages, entries: initial, generatedAt
     <>
       <DashboardHeader
         title={copy.title}
-        description={copy.description}
+        description={admin ? copy.adminDescription : copy.description}
         messages={messages}
         showControls={false}
         showHeaderImage={false}
-        action={<Link className="btn" href={`/vehicles`}>{copy.vehiclesLink}</Link>}
+        action={admin
+          ? <Link className="btn" href={`/branches`}>{messages.navigation.adminPages.branches}</Link>
+          : <Link className="btn" href={`/vehicles`}>{copy.vehiclesLink}</Link>}
       />
       <article className="panel span-all">
         <header className="panel-head">
@@ -50,29 +62,28 @@ export function SavedWorkspace({ locale, messages, entries: initial, generatedAt
             <h2>{copy.title}</h2>
             <p aria-live="polite">{entries.length ? fill(copy.summary, { count: format.number(entries.length) }) : copy.empty}</p>
           </div>
-          <div className="notification-tabs" role="tablist" aria-label={copy.title}>
+          {admin ? null : <div className="notification-tabs" role="tablist" aria-label={copy.title}>
             {(["all", ...SAVED_KINDS] as const).map((key) => (
               <button key={key} type="button" role="tab" aria-selected={kind === key} className={`btn compact ${kind === key ? "primary" : "secondary"}`} onClick={() => setKind(key)}>
                 {copy.tabs[key]}
               </button>
             ))}
-          </div>
+          </div>}
         </header>
         {shown.length === 0 ? (
           <div className="empty-state centered">
             <strong>{copy.empty}</strong>
-            <p>{copy.emptyHint}</p>
+            <p>{admin ? copy.adminEmptyHint : copy.emptyHint}</p>
           </div>
         ) : (
           <div className="row-list">
             {shown.map((entry) => {
-              const href = entry.kind === "vehicle" ? `/vehicles/${entry.id}` : `/cards/${entry.id}`;
+              const href = entryHref(entry, variant);
+              const name = <strong>{entry.kind === "vehicle" ? entry.plate : `${cardCode(entry.number)} · ${entry.plate ?? "—"}`}</strong>;
               return (
                 <div className="row-item" key={`${entry.kind}:${entry.id}`}>
                   <div className="row-text">
-                    <Link href={href}>
-                      <strong>{entry.kind === "vehicle" ? entry.plate : `${cardCode(entry.number)} · ${entry.plate ?? "—"}`}</strong>
-                    </Link>
+                    {href ? <Link href={href}>{name}</Link> : name}
                     <small>
                       {copy.kinds[entry.kind]}
                       {" · "}

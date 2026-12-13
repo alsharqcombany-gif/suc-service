@@ -1,4 +1,4 @@
-import { AT_WORKSHOP_STAGES, isPastDue, type CardSummary, type FaultType, type Stage } from "../maintenance/model";
+import { AT_WORKSHOP_STAGES, isPastDue, type CardSummary, type FaultType, type FaultTypeNames, type Stage } from "../maintenance/model";
 
 /**
  * Follow-up fleet monitoring (read-only, every branch). Vehicle rows combine
@@ -27,6 +27,7 @@ export type VehicleRow = VehicleRecord & Readonly<{
   openCardNumber: number | null;
   stage: Stage | null;
   faultType: FaultType | null;
+  faultTypeNames: FaultTypeNames | null;
   centerName: string | null;
   workshopEntryAt: string | null;
   dueAt: string | null;
@@ -51,6 +52,7 @@ export function buildVehicleRows(vehicles: readonly VehicleRecord[], cards: read
       openCardNumber: open?.number ?? null,
       stage: open?.stage ?? null,
       faultType: open?.faultType ?? null,
+      faultTypeNames: open?.faultTypeNames ?? null,
       centerName: open?.centerName ?? null,
       workshopEntryAt: open?.workshopEntryAt ?? null,
       dueAt: open?.dueAt ?? null,

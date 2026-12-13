@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { fetchOperationalFeed, markNotificationRead } from "@/features/notifications/actions";
-import { parseFeedId, type Feed, type FeedItem } from "@/features/notifications/model";
+import type { Feed, FeedItem } from "@/features/notifications/model";
+import { feedItemHref, marksReadOnOpen } from "./feed-item-href";
 import type { Direction, Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { GeneralNotificationsFeed } from "./general-notifications-feed";
@@ -99,37 +100,12 @@ export function NotificationsTabs({
       .catch(() => setRead(id, false));
   }
 
-  /** A message opens its conversation (which marks it read there); anything else is marked read here. */
+  /** A message or a ticket is marked read where it opens (shown read here at once); anything else is marked read here. */
   function openItem(item: FeedItem) {
-    if (item.source === "message") {
-      setRead(item.id, true);
-      router.push(`/communications?contact=${encodeURIComponent(item.contactId)}`);
-      return;
-    }
-    // A support ticket opens on the Technical Support page, which marks it read.
-    if (item.source === "ticket") {
-      setRead(item.id, true);
-      router.push(`/support?ticket=${encodeURIComponent(item.ticketId)}`);
-      return;
-    }
-    if (!item.read) markAsRead(item.id);
-    // An assigned task opens the assignee's dashboard, where its Start / Complete buttons are.
-    if (item.source === "direct" && item.category === "tasks") {
-      router.push("/");
-      return;
-    }
-    if (item.source === "support") {
-      const ref = parseFeedId(item.id);
-      if (ref && ref.source === "support") router.push(`/support?ticket=${encodeURIComponent(ref.id)}`);
-    }
-    // Follow-up opens the late card read-only (where "Request update" is); the Supervisor opens their own card;
-    // the Admin opens the dashboard, whose "Support requests" panel lists escalated cards.
-    if (item.source === "card") {
-      if (linkSection === "admin") router.push("/");
-      else router.push(`${linkSection === "followup" ? "/cards" : "/maintenance-cards"}/${encodeURIComponent(item.cardId)}`);
-    }
-    // The Admin who assigned a task sees it on the branch page; anyone else on their dashboard.
-    if (item.source === "task") router.push(!item.mine && linkSection === "admin" ? `/branches/${encodeURIComponent(item.branchId)}` : "/");
+    if (!marksReadOnOpen(item)) setRead(item.id, true);
+    else if (!item.read) markAsRead(item.id);
+    const href = feedItemHref(item, linkSection);
+    if (href) router.push(href);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) {

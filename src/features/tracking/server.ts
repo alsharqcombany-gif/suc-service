@@ -5,6 +5,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import type { SystemRoleKey } from "@/lib/roles";
 import { TRACKING_CONFIG } from "./config";
+import { speedLimits } from "./speed-limits";
 import { initialState, liveStatus, processReport, type DeviceStatus, type EngineState, type EventKind, type LiveStatus, type LocationError, type PlannedRoute, type TrackingEvent, type Zone } from "./engine";
 import { cleanTrackWithStats, distanceM, isInServiceRegion, type LatLng, type TrackStats } from "./geo";
 import { pathDistanceM, resolveHistoryMonth, type HistoryMonth, type HistoryTrip } from "./history";
@@ -443,6 +444,8 @@ export type LivePerson = Readonly<{
   role: SystemRoleKey | null;
   /** Speed of the latest point in the last 10 minutes, km/h. */
   speedKmh: number | null;
+  /** Road speed limit at the last position (km/h); null until a map provider is connected (see speed-limits.ts). */
+  speedLimitKmh: number | null;
   /** Active trip's start and destination points, when both are known. */
   tripRoute: { start: LatLng; end: LatLng; startedAt: string | null } | null;
 }>;
@@ -556,6 +559,7 @@ export async function loadLiveTracking(now: number = Date.now()): Promise<LiveTr
       branch: names.get(row.user_id)?.branch ?? null,
       role: names.get(row.user_id)?.role ?? null,
       speedKmh: (() => { const mps = speedByUser.get(row.user_id); return mps === null || mps === undefined ? null : Math.round(mps * 3.6); })(),
+      speedLimitKmh: state.last ? speedLimits.limitKmh({ lat: state.last.lat, lng: state.last.lng }) : null,
       tripRoute: tripByUser.get(row.user_id)?.route ?? null,
     };
   });

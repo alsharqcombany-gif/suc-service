@@ -8,7 +8,6 @@ import {
   cardCode,
   cardStats,
   EMPTY_FILTERS,
-  FAULT_TYPES,
   filterCards,
   isPastDue,
   nextFollowUpAt,
@@ -30,7 +29,8 @@ import { FleetModal } from "./modal";
 import { WrenchIcon } from "./modal-icons";
 import { StageForm } from "./stage-form";
 import { useToast } from "./toast";
-import { FAULT_TONE, PRIORITY_TONE, STAGE_TONE } from "./tones";
+import { faultTone, PRIORITY_TONE, STAGE_TONE } from "./tones";
+import { faultTypeLabel, faultTypeOptions } from "@/features/maintenance/fault-types";
 
 const PAGE_SIZE = 20;
 
@@ -126,7 +126,7 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
             {text.faultFilter}
             <select className="select" value={filters.faultType} onChange={(event) => update("faultType", event.currentTarget.value)}>
               <option value="">{copy.common.all}</option>
-              {FAULT_TYPES.map((value) => <option key={value} value={value}>{copy.faultTypes[value]}</option>)}
+              {faultTypeOptions(data.cards, locale, copy.faultTypes).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </label>
           <label className="field compact">
@@ -194,7 +194,7 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
                             <small>{card.branchName} · {cardCode(card.number)}</small>
                           </span>
                         </td>
-                        <td><span className={`status xs no-dot ${FAULT_TONE[card.faultType]}`}>{copy.faultTypes[card.faultType]}</span></td>
+                        <td><span className={`status xs no-dot ${faultTone(card.faultType)}`}>{faultTypeLabel(card.faultType, card.faultTypeNames, locale, copy.faultTypes)}</span></td>
                         <td>
                           <span className="cell-primary">
                             <strong>{card.centerName ?? "—"}</strong>
@@ -249,8 +249,11 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
           router.push(`/maintenance-cards/${cardId}`);
         }}
         copy={copy}
+          messages={messages}
         branches={data.branches}
         centers={data.centers}
+        locale={locale}
+          faultTypes={data.faultTypes}
       />
 
       <FleetModal
@@ -268,7 +271,7 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
               <small>{quickCard.branchName} · {quickCard.centerName ?? "—"}</small>
             </div>
             <dl className="fleet-quick-meta">
-              <div><dt>{copy.stageForm.faultType}</dt><dd>{copy.faultTypes[quickCard.faultType]}</dd></div>
+              <div><dt>{copy.stageForm.faultType}</dt><dd>{faultTypeLabel(quickCard.faultType, quickCard.faultTypeNames, locale, copy.faultTypes)}</dd></div>
               <div><dt>{copy.stageForm.current}</dt><dd><span className={`status sm ${STAGE_TONE[quickCard.stage]}`}>{copy.stages[quickCard.stage]}</span></dd></div>
             </dl>
             <StageForm
