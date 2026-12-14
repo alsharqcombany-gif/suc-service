@@ -255,7 +255,7 @@ export function BranchAddButton() {
   const context = useBranchDirectoryContext();
   return (
     <button type="button" className="btn primary" onClick={context.openAddDialog}>
-      {context.messages.branchDirectory.addBranch}
+      <PlusIcon />{context.messages.branchDirectory.addBranch}
     </button>
   );
 }

@@ -162,15 +162,15 @@
 :where(.suc-ds) .entity-card-title { display: flex; align-items: flex-start; gap: 12px; }
 :where(.suc-ds) .entity-card-title > div { min-width: 0; flex: 1; }
 :where(.suc-ds) .entity-card-title :is(h2, h3) { margin: 0; font: var(--suc-weight-extrabold) var(--suc-text-card-title) var(--suc-font-display); }
-:where(.suc-ds) .entity-card-title p { margin: 3px 0 0; color: var(--suc-color-text-tertiary); font-size: 11px; }
-:where(.suc-ds) .entity-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; color: var(--suc-color-text-secondary); font-size: 11px; }
+:where(.suc-ds) .entity-card-title p { margin: 3px 0 0; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-small); }
+:where(.suc-ds) .entity-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; color: var(--suc-color-text-secondary); font-size: var(--suc-text-small); }
 :where(.suc-ds) .entity-card-meta span { display: flex; align-items: center; gap: 6px; }
 :where(.suc-ds) .entity-card-meta svg { width: 15px; height: 15px; fill: none; stroke: #8290a7; stroke-width: 1.6; }
 :where(.suc-ds) .entity-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--suc-color-border-faint); }
 :where(.suc-ds) .entity-card-metrics { display: flex; gap: 18px; }
-:where(.suc-ds) .entity-card-metrics span { color: var(--suc-color-text-tertiary); font-size: 10px; }
+:where(.suc-ds) .entity-card-metrics span { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-caption); }
 :where(.suc-ds) .entity-card-metrics b { display: block; margin-top: 2px; color: var(--suc-color-text-emphasis); font-size: 13px; }
-:where(.suc-ds) .entity-card-open { color: var(--suc-color-accent); font-size: 11px; font-weight: var(--suc-weight-bold); }
+:where(.suc-ds) .entity-card-open { color: var(--suc-color-accent); font-size: var(--suc-text-small); font-weight: var(--suc-weight-bold); }
 
 :where(.suc-ds) .card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 :where(.suc-ds) .panel > .card-grid { gap: 10px; padding: 14px; }
@@ -191,7 +191,7 @@
 :where(.suc-ds) .item-card-link:hover strong { color: var(--suc-color-brand); }
 :where(.suc-ds) .item-card-copy { min-width: 0; }
 :where(.suc-ds) .item-card-copy strong { display: block; font-size: 13px; font-weight: var(--suc-weight-bold); }
-:where(.suc-ds) .item-card-copy small { display: block; margin-top: 3px; color: var(--suc-color-text-tertiary); font-size: 11px; }
+:where(.suc-ds) .item-card-copy small { display: block; margin-top: 3px; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-small); }
 
 /* Info tile: compact labelled fact with icon (trip detail driver info). */
 :where(.suc-ds) .info-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
@@ -215,12 +215,12 @@
 :where(.suc-ds) .info-tile .icon-tile svg { width: 17px; height: 17px; }
 :where(.suc-ds) .info-tile > div { min-width: 0; display: grid; gap: 4px; }
 :where(.suc-ds) .info-tile small { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-micro); }
-:where(.suc-ds) .info-tile strong { overflow: hidden; color: var(--suc-color-text-emphasis); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+:where(.suc-ds) .info-tile strong { overflow: hidden; color: var(--suc-color-text-emphasis); font-size: var(--suc-text-small); text-overflow: ellipsis; white-space: nowrap; }
 
 /* Info grid: label/value pairs inside a panel (vehicle info). */
 :where(.suc-ds) .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px 30px; margin: 0; padding: 22px 24px 26px; }
 :where(.suc-ds) .info-grid > div { display: grid; gap: 4px; }
-:where(.suc-ds) .info-grid :is(dt, small) { color: var(--suc-color-text-tertiary); font-size: 11px; }
+:where(.suc-ds) .info-grid :is(dt, small) { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-small); }
 :where(.suc-ds) .info-grid :is(dd, strong) { margin: 0; color: var(--suc-color-text-emphasis); font-size: 14px; font-weight: var(--suc-weight-semibold); }
 
 /* Icon tile */
@@ -304,4 +304,19 @@
   :where(.suc-ds) .entity-card-link { min-height: 180px; padding: 16px; }
   :where(.suc-ds) .info-grid { gap: 16px; padding: 16px; }
   :where(.suc-ds) .avatar.xl { width: 68px; height: 68px; font-size: 20px; }
+}
+
+/* Tab groups (approved 2026-12-14): on touch layouts (<= 1023px) a page section or card with a large amount of
+   detail shows one group at a time. The container carries data-card-tab="1".."4" (the selected tab); its children
+   carry data-card-group="1".."4"; children without a group always show. A .segmented.card-tabs control above
+   switches the tab. On desktop every child shows and the control is hidden. Table cards: see tables.css. */
+@media (max-width: 1023px) {
+  :where(.suc-ds) [data-card-tab="1"] > [data-card-group]:not([data-card-group="1"]),
+  :where(.suc-ds) [data-card-tab="2"] > [data-card-group]:not([data-card-group="2"]),
+  :where(.suc-ds) [data-card-tab="3"] > [data-card-group]:not([data-card-group="3"]),
+  :where(.suc-ds) [data-card-tab="4"] > [data-card-group]:not([data-card-group="4"]) { display: none; }
+  :where(.suc-ds) .segmented.card-tabs { margin-bottom: var(--suc-layout-grid-gap); }
+}
+@media (min-width: 1024px) {
+  :where(.suc-ds) .segmented.card-tabs { display: none; }
 }

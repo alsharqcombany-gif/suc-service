@@ -59,7 +59,7 @@
   border-radius: 9px;
   background: var(--suc-color-counter);
   color: #fff;
-  font: var(--suc-weight-bold) 9px var(--suc-font-body);
+  font: var(--suc-weight-bold) var(--suc-text-counter-sm) var(--suc-font-body);
   font-style: normal;
 }
 
@@ -72,10 +72,10 @@
   border-radius: 12px;
   background: #edf2ff;
   color: var(--suc-color-accent);
-  font-size: 10px;
+  font-size: var(--suc-text-counter);
   font-weight: var(--suc-weight-bold);
 }
 
 /* Live indicator: dot with halo and short label */
-:where(.suc-ds) .live-indicator { display: inline-flex; align-items: center; gap: 7px; color: var(--suc-color-text-secondary); font-size: 11px; white-space: nowrap; }
+:where(.suc-ds) .live-indicator { display: inline-flex; align-items: center; gap: 7px; color: var(--suc-color-text-secondary); font-size: var(--suc-text-small); white-space: nowrap; }
 :where(.suc-ds) .live-indicator::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--suc-color-live); box-shadow: 0 0 0 4px #20a77920; }

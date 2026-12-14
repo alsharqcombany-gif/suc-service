@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent, ty
 import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
-import { CancelIcon, ClipboardIcon, PlayIcon } from "@/components/fleet/modal-icons";
+import { CancelIcon, ClipboardIcon, PlayIcon, PlusIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
 import { CAR_WASH_NAME_MAX, DIFFICULTIES, isHandover, MAX_CAR_WASH_NAMES, MAX_PARTICIPANTS, normalizeCarWashName, MAX_PHOTOS, needsVehicle, NEW_VEHICLE, photoRuleText, taskTypeName, VOICE_MAX_BYTES, type TaskType, type TaskTypeOption, type WorkError } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
@@ -31,7 +31,7 @@ export function useStartTaskDialog({ locale, messages, vehicles, participants, b
   const [busy, setBusy] = useState(false);
 
   const button = (
-    <button type="button" className="btn primary" onClick={() => setOpen(true)}>＋ {messages.monitor.workerDashboard.addTask}</button>
+    <button type="button" className="btn primary" onClick={() => setOpen(true)}><PlusIcon />{messages.monitor.workerDashboard.addTask}</button>
   );
 
   const node = (

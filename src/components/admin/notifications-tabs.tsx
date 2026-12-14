@@ -57,10 +57,10 @@ export function NotificationsTabs({
   const [feedFailed, setFeedFailed] = useState(initialFeedFailed);
   const feedEnabled = initialFeed !== null || initialFeedFailed;
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const allTabs: ReadonlyArray<{ key: TabKey; label: string }> = [
-    { key: "urgent", label: urgentLabel },
-    { key: "operational", label: operationalLabel },
-    { key: "accounts", label: accountRequestsLabel },
+  const allTabs: ReadonlyArray<{ key: TabKey; label: string; icon: ReactNode }> = [
+    { key: "urgent", label: urgentLabel, icon: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.5 20h19L12 4Z" /><path d="M12 10v4M12 17h.01" /></svg> },
+    { key: "operational", label: operationalLabel, icon: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2Z" /><path d="M10 20a2 2 0 0 0 4 0" /></svg> },
+    { key: "accounts", label: accountRequestsLabel, icon: <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4" /><path d="M3 20a7 7 0 0 1 12.5-4.3M19 14v6M16 17h6" /></svg> },
   ];
   const tabs = allTabs.filter((tab) => tab.key !== "accounts" || showAccounts);
   // Keep the feed current while the page is visible.
@@ -149,8 +149,9 @@ export function NotificationsTabs({
                 tabIndex={activeTab === tab.key ? 0 : -1}
                 onClick={() => setActiveTab(tab.key)}
                 onKeyDown={(event) => handleKeyDown(event, index)}
+                title={tab.label}
               >
-                {tab.label}
+                {tab.icon}{tab.label}
               </button>
             ))}
           </div>

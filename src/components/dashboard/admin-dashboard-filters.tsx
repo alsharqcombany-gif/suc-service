@@ -48,14 +48,15 @@ export function AdminDashboardFilters({ locale, messages, branches, filter, gene
 
   return (
     <div className="intro-filter-controls" aria-busy={pending}>
-      <label className="intro-filter-select">
+      {/* is-filtered: a non-default choice, marked by a dot where the filter is shown as an icon (phones). */}
+      <label className={`intro-filter-select${filter.branchId ? " is-filtered" : ""}`}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h1M14 10h1M9 14h1M14 14h1M10 21v-4h4v4" /></svg>
         <select aria-label={copy.branch} value={filter.branchId} disabled={pending} onChange={(event) => apply(event.currentTarget.value, filter.period)}>
           <option value="">{copy.allBranches}</option>
           {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
         </select>
       </label>
-      <label className="intro-filter-select">
+      <label className={`intro-filter-select${filter.period !== DEFAULT_PERIOD ? " is-filtered" : ""}`}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>
         <select aria-label={copy.period} value={filter.period} disabled={pending} onChange={(event) => apply(filter.branchId, Number(event.currentTarget.value) as DashboardPeriod)}>
           {DASHBOARD_PERIODS.map((days) => <option key={days} value={days}>{periodLabel[days]}</option>)}

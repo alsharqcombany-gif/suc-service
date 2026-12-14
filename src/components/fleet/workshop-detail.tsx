@@ -11,7 +11,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { fill, formatters } from "./format";
 import { useConfirm } from "./confirm-dialog";
-import { BackIcon, CheckIcon, StopIcon } from "./modal-icons";
+import { BackIcon, CheckIcon, EditIcon, StopIcon } from "./modal-icons";
 import { useToast } from "./toast";
 import { PRIORITY_TONE, STAGE_TONE, WORKSHOP_STATE_TONE } from "./tones";
 import { WorkshopFormDialog } from "./workshop-form-dialog";
@@ -104,9 +104,9 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
           <span className="status no-dot tone-warning">★ {workshop.ratingAverage !== null ? format.number(workshop.ratingAverage) : "—"}</span>
           {canEdit ? (
             <>
-              <button type="button" className="btn" onClick={() => { setEditKey((value) => value + 1); setEditOpen(true); }}>{text.edit}</button>
+              <button type="button" className="btn" onClick={() => { setEditKey((value) => value + 1); setEditOpen(true); }}><EditIcon />{text.edit}</button>
               <button type="button" className={`btn${workshop.status === "active" ? " danger" : ""}`} onClick={() => void toggleActive()} disabled={pending}>
-                {workshop.status === "active" ? text.deactivate : text.activate}
+                {workshop.status === "active" ? <><StopIcon />{text.deactivate}</> : <><CheckIcon />{text.activate}</>}
               </button>
             </>
           ) : null}

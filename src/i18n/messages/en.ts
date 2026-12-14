@@ -324,6 +324,7 @@ export const messages: Messages = {
     resultCount: "branches shown",
     emptyTitle: "No matching branches",
     emptyDescription: "Try another name or region.",
+    cardTabs: { label: "Branch details view", overview: "Overview", fleet: "Fleet", finance: "Finance" },
     columns: { name: "Branch", region: "Region", supervisor: "Maintenance supervisor", workers: "Workers", vehicles: "Vehicles", operationalVehicles: "Operational", inMaintenanceVehicles: "In maintenance", delayedVehicles: "Delayed", openCards: "Open cards", workshop: "Maintenance center", completion: "Completion", totalCost: "Total cost", paid: "Paid", remaining: "Remaining", status: "Status", actions: "Actions" },
     regions: { north: "Northern Borders", riyadh: "Riyadh", jawf: "Al-Jouf", east: "Eastern Province", makkah: "Makkah Region" },
     states: { active: "Active", attention: "Needs follow-up", inactive: "Inactive" },

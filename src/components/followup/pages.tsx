@@ -142,7 +142,7 @@ export async function VehicleDetailPage({ locale, messages, user, vehicleId }: B
   if (!result.value) {
     return <Message title={copy.notFoundTitle} description={copy.notFoundDescription} action={<Link className="btn" href={`/vehicles`}><BackIcon />{copy.back}</Link>} />;
   }
-  return <VehicleDetailView locale={locale} messages={messages} detail={result.value} showMoney={viewerOf(user).showMoney} canMessage={allowed(user, "communications:manage")} />;
+  return <VehicleDetailView locale={locale} messages={messages} detail={result.value} showMoney={viewerOf(user).showMoney} />;
 }
 
 export async function MonitorCardPage({ locale, messages, user, cardId }: Base & Readonly<{ cardId: string }>) {

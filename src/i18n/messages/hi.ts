@@ -324,6 +324,7 @@ export const messages: Messages = {
     resultCount: "शाखाएँ दिखाई गईं",
     emptyTitle: "कोई मिलती-जुलती शाखा नहीं",
     emptyDescription: "दूसरा नाम या क्षेत्र खोजें।",
+    cardTabs: { label: "शाखा विवरण दृश्य", overview: "सामान्य", fleet: "बेड़ा", finance: "वित्त" },
     columns: { name: "शाखा", region: "क्षेत्र", supervisor: "रखरखाव पर्यवेक्षक", workers: "कर्मचारी", vehicles: "वाहन", operationalVehicles: "चालू", inMaintenanceVehicles: "रखरखाव में", delayedVehicles: "विलंबित", openCards: "खुले कार्ड", workshop: "रखरखाव केंद्र", completion: "पूर्णता", totalCost: "कुल लागत", paid: "भुगतान किया", remaining: "शेष", status: "स्थिति", actions: "कार्रवाइयाँ" },
     regions: { north: "उत्तरी सीमाएँ", riyadh: "रियाद", jawf: "अल-जौफ़", east: "पूर्वी प्रांत", makkah: "मक्का क्षेत्र" },
     states: { active: "सक्रिय", attention: "फ़ॉलो-अप चाहिए", inactive: "निष्क्रिय" },

@@ -324,6 +324,7 @@ export const messages: Messages = {
     resultCount: "برانچیں دکھائی گئیں",
     emptyTitle: "کوئی مماثل برانچ نہیں",
     emptyDescription: "کوئی دوسرا نام یا علاقہ تلاش کریں۔",
+    cardTabs: { label: "برانچ کی تفصیلات کا منظر", overview: "عمومی", fleet: "بیڑا", finance: "مالیات" },
     columns: { name: "برانچ", region: "علاقہ", supervisor: "مینٹیننس نگران", workers: "ملازمین", vehicles: "گاڑیاں", operationalVehicles: "فعال", inMaintenanceVehicles: "مینٹیننس میں", delayedVehicles: "تاخیر شدہ", openCards: "کھلے کارڈز", workshop: "مینٹیننس مرکز", completion: "تکمیل", totalCost: "کل لاگت", paid: "ادا شدہ", remaining: "باقی", status: "حالت", actions: "کارروائیاں" },
     regions: { north: "شمالی سرحدی علاقہ", riyadh: "ریاض", jawf: "الجوف", east: "مشرقی صوبہ", makkah: "مکہ کا علاقہ" },
     states: { active: "فعال", attention: "فالو اپ درکار", inactive: "غیر فعال" },

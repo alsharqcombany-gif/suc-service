@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { fill, formatters } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
-import { CancelIcon, CheckIcon, LocationIcon, PlayIcon, RouteIcon } from "@/components/fleet/modal-icons";
+import { CancelIcon, CheckIcon, LocationIcon, PlayIcon, PlusIcon, RouteIcon } from "@/components/fleet/modal-icons";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import { startOwnTrip, type MyTripActionResult } from "@/features/trips/actions";
 import { DESTINATION_NAME_MAX, PURPOSE_NOTE_MAX, TRIP_PURPOSES, type TripPurpose } from "@/features/trips/model";
@@ -283,7 +283,7 @@ export function DriverAddTripButton({ locale, messages, data, onStarted, initial
   return (
     <>
       <button type="button" className="btn primary" onClick={() => setOpen(true)} disabled={unavailable} title={reason}>
-        ＋ {label}
+        <PlusIcon />{label}
       </button>
       {data ? (
         <FleetModal open={open} onClose={() => { if (!busy) setOpen(false); }} titleId="driver-add-trip-title" title={copy.startTitle}

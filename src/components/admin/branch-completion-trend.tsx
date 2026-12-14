@@ -12,13 +12,16 @@ import type { Messages } from "@/i18n/types";
 // Geometry (SVG user units), as the dashboard's bar chart.
 const WIDTH = 800;
 const HEIGHT = 340;
-const AXIS_GUTTER = 72;
+// Wide enough for "100%" at the phone text size (30 units, responsive.css), so it never leaves the chart.
+const AXIS_GUTTER = 96;
 const EDGE = 24;
 const PLOT_TOP = 24;
 const PLOT_BOTTOM = 280;
 const TICKS = [0, 25, 50, 75, 100];
 /** A date label every this many days (the last day is always labelled). */
 const LABEL_EVERY = 5;
+/** Height of a day that had cards but completed none, so 0% is visible and differs from a day without cards. */
+const ZERO_BAR = 4;
 
 type Props = Readonly<{ locale: Locale; messages: Messages; branch: BranchDirectoryRow }>;
 
@@ -86,12 +89,15 @@ export function BranchCompletionTrend({ locale, messages, branch }: Props) {
           {hasCards ? days.map((day, index) => {
             const x = centerOf(index);
             const rate = day.rate ?? 0;
+            const height = Math.max(PLOT_BOTTOM - yOf(rate), day.rate === 0 ? ZERO_BAR : 0);
             const labelled = index === columns - 1 || (columns - 1 - index) % LABEL_EVERY === 0;
+            // The newest day sits at the reading-end edge: its label ends there instead of being centred past it.
+            const newest = index === columns - 1;
             return (
               <g key={day.at}>
                 <title>{describe(day)}</title>
-                <rect className="admin-report-bar" x={x - barWidth / 2} y={yOf(rate)} width={barWidth} height={Math.max(PLOT_BOTTOM - yOf(rate), 0)} rx={4} />
-                {labelled ? <text className={`admin-report-label${(columns - 1 - index) % (LABEL_EVERY * 2) === 0 ? "" : " admin-report-label--minor"}`} x={x} y={PLOT_BOTTOM + 26} textAnchor="middle">{dayLabel.format(day.at)}</text> : null}
+                <rect className="admin-report-bar" x={x - barWidth / 2} y={PLOT_BOTTOM - height} width={barWidth} height={height} rx={Math.min(4, height / 2)} />
+                {labelled ? <text className={`admin-report-label${(columns - 1 - index) % (LABEL_EVERY * 2) === 0 ? "" : " admin-report-label--minor"}`} x={newest ? (rtl ? plotStart : plotEnd) : x} y={PLOT_BOTTOM + 36} textAnchor={newest ? "end" : "middle"}>{dayLabel.format(day.at)}</text> : null}
               </g>
             );
           }) : null}

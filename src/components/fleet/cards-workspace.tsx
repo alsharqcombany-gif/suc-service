@@ -26,7 +26,7 @@ import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { CardFormDialog } from "./card-form-dialog";
 import { fill, formatters } from "./format";
 import { FleetModal } from "./modal";
-import { WrenchIcon } from "./modal-icons";
+import { PlusIcon, WrenchIcon } from "./modal-icons";
 import { StageForm } from "./stage-form";
 import { useToast } from "./toast";
 import { faultTone, PRIORITY_TONE, STAGE_TONE } from "./tones";
@@ -91,7 +91,7 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
         messages={messages}
         showControls={false}
         showHeaderImage={false}
-        action={<button type="button" className="btn primary" onClick={openCreate}>＋ {text.newCard}</button>}
+        action={<button type="button" className="btn primary" onClick={openCreate}><PlusIcon />{text.newCard}</button>}
       />
       <section className="stat-grid fleet-stat-grid" aria-label={text.title}>
         {summary.map((item) => (
@@ -163,7 +163,7 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
           <div className="empty-state centered">
             <strong>{text.emptyTitle}</strong>
             <p>{text.emptyDescription}</p>
-            <button type="button" className="btn primary" onClick={openCreate}>＋ {text.newCard}</button>
+            <button type="button" className="btn primary" onClick={openCreate}><PlusIcon />{text.newCard}</button>
           </div>
         ) : filtered.length === 0 ? (
           <div className="empty-state centered">

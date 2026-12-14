@@ -32,7 +32,7 @@ export default async function AdminBranchProfileRoute({ params }: { params: Prom
       <Suspense fallback={loading}>
         {kind === "team"
           ? <BranchPersonPage {...base} userId={itemId} />
-          : <BranchVehiclePage {...base} vehicleId={itemId} canMessage={hasPermission(user.role, "communications:manage")} canSave={hasPermission(user.role, "saved:use")} />}
+          : <BranchVehiclePage {...base} vehicleId={itemId} canSave={hasPermission(user.role, "saved:use")} />}
       </Suspense>
     </AppShell>
   );

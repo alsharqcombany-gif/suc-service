@@ -4,6 +4,13 @@
 
 :where(.suc-ds) .table-scroll { overflow: auto; }
 
+/* <= 1100px: a table scroll box is the positioning context for visually hidden helpers inside it,
+   which are pinned to its start edge (in RTL they otherwise sat far outside it and widened the page). */
+@media (max-width: 1100px) {
+  :where(.suc-ds) .table-scroll { position: relative; }
+  :where(.suc-ds) .sr-only { inset-block-start: 0; inset-inline-start: 0; }
+}
+
 :where(.suc-ds) .table-scroll > table {
   width: 100%;
   min-width: var(--table-min-width, 620px);
@@ -68,4 +75,81 @@
 
 @media (max-width: 760px) {
   :where(.suc-ds) .table-scroll > table { min-width: var(--table-min-width-mobile, 620px); }
+}
+
+/* Card list variant (approved 2026-12-14): <div class="table-scroll table-cards">.
+   On touch layouts (<= 1023px) an operational list shows each row as a labelled card instead of
+   scrolling sideways. Every cell after the first carries data-label="<column name>"; the first cell
+   (or a row <th scope="row">) is the card title. Helpers: td.cell-wide spans the card, td.cell-action
+   sits in the card's corner, td.chevron is hidden. Analytics tables keep plain .table-scroll.
+   The class pair is required: it keeps the variant above page-level cell styles. */
+@media (max-width: 1023px) {
+  :where(.suc-ds) .table-scroll.table-cards { overflow: visible; padding: var(--suc-layout-grid-gap); }
+  :where(.suc-ds) .table-scroll.table-cards > table { min-width: 0; width: 100%; display: block; border: 0; }
+  :where(.suc-ds) .table-scroll.table-cards > table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  :where(.suc-ds) .table-scroll.table-cards > table > tbody { display: grid; gap: var(--suc-layout-grid-gap); }
+  :where(.suc-ds) .table-scroll.table-cards > table > tbody > tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
+    gap: var(--suc-layout-grid-gap) var(--suc-layout-section-gap);
+    padding: var(--suc-layout-section-gap);
+    border: 1px solid var(--suc-color-border-subtle);
+    border-radius: var(--suc-radius-panel);
+    background: var(--suc-color-surface);
+  }
+  :where(.suc-ds) .table-scroll.table-cards > table > tbody > tr:hover { background: var(--suc-color-surface); }
+  :where(.suc-ds) .table-scroll.table-cards > table > tbody > tr > td {
+    height: auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: var(--suc-text-td);
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  :where(.suc-ds) .table-scroll.table-cards > table > tbody > tr > td[data-label]::before { content: attr(data-label); color: var(--suc-color-text-tertiary); font-size: var(--suc-text-caption); font-weight: var(--suc-weight-semibold); }
+  /* Card title: the first cell or a row header, full width, no label; room at the end for a corner action. */
+  :where(.suc-ds) .table-scroll.table-cards > table > tbody > tr > :is(td:first-child, th[scope="row"]) {
+    grid-column: 1 / -1;
+    display: block;
+    height: auto;
+    padding: 0 0 var(--suc-layout-grid-gap);
+    padding-inline-end: calc(var(--suc-touch-target) + 8px);
+    border: 0;
+    border-bottom: 1px solid var(--suc-color-border-faint);
+    background: transparent;
+    text-align: start;
+    white-space: normal;
+  }
+  :where(.suc-ds) .table-scroll.table-cards > table > tbody > tr > td:first-child::before { content: none; }
+  :where(.suc-ds) .table-scroll.table-cards > table > tbody > tr > td.cell-wide { grid-column: 1 / -1; }
+  :where(.suc-ds) .table-scroll.table-cards > table > tbody > tr > td.chevron { display: none; }
+  :where(.suc-ds) .table-scroll.table-cards .status { max-width: 100%; white-space: normal; text-align: start; }
+  :where(.suc-ds) .table-scroll.table-cards > table > tbody > tr > td.cell-action { position: absolute; z-index: 1; top: 8px; inset-inline-end: 8px; }
+  /* Left-to-right values (e-mail, phone, IP) stay on the card's reading-start side in RTL. */
+  [dir="rtl"] :where(.suc-ds) .table-scroll.table-cards > table > tbody > tr > td[dir="ltr"] { align-items: flex-end; }
+  /* The title link opens the record from anywhere on the card (a full-card touch target);
+     the card's other controls sit above it. */
+  :where(.suc-ds) .table-scroll.table-cards > table > tbody > tr > td:first-child a[href]:only-of-type::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+  :where(.suc-ds) .table-scroll.table-cards > table > tbody > tr > td:not(:first-child) :is(a[href], button, select, input, label, summary) { position: relative; z-index: 1; }
+  /* Tabbed card (approved 2026-12-14): a dense card (more than about 10 fields) groups its detail cells into
+     tabs: <tr data-card-tab="1">, a td.cell-tabs holding a .segmented control right after the title, and
+     data-card-group="1".."4" on each detail cell. Showing and hiding is the tab groups rule in cards.css. */
+  :where(.suc-ds) .table-scroll.table-cards > table > tbody > tr > td.cell-tabs { grid-column: 1 / -1; display: block; }
+}
+
+/* On desktop the tabbed card is a normal row: no tab bar, every column shows. */
+@media (min-width: 1024px) {
+  :where(.suc-ds) .table-scroll.table-cards > table > tbody > tr > td.cell-tabs { display: none; }
+}
+
+@media (max-width: 760px) {
+  :where(.suc-ds) .table-scroll.table-cards > table > tbody > tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

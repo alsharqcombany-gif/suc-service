@@ -9,6 +9,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { fill, formatters } from "./format";
+import { PlusIcon } from "./modal-icons";
 import { useToast } from "./toast";
 import { WORKSHOP_STATE_TONE } from "./tones";
 import { WorkshopFormDialog } from "./workshop-form-dialog";
@@ -50,7 +51,7 @@ export function WorkshopsWorkspace({ locale, messages, data, view = SUPERVISOR_V
         messages={messages}
         showControls={false}
         showHeaderImage={false}
-        action={view.readOnly ? undefined : <button type="button" className="btn primary" onClick={() => { setFormKey((value) => value + 1); setFormOpen(true); }}>＋ {text.newWorkshop}</button>}
+        action={view.readOnly ? undefined : <button type="button" className="btn primary" onClick={() => { setFormKey((value) => value + 1); setFormOpen(true); }}><PlusIcon />{text.newWorkshop}</button>}
       />
       <section className="stat-grid fleet-stat-grid" aria-label={text.title}>
         {stats.map((item) => (

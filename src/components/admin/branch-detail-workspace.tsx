@@ -13,6 +13,7 @@ import type { Messages } from "@/i18n/types";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { BranchCompletionTrend, signedChange } from "@/components/admin/branch-completion-trend";
 import { FleetStatusPanel } from "@/components/dashboard/admin-dashboard-charts";
+import { useCardTabs } from "@/components/layout/card-tabs";
 
 type Props = Readonly<{
   branch: BranchDirectoryRow;
@@ -39,6 +40,7 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
   const [assigning, setAssigning] = useState(false);
   const [assigned, setAssigned] = useState<string | null>(null);
   const assignCopy = messages.assignments;
+  const summaryTabs = useCardTabs(copy.cardTabs.label, [copy.cardTabs.overview, copy.cardTabs.fleet, copy.cardTabs.finance]);
   const loaded = typeof detail === "object" && detail !== null ? detail : null;
 
   function panelState(empty: string, hasItems: boolean) {
@@ -65,20 +67,21 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
     .replace("{region}", copy.regions[branch.region]);
 
   const summary = [
-    { label: copy.columns.workers, value: formatCount(branch.workers), note: copy.workersNote },
-    { label: copy.columns.vehicles, value: numberFormat.format(branch.vehicles), note: copy.vehiclesNote },
-    { label: copy.vehicleStatus, value: `${formatCount(branch.operationalVehicles)} ${copy.columns.operationalVehicles}`, note: vehicleStatusNote },
+    { group: 1, label: copy.columns.workers, value: formatCount(branch.workers), note: copy.workersNote },
+    { group: 2, label: copy.columns.vehicles, value: numberFormat.format(branch.vehicles), note: copy.vehiclesNote },
+    { group: 2, label: copy.vehicleStatus, value: `${formatCount(branch.operationalVehicles)} ${copy.columns.operationalVehicles}`, note: vehicleStatusNote },
     {
+      group: 1,
       label: copy.columns.completion,
       value: branch.completion == null ? "—" : percentFormat.format(branch.completion / 100),
       note: branch.completionChange == null ? copy.completionNote
         : branch.completionChange === 0 ? copy.completionSame
         : fill(copy.completionChangeNote, { change: signedChange(locale, branch.completionChange) }),
     },
-    { label: copy.columns.totalCost, value: branch.totalCost == null ? "—" : currencyFormat.format(branch.totalCost), note: copy.totalCostNote },
-    { label: copy.columns.paid, value: branch.paid == null ? "—" : currencyFormat.format(branch.paid), note: copy.paidNote },
-    { label: copy.columns.remaining, value: branch.remaining == null ? "—" : currencyFormat.format(branch.remaining), note: copy.remainingNote },
-    { label: copy.columns.openCards, value: numberFormat.format(branch.openCards), note: copy.openCardsNote },
+    { group: 3, label: copy.columns.totalCost, value: branch.totalCost == null ? "—" : currencyFormat.format(branch.totalCost), note: copy.totalCostNote },
+    { group: 3, label: copy.columns.paid, value: branch.paid == null ? "—" : currencyFormat.format(branch.paid), note: copy.paidNote },
+    { group: 3, label: copy.columns.remaining, value: branch.remaining == null ? "—" : currencyFormat.format(branch.remaining), note: copy.remainingNote },
+    { group: 2, label: copy.columns.openCards, value: numberFormat.format(branch.openCards), note: copy.openCardsNote },
   ];
 
   return (
@@ -94,9 +97,11 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
         showHeaderImage={false}
         action={<span className="status tone-brand">{copy.regions[branch.region]}</span>}
       />
-      <section className="stat-grid branch-detail-summary-grid" aria-label={copy.detailTitle}>
+      {/* Eight figures: grouped into General / Fleet / Finance tabs on phones and tablets (all shown on desktop). */}
+      {summaryTabs.control}
+      <section {...summaryTabs.containerProps} className="stat-grid branch-detail-summary-grid" aria-label={copy.detailTitle}>
         {summary.map((item) => (
-          <article className="stat-card" key={item.label}>
+          <article className="stat-card" key={item.label} data-card-group={item.group}>
             <span className="stat-label">{item.label}</span>
             <strong className="stat-value">{item.value}</strong>
             <span className="stat-note">{item.note}</span>

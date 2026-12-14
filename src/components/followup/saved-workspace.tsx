@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { fill, formatters } from "@/components/fleet/format";
+import { BranchIcon, CarIcon } from "@/components/fleet/modal-icons";
 import { STAGE_TONE } from "@/components/fleet/tones";
 import { useToast } from "@/components/fleet/toast";
 import { cardCode, STAGES, type Stage } from "@/features/maintenance/model";
@@ -53,8 +54,8 @@ export function SavedWorkspace({ locale, messages, entries: initial, generatedAt
         showControls={false}
         showHeaderImage={false}
         action={admin
-          ? <Link className="btn" href={`/branches`}>{messages.navigation.adminPages.branches}</Link>
-          : <Link className="btn" href={`/vehicles`}>{copy.vehiclesLink}</Link>}
+          ? <Link className="btn" href={`/branches`}><BranchIcon />{messages.navigation.adminPages.branches}</Link>
+          : <Link className="btn" href={`/vehicles`}><CarIcon />{copy.vehiclesLink}</Link>}
       />
       <article className="panel span-all">
         <header className="panel-head">

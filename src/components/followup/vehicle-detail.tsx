@@ -10,7 +10,7 @@ import type { VehicleDetail } from "@/features/monitor/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { SaveToggle } from "./save-toggle";
-import { BackIcon } from "@/components/fleet/modal-icons";
+import { BackIcon, RouteIcon, WrenchIcon } from "@/components/fleet/modal-icons";
 import { faultTypeLabel } from "@/features/maintenance/fault-types";
 
 type Props = Readonly<{
@@ -18,7 +18,6 @@ type Props = Readonly<{
   messages: Messages;
   detail: VehicleDetail;
   showMoney: boolean;
-  canMessage: boolean;
   /** Where "back" goes; Follow-up's vehicle register by default. */
   back?: Readonly<{ href: string; label: string }>;
   /** Link to a card's page, or null where the viewer has no card page (Admin branch profile). */
@@ -33,8 +32,8 @@ const STATUS_TONE = { operational: "tone-success", in_maintenance: "tone-info", 
 
 const followupCardHref = (cardId: string) => `/cards/${cardId}`;
 
-/** Vehicle record (Follow-up, and Admin from a branch): details, maintenance history, supervisor, activity, and trips (read-only). */
-export function VehicleDetailView({ locale, messages, detail, showMoney, canMessage, back, cardHref = followupCardHref, canSave = true, canSaveCards = canSave }: Props) {
+/** Vehicle record (Follow-up, and Admin from a branch): details and maintenance history, with activity then trips beside them (read-only). The supervisor is in the details (user request 2026-12-14: no separate supervisor card). */
+export function VehicleDetailView({ locale, messages, detail, showMoney, back, cardHref = followupCardHref, canSave = true, canSaveCards = canSave }: Props) {
   const copy = messages.monitor.vehicleDetail;
   const fleet = messages.fleet;
   const router = useRouter();
@@ -68,14 +67,14 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, canMess
         </div>
         <div className="page-heading-actions">
           {vehicle.openCardId && vehicle.openCardNumber !== null && cardHref ? (
-            <Link className="btn primary" href={cardHref(vehicle.openCardId)}>{fill(copy.openCard, { code: cardCode(vehicle.openCardNumber) })}</Link>
+            <Link className="btn primary" href={cardHref(vehicle.openCardId)}><WrenchIcon />{fill(copy.openCard, { code: cardCode(vehicle.openCardNumber) })}</Link>
           ) : null}
           {canSave ? <SaveToggle kind="vehicle" id={vehicle.id} initial={vehicle.saved} messages={messages} onError={toast.show} /> : null}
-          <a className="btn" href="#monitor-vehicle-trips">{copy.tripsLink}</a>
+          <a className="btn" href="#monitor-vehicle-trips"><RouteIcon />{copy.tripsLink}</a>
         </div>
       </section>
 
-      <div className="fleet-detail-layout">
+      <div className="fleet-detail-layout fleet-detail-layout--quad">
         <div className="fleet-detail-main">
           <section className="panel">
             <header className="panel-head compact"><div className="panel-title"><h2>{copy.infoTitle}</h2><p>{copy.infoDescription}</p></div></header>
@@ -118,24 +117,6 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, canMess
 
         <aside className="fleet-detail-side">
           <section className="panel">
-            <header className="panel-head compact"><div className="panel-title"><h2>{copy.supervisorTitle}</h2><p>{copy.supervisorDescription}</p></div></header>
-            <div className="fleet-panel-body">
-              {vehicle.supervisorId ? (
-                <div className="row-item flush">
-                  <span className="avatar" aria-hidden="true">{(vehicle.supervisorName ?? "?").charAt(0)}</span>
-                  <div className="row-text">
-                    <strong>{vehicle.supervisorName ?? "—"}</strong>
-                    {detail.supervisorBranch ? <small>{detail.supervisorBranch}</small> : null}
-                  </div>
-                </div>
-              ) : <p className="empty-state">{copy.noSupervisor}</p>}
-              {vehicle.supervisorId && canMessage ? (
-                <Link className="btn secondary sm" href={`/communications?contact=${encodeURIComponent(vehicle.supervisorId)}`}>{copy.message}</Link>
-              ) : null}
-            </div>
-          </section>
-
-          <section className="panel">
             <header className="panel-head compact"><div className="panel-title"><h2>{copy.eventsTitle}</h2><p>{copy.eventsDescription}</p></div></header>
             {events.length === 0 ? <p className="empty-state">{copy.noEvents}</p> : (
               <div className="timeline">
@@ -155,27 +136,28 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, canMess
               </div>
             )}
           </section>
+
+          <section className="panel" id="monitor-vehicle-trips">
+            <header className="panel-head compact"><div className="panel-title"><h2>{copy.tripsTitle}</h2><p>{copy.tripsDescription}</p></div></header>
+            <div className="fleet-panel-body">
+              {trips.length === 0 ? <p className="empty-state">{copy.noTrips}</p> : (
+                <ul className="fleet-task-list">
+                  {trips.map((trip) => (
+                    <li key={trip.id}>
+                      <div>
+                        <strong>{trip.number !== null ? `TR-${trip.number} · ` : ""}{trip.destination ?? "—"}</strong>
+                        <small>{fill(copy.tripLine, { traveler: trip.traveler, time: `${format.dateTime(trip.startedAt)}${trip.endedAt ? ` → ${format.dateTime(trip.endedAt)}` : ""}` })}</small>
+                      </div>
+                      <span className={`status sm ${trip.endedAt ? "tone-success" : "tone-info"}`}>{trip.endedAt ? copy.tripDone : copy.tripActive}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
         </aside>
       </div>
 
-      <section className="panel span-all" id="monitor-vehicle-trips">
-        <header className="panel-head compact"><div className="panel-title"><h2>{copy.tripsTitle}</h2><p>{copy.tripsDescription}</p></div></header>
-        <div className="fleet-panel-body">
-          {trips.length === 0 ? <p className="empty-state">{copy.noTrips}</p> : (
-            <ul className="fleet-task-list">
-              {trips.map((trip) => (
-                <li key={trip.id}>
-                  <div>
-                    <strong>{trip.number !== null ? `TR-${trip.number} · ` : ""}{trip.destination ?? "—"}</strong>
-                    <small>{fill(copy.tripLine, { traveler: trip.traveler, time: `${format.dateTime(trip.startedAt)}${trip.endedAt ? ` → ${format.dateTime(trip.endedAt)}` : ""}` })}</small>
-                  </div>
-                  <span className={`status sm ${trip.endedAt ? "tone-success" : "tone-info"}`}>{trip.endedAt ? copy.tripDone : copy.tripActive}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </section>
       {toast.node}
     </>
   );

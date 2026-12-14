@@ -324,6 +324,7 @@ export const messages: Messages = {
     resultCount: "فرع معروض",
     emptyTitle: "لا توجد فروع مطابقة",
     emptyDescription: "جرّب البحث باسم أو منطقة أخرى.",
+    cardTabs: { label: "عرض تفاصيل الفرع", overview: "عام", fleet: "الأسطول", finance: "المالية" },
     columns: { name: "الفرع", region: "المنطقة", supervisor: "مشرف الصيانة", workers: "العاملون", vehicles: "السيارات", operationalVehicles: "تشغيلية", inMaintenanceVehicles: "في الصيانة", delayedVehicles: "متأخرة", openCards: "بطاقات مفتوحة", workshop: "مركز الصيانة", completion: "الإنجاز", totalCost: "إجمالي التكلفة", paid: "المدفوع", remaining: "المتبقي", status: "الحالة", actions: "الإجراءات" },
     regions: { north: "الحدود الشمالية", riyadh: "الرياض", jawf: "الجوف", east: "المنطقة الشرقية", makkah: "منطقة مكة المكرمة" },
     states: { active: "نشط", attention: "تحتاج متابعة", inactive: "غير نشط" },

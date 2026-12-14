@@ -16,7 +16,7 @@ import { StageForm } from "./stage-form";
 import { useToast } from "./toast";
 import { PRIORITY_TONE, STAGE_TONE } from "./tones";
 import { fleetPaths, SUPERVISOR_VIEW, type FleetView } from "./view";
-import { BackIcon, CameraIcon, CarIcon, CheckIcon, ClipboardIcon, ClockIcon, FlagIcon, RouteIcon } from "@/components/fleet/modal-icons";
+import { BackIcon, CameraIcon, CarIcon, CheckIcon, ClipboardIcon, ClockIcon, EditIcon, FlagIcon, RouteIcon } from "@/components/fleet/modal-icons";
 import { ModalTabPanel, ModalTabs } from "@/components/fleet/modal";
 import { faultTypeLabel, type FaultCategory } from "@/features/maintenance/fault-types";
 
@@ -165,7 +165,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
           <span className={`status ${STAGE_TONE[card.stage]}`}>{copy.stages[card.stage]}</span>
           <span className={`status ${PRIORITY_TONE[card.priority]}`}>{copy.priorities[card.priority]}</span>
           {isPastDue(card, now) ? <span className="status tone-danger">{copy.cards.pastDue}</span> : null}
-          {editable ? <button type="button" className="btn" onClick={() => { setEditKey((value) => value + 1); setEditOpen(true); }}>{text.edit}</button> : null}
+          {editable ? <button type="button" className="btn" onClick={() => { setEditKey((value) => value + 1); setEditOpen(true); }}><EditIcon />{text.edit}</button> : null}
           {actions}
         </div>
       </section>

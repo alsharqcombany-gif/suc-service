@@ -2,8 +2,13 @@
  * SUC Services design tokens: the single source of truth for design values.
  *
  * Section A (--suc-color-*, --suc-text-*, --suc-radius-*, ...) is the canonical
- * layer extracted from the rendered Follow-up reference (desktop >= 761px values,
- * mobile <= 760px values as the reference renders them). New work uses section A.
+ * layer extracted from the rendered Follow-up reference. Desktop (>= 1024px) values
+ * are the reference's rendered desktop values. Below that, two tiers raise them for
+ * touch screens (decision 2026-12-14, see reference-audit.md):
+ *   <= 1023px  tablet and phone floor: text >= 12px, counters and badges >= 11px,
+ *              16px field text (no iOS zoom), 44px touch targets.
+ *   <= 760px   phone scale: compact titles, readable table and list text.
+ * New work uses section A.
  *
  * Section B keeps the legacy variables consumed by dashboard-theme.css. Their
  * values are intentionally unchanged so pages that already load the theme render
@@ -11,7 +16,7 @@
  * where it differs it stays literal until that page is migrated.
  *
  * Breakpoints cannot be custom properties; the canonical ones are documented in
- * breakpoints.js and colors.md/typography.md: 1600px, 1100px, 761px/760px, 390px.
+ * breakpoints.js and typography.md: 1600px, 1100px, 1024px/1023px, 761px/760px, 390px.
  */
 
 /* ---------------------------------------------------------------- A. Canonical */
@@ -137,7 +142,7 @@
   --suc-tracking-display: -.5px;
   --suc-tracking-metric: -.6px;
 
-  /* Type scale: desktop (>= 761px) values; mobile overrides below */
+  /* Type scale: desktop (>= 1024px) values; the tablet/phone floor and the phone scale switch below */
   --suc-text-display: 38px;
   --suc-text-intro: 15px;
   --suc-text-eyebrow: 14px;
@@ -175,6 +180,14 @@
   --suc-text-control-lg: 13px;
   --suc-text-caption: 10px;
   --suc-text-micro: 9px;
+  /* Small sizes the components used as literals (2026-12-14): same desktop values, raised by the floor below */
+  --suc-text-small: 11px;            /* secondary lines: card meta, hints, notices, info tiles, dense rows */
+  --suc-text-strong-sm: 12px;        /* small item titles: notification and list item headings */
+  --suc-text-control-compact: 11px;  /* compact selects and search inputs, header language select */
+  --suc-text-counter: 10px;          /* counts in nav badges, chips and pills */
+  --suc-text-counter-sm: 9px;        /* .count-dot */
+  --suc-text-counter-xs: 8px;        /* header icon counters */
+  --suc-text-kbd: 8px;               /* keyboard hints (hidden on touch layouts) */
 
   /* Radii */
   --suc-radius-kbd: 6px;
@@ -219,12 +232,20 @@
   --suc-z-sidebar-toggle: 14;
   --suc-z-toast: 20;
   --suc-z-modal: 1200;
+  --suc-z-mobile-topbar: 25;   /* app bar on drawer layouts (<= 1023px) */
+  --suc-z-drawer-backdrop: 29;
+  --suc-z-drawer: 30;
 
   /* Control sizes */
   --suc-control-height: 40px;
   --suc-control-height-lg: 42px;
   --suc-control-height-compact: 34px;
   --suc-control-height-sm: 32px;
+  /* Touch: minimum hit area on touch layouts (<= 1023px); desktop keeps each control's own size */
+  --suc-touch-target: 44px;
+  --suc-touch-min-height: auto;      /* min-height for links and small controls; 44px on touch layouts */
+  --suc-chip-min-height: auto;
+  --suc-counter-xs-size: 15px;       /* header icon counter bubble */
 
   /* Layout (Follow-up renders full width at >= 761px; the 1520px cap in its base CSS is overridden) */
   --suc-layout-sidebar: 272px;
@@ -260,37 +281,72 @@
   }
 }
 
+/* Tablet and phone floor (<= 1023px): drawer layouts are touch screens. Headings keep
+   their desktop sizes here; the phone scale below compacts them. */
+@media (max-width: 1023px) {
+  :root {
+    --suc-text-body: 14px;
+    --suc-text-button-compact: 13px;
+    --suc-text-badge-sm: 12px;
+    --suc-text-badge-xs: 11px;
+    --suc-text-stat-label: 13px;
+    --suc-text-label: 13px;
+    --suc-text-row-overline: 12px;
+    --suc-text-caption: 12px;
+    --suc-text-micro: 12px;   /* micro is running text (notes, timestamps): the 12px text floor */
+    --suc-text-small: 12px;
+    --suc-text-counter: 11px;
+    --suc-text-counter-sm: 11px;
+    --suc-text-counter-xs: 11px;
+    /* 16px field text: iOS Safari zooms into fields below 16px */
+    --suc-text-control: 16px;
+    --suc-text-control-lg: 16px;
+    --suc-text-control-compact: 16px;
+
+    --suc-control-height: 44px;
+    --suc-control-height-lg: 46px;
+    --suc-control-height-compact: 40px;
+    --suc-control-height-sm: 38px;
+    --suc-touch-min-height: var(--suc-touch-target);
+    --suc-chip-min-height: 40px;
+    --suc-counter-xs-size: 18px;
+  }
+}
+
 @media (max-width: 760px) {
   :root {
+    /* Phone scale: compact titles; readable table, list and metric text (the reference's
+       10-11px phone text was raised by the 2026-12-14 decision; reference values in reference-audit.md) */
     --suc-text-display: 27px;
-    --suc-text-intro: 13px;
+    --suc-text-intro: 14px;
     --suc-text-eyebrow: 12px;
     --suc-text-page-title: 27px;
-    --suc-text-panel-title: 15px;
-    --suc-text-panel-subtitle: 11px;
-    --suc-text-link: 11px;
-    --suc-text-button: 12px;
-    --suc-text-th: 10px;
-    --suc-text-td: 11px;
-    --suc-text-cell-primary: 12px;
-    --suc-text-cell-secondary: 10px;
-    --suc-text-badge: 10px;
-    --suc-text-badge-sm: 9px;
-    --suc-text-row-title: 11px;
-    --suc-text-row-meta: 10px;
-    --suc-text-row-overline: 9px;
-    --suc-text-metric-label: 12px;
+    --suc-text-panel-title: 17px;
+    --suc-text-panel-subtitle: 13px;
+    --suc-text-link: 13px;
+    --suc-text-button: 14px;
+    --suc-text-th: 12px;
+    --suc-text-td: 14px;
+    --suc-text-cell-primary: 15px;
+    --suc-text-cell-secondary: 12px;
+    --suc-text-badge: 12px;
+    --suc-text-row-title: 14px;
+    --suc-text-row-meta: 12px;
+    --suc-text-row-overline: 12px;
+    --suc-text-metric-label: 13px;
     --suc-text-metric-value: 25px;
     --suc-text-metric-unit: 12px;
-    --suc-text-metric-note: 10px;
-    --suc-text-metric-note-strong: 11px;
+    --suc-text-metric-note: 12px;
+    --suc-text-metric-note-strong: 12px;
+    --suc-text-form-label: 14px;
+    --suc-text-strong-sm: 14px;
 
     --suc-layout-main-padding: 0 12px 24px;
     --suc-layout-header-min-height: 190px;
     --suc-panel-head-padding: 14px;
     --suc-panel-head-min-height: 78px;
     --suc-metric-min-height: 119px;
-    --suc-metric-padding: 13px;
+    --suc-metric-padding: 14px;
     --suc-th-height: 40px;
     --suc-td-height: 63px;
     --suc-row-list-padding: 0 19px;
@@ -301,14 +357,6 @@
     --suc-timeline-padding: 5px 20px 13px;
     --suc-event-padding-block: 12px;
     --suc-event-padding-inline-start: 16px;
-  }
-}
-
-@media (max-width: 390px) {
-  :root {
-    --suc-metric-padding: 11px;
-    --suc-text-metric-label: 10px;
-    --suc-text-metric-note: 9px;
   }
 }
 
@@ -356,7 +404,7 @@
   --suc-driver-header-height: 190px;
   --suc-worker-header-height: 190px;
   --suc-shared-header-height: 190px;
-  --suc-header-image: url('../../assets/header-car.png');
+  --suc-header-image: url('../../assets/Untitled20.png');
 
   /* Follow-up reference geometry as consumed by dashboard-theme.css (base values, not
      the rendered desktop values; see reference-audit.md before reusing these) */

@@ -5,6 +5,7 @@ import type { BranchDirectoryRow, BranchStatus } from "@/data/branch-directory";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { useBranchDirectory } from "./branch-directory-workspace";
+import { useCardTabs } from "@/components/layout/card-tabs";
 import { CompletionChange } from "./branch-completion-trend";
 
 type Props = Readonly<{ locale: Locale; messages: Messages }>;
@@ -17,6 +18,7 @@ export function BranchDirectory({ locale, messages }: Props) {
   const numberFormat = new Intl.NumberFormat(locale);
   const percentFormat = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
   const currencyFormat = new Intl.NumberFormat(locale, { style: "currency", currency: "SAR", maximumFractionDigits: 0 });
+  const formats = { number: numberFormat, percent: percentFormat, currency: currencyFormat };
   const hasBranches = branchRows.length > 0;
 
   const summaryCards = [
@@ -79,7 +81,7 @@ export function BranchDirectory({ locale, messages }: Props) {
             <p>{copy.emptyDescription}</p>
           </div>
         ) : (
-          <div className="table-scroll">
+          <div className="table-scroll table-cards">
             <table className="branch-directory-table" style={{ "--table-min-width": "0px", "--table-min-width-mobile": "0px" } as CSSProperties}>
               <colgroup>
                 {["9%", "5%", "11%", "4%", "4%", "5%", "5%", "4%", "6%", "7%", "5%", "7%", "6%", "6%", "8%", "8%"].map((width, index) => <col key={index} style={{ width }} />)}
@@ -110,36 +112,7 @@ export function BranchDirectory({ locale, messages }: Props) {
                     {emptyColumnLabels.map((label) => <td key={label} data-label={label}>—</td>)}
                   </tr>
                 ) : rows.map((branch) => (
-                  <tr
-                    key={branch.id}
-                    className="branch-clickable-row"
-                    onClick={(event) => {
-                      if (event.target instanceof Element && event.target.closest("button, a, input, select")) return;
-                      openBranchPage(branch);
-                    }}
-                  >
-                    <td className="cell-primary" data-label={copy.columns.name}>
-                      <button type="button" className="branch-name-link" onClick={() => openBranchPage(branch)}>{branch.name}</button>
-                    </td>
-                    <td data-label={copy.columns.region}>{copy.regions[branch.region]}</td>
-                    <td data-label={copy.columns.supervisor}>{branch.supervisor}</td>
-                    <td className="num" data-label={copy.columns.workers}>{branch.workers == null ? "—" : numberFormat.format(branch.workers)}</td>
-                    <td className="num" data-label={copy.columns.vehicles}>{numberFormat.format(branch.vehicles)}</td>
-                    <td className="num" data-label={copy.columns.operationalVehicles}>{branch.operationalVehicles == null ? "—" : numberFormat.format(branch.operationalVehicles)}</td>
-                    <td className="num" data-label={copy.columns.inMaintenanceVehicles}>{branch.inMaintenanceVehicles == null ? "—" : numberFormat.format(branch.inMaintenanceVehicles)}</td>
-                    <td className="num" data-label={copy.columns.delayedVehicles}>{branch.delayedVehicles == null ? "—" : numberFormat.format(branch.delayedVehicles)}</td>
-                    <td className="num" data-label={copy.columns.openCards}>{numberFormat.format(branch.openCards)}</td>
-                    <td data-label={copy.columns.workshop}>{branch.workshop}</td>
-                    <td className="num" data-label={copy.columns.completion}>{branch.completion == null ? "—" : <>{percentFormat.format(branch.completion / 100)} <CompletionChange locale={locale} messages={messages} branch={branch} /></>}</td>
-                    <td className="num" data-label={copy.columns.totalCost}>{branch.totalCost == null ? "—" : currencyFormat.format(branch.totalCost)}</td>
-                    <td className="num" data-label={copy.columns.paid}>{branch.paid == null ? "—" : currencyFormat.format(branch.paid)}</td>
-                    <td className="num" data-label={copy.columns.remaining}>{branch.remaining == null ? "—" : currencyFormat.format(branch.remaining)}</td>
-                    <td data-label={copy.columns.status}><span className={`status ${statusTone[branch.status]}`}>{copy.states[branch.status]}</span></td>
-                    <td className="branch-row-actions" data-label={copy.columns.actions}>
-                      <span className="sr-only">{copy.columns.actions}</span>
-                      <BranchRowActions branch={branch} />
-                    </td>
-                  </tr>
+                  <BranchRow key={branch.id} branch={branch} locale={locale} messages={messages} formats={formats} onOpen={openBranchPage} />
                 ))}
               </tbody>
             </table>
@@ -147,6 +120,50 @@ export function BranchDirectory({ locale, messages }: Props) {
         )}
       </article>
     </>
+  );
+}
+
+type Formats = Readonly<{ number: Intl.NumberFormat; percent: Intl.NumberFormat; currency: Intl.NumberFormat }>;
+
+/** One branch: a table row on desktop, a card with Overview / Fleet / Finance tabs on phones and tablets. */
+function BranchRow({ branch, locale, messages, formats, onOpen }: Readonly<{ branch: BranchDirectoryRow; locale: Locale; messages: Messages; formats: Formats; onOpen: (branch: BranchDirectoryRow) => void }>) {
+  const copy = messages.branchDirectory;
+  const tabs = useCardTabs(`${copy.cardTabs.label}: ${branch.name}`, [copy.cardTabs.overview, copy.cardTabs.fleet, copy.cardTabs.finance]);
+  const count = (value: number | null | undefined) => value == null ? "—" : formats.number.format(value);
+  const money = (value: number | null | undefined) => value == null ? "—" : formats.currency.format(value);
+
+  return (
+    <tr
+      {...tabs.containerProps}
+      className="branch-clickable-row"
+      onClick={(event) => {
+        if (event.target instanceof Element && event.target.closest("button, a, input, select")) return;
+        onOpen(branch);
+      }}
+    >
+      <td className="cell-primary" data-label={copy.columns.name}>
+        <button type="button" className="branch-name-link" onClick={() => onOpen(branch)}>{branch.name}</button>
+      </td>
+      {tabs.cell}
+      <td data-card-group="1" data-label={copy.columns.region}>{copy.regions[branch.region]}</td>
+      <td data-card-group="1" data-label={copy.columns.supervisor}>{branch.supervisor}</td>
+      <td className="num" data-card-group="2" data-label={copy.columns.workers}>{count(branch.workers)}</td>
+      <td className="num" data-card-group="2" data-label={copy.columns.vehicles}>{formats.number.format(branch.vehicles)}</td>
+      <td className="num" data-card-group="2" data-label={copy.columns.operationalVehicles}>{count(branch.operationalVehicles)}</td>
+      <td className="num" data-card-group="2" data-label={copy.columns.inMaintenanceVehicles}>{count(branch.inMaintenanceVehicles)}</td>
+      <td className="num" data-card-group="2" data-label={copy.columns.delayedVehicles}>{count(branch.delayedVehicles)}</td>
+      <td className="num" data-card-group="2" data-label={copy.columns.openCards}>{formats.number.format(branch.openCards)}</td>
+      <td data-card-group="1" data-label={copy.columns.workshop}>{branch.workshop}</td>
+      <td className="num" data-card-group="1" data-label={copy.columns.completion}>{branch.completion == null ? "—" : <>{formats.percent.format(branch.completion / 100)} <CompletionChange locale={locale} messages={messages} branch={branch} /></>}</td>
+      <td className="num" data-card-group="3" data-label={copy.columns.totalCost}>{money(branch.totalCost)}</td>
+      <td className="num" data-card-group="3" data-label={copy.columns.paid}>{money(branch.paid)}</td>
+      <td className="num" data-card-group="3" data-label={copy.columns.remaining}>{money(branch.remaining)}</td>
+      <td data-label={copy.columns.status}><span className={`status ${statusTone[branch.status]}`}>{copy.states[branch.status]}</span></td>
+      <td className="branch-row-actions cell-wide" data-label={copy.columns.actions}>
+        <span className="sr-only">{copy.columns.actions}</span>
+        <BranchRowActions branch={branch} />
+      </td>
+    </tr>
   );
 }
 

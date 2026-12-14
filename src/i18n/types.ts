@@ -391,6 +391,8 @@ export type Messages = {
     resultCount: string;
     emptyTitle: string;
     emptyDescription: string;
+    /** Tabs of a branch card on phones and tablets (the desktop table shows every column). */
+    cardTabs: { label: string; overview: string; fleet: string; finance: string };
     columns: { name: string; region: string; supervisor: string; workers: string; vehicles: string; operationalVehicles: string; inMaintenanceVehicles: string; delayedVehicles: string; openCards: string; workshop: string; completion: string; totalCost: string; paid: string; remaining: string; status: string; actions: string };
     regions: Record<"north" | "riyadh" | "jawf" | "east" | "makkah", string>;
     states: Record<BranchStatus, string>;

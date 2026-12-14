@@ -1,17 +1,15 @@
 /*
- * Responsive layer for phones and tablets. Loaded after globals.css (see layout.tsx).
+ * App responsive layer: the Next.js app's own markup on phones and tablets. Loaded after globals.css.
  *
- * Desktop (wider than 1100px) is untouched: every rule below sits inside a
- * max-width media query, except the first block, which hides elements that only
- * exist for the drawer layout.
- *
- * Breakpoints
- *   1100px  tablets and small laptops: nothing may widen the page.
- *   1023px  drawer navigation: app bar + off-canvas sidebar (AppShell DRAWER_QUERY);
- *           readable text floor, 16px fields and touch sizes (tablets and phones).
- *    760px  phone layout: phone type scale, card lists, sheets.
- *
- * Use logical properties (inline-start/end) so RTL and LTR share every rule.
+ * Design values and shared behaviour come from the design system (vendor/prime-branch-design/design-system,
+ * source: prime-branch-design/design-system, rules/responsive-rules.md). Its tokens switch in three tiers:
+ *   >= 1024px  desktop: the reference values.
+ *   <= 1023px  touch tier: text floor (12px, counters 11px), 16px fields, 44px touch targets,
+ *              table card lists (.table-scroll.table-cards), page containment.
+ *   <=  760px  phone scale.
+ * So this file sets no type scale and no shared component behaviour. It holds only app markup that the design
+ * system does not have: the app bar and drawer (AppShell DRAWER_QUERY = the 1023px tier), app pages' phone
+ * layouts and page-specific card-list titles. Values come from tokens; use logical properties for RTL.
  */
 
 /* Drawer-only elements (AppShell): never shown on desktop. */
@@ -19,31 +17,8 @@
 .suc-ds .sidebar-close,
 .suc-ds .sidebar-backdrop { display: none; }
 
-/* ---------------------------------------------------------------- ≤ 1100px */
-@media (max-width: 1100px) {
-  /* Keep the page exactly as wide as the screen. */
-  .suc-ds .workspace { overflow-x: clip; }
-  /* Decorative header art stays inside the header instead of bleeding 80px past both edges. */
-  .suc-ds .intro::before { inset-inline: 0; }
-  /* Visually hidden helpers are pinned to their container's start edge so they can
-     never extend the page (in RTL they otherwise sit far outside scroll boxes). */
-  .suc-ds .sr-only { inset-block-start: 0; inset-inline-start: 0; width: 1px; height: 1px; }
-  .suc-ds .table-scroll { position: relative; }
-}
-
 /* ---------------------------------------------------------------- ≤ 1023px: drawer navigation */
 @media (max-width: 1023px) {
-  :root {
-    --suc-z-mobile-topbar: 25;
-    --suc-z-drawer-backdrop: 29;
-    --suc-z-drawer: 30;
-    /* Touch-sized controls on touch-first layouts. */
-    --suc-control-height: 44px;
-    --suc-control-height-lg: 46px;
-    --suc-control-height-compact: 40px;
-    --suc-control-height-sm: 38px;
-  }
-
   html.suc-drawer-open { overflow: hidden; }
 
   /* App bar */
@@ -62,8 +37,8 @@
   }
 
   .suc-ds :is(.mobile-menu-button, .sidebar-close) {
-    width: 44px;
-    height: 44px;
+    width: var(--suc-touch-target);
+    height: var(--suc-touch-target);
     flex: none;
     display: grid;
     place-items: center;
@@ -79,11 +54,11 @@
   .suc-ds :is(.mobile-menu-button, .sidebar-close):focus-visible { outline: 2px solid var(--suc-color-focus-on-brand); outline-offset: 2px; }
   .suc-ds :is(.mobile-menu-button, .sidebar-close) svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 
-  .suc-ds .mobile-topbar-brand { min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
+  .suc-ds .mobile-topbar-brand { min-width: 0; min-height: var(--suc-touch-target); display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
   .suc-ds .mobile-topbar-brand:focus-visible { outline: 2px solid var(--suc-color-focus-on-brand); outline-offset: 2px; border-radius: var(--suc-radius-sm); }
   .suc-ds .mobile-topbar-copy { min-width: 0; display: grid; line-height: 1.25; }
   .suc-ds .mobile-topbar-copy strong { overflow: hidden; font-size: 15px; font-weight: var(--suc-weight-extrabold); text-overflow: ellipsis; white-space: nowrap; }
-  .suc-ds .mobile-topbar-copy span { overflow: hidden; font-size: 12px; opacity: .85; text-overflow: ellipsis; white-space: nowrap; }
+  .suc-ds .mobile-topbar-copy span { overflow: hidden; font-size: var(--suc-text-small); opacity: .85; text-overflow: ellipsis; white-space: nowrap; }
 
 
   /* Top bar actions (user request 2026-12-14): search, bell, chat and the account menu. Their pop-ups open
@@ -94,8 +69,8 @@
   .suc-ds .mobile-topbar-inbox { display: contents; }
   .suc-ds :is(.mobile-topbar-icon, .mobile-topbar-inbox > .intro-notification) {
     position: relative;
-    width: 42px;
-    height: 44px;
+    width: var(--suc-touch-target);
+    height: var(--suc-touch-target);
     flex: none;
     display: grid;
     place-items: center;
@@ -123,7 +98,7 @@
     border-radius: 9px;
     background: var(--suc-color-counter);
     color: #fff;
-    font: var(--suc-weight-bold) 11px/1 var(--suc-font-body);
+    font: var(--suc-weight-bold) var(--suc-text-counter-xs)/1 var(--suc-font-body);
     font-style: normal;
   }
   .suc-ds .mobile-topbar-avatar .avatar { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: #fff; color: var(--suc-color-brand); font: var(--suc-weight-extrabold) 14px var(--suc-font-display); }
@@ -145,13 +120,13 @@
   .suc-ds .mobile-topbar .mobile-topbar-search[hidden] { display: none; }
   .suc-ds .mobile-topbar-search .intro-search-box button { order: -1; color: var(--suc-color-icon); }
   .suc-ds .mobile-topbar-search .intro-search-box input { text-align: start; }
-  .suc-ds .mobile-topbar-search .intro-search-box { min-height: 44px; }
+  .suc-ds .mobile-topbar-search .intro-search-box { min-height: var(--suc-touch-target); }
   .suc-ds .profile-menu-identity { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; padding: 6px 10px 10px; border-bottom: 1px solid var(--suc-color-border-subtle); }
   .suc-ds .profile-menu-identity .avatar { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--suc-color-brand); color: #fff; font: var(--suc-weight-extrabold) 14px var(--suc-font-display); }
   .suc-ds .profile-menu-identity > span:last-child { min-width: 0; display: grid; gap: 2px; }
   .suc-ds .profile-menu-identity :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .suc-ds .profile-menu-identity strong { font-size: 14px; }
-  .suc-ds .profile-menu-identity small { color: var(--suc-color-text-secondary); font-size: 12px; }
+  .suc-ds .profile-menu-identity small { color: var(--suc-color-text-secondary); font-size: var(--suc-text-small); }
 
   /* The bar replaces the drawer's profile card and the page header's search capsules, including the
      Follow-up and Supervisor dashboards' page search (user request 2026-12-14). */
@@ -222,49 +197,18 @@
 
 @keyframes suc-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
 
-/* ---------------------------------------------------------------- ≤ 1023px: readable type and touch (tablets and phones) */
-/* Tablets share the drawer with phones, so they share the text floor and touch sizes too (review 2026-12-14):
-   text at least 12px, badges and counters at least 11px, fields at 16px. Headings keep their desktop sizes here. */
+/* ---------------------------------------------------------------- ≤ 1023px: app controls on touch layouts */
+/* The touch floor itself is in tokens.css; these are app controls outside the design system's components. */
 @media (max-width: 1023px) {
-  :root {
-    --suc-text-body: 14px;
-    --suc-text-button-compact: 13px;
-    --suc-text-badge-sm: 12px;
-    --suc-text-badge-xs: 11px;
-    --suc-text-stat-label: 13px;
-    --suc-text-label: 13px;
-    --suc-text-caption: 12px;
-    --suc-text-micro: 11px;
-  }
+  .auth-page :is(.forgot-password-link, .auth-back-link, .auth-switch a),
+  .suc-ds :is(.forgot-password-link, .auth-back-link) { display: inline-flex; align-items: center; min-height: var(--suc-touch-target); }
+  .auth-page :is(.remember-me, .locale-picker),
+  .suc-ds .notification-tabs :is(a, button) { min-height: var(--suc-touch-target); }
+  /* The language select fills its picker, so the whole picker is the touch target. */
+  .auth-page .locale-picker .locale-select { align-self: stretch; min-height: calc(var(--suc-touch-target) - 2px); }
 
-  /* 16px fields stop iOS Safari from zooming in on focus. The chained :not()s keep this rule more specific than
-     the design system's `.field :is(input:not(…):not(…))` font, which otherwise won and left fields at 12-13px. */
-  .suc-ds :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]), select, textarea),
-  .auth-page :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]), select, textarea) { font-size: 16px; }
-
-  /* Touch targets for small controls. */
-  .suc-ds :is(.back-link, .text-link, .forgot-password-link, .auth-back-link),
-  .auth-page :is(.forgot-password-link, .auth-back-link, .auth-switch a) { display: inline-flex; align-items: center; min-height: 44px; }
-  .auth-page .remember-me { min-height: 44px; }
-  .suc-ds .chip { min-height: 40px; padding: 8px 12px; font-size: 13px; }
-  .suc-ds .notification-tabs :is(a, button) { min-height: 44px; }
-  /* Auth screens: the language picker and its select are one full touch target. */
-  .auth-page .locale-picker { min-height: 44px; }
-  .auth-page .locale-picker .locale-select { align-self: stretch; min-height: 42px; }
-
-  /* Fixed-size text the tokens do not reach. */
-  .suc-ds .nav-badge,
-  .suc-ds .chip b { font-size: 11px; }
-  .suc-ds .intro-icon-group > * > i { min-width: 18px; height: 18px; font-size: 11px; }
-  .suc-ds :is(.notification-copy small, .notification-item time, .notification-group-title),
-  .suc-ds .field .hint,
-  .suc-ds :is(.trip-live-head p, .trip-live-summary, .fleet-cell-sub),
-  .admin-report-legend li { font-size: 12px; }
-  .suc-ds .reports-fit-table thead th { font-size: 12px; }
-
-  /* Bar charts: the 800-unit SVG is scaled to the panel, so its text shrinks with it (about 4-5px on a phone).
-     Chart text is sized in SVG units to render near 12px: x0.9 on tablets; on phones the plot keeps 640px (x0.8)
-     and scrolls sideways inside its panel. */
+  /* Bar charts: the 800-unit SVG is scaled to the panel, so its text shrinks with it. On tablets (about x0.9)
+     13 SVG units render near the 12px floor; phones are handled in the block below. */
   .admin-report-chart--bars:has(> svg.admin-report-plot) text { font-size: 13px; }
 }
 
@@ -295,110 +239,70 @@
   .admin-report-chart .admin-report-pie-value { font-size: 20px; }
 }
 
-/* ---------------------------------------------------------------- ≤ 1023px: lists rendered as tables become labeled cards */
-/* `.table-scroll.table-cards` (review 2026-12-14): these tables were 1.2-1.9x wider than a tablet, so tablets get the
-   phone card list too. Fields fill as many columns as fit; phones (below) keep two. */
+/* ---------------------------------------------------------------- ≤ 1023px: page-specific card lists */
+/* The card list variant is the design system's (.table-scroll.table-cards, components/tables.md).
+   These pages put their title or a rank in another cell. */
 @media (max-width: 1023px) {
-  .suc-ds .table-scroll.table-cards { overflow: visible; padding: 12px; }
-  .suc-ds .table-cards > table { min-width: 0; width: 100%; display: block; border: 0; }
-  .suc-ds .table-cards > table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .suc-ds .table-cards > table > tbody { display: grid; gap: 10px; }
-  .suc-ds .table-cards > table > tbody > tr {
-    position: relative;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
-    gap: 12px 14px;
-    padding: 14px;
-    border: 1px solid var(--suc-color-border-subtle);
-    border-radius: var(--suc-radius-panel);
-    background: var(--suc-color-surface);
-  }
-  .suc-ds .table-cards > table > tbody > tr > td {
-    height: auto;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    font-size: var(--suc-text-td);
-    text-align: start;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .suc-ds .table-cards > table > tbody > tr > td[data-label]::before { content: attr(data-label); color: var(--suc-color-text-tertiary); font-size: 12px; font-weight: var(--suc-weight-semibold); }
-  /* First cell is the card title (plate, card code): full width, no label. */
-  .suc-ds .table-cards > table > tbody > tr > th[scope="row"] { grid-column: 1 / -1; display: block; height: auto; padding: 0 0 12px; border: 0; border-bottom: 1px solid var(--suc-color-border-faint); background: transparent; text-align: start; white-space: normal; }
-  .suc-ds .table-cards > table > tbody > tr > td:first-child { grid-column: 1 / -1; padding-bottom: 12px; padding-inline-end: 52px; border-bottom: 1px solid var(--suc-color-border-faint); }
-  .suc-ds .table-cards > table > tbody > tr > td:first-child::before { content: none; }
-  .suc-ds .table-cards > table > tbody > tr > td.cell-wide { grid-column: 1 / -1; }
-  /* Left-to-right values (e-mail, phone, IP) stay on the card's reading-start side in Arabic. */
-  [dir="rtl"] .suc-ds .table-cards > table > tbody > tr > td[dir="ltr"] { align-items: flex-end; }
-  .suc-ds .table-cards > table > tbody > tr > td.chevron { display: none; }
-  .suc-ds .table-cards .status { max-width: 100%; white-space: normal; text-align: start; }
-  .suc-ds .table-cards > table > tbody > tr > td.cell-action { position: absolute; top: 8px; inset-inline-end: 8px; }
-  /* The title link opens the record from anywhere on the card (a full-card touch target, not just the plate text);
-     the card's other controls sit above it. */
-  .suc-ds .table-cards > table > tbody > tr > td:first-child a[href]:only-of-type::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-  .suc-ds .table-cards > table > tbody > tr > td:not(:first-child) :is(a[href], button, select, input, label, summary) { position: relative; z-index: 1; }
-  .suc-ds .table-cards > table > tbody > tr > td.cell-action { z-index: 1; }
-
   /* Excellence ranking cards: the employee is the card title, the rank sits in the corner. */
-  .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-rank { position: absolute; top: 14px; inset-inline-end: 14px; grid-column: auto; padding: 0; border: 0; }
+  .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-rank { position: absolute; top: var(--suc-layout-section-gap); inset-inline-end: var(--suc-layout-section-gap); grid-column: auto; padding: 0; border: 0; }
   .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-rank::before { content: none; }
 
   /* Monthly report cards: the branch or Worker is the title, the row number sits in the corner; totals form a last card. */
-  .suc-ds .reports-month-table > tbody > tr > td.reports-index-cell { position: absolute; top: 14px; inset-inline-end: 14px; width: auto; grid-column: auto; padding: 0; border: 0; }
-  .suc-ds .reports-month-table > tbody > tr > th.reports-name-cell { grid-column: 1 / -1; display: block; height: auto; padding: 0 0 12px; padding-inline-end: 52px; border: 0; border-bottom: 1px solid var(--suc-color-border-faint); background: transparent; white-space: normal; }
-  .suc-ds .table-cards > .reports-month-table > tfoot { display: block; margin-top: 10px; }
-  .suc-ds .table-cards > .reports-month-table > tfoot > tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); gap: 12px 14px; padding: 14px; border: 1px solid var(--suc-color-border-strong); border-radius: var(--suc-radius-panel); background: var(--suc-color-surface-sunken); }
+  .suc-ds .reports-month-table > tbody > tr > td.reports-index-cell { position: absolute; top: var(--suc-layout-section-gap); inset-inline-end: var(--suc-layout-section-gap); width: auto; grid-column: auto; padding: 0; border: 0; }
+  .suc-ds .reports-month-table > tbody > tr > th.reports-name-cell { grid-column: 1 / -1; display: block; height: auto; padding: 0 0 var(--suc-layout-grid-gap); padding-inline-end: calc(var(--suc-touch-target) + 8px); border: 0; border-bottom: 1px solid var(--suc-color-border-faint); background: transparent; white-space: normal; }
+  .suc-ds .table-cards > .reports-month-table > tfoot { display: block; margin-top: var(--suc-layout-grid-gap); }
+  .suc-ds .table-cards > .reports-month-table > tfoot > tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); gap: var(--suc-layout-grid-gap) var(--suc-layout-section-gap); padding: var(--suc-layout-section-gap); border: 1px solid var(--suc-color-border-strong); border-radius: var(--suc-radius-panel); background: var(--suc-color-surface-sunken); }
   .suc-ds .table-cards > .reports-month-table > tfoot > tr > :is(th, td) { height: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 0; border: 0; background: transparent; text-align: start; }
   .suc-ds .table-cards > .reports-month-table > tfoot > tr > th { grid-column: 1 / -1; }
-  .suc-ds .table-cards > .reports-month-table > tfoot > tr > td[data-label]::before { content: attr(data-label); color: var(--suc-color-text-tertiary); font-size: 12px; font-weight: var(--suc-weight-semibold); }
-  .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-employee { grid-column: 1 / -1; padding-bottom: 12px; padding-inline-end: 52px; border-bottom: 1px solid var(--suc-color-border-faint); }
+  .suc-ds .table-cards > .reports-month-table > tfoot > tr > td[data-label]::before { content: attr(data-label); color: var(--suc-color-text-tertiary); font-size: var(--suc-text-caption); font-weight: var(--suc-weight-semibold); }
+  .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-employee { grid-column: 1 / -1; padding-bottom: var(--suc-layout-grid-gap); padding-inline-end: calc(var(--suc-touch-target) + 8px); border-bottom: 1px solid var(--suc-color-border-faint); }
   .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-employee::before { content: none; }
 }
 
 /* ---------------------------------------------------------------- ≤ 760px: phones */
 @media (max-width: 760px) {
-  /* Phone-only scale; the readable-text floor shared with tablets is in the ≤ 1023px block above. */
-  :root {
-    --suc-text-intro: 14px;
-    --suc-text-panel-title: 17px;
-    --suc-text-panel-subtitle: 13px;
-    --suc-text-link: 13px;
-    --suc-text-button: 14px;
-    --suc-text-th: 12px;
-    --suc-text-td: 14px;
-    --suc-text-cell-primary: 15px;
-    --suc-text-cell-secondary: 12px;
-    --suc-text-badge: 12px;
-    --suc-text-row-title: 14px;
-    --suc-text-row-meta: 12px;
-    --suc-text-row-overline: 11px;
-    --suc-text-metric-label: 13px;
-    --suc-text-metric-note: 12px;
-    --suc-text-metric-note-strong: 12px;
-    --suc-text-form-label: 14px;
-    --suc-metric-padding: 14px;
-  }
-
   /* Page header: title first, controls in a tidy grid, no oversized empty art area. */
   .suc-ds .intro { min-height: 0; gap: 12px; margin-bottom: 12px; padding: 18px 2px 4px; }
   .suc-ds .intro h1 { margin-top: 0; }
   .suc-ds .intro p { line-height: 1.6; }
   .suc-ds .intro-filter-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .suc-ds .intro-filter-select { min-width: 0; min-height: 44px; }
+  .suc-ds .intro-filter-select { min-width: 0; min-height: var(--suc-touch-target); }
   .suc-ds .intro-last-updated { grid-column: 1 / -1; min-height: 32px; }
-  .suc-ds .intro-icon-group > :is(a, button) { width: 44px; height: 44px; }
-  .suc-ds .intro-icon-group > .intro-locale { height: 44px; padding: 0 8px; }
+  .suc-ds .intro-icon-group > .intro-locale { height: var(--suc-touch-target); padding: 0 8px; }
+  /* Page-header controls are icons at the reading end (left in Arabic) — user request 2026-12-14, every page.
+     Buttons, tabs and filters in the page header (DashboardHeader action and filters, detail-page .page-heading-actions)
+     become 44px icon squares on the title row, and move to their own line, still at the end, when they do not fit.
+     Their text stays for screen readers (font-size 0). Kept as text: status badges and the Reports month name. */
+  .suc-ds .intro-heading-row { flex-wrap: wrap; align-items: center; row-gap: 8px; }
+  .suc-ds .intro-heading-row h1 { flex: 1 1 auto; }
+  .suc-ds .intro-heading-row .intro-actions { width: auto; margin-inline-start: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+  .suc-ds .intro-actions :is(.notification-actions, .notification-tabs, .reports-header-actions) { width: auto; flex-wrap: nowrap; gap: 6px; }
+  .suc-ds .page-heading { flex-direction: row; flex-wrap: wrap; align-items: flex-start; row-gap: 8px; }
+  .suc-ds .page-heading > div:first-child { flex: 1 1 10rem; min-width: 0; }
+  .suc-ds .page-heading-actions { align-self: center; margin-inline-start: auto; justify-content: flex-end; gap: 6px; }
+  .suc-ds :is(.intro-actions, .page-heading-actions) .btn:has(> svg) {
+    flex: none; width: var(--suc-touch-target); min-width: var(--suc-touch-target); height: var(--suc-touch-target); min-height: var(--suc-touch-target);
+    padding: 0; gap: 0; justify-content: center; font-size: 0;
+  }
+  .suc-ds :is(.intro-actions, .page-heading-actions) .btn:has(> svg) > svg { width: 20px; height: 20px; }
+
+  /* Header filters (dashboards): beside the title as icons; the native list still opens on tap (the select
+     covers the icon, invisible). A dot marks a non-default choice (.is-filtered). */
+  .suc-ds .intro-content:has(> .intro-filter-controls, > .intro-account-switch-wrap) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; }
+  .suc-ds .intro-content:has(> .intro-filter-controls, > .intro-account-switch-wrap) > div:first-child { display: contents; }
+  .suc-ds .intro-content:has(> .intro-filter-controls, > .intro-account-switch-wrap) > div:first-child > p { grid-column: 1 / -1; }
+  .suc-ds .intro-content > :is(.intro-filter-controls, .intro-account-switch-wrap) { grid-column: 2; grid-row: 1; width: auto; }
+  .suc-ds .intro-filter-controls { display: flex; flex-wrap: nowrap; width: auto; gap: 6px; }
+  .suc-ds .intro-filter-select { position: relative; flex: none; width: var(--suc-touch-target); min-width: var(--suc-touch-target); height: var(--suc-touch-target); padding: 0; justify-content: center; }
+  .suc-ds .intro-filter-select svg { width: 20px; height: 20px; }
+  .suc-ds .intro-filter-select select { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; opacity: 0; font-size: 16px; }
+  .suc-ds .intro-filter-select.is-filtered::after { content: ""; position: absolute; top: 6px; inset-inline-end: 6px; width: 8px; height: 8px; border: 2px solid var(--suc-color-surface); border-radius: 50%; background: var(--suc-color-accent); }
+  .suc-ds .intro-last-updated { grid-column: auto; flex: none; width: var(--suc-touch-target); height: var(--suc-touch-target); min-height: var(--suc-touch-target); margin: 0; justify-content: center; border: 1px solid var(--suc-color-border-accent); border-radius: var(--suc-radius-input); background: var(--suc-color-surface); color: var(--suc-color-brand); font-size: 0; }
+  .suc-ds .intro-last-updated svg { width: 20px; height: 20px; }
 
   /* Cards and grids: two columns where they fit, one on the narrowest phones. */
   .suc-ds :is(.metrics, .stat-grid) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 146px), 1fr)); }
   .suc-ds .info-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
-  .suc-ds .notification-copy strong { font-size: 14px; }
   /* Person rows: the name gets the full line; badges and actions wrap beneath it. */
   .suc-ds .worker-directory-person { flex-wrap: wrap; row-gap: 8px; }
   .suc-ds .worker-directory-person .row-text { flex: 1 1 calc(100% - 56px); }
@@ -406,20 +310,20 @@
   .suc-ds .trip-live-card-top { flex-wrap: wrap; row-gap: 8px; }
   .suc-ds .trip-live-copy { flex: 1 1 calc(100% - 48px); }
   .suc-ds .trip-live-copy strong { white-space: normal; }
-  .suc-ds .trip-live-card-top .status { font-size: 11px; }
+  .suc-ds .trip-live-card-top .status { font-size: var(--suc-text-badge-xs); }
   .suc-ds .trip-live-card-top .status:first-of-type { margin-inline-start: 42px; }
 
-  /* Card lists (≤ 1023px block above): two fields per row on phones. */
-  .suc-ds .table-cards > table > tbody > tr,
+  /* Monthly report totals card: two fields per row on phones, like the design system's card lists. */
   .suc-ds .table-cards > .reports-month-table > tfoot > tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
   /* Filters: search on its own row, other filters two per row. */
   .suc-ds .fleet-filters > .field:has(input[type="search"]) { grid-column: 1 / -1; }
 
-  .suc-ds .reports-month-bar { width: 100%; }
-  .suc-ds .reports-month-picker { flex: 1; min-width: 0; }
+  .suc-ds .reports-month-bar { width: auto; flex-wrap: nowrap; gap: 6px; }
+  .suc-ds .reports-month-picker { flex: none; min-width: 0; height: var(--suc-touch-target); padding: 0 10px; gap: 6px; }
+  .suc-ds .reports-month-step { width: var(--suc-touch-target); height: var(--suc-touch-target); }
   .suc-ds .reports-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-  .suc-ds .reports-tabs a { justify-content: center; padding: 0 10px; min-height: 44px; }
+  .suc-ds .reports-tabs a { justify-content: center; padding: 0 10px; min-height: var(--suc-touch-target); }
 
   /* Dialogs open as bottom sheets. */
   .suc-ds dialog.modal-card {
@@ -431,8 +335,7 @@
     border-radius: 18px 18px 0 0;
     overflow-y: auto;
   }
-  .suc-ds .modal-card p { font-size: 13px; }
-  .suc-ds .modal-card .modal-close { left: auto; top: 8px; inset-inline-end: 8px; width: 44px; height: 44px; }
+  .suc-ds .modal-card .modal-close { left: auto; top: 8px; inset-inline-end: 8px; width: var(--suc-touch-target); height: var(--suc-touch-target); }
   .suc-ds .modal-actions { position: sticky; bottom: calc(-1 * max(16px, env(safe-area-inset-bottom))); flex-wrap: wrap; margin-inline: -4px; padding: 12px 4px max(4px, env(safe-area-inset-bottom)); background: var(--suc-color-surface); }
   .suc-ds .modal-actions .btn { flex: 1 1 140px; }
 

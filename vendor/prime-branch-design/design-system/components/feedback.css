@@ -48,7 +48,7 @@
 :where(.suc-ds) .alert-banner-icon { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 50%; background: #ffdfe2; color: #c42332; font-size: 19px; font-weight: var(--suc-weight-black); }
 :where(.suc-ds) .alert-banner-copy { min-width: 0; flex: 1; }
 :where(.suc-ds) .alert-banner-copy strong { display: block; color: #a91f2d; font-size: 13px; }
-:where(.suc-ds) .alert-banner-copy small { display: block; margin-top: 4px; color: #8b4952; font-size: 11px; }
+:where(.suc-ds) .alert-banner-copy small { display: block; margin-top: 4px; color: #8b4952; font-size: var(--suc-text-small); }
 :where(.suc-ds) .alert-banner .btn { height: 34px; padding: 0 15px; }
 :where(.suc-ds) .alert-banner-close { position: absolute; top: 7px; right: 8px; width: 25px; height: 25px; padding: 0; border: 0; border-radius: var(--suc-radius-xs); background: transparent; color: #9c3d47; font-size: 19px; line-height: 1; cursor: pointer; }
 :where(.suc-ds) .alert-banner-close:hover { background: #ffdfe2; }
@@ -81,7 +81,7 @@
 :where(.suc-ds) dialog.modal-card { margin: auto; }
 :where(.suc-ds) dialog.modal-card::backdrop { background: var(--suc-color-backdrop); }
 :where(.suc-ds) .modal-card h2 { margin: 0 0 4px; color: var(--suc-color-text); font: var(--suc-weight-extrabold) 18px var(--suc-font-display); }
-:where(.suc-ds) .modal-card p { margin: 0 0 14px; color: var(--suc-color-text-tertiary); font-size: 11px; }
+:where(.suc-ds) .modal-card p { margin: 0 0 14px; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-small); }
 :where(.suc-ds) .modal-card .modal-close { position: absolute; top: 12px; left: 14px; }
 :where(.suc-ds) .modal-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 14px; }
 
@@ -104,7 +104,7 @@
 :where(.suc-ds) .empty-state.dashed { padding: 20px; border: 1px dashed #cfd8e8; border-radius: var(--suc-radius-info); background: var(--suc-color-surface); text-align: center; font-size: 12px; }
 
 /* Inline notice */
-:where(.suc-ds) .notice { display: flex; align-items: center; gap: 9px; padding: 12px; border-radius: var(--suc-radius-md); background: var(--suc-color-surface-note); color: var(--suc-color-text-secondary); font-size: 11px; line-height: var(--suc-leading-body); }
+:where(.suc-ds) .notice { display: flex; align-items: center; gap: 9px; padding: 12px; border-radius: var(--suc-radius-md); background: var(--suc-color-surface-note); color: var(--suc-color-text-secondary); font-size: var(--suc-text-small); line-height: var(--suc-leading-body); }
 :where(.suc-ds) .notice svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--suc-color-accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 :where(.suc-ds) .notice[class*="tone-"] { border: 1px solid var(--tone-border); background: var(--tone-bg); color: var(--tone-strong-text); }
 :where(.suc-ds) .notice[class*="tone-"] svg { stroke: currentColor; }
@@ -117,7 +117,7 @@
 @media (max-width: 600px) {
   :where(.suc-ds) .alert-banner { top: 10px; min-height: 92px; gap: 8px; padding: 18px 37px 18px 10px; }
   :where(.suc-ds) .alert-banner-icon { width: 30px; height: 30px; }
-  :where(.suc-ds) .alert-banner-copy strong { font-size: 11px; }
-  :where(.suc-ds) .alert-banner-copy small { font-size: 9px; }
-  :where(.suc-ds) .alert-banner .btn { height: 30px; padding: 0 10px; font-size: 10px; }
+  :where(.suc-ds) .alert-banner-copy strong { font-size: var(--suc-text-small); }
+  :where(.suc-ds) .alert-banner-copy small { font-size: var(--suc-text-micro); }
+  :where(.suc-ds) .alert-banner .btn { height: 30px; padding: 0 10px; font-size: var(--suc-text-counter); }
 }
