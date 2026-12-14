@@ -32,9 +32,9 @@ export function DeveloperOverview({ locale, messages, summary }: CommonProps & {
     <section className="content-grid developer-overview-grid">
       <article className="panel developer-role-panel">
         <header className="panel-head"><div className="panel-title"><h2>{copy.accessTitle}</h2><p>{copy.accessDescription}</p></div></header>
-        <div className="table-scroll developer-table-wrap"><table className="developer-table developer-permissions-table">
+        <div className="table-scroll table-cards developer-table-wrap"><table className="developer-table developer-permissions-table">
           <thead><tr><th scope="col">{copy.roleColumn}</th><th scope="col">{copy.permissionsLabel}</th></tr></thead>
-          <tbody>{summary.roles.map((role) => <tr key={role.key}><th scope="row">{role.label}</th><td><div className="developer-permission-list">{role.permissions.map((permission) => <code key={permission}>{permission}</code>)}</div></td></tr>)}</tbody>
+          <tbody>{summary.roles.map((role) => <tr key={role.key}><th scope="row">{role.label}</th><td className="cell-wide" data-label={copy.permissionsLabel}><div className="developer-permission-list">{role.permissions.map((permission) => <code key={permission}>{permission}</code>)}</div></td></tr>)}</tbody>
         </table></div>
       </article>
       <article className="panel developer-recent-panel">
@@ -67,7 +67,7 @@ export function DeveloperUsers({ locale, messages, page, accounts, hasNext, unav
       </header>
       {unavailable ? <div className="empty-state centered developer-empty" role="alert"><strong>{copy.usersError}</strong></div>
         : accounts.length === 0 ? <div className="empty-state centered developer-empty"><strong>{copy.usersEmpty}</strong></div>
-          : <div className="table-scroll developer-table-wrap"><table className="developer-table developer-users-table">
+          : <div className="table-scroll table-cards developer-table-wrap"><table className="developer-table developer-users-table">
             <thead><tr><th scope="col">{copy.userName}</th><th scope="col">{copy.userIdentifier}</th><th scope="col">{copy.userRole}</th><th scope="col">{copy.userStatus}</th><th scope="col">{copy.joinedAt}</th><th scope="col">{copy.lastSignIn}</th></tr></thead>
             <tbody>{accounts.map((account) => {
               const statusLabel = copy.accountStatuses[account.status];
@@ -140,7 +140,7 @@ function ActivityList({ records, actorNames, locale, messages }: CommonProps & {
 function ActivityTable({ records, actorNames, locale, messages }: CommonProps & { records: AuditRecord[]; actorNames: Record<string, string> }) {
   const copy = messages.developerPage;
   const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
-  return <div className="table-scroll developer-table-wrap"><table className="developer-table developer-activity-table">
+  return <div className="table-scroll table-cards developer-table-wrap"><table className="developer-table developer-activity-table">
     <thead><tr><th scope="col">{copy.actorColumn}</th><th scope="col">{copy.actionColumn}</th><th scope="col">{copy.timeColumn}</th><th scope="col">{copy.ipColumn}</th><th scope="col">{copy.deviceColumn}</th><th scope="col">{copy.outcomeColumn}</th></tr></thead>
     <tbody>{records.map((record) => <tr key={record.id}>
       <td data-label={copy.actorColumn}><ActivitySummary record={record} actorNames={actorNames} messages={messages} /></td>

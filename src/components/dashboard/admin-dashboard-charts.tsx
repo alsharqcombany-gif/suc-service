@@ -168,6 +168,40 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
           </svg>
           {hasCards ? null : <NoData messages={messages} />}
         </div>
+        {/* Phones (user request 2026-12-14): the same figures as horizontal bars that fit the screen, instead of
+            the column chart scrolling sideways. Shown ≤ 760px only (responsive.css); the chart above is hidden there. */}
+        {hasCards ? (
+          <ol className="admin-report-rows" aria-label={chartTitle}>
+            {single ? points.map((point) => (
+              <li key={point.end}>
+                <ReportRow
+                  label={slotLabel.format(point.end)}
+                  rate={point.rate}
+                  value={point.rate === null ? "—" : pct(point.rate)}
+                  title={`${slotLabel.format(point.end)}: ${point.rate === null ? reports.completionNoCards : `${pct(point.rate)} · ${fill(reports.completionDetail, { completed: number.format(point.completed), handled: number.format(point.handled) })}`}`}
+                />
+              </li>
+            )) : rows.map((row) => {
+              const href = branchHref(row.branchId);
+              const summaryText = `${row.name}: ${row.rate === null ? reports.completionNoCards : `${pct(row.rate)} · ${fill(reports.completionDetail, { completed: number.format(row.completed), handled: number.format(row.handled) })}`}`;
+              return (
+                <li key={row.branchId}>
+                  <a
+                    href={href}
+                    aria-label={summaryText}
+                    onClick={(event) => {
+                      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                      event.preventDefault();
+                      router.push(href);
+                    }}
+                  >
+                    <ReportRow label={row.name} rate={row.rate} value={row.rate === null ? "—" : pct(row.rate)} title={summaryText} />
+                  </a>
+                </li>
+              );
+            })}
+          </ol>
+        ) : null}
       </article>
 
       <FleetStatusPanel
@@ -178,6 +212,19 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
         values={fleet ? [fleet.operational, fleet.inMaintenance, fleet.needsFollowUp] : null}
       />
     </section>
+  );
+}
+
+/** One phone row: label, a track filled to the rate, and the value. */
+function ReportRow({ label, rate, value, title }: Readonly<{ label: string; rate: number | null; value: string; title: string }>) {
+  return (
+    <span className="admin-report-row" title={title}>
+      <span className="admin-report-row-label">{label}</span>
+      <span className={`admin-report-row-value${rate === null ? " is-empty" : ""}`}>{value}</span>
+      <span className="admin-report-row-track" aria-hidden="true">
+        {rate !== null ? <span style={{ inlineSize: `${Math.max(0, Math.min(100, rate))}%` }} /> : null}
+      </span>
+    </span>
   );
 }
 

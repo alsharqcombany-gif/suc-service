@@ -91,7 +91,7 @@ export function BranchCompletionTrend({ locale, messages, branch }: Props) {
               <g key={day.at}>
                 <title>{describe(day)}</title>
                 <rect className="admin-report-bar" x={x - barWidth / 2} y={yOf(rate)} width={barWidth} height={Math.max(PLOT_BOTTOM - yOf(rate), 0)} rx={4} />
-                {labelled ? <text className="admin-report-label" x={x} y={PLOT_BOTTOM + 26} textAnchor="middle">{dayLabel.format(day.at)}</text> : null}
+                {labelled ? <text className={`admin-report-label${(columns - 1 - index) % (LABEL_EVERY * 2) === 0 ? "" : " admin-report-label--minor"}`} x={x} y={PLOT_BOTTOM + 26} textAnchor="middle">{dayLabel.format(day.at)}</text> : null}
               </g>
             );
           }) : null}

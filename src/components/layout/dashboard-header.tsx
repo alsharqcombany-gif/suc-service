@@ -90,7 +90,8 @@ export function DashboardHeader({ title, description, messages, showControls = t
  */
 function HeaderSearch({ messages, notificationsHref, notificationCount }: Readonly<{ messages: Messages; notificationsHref?: string; notificationCount?: number }>) {
   return (
-    <div className="intro-search">
+    // `--global`: the static global search, which the mobile top bar replaces (hidden ≤ 1023px in responsive.css).
+    <div className="intro-search intro-search--global">
       <HeaderSearchBox messages={messages} />
       <HeaderUtilities messages={messages} notificationsHref={notificationsHref} notificationCount={notificationCount} />
     </div>

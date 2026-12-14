@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { HeaderSearchBox } from "@/components/layout/dashboard-header";
 import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
 import { AccountSwitch } from "@/components/view-as/account-switch";
@@ -23,9 +23,13 @@ type Props = Readonly<{
   detail: string | null;
   /** Called when a link in the menu is followed (closes the mobile drawer). */
   onNavigate: () => void;
+  /**
+   * `sidebar` (default): the card at the bottom of the sidebar; the menu opens above it.
+   * `topbar` (phones and tablets, user request 2026-12-14): an avatar button in the mobile top bar; the menu
+   * opens under the bar, starts with the name and role, and leaves search to the bar's own search button.
+   */
+  variant?: "sidebar" | "topbar";
 }>;
-
-const MENU_ID = "sidebar-profile-menu";
 
 /**
  * The sidebar profile card and its menu (user request 2026-12-12): the general
@@ -34,13 +38,15 @@ const MENU_ID = "sidebar-profile-menu";
  * link (removed from the menu at the user's request). "Switch account" choices
  * load on first open (`fetchProfileMenuContext`).
  */
-export function ProfileMenu({ locale, messages, user, active, name, detail, onNavigate }: Props) {
+export function ProfileMenu({ locale, messages, user, active, name, detail, onNavigate, variant = "sidebar" }: Props) {
+  const menuId = useId();
+  const topbar = variant === "topbar";
+  const initial = (user.name ?? user.email ?? "?").charAt(0).toUpperCase();
   const [open, setOpen] = useState(false);
   // undefined: not loaded yet; null: could not be loaded.
   const [context, setContext] = useState<PageHeaderContext | null | undefined>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open || context !== undefined) return;
@@ -48,13 +54,6 @@ export function ProfileMenu({ locale, messages, user, active, name, detail, onNa
     void fetchProfileMenuContext(locale).then((value) => { if (current) setContext(value); }, () => { if (current) setContext(null); });
     return () => { current = false; };
   }, [open, context, locale]);
-
-  // In the drawer the menu opens in place (small screens); bring all of it into view.
-  useEffect(() => {
-    if (!open) return;
-    const frame = requestAnimationFrame(() => menuRef.current?.scrollIntoView({ block: "nearest" }));
-    return () => cancelAnimationFrame(frame);
-  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -82,11 +81,21 @@ export function ProfileMenu({ locale, messages, user, active, name, detail, onNa
   }
 
   return (
-    <div className="profile sidebar-profile" ref={rootRef}>
-      <div className="profile-menu" id={MENU_ID} ref={menuRef} hidden={!open} aria-busy={open && context === undefined ? true : undefined}>
-        <div className="profile-menu-search">
-          <HeaderSearchBox messages={messages} />
-        </div>
+    <div className={topbar ? "topbar-profile" : "profile sidebar-profile"} ref={rootRef}>
+      <div className="profile-menu" id={menuId} hidden={!open} aria-busy={open && context === undefined ? true : undefined}>
+        {topbar ? (
+          <div className="profile-menu-identity">
+            <span className="avatar" aria-hidden="true">{initial}</span>
+            <span>
+              <strong>{name}</strong>
+              {detail ? <small>{detail}</small> : null}
+            </span>
+          </div>
+        ) : (
+          <div className="profile-menu-search">
+            <HeaderSearchBox messages={messages} />
+          </div>
+        )}
         {context?.viewAs !== undefined ? (
           <div className="profile-menu-switch">
             <AccountSwitch messages={messages} options={context.viewAs} />
@@ -109,22 +118,35 @@ export function ProfileMenu({ locale, messages, user, active, name, detail, onNa
           </button>
         </form>
       </div>
-      <button
+      {topbar ? (
+        <button
+          ref={buttonRef}
+          className={`mobile-topbar-icon mobile-topbar-avatar${open ? " is-open" : ""}`}
+          type="button"
+          aria-label={`${messages.navigation.accountMenu}: ${name}`}
+          title={messages.navigation.accountMenu}
+          aria-expanded={open}
+          aria-controls={menuId}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <span className="avatar" aria-hidden="true">{initial}</span>
+        </button>
+      ) : <button
         ref={buttonRef}
         className={`sidebar-profile-link${active ? " active" : ""}`}
         type="button"
         aria-label={`${messages.navigation.accountMenu}: ${name}`}
         aria-expanded={open}
-        aria-controls={MENU_ID}
+        aria-controls={menuId}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="avatar" aria-hidden="true">{(user.name ?? user.email ?? "?").charAt(0).toUpperCase()}</span>
+        <span className="avatar" aria-hidden="true">{initial}</span>
         <span>
           <strong>{name}</strong>
           <small>{detail}</small>
         </span>
         <svg className="profile-menu-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
-      </button>
+      </button>}
     </div>
   );
 }

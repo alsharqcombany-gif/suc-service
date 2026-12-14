@@ -35,7 +35,8 @@ import { ProfileMenu } from "@/components/layout/profile-menu";
 import { FieldAccessProvider } from "@/components/supervisor/field-tracking";
 import { hasPermission } from "@/features/auth/permissions";
 import { useNotificationPulse } from "@/components/layout/notification-pulse";
-import { HeaderInboxProvider } from "@/components/layout/header-inbox";
+import { HeaderInbox, HeaderInboxProvider } from "@/components/layout/header-inbox";
+import { MobileTopbarSearch } from "@/components/layout/mobile-topbar-search";
 import type { FeedLinkSection } from "@/components/admin/feed-item-href";
 
 type AppShellProps = Readonly<{
@@ -194,8 +195,9 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
       default: return sharedNavCount(page);
     }
   };
-  const topbarCount = supportUnread + (pulse?.unread ?? 0);
   const profileBranch = user.profile?.branch?.trim() || null;
+  const profileName = user.name ?? messages.navigation.roles[user.role ?? currentRole];
+  const profileDetail = user.role ? [messages.navigation.roles[user.role], profileBranch].filter(Boolean).join(" · ") : null;
   const fieldRole = isFieldRole(user.role) ? user.role : null;
   const supportBadge = supportUnread > 0 ? (
     <span className="nav-badge alert" aria-label={messages.supportPage.unreadCount.replace("{count}", String(supportUnread))}>{supportUnread}</span>
@@ -273,8 +275,11 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
 
   return (
     <div className={shellClassName}>
+      {/* Header bell and chat icon (2026-12-13): the same pulse as the sidebar badges, for roles with a notifications feed.
+          Around the whole shell so the mobile top bar (2026-12-14) and the page headers share it. */}
+      <HeaderInboxProvider value={feedEnabled ? { locale, pulse, linkSection: feedLinkSection(currentRole), canChat: user.permissions.includes("communications:manage") } : null}>
       <AuthSessionListener locale={locale} />
-      {/* Phones and tablets: app bar with the menu button (hidden on desktop by CSS). */}
+      {/* Phones and tablets: app bar with the menu button (hidden on desktop by CSS); name and role, no logo (user request 2026-12-14). */}
       <header className="mobile-topbar" inert={drawerOpen}>
         <button
           ref={menuButtonRef}
@@ -286,15 +291,31 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
           onClick={() => setMobileOpen(true)}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          {/* Unread support tickets are counted on the drawer's Support link; the dot says there is something there. */}
+          {supportUnread > 0 ? <span className="mobile-menu-dot" aria-hidden="true" /> : null}
         </button>
         <Link className="mobile-topbar-brand" href={user.role ? getRoleHomePath(locale, user.role) : getLocalizedPath(locale, "dashboard")} aria-label={`${messages.appName} — ${messages.navigation.dashboard}`}>
-          <span className="brand-mark"><Image src={sucLogo} alt="" /></span>
           <span className="mobile-topbar-copy">
             <strong>SUC Services</strong>
             <span>{messages.navigation.roles[currentRole]}</span>
           </span>
         </Link>
-        {topbarCount > 0 ? <span className="nav-badge alert mobile-topbar-badge" aria-hidden="true">{topbarCount > 99 ? "99+" : topbarCount}</span> : null}
+        {/* Phones and tablets (user request 2026-12-14): search, bell, chat and the account menu live in the bar;
+            the page header capsule and the drawer's profile card are hidden at this width (responsive.css). */}
+        <div className="mobile-topbar-actions">
+          <MobileTopbarSearch messages={messages} />
+          <div className="mobile-topbar-inbox"><HeaderInbox messages={messages} /></div>
+          <ProfileMenu
+            variant="topbar"
+            locale={locale}
+            messages={messages}
+            user={user}
+            active={activeProfile}
+            name={profileName}
+            detail={profileDetail}
+            onNavigate={() => setMobileOpen(false)}
+          />
+        </div>
       </header>
       <div className="sidebar-backdrop" hidden={!drawerOpen} aria-hidden="true" onClick={() => setMobileOpen(false)} />
       <aside className="sidebar" id="app-sidebar">
@@ -381,8 +402,8 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
           messages={messages}
           user={user}
           active={activeProfile}
-          name={user.name ?? messages.navigation.roles[user.role ?? currentRole]}
-          detail={user.role ? [messages.navigation.roles[user.role], profileBranch].filter(Boolean).join(" · ") : null}
+          name={profileName}
+          detail={profileDetail}
           onNavigate={() => setMobileOpen(false)}
         />
       </aside>
@@ -428,15 +449,13 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
           </div>
         ) : null}
         <main>
-          {/* Header bell and chat icon (2026-12-13): the same pulse as the sidebar badges, for roles with a notifications feed. */}
-          <HeaderInboxProvider value={feedEnabled ? { locale, pulse, linkSection: feedLinkSection(currentRole), canChat: user.permissions.includes("communications:manage") } : null}>
           {/* Field tracking (location and camera) runs on every page of a role that reports its location: Maintenance Supervisor, Worker (2026-12-09), and Driver (2026-12-10), and for the Developer while viewing any of them. Never while viewing another account ("view as"): the viewer's own device must not report for them. */}
           {!user.viewedBy && (user.role === "developer" ? currentRole === "supervisor" || currentRole === "worker" || currentRole === "driver" : hasPermission(user.role, "tracking:report"))
             ? <FieldAccessProvider messages={messages} userId={user.id}>{children}</FieldAccessProvider>
             : children}
-          </HeaderInboxProvider>
         </main>
       </div>
+      </HeaderInboxProvider>
     </div>
   );
 }

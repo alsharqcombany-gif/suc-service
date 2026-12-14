@@ -17,7 +17,7 @@ export function AccountRequestsPanel({ locale, messages, result }: Props) {
       ) : result.requests.length === 0 ? (
         <div className="empty-state centered"><strong>{copy.empty}</strong></div>
       ) : (
-        <div className="table-scroll">
+        <div className="table-scroll table-cards">
           <table style={{ "--table-min-width": "1100px" } as React.CSSProperties}>
             <caption className="sr-only">{copy.title}</caption>
             <thead>
@@ -34,14 +34,14 @@ export function AccountRequestsPanel({ locale, messages, result }: Props) {
               {result.requests.map((request) => (
                 <tr key={request.id}>
                   <td className="cell-primary"><strong>{request.fullName}</strong></td>
-                  <td dir="ltr">{request.username}</td>
-                  <td className="cell-primary" dir="ltr">
+                  <td dir="ltr" data-label={copy.username}>{request.username}</td>
+                  <td className="cell-primary" dir="ltr" data-label={copy.contact}>
                     {request.email && <span>{request.email}</span>}
                     {request.phone && <small className="num">{request.phone}</small>}
                   </td>
-                  <td>{messages.navigation.roles[request.requestedRole]}</td>
-                  <td className="num">{dateFormat.format(new Date(request.requestedAt))}</td>
-                  <td className="wrap">
+                  <td data-label={copy.requestedRole}>{messages.navigation.roles[request.requestedRole]}</td>
+                  <td className="num" data-label={copy.requestedAt}>{dateFormat.format(new Date(request.requestedAt))}</td>
+                  <td className="wrap cell-wide" data-label={copy.decision}>
                     {request.inProgress ? (
                       <span className="status tone-info">{copy.inProgress}</span>
                     ) : (

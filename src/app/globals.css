@@ -148,10 +148,13 @@ body:has(.auth-page) { background: var(--suc-color-canvas); }
 .suc-ds .profile-menu[hidden] { display: none; }
 /* Small screens (user report 2026-12-13). Desktop: the menu never runs past the top of a short window; it scrolls instead. */
 .suc-ds .profile-menu { max-height: calc(100dvh - 120px); overflow-y: auto; overscroll-behavior: contain; }
-/* Drawer (≤ 1023px): the drawer scrolls and would clip a pop-up, so the menu opens in place above the profile card. */
+/* One shrinkable column: the search field's built-in width must not widen every row (Arabic overflowed the menu, 2026-12-14). */
+.suc-ds .profile-menu { grid-template-columns: minmax(0, 1fr); }
+/* Drawer (≤ 1023px, user report 2026-12-14): only the navigation list scrolls (responsive.css), so the logo and
+   close button stay at the top and the profile card at the bottom. The menu opens over the list, above the card,
+   capped to the space between the drawer header and the card, and scrolls on its own. */
 @media (max-width: 1023px) {
-  .suc-ds .sidebar > .sidebar-profile { flex-direction: column; align-items: stretch; }
-  .suc-ds .sidebar-profile .profile-menu { position: static; max-height: none; overflow: visible; margin-bottom: 8px; box-shadow: none; }
+  .suc-ds .sidebar-profile .profile-menu { max-height: calc(100dvh - 200px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 }
 .suc-ds .profile-menu-search { margin-bottom: 4px; padding: 0 4px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-control); background: var(--suc-color-surface-sunken); }
 .suc-ds .profile-menu-search:focus-within { border-color: var(--suc-color-focus-border); background: var(--suc-color-surface); box-shadow: var(--suc-focus-ring); }

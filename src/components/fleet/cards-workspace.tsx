@@ -172,7 +172,7 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
           </div>
         ) : (
           <>
-            <div className="table-scroll">
+            <div className="table-scroll table-cards">
               <table style={{ ["--table-min-width" as string]: "1320px" }}>
                 <thead>
                   <tr>
@@ -194,30 +194,30 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
                             <small>{card.branchName} · {cardCode(card.number)}</small>
                           </span>
                         </td>
-                        <td><span className={`status xs no-dot ${faultTone(card.faultType)}`}>{faultTypeLabel(card.faultType, card.faultTypeNames, locale, copy.faultTypes)}</span></td>
-                        <td>
+                        <td data-label={text.columns.fault}><span className={`status xs no-dot ${faultTone(card.faultType)}`}>{faultTypeLabel(card.faultType, card.faultTypeNames, locale, copy.faultTypes)}</span></td>
+                        <td data-label={text.columns.workshop}>
                           <span className="cell-primary">
                             <strong>{card.centerName ?? "—"}</strong>
                             {card.centerKind ? <small>{copy.workshopKinds[card.centerKind]}</small> : null}
                           </span>
                         </td>
-                        <td>
+                        <td data-label={text.columns.status}>
                           <span className={`status sm ${STAGE_TONE[card.stage]}`}>{copy.stages[card.stage]}</span>
                           {card.stage === "on_hold" && card.holdReason ? <small className="cell-muted fleet-cell-sub">{copy.holdReasons[card.holdReason]}</small> : null}
                         </td>
-                        <td><span className={`status sm ${PRIORITY_TONE[card.priority]}`}>{copy.priorities[card.priority]}</span></td>
-                        <td className={late ? "cell-overdue" : undefined}>
+                        <td data-label={text.columns.priority}><span className={`status sm ${PRIORITY_TONE[card.priority]}`}>{copy.priorities[card.priority]}</span></td>
+                        <td className={late ? "cell-overdue" : undefined} data-label={text.columns.due}>
                           {format.date(card.dueAt)}
                           {late ? <small className="fleet-cell-sub">{text.pastDue}</small> : null}
                         </td>
-                        <td>{format.dateTime(card.workshopEntryAt)}</td>
-                        <td className={followUpDue ? "cell-overdue" : undefined}>
+                        <td data-label={text.columns.entry}>{format.dateTime(card.workshopEntryAt)}</td>
+                        <td className={followUpDue ? "cell-overdue" : undefined} data-label={text.columns.followUp}>
                           {followUp ? format.dateTime(followUp) : "—"}
                           {followUpDue ? <small className="fleet-cell-sub">{text.followUpDue}</small> : null}
                         </td>
-                        <td className="num">{format.money(card.estimatedCost)}</td>
-                        <td className="cell-muted">{format.ago(card.updatedAt, now)}</td>
-                        <td>
+                        <td className="num" data-label={text.columns.cost}>{format.money(card.estimatedCost)}</td>
+                        <td className="cell-muted" data-label={text.columns.updated}>{format.ago(card.updatedAt, now)}</td>
+                        <td className="cell-wide">
                           {card.stage !== "closed" ? (
                             <button type="button" className="btn sm secondary" onClick={(event) => { event.stopPropagation(); setQuickCard(card); }}>{text.updateStatus}</button>
                           ) : <span className="cell-muted">—</span>}
