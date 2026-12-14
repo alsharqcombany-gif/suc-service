@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { fetchNotificationPulse } from "@/features/notifications/actions";
-import { pulseTone, type AlertTone as Tone, type FeedPulse } from "@/features/notifications/model";
+import { pulseTone, type AlertTone as Tone, type FeedPulse, type PulseArrival } from "@/features/notifications/model";
 import type { Messages } from "@/i18n/types";
 
 /**
@@ -180,11 +180,15 @@ function saveSeen(userId: string, seen: Set<string>) {
 
 /**
  * The reader's notification pulse (refreshed while the page is visible), with
- * the alert sound. `sound` false: counts only (for example while viewing
- * another account). Null until loaded.
+ * the alerts: the sound, and `onArrival` with the items to show as pop-ups
+ * (the mute switch silences the sound only). `sound` false: counts only, no
+ * sound or pop-ups (for example while viewing another account). Null until
+ * loaded.
  */
-export function useNotificationPulse(enabled: boolean, userId: string, sound: boolean): FeedPulse | null {
+export function useNotificationPulse(enabled: boolean, userId: string, sound: boolean, onArrival?: (items: PulseArrival[]) => void): FeedPulse | null {
   const [pulse, setPulse] = useState<FeedPulse | null>(null);
+  const arrival = useRef(onArrival);
+  useEffect(() => { arrival.current = onArrival; }, [onArrival]);
   useAudioUnlock(enabled && sound);
   useEffect(() => {
     if (!enabled) return;
@@ -195,9 +199,10 @@ export function useNotificationPulse(enabled: boolean, userId: string, sound: bo
         if (!active || !value) return;
         setPulse(value);
         if (!sound) return;
-        const { tone, seen } = pulseTone(value, loadSeen(userId));
+        const { tone, seen, fresh } = pulseTone(value, loadSeen(userId));
         saveSeen(userId, seen);
         if (tone) playTone(tone);
+        if (fresh.length > 0) arrival.current?.(fresh);
       }, () => undefined);
     };
     refresh();

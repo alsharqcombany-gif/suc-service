@@ -35,6 +35,8 @@ import { ProfileMenu } from "@/components/layout/profile-menu";
 import { FieldAccessProvider } from "@/components/supervisor/field-tracking";
 import { hasPermission } from "@/features/auth/permissions";
 import { useNotificationPulse } from "@/components/layout/notification-pulse";
+import { NotificationPopups } from "@/components/layout/notification-popups";
+import type { PulseArrival } from "@/features/notifications/model";
 import { HeaderInbox, HeaderInboxProvider } from "@/components/layout/header-inbox";
 import { MobileTopbarSearch } from "@/components/layout/mobile-topbar-search";
 import type { FeedLinkSection } from "@/components/admin/feed-item-href";
@@ -183,7 +185,9 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
   const supervisorCounts = useSupervisorNavCounts(user.role === "supervisor");
   // Unread notifications and messages for every role with a notifications feed, with the alert sound (not while viewing another account).
   const feedEnabled = user.permissions.includes("notifications:operational") || user.permissions.includes("notifications:own");
-  const pulse = useNotificationPulse(feedEnabled, user.id, !user.viewedBy);
+  // New items also pop up (2026-12-14): urgent ones as a red banner that stays longer.
+  const [arrival, setArrival] = useState<PulseArrival[] | null>(null);
+  const pulse = useNotificationPulse(feedEnabled, user.id, !user.viewedBy, setArrival);
   const notificationsBadge = <NavCount value={pulse?.unread} label={messages.notificationsCenter.unreadBadge} alert />;
   const messagesBadge = <NavCount value={pulse?.messages} label={messages.notificationsCenter.unreadMessagesBadge} />;
   const sharedNavCount = (page: string) => (page === "notifications" ? notificationsBadge : page === "communications" ? messagesBadge : page === "support" ? supportBadge : null);
@@ -455,6 +459,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
             : children}
         </main>
       </div>
+      {feedEnabled && !user.viewedBy ? <NotificationPopups arrival={arrival} locale={locale} messages={messages} linkSection={feedLinkSection(currentRole)} /> : null}
       </HeaderInboxProvider>
     </div>
   );

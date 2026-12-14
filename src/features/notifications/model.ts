@@ -144,7 +144,12 @@ export type FeedPulse = Readonly<{
   items: ReadonlyArray<Readonly<{ id: string; urgent: boolean }>>;
 }>;
 
-/** Unread items only, newest first (a message id carries its time, so a new message in the same conversation is new). */
+/** An item's id in the pulse: a message id carries its time, so a new message in the same conversation is new. */
+export function pulseItemId(item: FeedItem): string {
+  return item.source === "message" ? `${item.id}#${item.occurredAt}` : item.id;
+}
+
+/** Unread items only, newest first. */
 export function feedPulse(items: readonly FeedItem[], max = 50): FeedPulse {
   const unread = items.filter((item) => !item.read);
   const notifications = unread.filter((item) => item.source !== "message");
@@ -153,7 +158,7 @@ export function feedPulse(items: readonly FeedItem[], max = 50): FeedPulse {
     urgent: notifications.filter((item) => item.priority === "urgent").length,
     messages: unread.reduce((sum, item) => sum + (item.source === "message" ? item.unreadCount : 0), 0),
     items: unread.slice(0, max).map((item) => ({
-      id: item.source === "message" ? `${item.id}#${item.occurredAt}` : item.id,
+      id: pulseItemId(item),
       urgent: item.priority === "urgent",
     })),
   };
@@ -161,17 +166,19 @@ export function feedPulse(items: readonly FeedItem[], max = 50): FeedPulse {
 
 export type AlertTone = "chime" | "urgent";
 
+export type PulseArrival = Readonly<{ id: string; urgent: boolean }>;
+
 /**
- * Which alert sound a new pulse calls for, given the ids already heard in this
- * tab session (null: the session's first check), and the ids now heard. Only
- * ids not heard before sound; an urgent one wins. The first check sounds only
- * when urgent items are waiting, so a page change or a repeated check never
- * replays a sound for the same item.
+ * Which alert a new pulse calls for, given the ids already heard in this tab
+ * session (null: the session's first check), and the ids now heard. Only ids
+ * not heard before alert; an urgent one wins the sound. The first check alerts
+ * only for urgent items waiting, so a page change or a repeated check never
+ * repeats an alert for the same item. `fresh`: the items to show as pop-ups
+ * (user request 2026-12-14), newest first.
  */
-export function pulseTone(pulse: FeedPulse, seen: ReadonlySet<string> | null): { tone: AlertTone | null; seen: Set<string> } {
+export function pulseTone(pulse: FeedPulse, seen: ReadonlySet<string> | null): { tone: AlertTone | null; seen: Set<string>; fresh: PulseArrival[] } {
   const next = new Set(seen ?? []);
   for (const item of pulse.items) next.add(item.id);
-  if (seen === null) return { tone: pulse.items.some((item) => item.urgent) ? "urgent" : null, seen: next };
-  const fresh = pulse.items.filter((item) => !seen.has(item.id));
-  return { tone: fresh.some((item) => item.urgent) ? "urgent" : fresh.length > 0 ? "chime" : null, seen: next };
+  const fresh = seen === null ? pulse.items.filter((item) => item.urgent) : pulse.items.filter((item) => !seen.has(item.id));
+  return { tone: fresh.some((item) => item.urgent) ? "urgent" : fresh.length > 0 ? "chime" : null, seen: next, fresh: [...fresh] };
 }

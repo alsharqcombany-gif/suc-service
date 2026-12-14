@@ -94,3 +94,12 @@ test("alert sounds: once per item, urgent wins, nothing on repeated checks", () 
   assert.equal(pulseTone(pulse([]), chime.seen).tone, null, "everything read: silent");
   assert.ok(chime.seen.has("a") && chime.seen.has("b"));
 });
+
+test("pop-ups: the new items only; on the first check, the urgent ones waiting", () => {
+  const pulse = (items: { id: string; urgent: boolean }[]) => ({ unread: items.length, urgent: items.filter((i) => i.urgent).length, messages: 0, items });
+  const first = pulseTone(pulse([{ id: "a", urgent: false }, { id: "u", urgent: true }]), null);
+  assert.deepEqual(first.fresh, [{ id: "u", urgent: true }], "first check: urgent waiting items only");
+  assert.deepEqual(pulseTone(pulse([{ id: "a", urgent: false }, { id: "u", urgent: true }]), first.seen).fresh, [], "nothing new: no pop-up");
+  const next = pulseTone(pulse([{ id: "b", urgent: false }, { id: "c", urgent: true }, { id: "a", urgent: false }]), first.seen);
+  assert.deepEqual(next.fresh, [{ id: "b", urgent: false }, { id: "c", urgent: true }], "new items, regular and urgent, newest first");
+});

@@ -49,8 +49,16 @@ body:has(.auth-page) { background: var(--suc-color-canvas); }
    select covers the chip so keyboard, screen-reader and touch use still work. */
 /* Header bell and chat pop-ups (2026-12-13): anchored under the icon group, at the reading-end edge. */
 .suc-ds .intro-icon-group { position: relative; }
-/* The header is its own stacking context: lift it over the cards below while a pop-up is open. */
-.suc-ds .intro:has(.header-inbox-panel) { z-index: 30; }
+/* While a pop-up is open the header stops being its own stacking context, and only the search capsule holding the
+   pop-up (`.intro-search`, absolute wherever it is shown) is lifted over the cards below (`.intro + .metrics`,
+   z-index 2). Lifting the whole header instead also lifted its car background (::before, which reaches 58px under
+   the cards) over the cards (user reports 2026-12-14). The background stays in the bottom positioned layer: under the
+   header's other children (made positioned, so painted after it; the capsule keeps its own absolute position) and
+   under the cards. */
+.suc-ds .intro:has(.header-inbox-panel) { isolation: auto; }
+.suc-ds .intro:has(.header-inbox-panel)::before { z-index: 0; }
+.suc-ds .intro:has(.header-inbox-panel) > :not(.intro-search) { position: relative; }
+.suc-ds .intro:has(.header-inbox-panel) > .intro-search { z-index: 3; }
 .suc-ds .intro-icon-group > .intro-notification.is-open { background: #f2f5fb; color: var(--suc-color-brand); }
 .suc-ds .header-inbox-panel { position: absolute; inset-block-start: calc(100% + 8px); inset-inline-end: 0; z-index: 40; display: flex; flex-direction: column; width: min(360px, calc(100vw - 24px)); max-height: min(480px, 70vh); border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-lg); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-raised); overflow: hidden; text-align: start; }
 .suc-ds .header-inbox-panel > header { padding: 12px 14px; border-bottom: 1px solid var(--suc-color-border-subtle); color: var(--suc-color-text); font-size: var(--suc-text-control); }
@@ -69,6 +77,46 @@ body:has(.auth-page) { background: var(--suc-color-canvas); }
 .suc-ds .header-inbox-panel > footer { border-top: 1px solid var(--suc-color-border-subtle); }
 .suc-ds .header-inbox-panel > footer a { display: block; padding: 11px 14px; color: var(--suc-color-brand); font-size: var(--suc-text-caption); font-weight: var(--suc-weight-bold); text-align: center; text-decoration: none; }
 .suc-ds .header-inbox-panel > footer a:hover { background: #f4f6fa; }
+/* Notification pop-ups (2026-12-14, notification-popups.tsx): new regular notifications as the design-system toast
+   (bottom corner, short), urgent ones as the red alert banner (top centre, stays longer). Stacks of up to three. */
+@keyframes suc-popup-drop { from { opacity: 0; transform: translateY(-10px); } }
+@keyframes suc-popup-lift { to { opacity: 0; transform: translateY(-12px); } }
+@keyframes suc-popup-rise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes suc-popup-sink { to { opacity: 0; transform: translateY(12px); } }
+.suc-ds .notification-popups { position: fixed; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+.suc-ds .notification-popups > * { pointer-events: auto; }
+.suc-ds .notification-popups.is-urgent { z-index: var(--suc-z-modal); inset-block-start: max(16px, env(safe-area-inset-top)); left: 50%; width: min(600px, calc(100vw - 28px)); transform: translateX(-50%); }
+.suc-ds .notification-popups.is-urgent > .alert-banner { position: relative; inset: auto; width: auto; min-height: 0; padding-block: 16px; transform: none; animation: suc-popup-drop .28s ease-out; }
+.suc-ds .notification-popups.is-urgent > .alert-banner.is-leaving { animation: suc-popup-lift .32s ease-in forwards; }
+.suc-ds .notification-popups.is-urgent .alert-banner-copy small { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* Solid red (user request: "a red pop-up"), so an urgent alert never looks like a regular one. */
+.suc-ds .notification-popups.is-urgent > .alert-banner { border-color: #a91f2d; background: #c42332; color: #fff; box-shadow: 0 12px 32px #8f1a2659; }
+.suc-ds .notification-popups.is-urgent .alert-banner-icon { background: #fff; color: #c42332; }
+.suc-ds .notification-popups.is-urgent .alert-banner-copy strong { color: #fff; font-size: 14px; }
+.suc-ds .notification-popups.is-urgent .alert-banner-copy small { color: #ffe3e6; }
+.suc-ds .notification-popups.is-urgent .alert-banner .btn { flex: none; border-color: #fff; background: #fff; color: #a91f2d; box-shadow: none; }
+.suc-ds .notification-popups.is-urgent .alert-banner .btn:hover { border-color: #ffe3e6; background: #ffe3e6; }
+.suc-ds .notification-popups.is-urgent .alert-banner-close { color: #fff; }
+.suc-ds .notification-popups.is-urgent .alert-banner-close:hover { background: #ffffff26; }
+.suc-ds .notification-popups.is-urgent .alert-banner :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.suc-ds .notification-popups.is-normal { z-index: var(--suc-z-toast); left: 22px; bottom: max(22px, env(safe-area-inset-bottom)); flex-direction: column-reverse; width: min(360px, calc(100vw - 24px)); }
+.suc-ds .notification-popups.is-normal > .toast { position: relative; inset: auto; display: flex; align-items: flex-start; padding: 0; opacity: 1; transform: none; animation: suc-popup-rise .2s ease-out; }
+.suc-ds .notification-popups.is-normal > .toast.is-leaving { animation: suc-popup-sink .32s ease-in forwards; }
+.suc-ds .notification-popup-open { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; padding-block: 11px; padding-inline: 14px 4px; border: 0; border-radius: var(--suc-radius-md); background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.suc-ds .notification-popup-open svg { flex: none; width: 18px; height: 18px; margin-block-start: 1px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.suc-ds .notification-popup-open > span { min-width: 0; }
+.suc-ds .notification-popup-open strong { display: block; font-size: 13px; }
+.suc-ds .notification-popup-open small { display: -webkit-box; margin-block-start: 3px; overflow: hidden; opacity: .8; font-size: var(--suc-text-small); -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.suc-ds .notification-popup-close { flex: none; width: 28px; height: 28px; margin: 6px; margin-inline-start: 0; padding: 0; border: 0; border-radius: var(--suc-radius-xs); background: transparent; color: inherit; opacity: .75; font-size: 18px; line-height: 1; cursor: pointer; }
+.suc-ds .notification-popup-close:hover { background: #ffffff1f; opacity: 1; }
+.suc-ds .notification-popup-open:focus-visible,
+.suc-ds .notification-popup-close:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+@media (max-width: 760px) {
+  .suc-ds .notification-popups.is-normal { left: 12px; bottom: max(12px, env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .suc-ds .notification-popups > * { animation: none !important; }
+}
 .suc-ds .intro-icon-group > .intro-locale { position: relative; height: 34px; display: inline-flex; align-items: center; gap: 2px; padding: 0 6px; color: var(--suc-color-brand-2); cursor: pointer; direction: ltr; }
 .suc-ds .intro-icon-group > .intro-locale:hover { background: #f2f5fb; }
 .suc-ds .intro-icon-group > .intro-locale:focus-within { border-radius: var(--suc-radius-xs); box-shadow: var(--suc-focus-ring); }

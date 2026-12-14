@@ -207,6 +207,10 @@ export type Messages = {
     inboxError: string;
     noMessages: string;
     accountRequests: string;
+    popupOpen: string;
+    popupDismiss: string;
+    popupNew: string;
+    popupMore: string;
     notifications: string;
     calendar: string;
     branch: string;
