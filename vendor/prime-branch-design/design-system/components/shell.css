@@ -238,7 +238,13 @@
   background:
     linear-gradient(180deg, transparent 64%, var(--suc-color-canvas) 100%),
     linear-gradient(90deg, #f5f6f8c9 0%, #f5f6f866 50%, #f5f6f838 100%),
-    url('../../assets/Untitled20.png') 80% 14% / 112% auto no-repeat;
+    /* Sized from the header height so the whole car always fits (user requests 2026-12-14).
+       header-car-faded.png is header-car.png extended to the right (skyline and rising wave continue,
+       scripts/extend-header-car.py) and faded into this fill colour at its edges. Size and position match
+       the Toyota of the reference header (prime-branch-design/admin, Untitled20.png): measured on a
+       1650px-wide Admin dashboard, the car spans about x 720-1210 and sits from the top of the header
+       to just above its bottom edge (user request 2026-12-14). */
+    #f1f5fe url('../../assets/header-car-faded.png') 72% 90% / auto 144% no-repeat;
   opacity: .9;
   -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 9%, #000 91%, transparent 100%);
   mask-image: linear-gradient(90deg, transparent 0%, #000 9%, #000 91%, transparent 100%);
