@@ -126,6 +126,7 @@ export async function CardDetailPage({ locale, messages, user, cardId }: Base & 
       canUploadPhotos={allowed(user, "maintenance-photos:upload")}
       notice={(
         <CardDelayPanel
+          key="delays"
           locale={locale}
           messages={messages}
           cardId={card.id}
@@ -138,6 +139,7 @@ export async function CardDetailPage({ locale, messages, user, cardId }: Base & 
       )}
       actions={canTransport ? (
         <AssignDriverButton
+          key="transport"
           cardId={card.id}
           cardNumber={card.number}
           plate={card.plate}

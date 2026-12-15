@@ -1581,3 +1581,93 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .metric-change.is-good { background: var(--suc-tone-success-bg); color: var(--suc-tone-success-text); }
 .suc-ds .metric-change.is-bad { background: var(--suc-tone-danger-bg); color: var(--suc-tone-danger-text); }
 .suc-ds .metric-change.is-neutral { background: var(--suc-color-surface-sunken); color: var(--suc-color-text-secondary); }
+
+/* Visually hidden wins over field styles: a hidden file input inside a field took the field rule's
+   width (100% of the page) and, though clipped, scrolled the RTL page sideways (QA 2026-12-15).
+   The repeated class outranks `.field input:not([type=checkbox]):not([type=radio])`. */
+.suc-ds .sr-only.sr-only:is(input, select, textarea) { width: 1px; height: 1px; min-width: 0; padding: 0; border: 0; }
+
+/* At every width (the design system does this at <= 1100px only): a wide table's scroll box is the
+   positioning context for visually hidden helpers in it. Without it, a hidden "Open" label in the
+   Follow-up dashboard table sat ~220px outside the scroll box at 1440px and widened the RTL page
+   (QA-UI-01, 2026-12-15). */
+.suc-ds .table-scroll { position: relative; }
+.suc-ds .table-scroll .sr-only { inset-block-start: 0; inset-inline-start: 0; }
+
+/* Car Washes (Workers, 2026-12-15): an entity card without a link, so the card itself is padded.
+   Long names, addresses and notes wrap inside the card instead of widening it. */
+.suc-ds .car-wash-card { display: flex; flex-direction: column; gap: 13px; min-width: 0; padding: 20px; }
+.suc-ds .car-wash-card :is(h2, p, .entity-card-meta span) { min-width: 0; overflow-wrap: anywhere; }
+.suc-ds .car-wash-card .car-wash-notes { margin: 0; color: var(--suc-color-text-secondary); font-size: var(--suc-text-small); white-space: pre-line; }
+.suc-ds .car-wash-card .entity-card-footer { flex-wrap: wrap; }
+.suc-ds .car-wash-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 640px) { .suc-ds .car-wash-card { padding: 16px; } }
+
+/* Urgent item whose alarm still repeats (v3): the item, then a bar to mark it read on its own. */
+.notification-alarm-row { display: flex; flex-direction: column; gap: 6px; }
+.notification-alarm-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-inline: 12px; }
+.notification-alarm-label { color: var(--suc-tone-danger-text); font-weight: 700; font-size: 0.85rem; }
+
+/* Dashboard list panels (user request 2026-12-15): a fixed maximum height, the list scrolls inside
+   the panel with its header kept in view, so one long list never stretches the dashboard. A shorter
+   neighbour keeps its own height instead of stretching to the tallest panel. */
+/* System-wide panel cap (user request 2026-12-15: "apply to the entire system"). Any panel laid out in a page grid
+   (dashboards, branch detail, vault, developer, field pages) stops at one height and scrolls inside, with its title pinned.
+   Charts, maps and form panels keep their natural height; `.dashboard-capped` opts a form panel in on purpose.
+   A card with its own "Show all" / "Show more" button never also scrolls (user request 2026-12-15): one way to see more per card. */
+.suc-ds :is(.content-grid, .branch-detail-grid) > .panel:not(:has(.admin-report-chart, .field-operations-grid, .trip-detail-map, form, > :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])),
+.suc-ds .panel.dashboard-capped:not(:has(> :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])) { max-height: var(--suc-panel-max, 640px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; min-height: 0; }
+.suc-ds :is(.content-grid, .branch-detail-grid) > .panel:not(:has(.admin-report-chart, .field-operations-grid, .trip-detail-map, form, > :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])) > .panel-head,
+.suc-ds .panel.dashboard-capped:not(:has(> :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])) > .panel-head { position: sticky; top: 0; z-index: 2; background: var(--suc-color-surface); }
+/* Panels side by side share one height: the row takes the taller (capped) panel and the other stretches to it. */
+.suc-ds :is(.content-grid, .branch-detail-grid) { align-items: stretch; }
+@media (max-width: 1023px) { .suc-ds { --suc-panel-max: 520px; } }
+
+/* Metric cards (user report 2026-12-15): a long figure (money) squeezed the details into one-word
+   lines that spilled out of the card. The bottom row now wraps: when the figure and the details do
+   not both fit, the details move to their own line under the figure; the figure never breaks and
+   shrinks with the card's width; every text stays inside the card. */
+.suc-ds .metric { min-width: 0; overflow: hidden; container-type: inline-size; }
+.suc-ds .metric-head > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.suc-ds .metric-bottom { flex-wrap: wrap; align-items: end; row-gap: 8px; }
+.suc-ds .metric-figure { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.suc-ds .metric-value { white-space: nowrap; font-size: min(var(--suc-text-metric-value), 15cqi); }
+.suc-ds .metric-note { flex: 1 1 9.5rem; min-width: 0; }
+.suc-ds .metric-note span { flex-wrap: wrap; column-gap: 5px; row-gap: 0; min-width: 0; }
+.suc-ds .metric-note b { white-space: nowrap; }
+.suc-ds .metric-change { white-space: nowrap; max-width: 100%; }
+
+/* Branches table (user report 2026-12-15): 16 equal fixed columns with sideways scrolling switched
+   off squeezed every cell, so the completion change pill spilled into the next column and headers
+   broke inside words. Columns now get proportional widths, the table keeps a minimum width and
+   scrolls sideways below it, headers and amounts wrap only between words, and the completion pill
+   sits under its percentage. */
+@media (min-width: 1024px) {
+  .suc-ds .branch-directory-panel .table-scroll { overflow-x: auto; }
+  .suc-ds .branch-directory-panel .table-scroll > table { min-width: 1240px; }
+  .suc-ds .branch-directory-panel .table-scroll > table :is(th, td) { padding-inline: 7px; }
+  .suc-ds .branch-directory-panel .table-scroll > table th { overflow-wrap: normal; word-break: normal; hyphens: none; }
+  .suc-ds .branch-directory-panel .table-scroll > table td.num { overflow-wrap: normal; word-break: normal; }
+  .suc-ds .branch-directory-table th:nth-child(1) { width: 8%; }
+  .suc-ds .branch-directory-table th:nth-child(2) { width: 5.5%; }
+  .suc-ds .branch-directory-table th:nth-child(3) { width: 8.5%; }
+  .suc-ds .branch-directory-table th:is(:nth-child(4), :nth-child(5), :nth-child(8)) { width: 4.5%; }
+  .suc-ds .branch-directory-table th:is(:nth-child(6), :nth-child(7), :nth-child(9), :nth-child(15)) { width: 5%; }
+  .suc-ds .branch-directory-table th:is(:nth-child(10), :nth-child(11)) { width: 7.5%; }
+  .suc-ds .branch-directory-table th:is(:nth-child(12), :nth-child(13)) { width: 7%; }
+  .suc-ds .branch-directory-table th:nth-child(14) { width: 6.5%; }
+  .suc-ds .branch-directory-table th:nth-child(16) { width: 9%; }
+  /* The actions stay in view while a narrower screen scrolls the table sideways. */
+  .suc-ds .branch-directory-table :is(th, td):last-child { position: sticky; inset-inline-end: 0; z-index: 1; background: var(--suc-color-surface); }
+  .suc-ds .branch-directory-table .branch-row-action-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+}
+.suc-ds .branch-completion { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 100%; }
+.suc-ds .branch-completion .status { max-width: 100%; white-space: nowrap; font-size: var(--suc-text-caption); }
+.suc-ds .branch-directory-table td .status { max-width: 100%; }
+
+/* Latest activity card tabs (user request 2026-12-15): Activities | Extension requests at the end of the card header. */
+.suc-ds .activity-tabs-head { align-items: center; flex-wrap: wrap; row-gap: 10px; }
+.suc-ds .activity-tabs-head .panel-title { flex: 1 1 260px; min-width: 0; }
+.suc-ds .activity-tabs-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-inline-start: auto; }
+.suc-ds .activity-tabs button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.suc-ds .activity-tab-count { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--suc-tone-danger-bg); color: var(--suc-tone-danger-text); font-size: var(--suc-text-caption); line-height: 1.6; text-align: center; }

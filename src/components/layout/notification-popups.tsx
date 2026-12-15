@@ -6,6 +6,7 @@ import { describe, NotificationIcon } from "@/components/admin/general-notificat
 import { feedItemHref, marksReadOnOpen, type FeedLinkSection } from "@/components/admin/feed-item-href";
 import { fetchOperationalFeed, markNotificationRead } from "@/features/notifications/actions";
 import { pulseItemId, sortFeed, type FeedItem, type PulseArrival } from "@/features/notifications/model";
+import { pulseNow } from "./notification-pulse";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
@@ -114,7 +115,7 @@ export function NotificationPopups({ arrival, locale, messages, linkSection }: R
     dismiss(popup.key);
     const item = popup.item;
     if (!item) return router.push("/notifications");
-    if (marksReadOnOpen(item)) void markNotificationRead(item.id).catch(() => undefined);
+    if (marksReadOnOpen(item)) void markNotificationRead(item.id).then(() => pulseNow(), () => undefined);
     router.push(feedItemHref(item, linkSection) ?? "/notifications");
   }, [dismiss, router, linkSection]);
 

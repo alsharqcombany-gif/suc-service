@@ -14,6 +14,7 @@ import type { Messages } from "@/i18n/types";
 import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
 import { HeaderInbox } from "@/components/layout/header-inbox";
 import { faultTypeLabel } from "@/features/maintenance/fault-types";
+import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 
 type Props = Readonly<{
   locale: Locale;
@@ -64,11 +65,9 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
   // Relative "last updated" label, and a quiet refresh while the page is visible.
   useEffect(() => {
     const timer = window.setInterval(() => setTick(Date.now()), CLOCK_TICK_MS);
-    const refresh = window.setInterval(() => {
-      if (document.visibilityState === "visible") startRefresh(() => router.refresh());
-    }, AUTO_REFRESH_MS);
-    return () => { window.clearInterval(timer); window.clearInterval(refresh); };
-  }, [router]);
+    return () => window.clearInterval(timer);
+  }, []);
+  useSafeRefresh(AUTO_REFRESH_MS, { run: startRefresh });
 
   const metrics = useMemo(() => (cards ? supervisorMetrics(cards, now) : null), [cards, now]);
   const openCards = useMemo(() => (cards ? dashboardCards(cards, now) : []), [cards, now]);
@@ -259,7 +258,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
       </section>
 
       <section className="content-grid supervisor-split">
-        <article className="panel" id="supervisor-alerts">
+        <article className="panel dashboard-capped" id="supervisor-alerts">
           <div className="panel-head">
             <div className="panel-title">
               <h2>{copy.alerts.title}</h2>
@@ -291,7 +290,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
           )}
         </article>
 
-        <article className="panel" id="supervisor-workshops">
+        <article className="panel dashboard-capped" id="supervisor-workshops">
           <div className="panel-head">
             <div className="panel-title">
               <h2>{copy.workshops.title}</h2>

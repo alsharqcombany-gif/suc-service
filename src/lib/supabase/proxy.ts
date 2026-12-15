@@ -19,6 +19,13 @@ export type SessionUpdate = Readonly<{
    * clean URL renders; pages re-authorize with `getUser()` on the server.
    */
   role: SystemRoleKey | null;
+  /**
+   * Confirms the session with the Auth server (`getUser()`); when it was revoked although its JWT
+   * is still valid (account deactivated, sign-out elsewhere, refresh token reuse), signs out
+   * locally so the response clears the auth cookies, and returns false. Costs a network call:
+   * used only where trusting the JWT alone could loop (see proxy.ts).
+   */
+  confirmUser: () => Promise<boolean>;
 }>;
 
 /**
@@ -59,7 +66,17 @@ export async function updateSupabaseSession(request: NextRequest): Promise<Sessi
     ? resolveEffectiveRole({ email: typeof claims.email === "string" ? claims.email : null, app_metadata: claims.app_metadata }, process.env.DEVELOPER_EMAIL)
     : null;
 
-  return { response, userId, hadSessionCookie, role };
+  const confirmUser = async () => {
+    const { data: user, error: userError } = await supabase.auth.getUser();
+    if (!userError && user.user?.id === userId) return true;
+    // Network trouble is not a revoked session: keep the cookies and trust the JWT.
+    if (userError && !("status" in userError && typeof userError.status === "number" && userError.status >= 400 && userError.status < 500)) return true;
+    await supabase.auth.signOut({ scope: "local" });
+    return false;
+  };
+
+  // A getter: signing out in `confirmUser` replaces the response (cleared cookies).
+  return { get response() { return response; }, userId, hadSessionCookie, role, confirmUser };
 }
 
 /** Copies refreshed auth cookies and no-store headers onto a redirect or rewrite. */

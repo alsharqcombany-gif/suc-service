@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
-import { changeSupportTicket, fetchSupportTicket, fetchSupportTickets } from "@/features/support/actions";
+import { changeSupportTicket, fetchSupportTicket, fetchSupportTickets, markSupportTicketsSeen } from "@/features/support/actions";
 import { PHOTO_MAX_BYTES } from "@/features/photos/model";
 import {
   availableStatuses,
@@ -15,6 +15,7 @@ import {
   matchesTicketSearch,
   REPLY_MAX,
   SUBJECT_MAX,
+  SUPPORT_SEEN_EVENT,
   SUPPORT_STATUSES,
   type SupportAttachment,
   type SupportError,
@@ -26,6 +27,7 @@ import {
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { SystemRoleKey } from "@/lib/roles";
+import { useViewOnly } from "@/components/layout/view-only";
 
 export type SupportState =
   | { kind: "error"; reason: "forbidden" | "notConfigured" | "unavailable" }
@@ -109,7 +111,9 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<TicketFilter>(canManage ? "active" : "all");
   // The support desk handles tickets and never files one, so it starts on "select a ticket".
-  const canCreate = ready && canCreateTicket({ id: currentUserId, manage: canManage });
+  // Viewing another account: no new tickets or replies (the server refuses writes there anyway).
+  const viewOnly = useViewOnly();
+  const canCreate = ready && !viewOnly && canCreateTicket({ id: currentUserId, manage: canManage });
   const [pane, setPane] = useState<Pane>(canCreate ? { kind: "new" } : { kind: "none" });
   const [detail, setDetail] = useState<Detail | null>(null);
   const requestRef = useRef(0);
@@ -137,6 +141,19 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
   const selectedId = pane.kind === "ticket" ? pane.id : null;
   const selectedIdRef = useRef(selectedId);
   useEffect(() => { selectedIdRef.current = selectedId; }, [selectedId]);
+
+  // Opening this page marks the tickets it shows read (existing per-ticket marks) and clears the Support
+  // badge at once (v3 brief §6). They keep their "unread" look for this visit. Refused while viewing another account.
+  const seenOnOpen = useRef(false);
+  useEffect(() => {
+    if (seenOnOpen.current || !ready) return;
+    seenOnOpen.current = true;
+    const ids = tickets.filter((ticket) => ticket.unread).map((ticket) => ticket.id).slice(0, 200);
+    if (ids.length === 0) return;
+    void markSupportTicketsSeen(ids).then((result) => {
+      if (result.ok) window.dispatchEvent(new Event(SUPPORT_SEEN_EVENT));
+    }, () => undefined);
+  }, [ready, tickets]);
 
   const mergeSummary = useCallback((summary: SupportTicketSummary) => {
     setTickets((current) => [summary, ...current.filter((ticket) => ticket.id !== summary.id)]
@@ -523,8 +540,9 @@ function TicketDetail({ locale, messages, data, currentUserId, canManage, dateFo
   const actor = { id: currentUserId, manage: canManage };
   const access = { createdBy: ticket.createdBy, status: ticket.status };
   const owner = isOwner(actor, access);
-  const replyAllowed = canReply(actor, access);
-  const statuses = availableStatuses(actor, access);
+  const viewOnly = useViewOnly();
+  const replyAllowed = !viewOnly && canReply(actor, access);
+  const statuses = viewOnly ? [] : availableStatuses(actor, access);
   const [body, setBody] = useState("");
   const [error, setError] = useState<SupportError | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);

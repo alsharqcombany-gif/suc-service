@@ -19,6 +19,7 @@ import { fleetPaths, SUPERVISOR_VIEW, type FleetView } from "./view";
 import { BackIcon, CameraIcon, CarIcon, CheckIcon, ClipboardIcon, ClockIcon, EditIcon, FlagIcon, RouteIcon } from "@/components/fleet/modal-icons";
 import { ModalTabPanel, ModalTabs } from "@/components/fleet/modal";
 import { faultTypeLabel, type FaultCategory } from "@/features/maintenance/fault-types";
+import { useViewOnly } from "@/components/layout/view-only";
 
 type Props = Readonly<{
   locale: Locale;
@@ -44,7 +45,11 @@ type WorkTab = "details" | "status" | "tasks" | "inspection" | "photos" | "trips
 /** A work tab's label with its item count, when it has items. */
 const tabLabel = (title: string, count: number) => (count > 0 ? `${title} (${count})` : title);
 
-export function CardDetailView({ locale, messages, card, branches, centers, faultTypes = [], generatedAt, canUploadPhotos, view = SUPERVISOR_VIEW, actions, notice }: Props) {
+export function CardDetailView({ locale, messages, card, branches, centers, faultTypes = [], generatedAt, canUploadPhotos: canUploadProp, view: viewProp = SUPERVISOR_VIEW, actions, notice }: Props) {
+  // Viewing another account: the read-only view (the server refuses writes there anyway).
+  const viewOnly = useViewOnly();
+  const view: FleetView = viewOnly ? { ...viewProp, readOnly: true } : viewProp;
+  const canUploadPhotos = canUploadProp && !viewOnly;
   const copy = messages.fleet;
   const text = copy.detail;
   const router = useRouter();

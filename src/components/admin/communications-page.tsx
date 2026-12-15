@@ -7,6 +7,8 @@ type Props = Readonly<{ locale: Locale; messages: Messages; retryHref?: string; 
 
 /** Loads eligible contacts on the server (signed-in session; the database re-checks every rule). */
 export async function CommunicationsPage({ locale, messages, retryHref, initialContactId }: Props) {
+  // Taken before loading, so the Messages badge is cleared only through what this page shows.
+  const loadedAt = new Date().toISOString();
   const result = await loadCommunications();
   return (
     <CommunicationsWorkspace
@@ -14,6 +16,7 @@ export async function CommunicationsPage({ locale, messages, retryHref, initialC
       messages={messages}
       retryHref={retryHref ?? `/communications`}
       initialContactId={initialContactId}
+      loadedAt={loadedAt}
       state={result.ok ? { kind: "ready", currentUserId: result.data.currentUserId, contacts: result.data.contacts } : { kind: "error", reason: result.reason }}
     />
   );

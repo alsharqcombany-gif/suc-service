@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DAY_MS, STALE_TICKET_DAYS, feedPeriod, feedPulse, idleDays, pulseTone, messagePreview, parseFeedId, sortFeed, staleItemId, taskItemId, type FeedItem, delayItemId, extensionItemId } from "./model";
+import { DAY_MS, STALE_TICKET_DAYS, URGENT_REPEAT_MS, feedPeriod, feedPulse, idleDays, isAlarming, urgentRepeatDue, pulseTone, messagePreview, parseFeedId, sortFeed, staleItemId, taskItemId, type FeedItem, delayItemId, extensionItemId } from "./model";
 
 const HOUR = 60 * 60_000;
 const ID = "4f6c1e1a-1c2b-4c3d-8e9f-0a1b2c3d4e5f";
@@ -83,7 +83,7 @@ test("the pulse counts unread notifications apart from messages, and a new messa
 });
 
 test("alert sounds: once per item, urgent wins, nothing on repeated checks", () => {
-  const pulse = (items: { id: string; urgent: boolean }[]) => ({ unread: items.length, urgent: items.filter((i) => i.urgent).length, messages: 0, items });
+  const pulse = (items: { id: string; urgent: boolean }[]) => ({ unread: items.length, urgent: items.filter((i) => i.urgent).length, messages: 0, items, alarm: [] });
   const first = pulseTone(pulse([{ id: "a", urgent: false }]), null);
   assert.equal(first.tone, null, "first check with nothing urgent is silent");
   assert.equal(pulseTone(pulse([{ id: "a", urgent: true }]), null).tone, "urgent", "first check with urgent items waiting plays once");
@@ -96,10 +96,39 @@ test("alert sounds: once per item, urgent wins, nothing on repeated checks", () 
 });
 
 test("pop-ups: the new items only; on the first check, the urgent ones waiting", () => {
-  const pulse = (items: { id: string; urgent: boolean }[]) => ({ unread: items.length, urgent: items.filter((i) => i.urgent).length, messages: 0, items });
+  const pulse = (items: { id: string; urgent: boolean }[]) => ({ unread: items.length, urgent: items.filter((i) => i.urgent).length, messages: 0, items, alarm: [] });
   const first = pulseTone(pulse([{ id: "a", urgent: false }, { id: "u", urgent: true }]), null);
   assert.deepEqual(first.fresh, [{ id: "u", urgent: true }], "first check: urgent waiting items only");
   assert.deepEqual(pulseTone(pulse([{ id: "a", urgent: false }, { id: "u", urgent: true }]), first.seen).fresh, [], "nothing new: no pop-up");
   const next = pulseTone(pulse([{ id: "b", urgent: false }, { id: "c", urgent: true }, { id: "a", urgent: false }]), first.seen);
   assert.deepEqual(next.fresh, [{ id: "b", urgent: false }, { id: "c", urgent: true }], "new items, regular and urgent, newest first");
+});
+
+test("urgent alarm: unacknowledged urgent items, read or not; messages badge counts only after the mark", () => {
+  const direct = (id: string, priority: "urgent" | "normal", read: boolean, acked?: boolean): FeedItem =>
+    ({ id, source: "direct", category: "tasks", priority, occurredAt: "2026-12-12T09:00:00.000Z", read, title: "t", body: null, ...(acked === undefined ? {} : { acked }) });
+  const a = `n:${ID}`;
+  const b = `n:${ID.replace(/^./, "b")}`;
+  const items: FeedItem[] = [
+    { id: `m:${ID}`, source: "message", category: "messages", priority: "normal", occurredAt: "2026-12-12T10:00:00.000Z", read: false, contactId: ID, senderName: "علي", preview: "مرحبا", unreadCount: 3, unseenCount: 1 },
+    direct(a, "urgent", true, false),
+    direct(b, "urgent", false, true),
+    direct("n:c", "normal", false, false),
+  ];
+  const pulse = feedPulse(items);
+  assert.deepEqual(pulse.alarm, [a], "read by opening the page but not acknowledged: still alarms; acknowledged: silent");
+  assert.equal(pulse.unread, 2, "the read urgent item no longer counts on the badge");
+  assert.equal(pulse.messages, 1, "messages badge counts only unseen messages");
+  assert.equal(isAlarming(direct("n:x", "urgent", false)), true, "no acknowledgement recorded: alarms");
+  assert.equal(isAlarming(direct("n:x", "normal", false)), false);
+});
+
+test("urgent repeat: one loop, never while muted or with nothing alarming", () => {
+  const now = 1_000_000;
+  assert.equal(urgentRepeatDue(1, false, null, now), true);
+  assert.equal(urgentRepeatDue(0, false, null, now), false);
+  assert.equal(urgentRepeatDue(2, true, null, now), false, "muted");
+  assert.equal(urgentRepeatDue(1, false, now - 1000, now), false, "played a second ago (any tab)");
+  assert.equal(urgentRepeatDue(1, false, now - URGENT_REPEAT_MS, now), true);
+  assert.equal(urgentRepeatDue(1, false, now + 60_000, now), true, "a clock change never blocks the loop");
 });

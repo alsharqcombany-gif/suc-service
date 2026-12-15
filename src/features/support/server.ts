@@ -427,3 +427,26 @@ export async function updateTicket(actor: SupportActor, ticketId: string, change
   await markRead(client, actor.id, updated);
   return { ok: true, detail: await buildDetail(client, updated, actor, directory) };
 }
+
+/**
+ * Marks the given tickets read up to their current activity, for those the
+ * reader may see and has not read (opening the Support page, v3 brief §6:
+ * the existing per-ticket read marks). Returns how many were marked.
+ */
+export async function markTicketsSeen(actor: SupportActor, ticketIds: readonly string[]): Promise<number> {
+  if (ticketIds.length === 0) return 0;
+  const client = createSupabaseAdminClient();
+  const visible = (await fetchVisibleTickets(client, actor)).filter((row) => ticketIds.includes(row.id));
+  const reads = await readMarks(client, actor.id, visible.map((row) => row.id));
+  const unread = visible.filter((row) => {
+    const last = activity(row);
+    return isUnread(actor, { createdBy: row.created_by, activityAt: last.at, activityBy: last.by }, reads.get(row.id) ?? null);
+  });
+  if (unread.length === 0) return 0;
+  const { error } = await client.from("support_ticket_reads").upsert(
+    unread.map((row) => ({ user_id: actor.id, ticket_id: row.id, last_read_at: activity(row).at })),
+    { onConflict: "user_id,ticket_id" },
+  );
+  if (error) throw new SupportStoreError("markSeen", error.code);
+  return unread.length;
+}

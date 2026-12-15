@@ -15,7 +15,8 @@ import {
   ROLE_PERMISSIONS,
 } from "./permissions";
 import { getRoleHomePath, getSupportPath, loginPath, safeNextPath } from "./routes";
-import { isAddressBarNavigation, isPublicPath, isSignedOutPage, localeFromAcceptLanguage, needsCleanRedirect, opensFromAddressBar, resolveLocale, toCleanPath, toInternalPath } from "./clean-routes";
+import { isPublicPath, isSignedOutPage, localeFromAcceptLanguage, needsCleanRedirect, resolveLocale, toCleanPath, toInternalPath } from "./clean-routes";
+import { parseAccountProfile, readAccountProfile } from "./profile";
 
 function fakeJwt(payload: object): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -104,11 +105,16 @@ describe("roles and permissions", () => {
     assert.equal(hasPermission(null, "support:use"), false);
   });
 
-  it("gives Developer every permission and every department's dashboard", () => {
-    assert.deepEqual([...permissionsForRole("developer")], [...PERMISSIONS]);
+  it("gives Developer every permission except the excluded ones, and every department's dashboard", () => {
+    assert.deepEqual([...permissionsForRole("developer")], PERMISSIONS.filter((permission) => permission !== "carwashes:manage"));
     assert.deepEqual(accessibleDashboards("developer"), [...DASHBOARD_KEYS]);
     for (const dashboard of DASHBOARD_KEYS) assert.equal(hasPermission("developer", dashboardPermission(dashboard)), true, dashboard);
     assert.equal(hasPermission("developer", "accounts:review"), true);
+  });
+
+  it("limits Car Washes to Workers (Developer excluded, user decision 2026-12-15)", () => {
+    for (const role of ROLE_KEYS) assert.equal(hasPermission(role, "carwashes:manage"), role === "worker", role);
+    assert.equal(hasPermission(null, "carwashes:manage"), false);
   });
 
   it("honors the Developer role only for the designated account", () => {
@@ -236,23 +242,6 @@ describe("clean routes", () => {
     }
   });
 
-  it("recognizes address-bar navigations from Fetch Metadata only", () => {
-    const headers = (values: Record<string, string>) => ({ get: (name: string) => values[name] ?? null });
-    assert.equal(isAddressBarNavigation(headers({ "sec-fetch-site": "none", "sec-fetch-mode": "navigate" })), true);
-    // App links, refresh, and back/forward are same-origin; RSC fetches are not navigations.
-    assert.equal(isAddressBarNavigation(headers({ "sec-fetch-site": "same-origin", "sec-fetch-mode": "navigate" })), false);
-    assert.equal(isAddressBarNavigation(headers({ "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate" })), false);
-    assert.equal(isAddressBarNavigation(headers({ "sec-fetch-site": "none", "sec-fetch-mode": "cors" })), false);
-    assert.equal(isAddressBarNavigation(headers({})), false);
-  });
-
-  it("lets typed addresses open only the dashboard and the pages it or email links redirect to", () => {
-    for (const path of ["/", "/account/profile", "/account/profile/", "/reset-password"]) assert.equal(opensFromAddressBar(path), true, path);
-    for (const path of ["/trips", "/trips/abc", "/support", "/notifications", "/dashboards/admin", "/account", "/login"]) {
-      assert.equal(opensFromAddressBar(path), false, path);
-    }
-  });
-
   it("treats sign-in pages, but not password reset, as signed-out only", () => {
     for (const path of ["/start", "/login", "/forgot-password", "/register", "/register/pending"]) assert.equal(isSignedOutPage(path), true, path);
     for (const path of ["/", "/reset-password", "/account/profile", "/login/extra", "/trips"]) assert.equal(isSignedOutPage(path), false, path);
@@ -322,5 +311,24 @@ describe("session cookie policy", () => {
     assert.deepEqual(applySessionCookiePolicy(options, false), { path: "/", sameSite: "lax" });
     // Deletions must still expire the cookie.
     assert.deepEqual(applySessionCookiePolicy({ path: "/", maxAge: 0 }, false), { path: "/", maxAge: 0 });
+  });
+});
+
+describe("account profile age", () => {
+  const base = { phone: "+966 50 123 4567", nationality: "سعودي", address: "حي النخيل", city: "الرياض", branch: "فرع الرياض", shift: "صباحي" };
+  it("accepts 18 through 70 inclusive", () => {
+    for (const age of ["18", "19", "45", "69", "70", " 30 "]) {
+      const parsed = parseAccountProfile({ ...base, age });
+      assert.ok("profile" in parsed, age);
+      assert.equal(parsed.profile.age, Number(age.trim()));
+    }
+  });
+  it("refuses ages outside 18–70 and non-integer input", () => {
+    for (const age of ["0", "1", "17", "71", "120", "-20", "18.5", "18.0", "2e1", "0x14", "abc", "٢٠"]) {
+      assert.deepEqual(parseAccountProfile({ ...base, age }), { error: "invalidAge" }, age);
+    }
+  });
+  it("still reads a profile saved before the age rule", () => {
+    assert.equal(readAccountProfile({ profile: { ...base, age: 16 } })?.age, 16);
   });
 });

@@ -26,6 +26,10 @@
     "src/features/auth/clean-routes.ts",
     "src/features/auth/errors.ts",
     "src/lib/supabase/env.ts",
+    "src/lib/supabase/in-chunks.ts",
+    "src/lib/supabase/in-chunks.test.ts",
+    "src/features/car-washes/model.ts",
+    "src/features/car-washes/model.test.ts",
     "src/lib/supabase/cookie-policy.ts",
     "src/i18n/config.ts",
     "src/features/registration/model.ts",
@@ -95,7 +99,9 @@
     "src/features/delays/model.ts",
     "src/features/delays/model.test.ts",
     "src/features/tracking/speed-limits.ts",
-    "src/features/tracking/speed-limits.test.ts"
+    "src/features/tracking/speed-limits.test.ts",
+    "src/components/admin/feed-item-href.ts",
+    "src/components/admin/feed-item-href.test.ts"
   ],
   "exclude": [
     "src/features/audit/server.ts"

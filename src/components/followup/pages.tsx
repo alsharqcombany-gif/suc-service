@@ -1,6 +1,6 @@
 import "server-only";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { CardDetailView } from "@/components/fleet/card-detail";
 import { WorkshopDetailView } from "@/components/fleet/workshop-detail";
 import { WorkshopsWorkspace } from "@/components/fleet/workshops-workspace";
@@ -171,9 +171,9 @@ export async function MonitorCardPage({ locale, messages, user, cardId }: Base &
       generatedAt={generatedAt}
       canUploadPhotos={false}
       view={fleetViewOf(user)}
-      actions={allowed(user, "saved:use") ? <SaveToggle kind="maintenance_card" id={card.id} initial={saved} messages={messages} /> : null}
+      actions={allowed(user, "saved:use") ? <SaveToggle key="saved" kind="maintenance_card" id={card.id} initial={saved} messages={messages} /> : null}
       notice={(
-        <>
+        <Fragment key="notice">
           {allowed(user, "maintenance:request-update") ? <RequestUpdate locale={locale} messages={messages} cardId={card.id} stage={card.stage} /> : null}
           <CardDelayPanel
             locale={locale}
@@ -191,7 +191,7 @@ export async function MonitorCardPage({ locale, messages, user, cardId }: Base &
               note: hears,
             }}
           />
-        </>
+        </Fragment>
       )}
     />
   );

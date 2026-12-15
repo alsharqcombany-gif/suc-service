@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { loadCommunicationThread, sendCommunicationMessage } from "@/features/communications/actions";
+import { clearMessagesBadge } from "@/features/notifications/actions";
+import { pulseNow } from "@/components/layout/notification-pulse";
 import { matchesContactSearch, MESSAGE_MAX_LENGTH, type CommunicationContact, type CommunicationError, type CommunicationMessage } from "@/features/communications/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -13,7 +15,7 @@ export type CommunicationsState =
   | { kind: "ready"; currentUserId: string; contacts: CommunicationContact[] };
 
 /** `initialContactId`: open this contact's conversation on load (e.g. from Admin Trips), if it is an eligible contact. */
-type Props = Readonly<{ messages: Messages; locale: Locale; state: CommunicationsState; retryHref?: string; initialContactId?: string }>;
+type Props = Readonly<{ messages: Messages; locale: Locale; state: CommunicationsState; retryHref?: string; initialContactId?: string; /** When the server loaded this page (clears the Messages badge through it). */ loadedAt?: string }>;
 
 /** How often the open conversation is re-read while the page is visible, so replies appear without reopening it. */
 const THREAD_REFRESH_MS = 10_000;
@@ -23,7 +25,7 @@ type Thread =
   | { status: "error" }
   | { status: "ready"; messages: CommunicationMessage[] };
 
-export function CommunicationsWorkspace({ messages, locale, state, retryHref, initialContactId }: Props) {
+export function CommunicationsWorkspace({ messages, locale, state, retryHref, initialContactId, loadedAt }: Props) {
   const copy = messages.communicationsPage;
   const ready = state.kind === "ready";
   const [contacts, setContacts] = useState<CommunicationContact[]>(ready ? state.contacts : []);
@@ -45,6 +47,13 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   const conversationCount = contacts.filter((contact) => contact.lastMessageAt !== null).length;
   const selected = contacts.find((contact) => contact.id === selectedId) ?? null;
   const timeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }), [locale]);
+
+  // Opening Communications clears the red Messages badge (v3 brief §6); each conversation stays
+  // unread until opened. Refused (silently) while viewing another account.
+  useEffect(() => {
+    if (!ready || !loadedAt) return;
+    void clearMessagesBadge(loadedAt).then((result) => { if (result.ok) void pulseNow(); }, () => undefined);
+  }, [ready, loadedAt]);
 
   const selectedIdRef = useRef(selectedId);
   useEffect(() => {

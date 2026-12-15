@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { loadScope, type Actor } from "@/features/maintenance/server";
+import { loadScope, serverBranchOf, type Actor } from "@/features/maintenance/server";
 import { activeZones, displayNames, endTrip, fetchZoneRecords, startTrip, TrackingStoreError, type TripDestination, type TripError, type TripLinks } from "@/features/tracking/server";
 import { distanceM, isInServiceRegion, type LatLng } from "@/features/tracking/geo";
 import { findOrRegisterVehicle } from "@/features/vehicles/register";
@@ -148,6 +148,8 @@ export async function loadMyTrips(actor: Actor, now: number = Date.now(), scope:
   let vehicleQuery = client.from("vehicles").select("id,plate_number,description,status").order("plate_number").limit(1000);
   if (vehicleIds !== null && scope === "supervised") vehicleQuery = vehicleIds.length > 0 ? vehicleQuery.in("id", vehicleIds) : vehicleQuery.eq("id", NO_ID);
   if (scope === "driver") vehicleQuery = vehicleQuery.eq("branch_id", branchId ?? NO_ID);
+  // A Worker's trips may link only vehicles of their own server-held branch (branch isolation, 2026-12-15).
+  if (scope === "own" && !actor.unrestricted) vehicleQuery = vehicleQuery.eq("branch_id", (await serverBranchOf(client, actor.id)) ?? NO_ID);
   const [trips, branches, zones, vehicles, assignments] = await Promise.all([
     query,
     client.from("branches").select("id,name").order("name").limit(1000),
@@ -251,7 +253,7 @@ export async function loadMyTrips(actor: Actor, now: number = Date.now(), scope:
   };
 }
 
-export type StartTripError = TripError | "vehicle" | "card" | "odometer" | "odometerBelowLast" | "task" | "destination" | "plate" | "vehicleBranch" | "purpose";
+export type StartTripError = TripError | "vehicle" | "card" | "odometer" | "odometerBelowLast" | "task" | "destination" | "plate" | "vehicleBranch" | "plateOtherBranch" | "purpose";
 
 /**
  * The highest odometer reading recorded on any trip of the vehicle (departure
@@ -336,11 +338,14 @@ export async function startMyTrip(
     vehicleId = card.vehicle_id;
   }
   if (vehicleId) {
-    // "own" may link any existing vehicle.
+    // "own" (Worker) may link any vehicle of their own server-held branch (branch isolation, 2026-12-15).
     const allowed = scope === "own" ? null : await supervisedVehicleIds(client, actor);
     if (allowed !== null && !allowed.includes(vehicleId)) return { ok: false, error: links.cardId ? "card" : "vehicle" };
     if (allowed === null) {
-      const exists = await client.from("vehicles").select("id").eq("id", vehicleId).maybeSingle();
+      const ownBranch = actor.unrestricted ? null : await serverBranchOf(client, actor.id);
+      let existsQuery = client.from("vehicles").select("id").eq("id", vehicleId);
+      if (!actor.unrestricted) existsQuery = existsQuery.eq("branch_id", ownBranch ?? NO_ID);
+      const exists = await existsQuery.maybeSingle();
       if (exists.error) throw new TripsStoreError("vehicle", exists.error.code);
       if (!exists.data) return { ok: false, error: "vehicle" };
     }
@@ -383,9 +388,10 @@ async function startDriverTrip(client: Client, actor: Actor, destination: TripDe
     cardId = task.maintenance_card_id && task.card?.status === "open" ? task.maintenance_card_id : null;
     startTask = task.status === "new";
   } else if (links.plate) {
-    // Typed plate: the registered vehicle (any branch), else registered now in the Driver's branch.
+    // Typed plate: the registered vehicle of the Driver's own branch, else registered now in that branch.
+    // A plate of another branch is refused (branch isolation, user decision 2026-12-15).
     const resolved = await findOrRegisterVehicle(client, links.plate, links.branchId ?? null, (operation, code) => new TripsStoreError(operation, code));
-    if (!resolved.ok) return { ok: false as const, error: resolved.error === "branch" ? "vehicleBranch" as const : "plate" as const };
+    if (!resolved.ok) return { ok: false as const, error: resolved.error === "branch" ? "vehicleBranch" as const : resolved.error === "otherBranch" ? "plateOtherBranch" as const : "plate" as const };
     vehicleId = resolved.id;
   } else {
     if (!vehicleId || !links.branchId) return { ok: false as const, error: "vehicle" as const };

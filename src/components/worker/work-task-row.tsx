@@ -11,6 +11,7 @@ import { finishedOnTime, participantNames, taskTypeName, type WorkReport, type W
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { FinishTaskDialog } from "./finish-task-dialog";
+import { useViewOnly } from "@/components/layout/view-only";
 
 const STATUS_TONE: Readonly<Record<WorkStatus, string>> = {
   in_progress: "tone-info",
@@ -32,6 +33,8 @@ export function useTaskActions(messages: Messages) {
   const [error, setError] = useState<{ id: string; message: string } | null>(null);
   const [pending, startTransition] = useTransition();
   const [confirm, confirmNode] = useConfirm();
+  // Viewing another account: no finish or cancel (the server refuses writes there anyway).
+  const viewOnly = useViewOnly();
 
   async function cancel(report: WorkReport) {
     if (!(await confirm({ title: copy.cancelAction, message: copy.cancelConfirm, confirmLabel: copy.cancelAction, cancelLabel: messages.fleet.common.close, icon: <CancelIcon /> }))) return;
@@ -45,7 +48,7 @@ export function useTaskActions(messages: Messages) {
   }
 
   function actions(report: WorkReport): ReactNode {
-    if (report.status !== "in_progress") return null;
+    if (report.status !== "in_progress" || viewOnly) return null;
     return (
       <>
         <div className="form-actions">

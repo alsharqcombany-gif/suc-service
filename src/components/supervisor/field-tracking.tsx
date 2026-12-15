@@ -114,6 +114,8 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
   const lastFixAccuracy = useRef<number | null>(null);
   /** Failed fix attempts since the last valid fix, and the latest failure. */
   const failedAttempts = useRef(0);
+  /** Pending "GPS off" report, cancelled by a valid fix within the grace time. */
+  const gpsOffTimer = useRef<number | null>(null);
   const lastError = useRef<LocationError | null>(null);
   /** Where the device last moved to (beyond the stop radius), and when. */
   const moveAnchor = useRef<{ lat: number; lng: number; at: number } | null>(null);
@@ -235,6 +237,7 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
       lastFixAt.current = now;
       lastFixAccuracy.current = point.accuracyM;
       failedAttempts.current = 0;
+      if (gpsOffTimer.current !== null) { window.clearTimeout(gpsOffTimer.current); gpsOffTimer.current = null; }
       const anchor = moveAnchor.current;
       if (anchor === null || distanceM(anchor, point) > Math.max(TRACKING_CONFIG.stopRadiusM, point.accuracyM ?? 0)) {
         moveAnchor.current = { lat: point.lat, lng: point.lng, at: now };
@@ -304,7 +307,15 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
     } else if (error.code === error.POSITION_UNAVAILABLE) {
       logError(source, "unavailable");
       recordFailure("unavailable");
-      report("gps_off");
+      // Reported only when no valid fix follows within the grace time (brief blips are not GPS off).
+      if (gpsOffTimer.current === null) {
+        const since = Date.now();
+        gpsOffTimer.current = window.setTimeout(() => {
+          gpsOffTimer.current = null;
+          if (unmounted.current || stopped.current || (lastFixAt.current !== null && lastFixAt.current >= since)) return;
+          report("gps_off");
+        }, TRACKING_CONFIG.gpsOffGraceMs);
+      }
     } else if (error.code === error.TIMEOUT) {
       // The watch keeps trying; the signal timer weighs the failures.
       logError(source, "timeout");
@@ -552,7 +563,11 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
 
   useEffect(() => {
     unmounted.current = false;
-    return () => { unmounted.current = true; };
+    return () => {
+      unmounted.current = true;
+      if (gpsOffTimer.current !== null) window.clearTimeout(gpsOffTimer.current);
+      gpsOffTimer.current = null;
+    };
   }, []);
 
   // Keep the screen on during a trip, where supported, so tracking continues.

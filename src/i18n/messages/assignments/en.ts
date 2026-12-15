@@ -41,7 +41,7 @@ export const assignments: AssignmentMessages = {
   },
   mine: {
     title: "Tasks assigned to me",
-    description: "Tasks assigned to you by the administration. Start a task, then complete it when done.",
+    description: "Tasks assigned to you by the administration or a maintenance supervisor. Start a task, then complete it when done.",
     empty: "No tasks are assigned to you right now.",
     asBackup: "You are the backup · Responsible: {name}",
     backup: "Backup: {name}",

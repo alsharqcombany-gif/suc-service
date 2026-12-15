@@ -19,6 +19,12 @@ export const TRACKING_CONFIG = {
   maxValidFixAccuracyM: 1_000,
   /** Consecutive failed fix attempts (error or inaccurate fix) required before a signal can be lost. */
   minFailedFixAttempts: 3,
+  /**
+   * Device: "position unavailable" becomes `gps_off` only when no valid fix follows within this
+   * time. Browsers report brief unavailable blips between fixes; reporting each one made the
+   * status flap between GPS off and active (QA 2026-12-15).
+   */
+  gpsOffGraceMs: 10_000,
   /** Device: no valid fix for this long, with explicit failures (position unavailable or inaccurate) → `signal_lost`. */
   deviceSignalLostMs: 2 * 60_000,
   /** Device and server: no valid fix for this long when the attempts only timed out → `signal_lost`. */

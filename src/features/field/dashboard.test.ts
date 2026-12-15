@@ -12,7 +12,8 @@ test("field roles: exactly Worker and Driver", () => {
 });
 
 test("field navigation: Worker and Driver get their own sidebar pages", () => {
-  assert.deepEqual(fieldNavigation("worker", "worker"), ["dashboard", "work", "excellence", "trips", "notifications", "support"]);
+  // Car Washes: Workers only (v3 brief §3, user decision 2026-12-15).
+  assert.deepEqual(fieldNavigation("worker", "worker"), ["dashboard", "work", "excellence", "car-washes", "trips", "notifications", "support"]);
   assert.deepEqual(fieldNavigation("driver", "driver"), ["dashboard", "trips", "notifications", "support"]);
 });
 
@@ -20,6 +21,10 @@ test("field navigation: no role sees another field dashboard or pages it lacks p
   assert.deepEqual(fieldNavigation("driver", "worker"), ["support"]);
   assert.deepEqual(fieldNavigation("worker", "driver"), ["support"]);
   assert.deepEqual(fieldNavigation("worker", null), []);
+  // Nobody but the Worker gets Car Washes, the Developer included.
+  for (const viewer of ["admin", "followup", "supervisor", "driver", "developer"] as const) {
+    assert.ok(!fieldNavigation("worker", viewer).includes("car-washes"), viewer);
+  }
 });
 
 test("field panels: work reports belong to the Worker dashboard, driver trips to the Driver dashboard", () => {

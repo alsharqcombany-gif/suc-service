@@ -1,4 +1,4 @@
-import { FEED_TIME_ZONE, feedPeriod, type FeedItem } from "@/features/notifications/model";
+import { FEED_TIME_ZONE, feedPeriod, isAlarming, type FeedItem } from "@/features/notifications/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
@@ -12,6 +12,8 @@ type Props = Readonly<{
   urgentOnly: boolean;
   /** Clicked: marks it read (and opens the conversation for a message). */
   onOpen: (item: FeedItem) => void;
+  /** Marks an alarming urgent item read on its own (stops its repeating alarm). */
+  onAcknowledge?: (item: FeedItem) => void;
 }>;
 
 /** Title and description in the reader's language. */
@@ -59,6 +61,8 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale): { 
     case "support":
       return { title: copy.staleSupportTitle.replace("{days}", number.format(item.idleDays)), description: item.subject };
     case "direct":
+      // A task notification stores only the task's text: say what it is, the text below.
+      if (item.entityType === "assigned_task") return { title: copy.taskAssignedTitle, description: [item.title, item.body].filter(Boolean).join(" · ") };
       return { title: item.title, description: item.body ?? "" };
     case "ticket":
       return {
@@ -107,7 +111,7 @@ export function NotificationIcon({ category }: Readonly<{ category: keyof Messag
   return null;
 }
 
-export function GeneralNotificationsFeed({ messages, locale, items, generatedAt, urgentOnly, onOpen }: Props) {
+export function GeneralNotificationsFeed({ messages, locale, items, generatedAt, urgentOnly, onOpen, onAcknowledge }: Props) {
   const copy = messages.notificationsCenter;
   const periods = ["today", "yesterday", "earlier"] as const;
   const now = Date.parse(generatedAt);
@@ -131,14 +135,15 @@ export function GeneralNotificationsFeed({ messages, locale, items, generatedAt,
                   const { title, description } = describe(event, messages, locale);
                   const at = Date.parse(event.occurredAt);
                   const time = timeLabel(at, now, locale);
+                  const alarming = onAcknowledge !== undefined && isAlarming(event);
 
-                  return (
+                  const item = (
                   <button
                     className={`notification-item ${isRead ? "read" : "unread"} ${isUrgent ? "urgent" : ""}`}
                     key={event.id}
                     type="button"
                     onClick={() => onOpen(event)}
-                    aria-label={`${title}. ${description}. ${time}. ${copy.stateLabels[isRead ? "read" : "unread"]}${isUrgent ? ` — ${copy.urgentLabel}` : ""}`}
+                    aria-label={`${title}. ${description}. ${time}. ${copy.stateLabels[isRead ? "read" : "unread"]}${isUrgent ? ` — ${copy.urgentLabel}` : ""}${alarming ? ` — ${copy.alarm.label}` : ""}`}
                   >
                     <span className={`icon-tile ${isUrgent ? "tone-danger" : "tone-info"}`} aria-hidden="true">
                       <svg viewBox="0 0 24 24"><NotificationIcon category={event.category} /></svg>
@@ -150,6 +155,16 @@ export function GeneralNotificationsFeed({ messages, locale, items, generatedAt,
                     <time dateTime={event.occurredAt}>{time}</time>
                     <span className={`unread-dot ${isUrgent ? "urgent" : ""}`} aria-hidden="true" />
                   </button>
+                  );
+                  if (!alarming) return item;
+                  return (
+                    <div className="notification-alarm-row" key={event.id}>
+                      {item}
+                      <div className="notification-alarm-bar">
+                        <span className="notification-alarm-label">{copy.alarm.label}</span>
+                        <button type="button" className="btn compact secondary" onClick={() => onAcknowledge(event)} aria-label={`${copy.alarm.stop}: ${title}`}>{copy.alarm.stop}</button>
+                      </div>
+                    </div>
                   );
                 })}
               </div>

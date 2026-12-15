@@ -24,6 +24,7 @@ function readLocale(formData: FormData): Locale {
 /** Maps a Postgres/PostgREST failure to a form error without exposing its message. */
 function errorFromStore(error: unknown): BranchFormError {
   if (!(error instanceof BranchStoreError)) return "failed";
+  if (error.code === "stale") return "conflict";
   if (error.code === "23505") return "duplicate";
   // Raised by the branch supervisor trigger when the supervisor already leads another branch.
   if (error.code === "23P01") return "supervisorTaken";
@@ -33,12 +34,35 @@ function errorFromStore(error: unknown): BranchFormError {
   return "failed";
 }
 
-/** Finds a maintenance center by name (case-insensitive) or creates it. Race-safe via the unique index. */
-async function resolveMaintenanceCenter(client: SupabaseClient, name: string | null): Promise<string | null> {
+/**
+ * The workshop the branch form names. An existing workshop with that name is linked.
+ * A new name on a branch that already has a workshop renames that same workshop
+ * (same id, so cards, trips and history stay attached; v3 brief §5); only a branch
+ * with no workshop yet gets a new one. Clearing the field unlinks, never deletes.
+ */
+async function resolveMaintenanceCenter(client: SupabaseClient, name: string | null, branchId: string | null, expectedUpdatedAt: string | null): Promise<string | null> {
   if (name === null) return null;
   const find = async () => (await fetchMaintenanceCenters(client)).find((center) => sameName(center.name, name))?.id ?? null;
   const existing = await find();
   if (existing) return existing;
+
+  if (branchId !== null) {
+    // A stale form must not rename anything: the branch update below would be refused anyway.
+    const current = await client.from("branches").select("maintenance_center_id").eq("id", branchId).eq("updated_at", expectedUpdatedAt ?? "").maybeSingle();
+    if (current.error) throw new BranchStoreError("readCenter", current.error.code);
+    if (!current.data) throw new BranchStoreError("readCenter", "stale");
+    const currentId = (current.data as { maintenance_center_id: string | null } | null)?.maintenance_center_id ?? null;
+    if (currentId !== null) {
+      const { data, error } = await client.from("maintenance_centers").update({ name }).eq("id", currentId).select("id");
+      if (!error && (data ?? []).length === 1) return currentId;
+      if (error?.code === "23505") {
+        const taken = await find();
+        if (taken) return taken;
+      }
+      throw new BranchStoreError("renameCenter", error?.code);
+    }
+  }
+
   const { data, error } = await client.from("maintenance_centers").insert({ name }).select("id").single();
   if (!error && data) return (data as { id: string }).id;
   if (error?.code === "23505") {
@@ -91,7 +115,7 @@ export async function saveBranch(_state: BranchFormState, formData: FormData): P
     const client = await createSupabaseServerClient();
     const supervisor = await validateSupervisor(client, branch);
     if (supervisor !== "ok") return { error: supervisor === "taken" ? "supervisorTaken" : "invalidSupervisor", nonce: Date.now() };
-    const maintenanceCenterId = await resolveMaintenanceCenter(client, branch.maintenanceCenterName);
+    const maintenanceCenterId = await resolveMaintenanceCenter(client, branch.maintenanceCenterName, branch.id, branch.expectedUpdatedAt);
     const values = {
       name: branch.name,
       region: branch.region,

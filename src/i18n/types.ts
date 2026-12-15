@@ -18,7 +18,10 @@ import type { driver as driverSource } from "@/i18n/messages/driver/ar";
 import type { viewAs as viewAsSource } from "@/i18n/messages/view-as/ar";
 import type { vault as vaultSource } from "@/i18n/messages/vault/ar";
 import type { delays as delaysSource } from "@/i18n/messages/delays/ar";
+import type { carWashes as carWashesSource } from "@/i18n/messages/car-washes/ar";
 
+/** Car Washes (Workers, 2026-12-15); the Arabic dictionary defines the keys. */
+export type CarWashesMessages = typeof carWashesSource;
 /** Maintenance cards, workshops, and My Trips strings; the Arabic dictionary defines the keys. */
 export type FleetMessages = typeof fleetSource;
 /** Follow-up fleet monitoring, Saved, Worker Evaluation, and Worker work reports; the Arabic dictionary defines the keys. */
@@ -56,6 +59,7 @@ export type Messages = {
   monitor: MonitorMessages;
   supervisor: SupervisorMessages;
   excellence: ExcellenceMessages;
+  carWashes: CarWashesMessages;
   assignments: AssignmentMessages;
   driver: DriverMessages;
   branchProfiles: BranchProfileMessages;
@@ -105,6 +109,10 @@ export type Messages = {
     supportTitle: string;
     supportDescription: string;
     supportEmpty: string;
+    activitiesTab: string;
+    extensionsTab: string;
+    tabsLabel: string;
+    extensionsEmpty: string;
   };
   common: {
     demoLabel: string;
@@ -1044,6 +1052,8 @@ export type Messages = {
     urgentLabel: string;
     urgentDescription: string;
     stateLabels: Record<"read" | "unread", string>;
+    /** Urgent item whose alarm repeats until it is opened or marked read on its own. */
+    alarm: { label: string; stop: string };
     categories: Record<NotificationCategory, string>;
     periods: Record<NotificationPeriod, string>;
     emptyTitle: string;
@@ -1057,6 +1067,8 @@ export type Messages = {
     staleSupportTitle: string;
     /** Assigned task alerts. {name}: who started / completed it, or the responsible person; {deadline}: the due date. */
     taskAlerts: Record<"started" | "completed" | "late" | "lateMine", string>;
+    /** A new task for the reader as responsible or backup person (its description is shown under it). */
+    taskAssignedTitle: string;
     /** {deadline}: a task's due date (description line). */
     taskDue: string;
     /** Sidebar badges. {count}: unread notifications / messages. */

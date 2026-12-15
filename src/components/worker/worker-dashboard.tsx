@@ -89,7 +89,7 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
       </section>
 
       <section className="content-grid" aria-label={roleName}>
-        <article className="panel">
+        <article className="panel dashboard-capped">
           <header className="panel-head">
             <div className="panel-title"><h2>{copy.todayTitle}</h2><p>{copy.todayDescription}</p></div>
           </header>

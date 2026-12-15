@@ -137,7 +137,7 @@ export const VOICE_MAX_SECONDS = 180;
 
 export type WorkError =
   | "invalidTaskType" | "invalidVehicle" | "vehicleRequired" | "invalidDifficulty" | "invalidTitle" | "descriptionRequired"
-  | "invalidVoice" | "voiceTooLarge" | "alreadyActive" | "invalidParticipants" | "invalidCarWash" | "invalidPlate" | "invalidBranch"
+  | "invalidVoice" | "voiceTooLarge" | "alreadyActive" | "invalidParticipants" | "invalidCarWash" | "invalidPlate" | "invalidBranch" | "plateOtherBranch"
   | "invalidFile" | "tooLarge" | "tooManyPhotos" | "beforePhotosRequired" | "photosRequired"
   | "invalidOdometer" | "invalidFuel" | "invalidCondition" | "invalidDamageNotes" | "invalidNotes"
   | "notFound" | "notActive" | "forbidden" | "failed";

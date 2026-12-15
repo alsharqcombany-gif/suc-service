@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ModalActions, ModalHeader } from "@/components/fleet/modal";
 import { CameraIcon, CancelIcon } from "@/components/fleet/modal-icons";
@@ -11,6 +11,7 @@ import { PHOTO_MAX_BYTES } from "@/features/photos/model";
 import type { SupervisorFieldData } from "@/features/tracking/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useViewOnly } from "@/components/layout/view-only";
 
 type Props = Readonly<{
   locale: Locale;
@@ -41,6 +42,8 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
   const [destination, setDestination] = useState("");
   const [tripError, setTripError] = useState<string | null>(null);
   const [tripPending, startTripTransition] = useTransition();
+  // Viewing another account: no trip start (the server refuses writes there anyway).
+  const viewOnly = useViewOnly();
   const trip = field?.trip ?? null;
   const setTripActive = access?.setTripActive;
   const setPhotoCameraOpen = access?.setPhotoCameraOpen;
@@ -247,7 +250,11 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
     }
   }
 
-  const fix = access?.fix ?? null;
+  // The tracking provider (layout) hydrates first and may already hold a fix when this streamed panel
+  // hydrates; the server rendered "no fix yet", so the fix is shown from the first client update on
+  // (QA 2026-12-15: hydration text mismatch on the Supervisor trips page).
+  const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
+  const fix = hydrated ? access?.fix ?? null : null;
 
   return (
     <article className="panel span-all field-operations-panel" aria-labelledby="field-operations-title">
@@ -297,7 +304,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
                   ))}
                 </select>
               </label>
-              <button className="btn primary" type="button" onClick={startTrip} disabled={!destination || tripPending} aria-busy={tripPending || undefined}>{copy.startTrip}</button>
+              {viewOnly ? null : <button className="btn primary" type="button" onClick={startTrip} disabled={!destination || tripPending} aria-busy={tripPending || undefined}>{copy.startTrip}</button>}
             </>
           )}
           {tripError ? <p className="notice tone-danger" role="alert">{tripError}</p> : null}
@@ -359,4 +366,9 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
       </dialog>
     </article>
   );
+}
+
+/** No external store to follow: `useSyncExternalStore` is used only to tell hydration from later renders. */
+function subscribeNever(): () => void {
+  return () => {};
 }

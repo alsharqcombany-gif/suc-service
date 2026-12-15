@@ -12,6 +12,7 @@ import type { MyTripsData } from "@/features/trips/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { DestinationMap, type DestinationZone } from "./destination-map";
+import { useViewOnly } from "@/components/layout/view-only";
 
 type Source = "task" | "plate";
 
@@ -277,9 +278,12 @@ export function DriverAddTripButton({ locale, messages, data, onStarted, initial
   const [open, setOpen] = useState(() => initialTaskId !== null && data !== null && data.activeTripId == null);
   const [busy, setBusy] = useState(false);
   const ongoing = data?.activeTripId != null;
+  // Viewing another account: no "add trip" (the server refuses writes there anyway).
+  const viewOnly = useViewOnly();
   const unavailable = data === null || ongoing;
   const reason = data === null ? messages.fleet.common.loadError : ongoing ? messages.driver.dashboard.metrics.ongoingNote : undefined;
 
+  if (viewOnly) return null;
   return (
     <>
       <button type="button" className="btn primary" onClick={() => setOpen(true)} disabled={unavailable} title={reason}>

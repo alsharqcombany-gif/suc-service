@@ -10,6 +10,15 @@ export type AccountProfile = Readonly<{
   shift: string;
 }>;
 
+/** Accepted age range for every role, inclusive (v3 brief, 2026-12-15). */
+export const MIN_ACCOUNT_AGE = 18;
+export const MAX_ACCOUNT_AGE = 70;
+
+/** True for a whole-number age within the accepted range. */
+export function isAcceptedAge(age: number): boolean {
+  return Number.isSafeInteger(age) && age >= MIN_ACCOUNT_AGE && age <= MAX_ACCOUNT_AGE;
+}
+
 export type ProfileError = "missingFields" | "invalidAge" | "invalidPhone" | "invalidBranch" | "failed" | "forbidden";
 
 export function readAccountProfile(userMetadata: unknown): AccountProfile | null {
@@ -18,6 +27,8 @@ export function readAccountProfile(userMetadata: unknown): AccountProfile | null
   if (!profile || typeof profile !== "object") return null;
 
   const value = profile as Record<string, unknown>;
+  // Reading stays lenient (any positive age) so a profile saved before the 18–70 rule
+  // does not lock its owner out; the range is enforced whenever the profile is saved.
   if (
     typeof value.age !== "number" || !Number.isSafeInteger(value.age) || value.age < 1 ||
     typeof value.phone !== "string" || !isValidPhone(value.phone) ||
@@ -57,8 +68,9 @@ export function parseAccountProfile(input: { age: string; phone: string; nationa
   const shift = input.shift.trim();
   if (!ageText || !phone || !nationality || !address || !city || !branch || !shift) return { error: "missingFields" };
 
-  const age = Number(ageText);
-  if (!Number.isSafeInteger(age) || age < 1) return { error: "invalidAge" };
+  // Digits only: Number() would otherwise accept "2e1", "0x14" or "18.0".
+  const age = /^[0-9]{1,3}$/.test(ageText) ? Number(ageText) : NaN;
+  if (!isAcceptedAge(age)) return { error: "invalidAge" };
   if (!isValidPhone(phone)) return { error: "invalidPhone" };
   if (nationality.length > 80 || address.length > 200 || city.length > 120 || branch.length > 120 || shift.length > 120) return { error: "failed" };
 

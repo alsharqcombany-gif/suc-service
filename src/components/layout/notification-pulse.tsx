@@ -2,13 +2,17 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { fetchNotificationPulse } from "@/features/notifications/actions";
-import { pulseTone, type AlertTone as Tone, type FeedPulse, type PulseArrival } from "@/features/notifications/model";
+import { pulseTone, urgentRepeatDue, type AlertTone as Tone, type FeedPulse, type PulseArrival } from "@/features/notifications/model";
 import type { Messages } from "@/i18n/types";
 
 /**
  * Sidebar notification counts and the alert sound (user decision 2026-12-12):
  * a soft chime for new notifications, a stronger repeating tone for urgent
  * ones, and a mute switch on the notifications page remembered per device.
+ * The urgent tone repeats (`URGENT_REPEAT_MS`) while an urgent item is not
+ * acknowledged, that is opened or marked read on its own; opening the
+ * Notifications page alone does not stop it (user decision 2026-12-15).
+ * One loop per browser: the last play time is shared between tabs.
  *
  * Every page of a role with a notifications feed polls the pulse while it is
  * visible. Ids already heard are kept for the tab session, so moving between
@@ -22,6 +26,22 @@ const PULSE_REFRESH_MS = 30_000;
 const SEEN_LIMIT = 300;
 const MUTE_KEY = "suc.alert-sound";
 const MUTE_EVENT = "suc:alert-sound";
+const PULSE_NOW_EVENT = "suc:pulse-now";
+const URGENT_LAST_KEY = "suc.urgent-last";
+const URGENT_CHECK_MS = 2_000;
+
+/**
+ * Runs the pulse at once (sound and pop-ups included) and resolves once it has
+ * run, or after `timeoutMs` when no pulse is listening. The notifications page
+ * waits for it before marking newly arrived items read, so they are still heard.
+ */
+export function pulseNow(timeoutMs = 10_000): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(resolve, timeoutMs);
+    const done = () => { window.clearTimeout(timer); resolve(); };
+    window.dispatchEvent(new CustomEvent<() => void>(PULSE_NOW_EVENT, { detail: done }));
+  });
+}
 
 
 // ── Mute switch ───────────────────────────────────────────────────────────────
@@ -156,6 +176,28 @@ function useAudioUnlock(enabled: boolean) {
   }, [enabled]);
 }
 
+let lastUrgentHere: number | null = null;
+
+/** Plays the urgent tone unless any tab of this browser played it within the repeat interval. */
+function ringUrgent(alarm: number) {
+  const now = Date.now();
+  let last: number | null = null;
+  try {
+    const raw = window.localStorage.getItem(URGENT_LAST_KEY);
+    last = raw === null ? null : Number(raw) || null;
+  } catch {
+    // Storage unavailable: this tab keeps its own pace.
+  }
+  if (!urgentRepeatDue(alarm, readMuted(), last ?? lastUrgentHere, now)) return;
+  lastUrgentHere = now;
+  try {
+    window.localStorage.setItem(URGENT_LAST_KEY, String(now));
+  } catch {
+    // See above.
+  }
+  playTone("urgent");
+}
+
 // ── Heard ids (per tab session and account) ─────────────────────────────────
 function seenKey(userId: string) {
   return `suc.alerts-heard:${userId}`;
@@ -188,30 +230,42 @@ function saveSeen(userId: string, seen: Set<string>) {
 export function useNotificationPulse(enabled: boolean, userId: string, sound: boolean, onArrival?: (items: PulseArrival[]) => void): FeedPulse | null {
   const [pulse, setPulse] = useState<FeedPulse | null>(null);
   const arrival = useRef(onArrival);
+  const alarm = useRef(0);
   useEffect(() => { arrival.current = onArrival; }, [onArrival]);
   useAudioUnlock(enabled && sound);
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    const refresh = () => {
-      if (document.visibilityState !== "visible") return;
+    const refresh = (done?: () => void) => {
+      if (document.visibilityState !== "visible") return done?.();
       void fetchNotificationPulse().then((value) => {
         if (!active || !value) return;
         setPulse(value);
         if (!sound) return;
+        alarm.current = value.alarm.length;
         const { tone, seen, fresh } = pulseTone(value, loadSeen(userId));
         saveSeen(userId, seen);
-        if (tone) playTone(tone);
+        // A new urgent item joins the shared loop (at most one urgent tone per interval); a chime plays once.
+        if (tone === "urgent") ringUrgent(Math.max(1, alarm.current));
+        else if (tone) playTone(tone);
         if (fresh.length > 0) arrival.current?.(fresh);
-      }, () => undefined);
+      }, () => undefined).finally(() => done?.());
     };
+    const onVisible = () => refresh();
+    const onNow = (event: Event) => refresh((event as CustomEvent<() => void>).detail);
     refresh();
-    const timer = window.setInterval(refresh, PULSE_REFRESH_MS);
-    document.addEventListener("visibilitychange", refresh);
+    const timer = window.setInterval(onVisible, PULSE_REFRESH_MS);
+    // The urgent loop also runs in a background tab: the alarm must be heard until acknowledged.
+    const loop = sound ? window.setInterval(() => ringUrgent(alarm.current), URGENT_CHECK_MS) : undefined;
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener(PULSE_NOW_EVENT, onNow);
     return () => {
       active = false;
+      alarm.current = 0;
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
+      if (loop !== undefined) window.clearInterval(loop);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(PULSE_NOW_EVENT, onNow);
     };
   }, [enabled, userId, sound]);
   return pulse;

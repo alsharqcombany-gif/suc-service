@@ -3,6 +3,7 @@ import { fleet } from "@/i18n/messages/fleet/hi";
 import { monitor } from "@/i18n/messages/monitor/hi";
 import { supervisor } from "@/i18n/messages/supervisor/hi";
 import { excellence } from "@/i18n/messages/excellence/hi";
+import { carWashes } from "@/i18n/messages/car-washes/hi";
 import { assignments } from "@/i18n/messages/assignments/hi";
 import { viewAs } from "@/i18n/messages/view-as/hi";
 import { vault } from "@/i18n/messages/vault/hi";
@@ -16,6 +17,7 @@ export const messages: Messages = {
   monitor,
   supervisor,
   excellence,
+  carWashes,
   assignments,
   viewAs,
   vault,
@@ -66,6 +68,10 @@ export const messages: Messages = {
     supportTitle: "सहायता अनुरोध",
     supportDescription: "स्तर 3 तक पहुँची देरियाँ: सुपरवाइज़र और फॉलो-अप ने निगरानी सीमाओं के भीतर इन्हें हल नहीं किया।",
     supportEmpty: "अभी कोई भेजा गया कार्ड नहीं।",
+    activitiesTab: "गतिविधियाँ",
+    extensionsTab: "विस्तार अनुरोध",
+    tabsLabel: "गतिविधि दृश्य",
+    extensionsEmpty: "कोई विस्तार अनुरोध नहीं।",
   },
   common: {
     demoLabel: "पूर्वावलोकन",
@@ -108,7 +114,7 @@ export const messages: Messages = {
       support: "तकनीकी सहायता",
     },
     developerPages: { overview: "अवलोकन", users: "सिस्टम खाते", activity: "साइन-इन और गतिविधि" },
-    fieldPages: { dashboard: "मुख्य पृष्ठ", work: "मेरा काम", excellence: "उत्कृष्टता और मूल्यांकन बोर्ड", trips: "मेरी यात्राएँ", vehicle: "मेरा वाहन", notifications: "सूचनाएँ", support: "तकनीकी सहायता" },
+    fieldPages: { dashboard: "मुख्य पृष्ठ", work: "मेरा काम", excellence: "उत्कृष्टता और मूल्यांकन बोर्ड", "car-washes": "कार वॉश", trips: "मेरी यात्राएँ", vehicle: "मेरा वाहन", notifications: "सूचनाएँ", support: "तकनीकी सहायता" },
     roles: {
       admin: "व्यवस्थापक",
       followup: "फ़ॉलो-अप विभाग",
@@ -378,7 +384,7 @@ export const messages: Messages = {
     saveProfile: "प्रोफ़ाइल जानकारी सहेजें",
     profileErrors: {
       missingFields: "सहेजने से पहले सभी जानकारी भरें।",
-      invalidAge: "सही आयु दर्ज करें।",
+      invalidAge: "18 से 70 के बीच आयु दर्ज करें।",
       invalidPhone: "देश कोड सहित मान्य फ़ोन नंबर दर्ज करें।",
       failed: "जानकारी सहेजी नहीं जा सकी। फिर से कोशिश करें।",
       forbidden: "आपका सत्र समाप्त हो गया है। फिर से साइन इन करें।",
@@ -1089,7 +1095,7 @@ export const messages: Messages = {
       linkInvalid: "यह लिंक अमान्य है या इसकी समय-सीमा समाप्त हो गई है। नया लिंक मँगवाएँ।",
       noRole: "आपके खाते को कोई भूमिका नहीं दी गई है। सिस्टम व्यवस्थापक से संपर्क करें।",
       pendingApproval: "आपके खाते का अनुरोध अभी समीक्षा में है। व्यवस्थापक की स्वीकृति के बाद आप साइन इन कर सकते हैं।",
-      invalidName: "अपना पूरा नाम दर्ज करें (2–100 अक्षर)।",
+      invalidName: "अपना पूरा नाम दर्ज करें (2–100 अक्षर, < या > जैसे चिह्नों के बिना)।",
       passwordTooLong: "पासवर्ड बहुत लंबा है (अधिकतम 72 बाइट)।",
       invalidRole: "एक मान्य भूमिका चुनें।",
       invalidPhone: "मान्य मोबाइल नंबर दर्ज करें, जैसे 05XXXXXXXX या +9665XXXXXXXX।",
@@ -1137,6 +1143,7 @@ export const messages: Messages = {
     urgentLabel: "तत्काल",
     urgentDescription: "तत्काल ध्यान देने वाले अलर्ट।",
     stateLabels: { read: "पढ़ा गया", unread: "अपठित" },
+    alarm: { label: "अलार्म बज रहा है", stop: "पढ़ा गया चिह्नित करें" },
     categories: { maintenance: "रखरखाव", workshop: "कार्यशालाएँ", parts: "पुर्ज़े", trips: "यात्राएँ", approvals: "अनुमोदन", messages: "संदेश", support: "तकनीकी सहायता", tasks: "सौंपे गए कार्य" },
     periods: { today: "आज", yesterday: "कल", earlier: "पहले" },
     emptyTitle: "कोई सूचना नहीं",
@@ -1148,6 +1155,7 @@ export const messages: Messages = {
     ticketNewTitle: "नया सहायता टिकट {number}",
     ticketActivityTitle: "सहायता टिकट {number} पर नई गतिविधि",
     taskAlerts: { started: "{name} ने एक कार्य शुरू किया", completed: "{name} ने एक कार्य पूरा किया", late: "कार्य विलंबित — {name} (नियत {deadline})", lateMine: "आपका कार्य विलंबित है (नियत {deadline})" },
+    taskAssignedTitle: "नया कार्य",
     taskDue: "नियत {deadline}",
     unreadBadge: "{count} अपठित सूचनाएँ",
     unreadMessagesBadge: "{count} अपठित संदेश",

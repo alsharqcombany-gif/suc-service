@@ -13,6 +13,7 @@ import { endOwnTrip } from "@/features/trips/actions";
 import type { MyTripsData } from "@/features/trips/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 
 /** Positions and statuses change during a trip; the list refreshes while visible. */
 const REFRESH_MS = 30_000;
@@ -38,10 +39,8 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
   // Keeps location tracking and the live camera in step with the trip state shown here.
   useEffect(() => { setTripActive?.(data.activeTripId !== null); }, [data.activeTripId, setTripActive]);
 
-  useEffect(() => {
-    const timer = setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [router]);
+  // Never while offline: a failed refresh would navigate away and stop tracking (QA-GPS-01).
+  useSafeRefresh(REFRESH_MS);
 
   async function end() {
     if (!(await confirm({ title: copy.end, message: text.endConfirm, confirmLabel: copy.end, cancelLabel: messages.fleet.common.cancel, icon: <StopIcon /> }))) return;

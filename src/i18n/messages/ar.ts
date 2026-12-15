@@ -3,6 +3,7 @@ import { fleet } from "@/i18n/messages/fleet/ar";
 import { monitor } from "@/i18n/messages/monitor/ar";
 import { supervisor } from "@/i18n/messages/supervisor/ar";
 import { excellence } from "@/i18n/messages/excellence/ar";
+import { carWashes } from "@/i18n/messages/car-washes/ar";
 import { assignments } from "@/i18n/messages/assignments/ar";
 import { viewAs } from "@/i18n/messages/view-as/ar";
 import { vault } from "@/i18n/messages/vault/ar";
@@ -16,6 +17,7 @@ export const messages: Messages = {
   monitor,
   supervisor,
   excellence,
+  carWashes,
   assignments,
   viewAs,
   vault,
@@ -66,6 +68,10 @@ export const messages: Messages = {
     supportTitle: "طلبات الدعم",
     supportDescription: "تأخيرات بلغت المستوى 3: لم يعالجها المشرف ولا المتابعة ضمن حدود المراقبة.",
     supportEmpty: "لا توجد بطاقات مصعّدة حالياً.",
+    activitiesTab: "الأنشطة",
+    extensionsTab: "طلبات التمديد",
+    tabsLabel: "عرض الأنشطة",
+    extensionsEmpty: "لا توجد طلبات تمديد.",
   },
   common: {
     demoLabel: "نسخة عرض",
@@ -108,7 +114,7 @@ export const messages: Messages = {
       support: "الدعم الفني",
     },
     developerPages: { overview: "نظرة عامة", users: "حسابات النظام", activity: "سجل الدخول والنشاط" },
-    fieldPages: { dashboard: "الرئيسية", work: "أعمالي", excellence: "لوحة التميز والتقييم", trips: "رحلاتي", vehicle: "المركبة", notifications: "الإشعارات", support: "الدعم الفني" },
+    fieldPages: { dashboard: "الرئيسية", work: "أعمالي", excellence: "لوحة التميز والتقييم", "car-washes": "المغاسل", trips: "رحلاتي", vehicle: "المركبة", notifications: "الإشعارات", support: "الدعم الفني" },
     roles: {
       admin: "مدير النظام",
       followup: "قسم المتابعة",
@@ -378,7 +384,7 @@ export const messages: Messages = {
     saveProfile: "حفظ بيانات الملف",
     profileErrors: {
       missingFields: "أكمل جميع البيانات قبل الحفظ.",
-      invalidAge: "أدخل عمرًا صحيحًا.",
+      invalidAge: "أدخل عمرًا بين 18 و70 سنة.",
       invalidPhone: "أدخل رقم هاتف صحيحًا مع مفتاح الدولة.",
       failed: "تعذر حفظ البيانات. حاول مرة أخرى.",
       forbidden: "انتهت صلاحية الجلسة. سجّل الدخول مرة أخرى.",
@@ -1089,7 +1095,7 @@ export const messages: Messages = {
       linkInvalid: "هذا الرابط غير صالح أو منتهي الصلاحية. اطلب رابطًا جديدًا.",
       noRole: "لم يتم تعيين دور لحسابك. تواصل مع مسؤول النظام.",
       pendingApproval: "طلب حسابك قيد المراجعة. يمكنك تسجيل الدخول بعد موافقة مسؤول النظام.",
-      invalidName: "أدخل اسمك الكامل (من 2 إلى 100 حرف).",
+      invalidName: "أدخل اسمك الكامل (من 2 إلى 100 حرف) دون رموز مثل < أو >.",
       passwordTooLong: "كلمة المرور طويلة جدًا (72 بايت كحد أقصى).",
       invalidRole: "اختر دورًا صالحًا.",
       invalidPhone: "أدخل رقم جوال صالحًا، مثل 05XXXXXXXX أو ‎+9665XXXXXXXX.",
@@ -1137,6 +1143,7 @@ export const messages: Messages = {
     urgentLabel: "عاجل",
     urgentDescription: "تنبيهات عاجلة تتطلب الانتباه.",
     stateLabels: { read: "مقروء", unread: "غير مقروء" },
+    alarm: { label: "التنبيه يعمل", stop: "تعليم كمقروء" },
     categories: { maintenance: "الصيانة", workshop: "الورش", parts: "قطع الغيار", trips: "الرحلات", approvals: "الاعتمادات", messages: "الرسائل", support: "الدعم الفني", tasks: "المهام المسندة" },
     periods: { today: "اليوم", yesterday: "أمس", earlier: "سابقًا" },
     emptyTitle: "لا توجد إشعارات",
@@ -1148,6 +1155,7 @@ export const messages: Messages = {
     ticketNewTitle: "تذكرة دعم فني جديدة {number}",
     ticketActivityTitle: "نشاط جديد على تذكرة الدعم الفني {number}",
     taskAlerts: { started: "بدأ {name} تنفيذ مهمة", completed: "أنجز {name} مهمة", late: "مهمة متأخرة — {name} (الموعد {deadline})", lateMine: "مهمتك متأخرة (الموعد {deadline})" },
+    taskAssignedTitle: "مهمة جديدة",
     taskDue: "الموعد {deadline}",
     unreadBadge: "{count} إشعارات غير مقروءة",
     unreadMessagesBadge: "{count} رسائل غير مقروءة",

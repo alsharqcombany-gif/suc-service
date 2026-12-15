@@ -13,6 +13,7 @@ import type { Messages } from "@/i18n/types";
 import { shrinkPhoto, TaskPhotoField, uploadTaskPhoto } from "./task-photos";
 import { BarsIcon, CarIcon, ChevronIcon, CloseIcon, GearIcon, PeopleIcon } from "./task-icons";
 import { DescriptionComposer } from "./voice-recorder";
+import { useViewOnly } from "@/components/layout/view-only";
 
 /** `taskTypes`: the types the Admin has not hidden (built-in and added ones). */
 type Choices = Readonly<{ vehicles: VehicleChoice[] | null; participants: ParticipantChoice[] | null; branches: BranchChoice[] | null; taskTypes: TaskTypeOption[] | null }>;
@@ -29,8 +30,10 @@ export function useStartTaskDialog({ locale, messages, vehicles, participants, b
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Viewing another account: no "add new task" (QA P4; the server refuses the write anyway).
+  const viewOnly = useViewOnly();
 
-  const button = (
+  const button = viewOnly ? null : (
     <button type="button" className="btn primary" onClick={() => setOpen(true)}><PlusIcon />{messages.monitor.workerDashboard.addTask}</button>
   );
 

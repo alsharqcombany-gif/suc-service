@@ -1,4 +1,4 @@
-import { parseFeedId, type FeedItem } from "@/features/notifications/model";
+import { parseFeedId, type FeedItem } from "../../features/notifications/model";
 
 /** Section whose pages a feed item opens: the reader's own role pages. */
 export type FeedLinkSection = "admin" | "followup" | "supervisor" | "field";
@@ -8,6 +8,7 @@ export type FeedLinkSection = "admin" | "followup" | "supervisor" | "field";
  * pop-ups; null when it has no page of its own.
  * - A message opens its conversation; a support ticket the Technical Support page.
  * - An assigned task (direct notification) opens the assignee's dashboard, where its Start / Complete buttons are.
+ * - A direct notification about a maintenance card (new, held, closed, update requested) opens that card like a delay does.
  * - A maintenance delay or an extension request opens its card: Follow-up read-only, the Supervisor their own card;
  *   the Admin opens the dashboard, whose delay and extension panels list them. A road incident opens Trips.
  * - The Admin who assigned a task sees it on the branch page; anyone else on their dashboard.
@@ -19,7 +20,8 @@ export function feedItemHref(item: FeedItem, linkSection: FeedLinkSection): stri
     case "ticket":
       return `/support?ticket=${encodeURIComponent(item.ticketId)}`;
     case "direct":
-      return item.category === "tasks" ? "/" : null;
+      if (item.category === "tasks" || item.entityType === "assigned_task") return "/";
+      return item.entityType === "maintenance_card" && item.entityId ? cardHref(item.entityId, linkSection) : null;
     case "support": {
       const ref = parseFeedId(item.id);
       return ref && ref.source === "support" ? `/support?ticket=${encodeURIComponent(ref.id)}` : null;
@@ -30,7 +32,8 @@ export function feedItemHref(item: FeedItem, linkSection: FeedLinkSection): stri
     case "extension":
       return cardHref(item.cardId, linkSection);
     case "task":
-      return !item.mine && linkSection === "admin" ? `/branches/${encodeURIComponent(item.branchId)}` : "/";
+      // The branch page lives at `/branches?branch=` (there is no `/branches/{id}` route).
+      return !item.mine && linkSection === "admin" ? `/branches?branch=${encodeURIComponent(item.branchId)}` : "/";
   }
   return null;
 }

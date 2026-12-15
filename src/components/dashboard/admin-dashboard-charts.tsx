@@ -32,10 +32,14 @@ const LABEL_RADIUS = RADIUS * 0.6;
 const MIN_LABEL_SHARE = 0.06;
 const FLEET_KEYS = ["operational", "in-shop", "attention"] as const;
 
-/** Point on the circle at a share of a full turn, clockwise from the top. */
+/**
+ * Point on the circle at a share of a full turn, clockwise from the top. Rounded: the server's and
+ * the browser's sin/cos differ in the last digits, which made the SVG paths a hydration mismatch.
+ */
 function pointAt(share: number, radius: number): [number, number] {
   const angle = share * 2 * Math.PI;
-  return [CENTER + radius * Math.sin(angle), CENTER - radius * Math.cos(angle)];
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+  return [round(CENTER + radius * Math.sin(angle)), round(CENTER - radius * Math.cos(angle))];
 }
 
 function NoData({ messages }: Readonly<{ messages: Messages }>) {

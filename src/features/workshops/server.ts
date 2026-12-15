@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { serverBranchOf } from "@/features/auth/server-branch";
 import { AT_WORKSHOP_STAGES, isPastDue, type CardSummary } from "@/features/maintenance/model";
 import { listBranchOptions, listCards, type Actor, type BranchOption } from "@/features/maintenance/server";
 import {
@@ -115,7 +116,7 @@ export async function loadWorkshops(actor: Actor, now: number = Date.now()): Pro
     client.from("maintenance_centers").select(CENTER_COLUMNS).order("name").limit(1000),
     listCards(client, actor),
     fetchRatings(client),
-    listBranchOptions(client),
+    branchChoices(client, actor),
   ]);
   if (centers.error) throw new WorkshopStoreError("list", centers.error.code);
   const rows = (centers.data ?? []) as unknown as CenterRow[];
@@ -130,7 +131,7 @@ export async function loadWorkshop(actor: Actor, id: string, now: number = Date.
     client.from("maintenance_centers").select(CENTER_COLUMNS).eq("id", id).maybeSingle(),
     listCards(client, actor, { centerId: id }),
     fetchRatings(client, id),
-    listBranchOptions(client),
+    branchChoices(client, actor),
   ]);
   if (center.error) throw new WorkshopStoreError("detail", center.error.code);
   if (!center.data) return null;
@@ -167,8 +168,23 @@ async function activeBranch(client: SupabaseClient, branchId: string | null): Pr
 
 export type WorkshopWrite<T = undefined> = Readonly<{ ok: true; value: T } | { ok: false; error: WorkshopError }>;
 
+/** A supervisor may tie a workshop only to their own server-held branch, or to none (branch isolation, 2026-12-15). */
+async function branchAllowed(client: SupabaseClient, actor: Actor, branchId: string | null): Promise<boolean> {
+  if (actor.unrestricted || branchId === null) return true;
+  return (await serverBranchOf(client, actor.id)) === branchId;
+}
+
+/** Branch choices in the workshop form: every branch for the Developer, the supervisor's own branch otherwise. */
+async function branchChoices(client: SupabaseClient, actor: Actor): Promise<BranchOption[]> {
+  const branches = await listBranchOptions(client);
+  if (actor.unrestricted) return branches;
+  const own = await serverBranchOf(client, actor.id);
+  return branches.filter((branch) => branch.id === own);
+}
+
 export async function createWorkshop(actor: Actor, input: WorkshopInput): Promise<WorkshopWrite<string>> {
   const client = createSupabaseAdminClient();
+  if (!(await branchAllowed(client, actor, input.branchId))) return { ok: false, error: "branch" };
   if (!(await activeBranch(client, input.branchId))) return { ok: false, error: "branch" };
   const { data, error } = await client.from("maintenance_centers").insert({ ...columns(input), created_by: actor.id }).select("id").single();
   if (error || !data) return { ok: false, error: storeFailure("create", error?.code) };
@@ -187,6 +203,7 @@ export async function updateWorkshop(actor: Actor, id: string, input: WorkshopIn
   const client = createSupabaseAdminClient();
   const row = await editableRow(client, actor, id);
   if (typeof row === "string") return { ok: false, error: row };
+  if (input.branchId !== row.branch_id && !(await branchAllowed(client, actor, input.branchId))) return { ok: false, error: "branch" };
   if (input.branchId !== row.branch_id && !(await activeBranch(client, input.branchId))) return { ok: false, error: "branch" };
   const { data, error } = await client.from("maintenance_centers").update(columns(input)).eq("id", id).eq("updated_at", expectedUpdatedAt).select("id");
   if (error) return { ok: false, error: storeFailure("update", error.code) };

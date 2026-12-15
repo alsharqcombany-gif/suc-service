@@ -1,4 +1,5 @@
 import "server-only";
+import { inChunks } from "@/lib/supabase/in-chunks";
 import { randomUUID } from "node:crypto";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
@@ -88,7 +89,13 @@ function taskMinimums(row: Pick<ReportRow, "task_type" | "min_photos_before" | "
 /** Adds every report's photos (before / after; a legacy single photo counts as "after"), voice recording, and participant names. */
 async function toReports(client: Client, rows: readonly ReportRow[]): Promise<WorkReport[]> {
   if (rows.length === 0) return [];
-  const photos = await client.from("worker_work_photos").select("report_id,phase,path").in("report_id", rows.map((row) => row.id)).order("created_at").limit(2 * MAX_PHOTOS * rows.length);
+  // In chunks: one URL with every id overflows the HTTP header limit, and the database returns at
+  // most 1,000 rows per request, so a chunk holds as many reports as can have 1,000 photos.
+  const photos = await inChunks(
+    rows.map((row) => row.id),
+    (chunk) => client.from("worker_work_photos").select("report_id,phase,path").in("report_id", chunk).order("created_at").limit(2 * MAX_PHOTOS * chunk.length),
+    Math.max(1, Math.floor(1000 / (2 * MAX_PHOTOS))),
+  );
   if (photos.error) throw new WorkStoreError("photos", photos.error.code);
   const photoPaths = new Map<string, Record<PhotoPhase, string[]>>();
   for (const row of rows) photoPaths.set(row.id, { before: [], after: row.photo_path ? [row.photo_path] : [] });
@@ -157,9 +164,11 @@ export async function listTaskTypeOptions(branchId: string | null): Promise<Task
 
 export type VehicleChoice = Readonly<{ id: string; plate: string; branch: string | null }>;
 
-/** Vehicles a Worker may do a task on (every vehicle). */
-export async function listVehicleChoices(): Promise<VehicleChoice[]> {
-  const { data, error } = await createSupabaseAdminClient().from("vehicles").select("id,plate_number,branch:branches(name)").order("plate_number").limit(2000);
+const NO_BRANCH = "00000000-0000-0000-0000-000000000000";
+
+/** Vehicles a Worker may do a task on: those of their own server-held branch (branch isolation, 2026-12-15). */
+export async function listVehicleChoices(branchId: string | null): Promise<VehicleChoice[]> {
+  const { data, error } = await createSupabaseAdminClient().from("vehicles").select("id,plate_number,branch:branches(name)").eq("branch_id", branchId ?? NO_BRANCH).order("plate_number").limit(2000);
   if (error) throw new WorkStoreError("vehicles", error.code);
   return ((data ?? []) as unknown as { id: string; plate_number: string; branch: { name: string } | null }[])
     .map((row) => ({ id: row.id, plate: row.plate_number, branch: row.branch?.name ?? null }));
@@ -170,6 +179,14 @@ export type BranchChoice = Readonly<{ id: string; name: string }>;
 /** Branches a vehicle added from the Start form can belong to, by name. */
 export async function listBranchChoices(): Promise<BranchChoice[]> {
   const { data, error } = await createSupabaseAdminClient().from("branches").select("id,name").order("name").limit(1000);
+  if (error) throw new WorkStoreError("branches", error.code);
+  return (data ?? []) as BranchChoice[];
+}
+
+/** The Worker's own branch, the only one a vehicle added from the Start form can belong to (branch isolation, 2026-12-15). */
+export async function listOwnBranchChoice(branchId: string | null): Promise<BranchChoice[]> {
+  if (!branchId) return [];
+  const { data, error } = await createSupabaseAdminClient().from("branches").select("id,name").eq("id", branchId).limit(1);
   if (error) throw new WorkStoreError("branches", error.code);
   return (data ?? []) as BranchChoice[];
 }
@@ -241,7 +258,8 @@ export async function startTask(workerId: string, branchId: string | null, input
   const typeRow = type.data as { hidden: boolean; branch_id: string | null } | null;
   if (!typeRow || typeRow.hidden || !typeAvailableInBranch(typeRow.branch_id, branchId)) return { ok: false, error: "invalidTaskType" };
   if (input.vehicleId) {
-    const { data, error } = await client.from("vehicles").select("id").eq("id", input.vehicleId).maybeSingle();
+    // Only a vehicle of the Worker's own branch (branch isolation, 2026-12-15).
+    const { data, error } = await client.from("vehicles").select("id").eq("id", input.vehicleId).eq("branch_id", branchId ?? NO_BRANCH).maybeSingle();
     if (error) throw new WorkStoreError("vehicle", error.code);
     if (!data) return { ok: false, error: "invalidVehicle" };
   }
@@ -255,9 +273,10 @@ export async function startTask(workerId: string, branchId: string | null, input
 
   let vehicleId = input.vehicleId;
   if (input.newVehicle) {
-    // The registered vehicle if the plate exists (any branch; the task is about that car), else a new one in the chosen branch.
-    const resolved = await findOrRegisterVehicle(client, input.newVehicle.plate, input.newVehicle.branchId, (operation, code) => new WorkStoreError(operation, code));
-    if (!resolved.ok) return { ok: false, error: resolved.error === "branch" ? "invalidBranch" : "invalidPlate" };
+    // Own branch only (branch isolation, 2026-12-15): the registered vehicle if the plate exists there, else a new one there.
+    if (input.newVehicle.branchId !== branchId) return { ok: false, error: "invalidBranch" };
+    const resolved = await findOrRegisterVehicle(client, input.newVehicle.plate, branchId, (operation, code) => new WorkStoreError(operation, code));
+    if (!resolved.ok) return { ok: false, error: resolved.error === "plate" ? "invalidPlate" : resolved.error === "otherBranch" ? "plateOtherBranch" : "invalidBranch" };
     vehicleId = resolved.id;
   }
 

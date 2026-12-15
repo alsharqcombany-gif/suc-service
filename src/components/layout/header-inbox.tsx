@@ -6,7 +6,8 @@ import { createContext, useContext, useEffect, useId, useRef, useState, type Rea
 import { describe, NotificationIcon, timeLabel } from "@/components/admin/general-notifications-feed";
 import { feedItemHref, marksReadOnOpen, type FeedLinkSection } from "@/components/admin/feed-item-href";
 import { fetchOperationalFeed, markNotificationRead } from "@/features/notifications/actions";
-import { sortFeed, type Feed, type FeedItem, type FeedPulse } from "@/features/notifications/model";
+import { isAlarming, sortFeed, type Feed, type FeedItem, type FeedPulse } from "@/features/notifications/model";
+import { pulseNow } from "./notification-pulse";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
@@ -120,7 +121,8 @@ export function HeaderInbox({ messages, accountRequests = 0, fallbackHref }: Rea
   }
 
   function openItem(item: FeedItem) {
-    if (!item.read && marksReadOnOpen(item)) void markNotificationRead(item.id).catch(() => undefined);
+    // Opening an item acknowledges it: an urgent one already read stops its alarm too.
+    if ((!item.read || isAlarming(item)) && marksReadOnOpen(item)) void markNotificationRead(item.id).then(() => pulseNow(), () => undefined);
     setOpen(null);
     const href = feedItemHref(item, context!.linkSection);
     router.push(href ?? "/notifications");

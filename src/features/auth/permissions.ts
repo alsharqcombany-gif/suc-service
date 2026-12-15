@@ -158,6 +158,13 @@ export const PERMISSIONS = [
    * and allocations; reverse a transaction. Admin only (and Developer).
    */
   "vault:manage",
+  /**
+   * Car Washes (المغسلة, user request 2026-12-15): list, add, edit and
+   * deactivate the car washes of one's own branch (edits by their creator
+   * only). Workers only: not even the Developer holds it (user decision
+   * 2026-12-15; see `DEVELOPER_EXCLUDED_PERMISSIONS`).
+   */
+  "carwashes:manage",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -168,17 +175,24 @@ export type Permission = (typeof PERMISSIONS)[number];
  * 2026-12-12); no role gains another role's permissions.
  *
  * Developer is the protected system-level role (system developer and technical
- * support): it holds every permission, including any added later. It is
- * honored only for the designated account (see `resolveEffectiveRole`).
+ * support): it holds every permission, including any added later, except those
+ * in `DEVELOPER_EXCLUDED_PERMISSIONS`. It is honored only for the designated
+ * account (see `resolveEffectiveRole`).
  */
+/**
+ * Permissions the Developer does not hold, by explicit user decision: Car Washes are
+ * visible to Workers only (2026-12-15).
+ */
+export const DEVELOPER_EXCLUDED_PERMISSIONS: readonly Permission[] = ["carwashes:manage"];
+
 export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permission[]>> = {
   admin: ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage"],
   followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "fleet:view", "maintenance:request-update", "maintenance:extension-decide", "saved:use", "notifications:operational", "work:review"],
   supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own", "notifications:own", "tasks:assigned", "tasks:assign-transport"],
-  worker: ["dashboard:worker", "support:use", "work:submit", "trips:own", "tracking:report", "excellence:view", "notifications:own", "tasks:assigned"],
+  worker: ["dashboard:worker", "support:use", "work:submit", "trips:own", "tracking:report", "excellence:view", "notifications:own", "tasks:assigned", "carwashes:manage"],
   // Driver trips (user decision 2026-12-10): same concept as Worker, plus required odometer readings and a vehicle.
   driver: ["dashboard:driver", "support:use", "trips:own", "tracking:report", "notifications:own", "tasks:assigned"],
-  developer: PERMISSIONS,
+  developer: PERMISSIONS.filter((permission) => !DEVELOPER_EXCLUDED_PERMISSIONS.includes(permission)),
 };
 
 export function isPermission(value: string): value is Permission {

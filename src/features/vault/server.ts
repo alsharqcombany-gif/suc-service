@@ -1,4 +1,5 @@
 import "server-only";
+import { inChunks } from "@/lib/supabase/in-chunks";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { listRoleAccounts } from "@/features/excellence/server";
@@ -123,8 +124,8 @@ export async function loadVaultPage(filters: Readonly<{ kind: VaultKind | null; 
   const ids = visible.map((row) => row.id);
   const originalIds = visible.flatMap((row) => (row.reverses_id ? [row.reverses_id] : []));
   const [reversals, originals] = await Promise.all([
-    ids.length ? client.from("vault_transactions").select("reverses_id,number").in("reverses_id", ids) : Promise.resolve({ data: [], error: null }),
-    originalIds.length ? client.from("vault_transactions").select("id,number").in("id", originalIds) : Promise.resolve({ data: [], error: null }),
+    inChunks(ids, (chunk) => client.from("vault_transactions").select("reverses_id,number").in("reverses_id", chunk)),
+    inChunks(originalIds, (chunk) => client.from("vault_transactions").select("id,number").in("id", chunk)),
   ]);
   if (reversals.error) throw new VaultStoreError("reversals", reversals.error.code);
   if (originals.error) throw new VaultStoreError("originals", originals.error.code);

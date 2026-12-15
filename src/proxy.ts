@@ -1,10 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
   DEVELOPER_DASHBOARD_PREFIX,
-  isAddressBarNavigation,
   isPublicPath,
   isSignedOutPage,
-  opensFromAddressBar,
   LOCALE_COOKIE,
   LOCALE_COOKIE_MAX_AGE,
   localeInPath,
@@ -70,29 +68,29 @@ export async function proxy(request: NextRequest) {
   const pendingPath = getLocalizedPath(locale, "register-pending");
   if (waitingDevice && !session.userId && pathname !== pendingPath) return redirectTo(pendingPath);
 
-  // A typed, pasted, or bookmarked address opens only the dashboard (user
-  // decision 2026-12-08); links, refresh, and back/forward inside the app are
-  // unaffected. Navigation rule, not access control: pages still authorize.
-  const fromAddressBar = isAddressBarNavigation(request.headers);
+  // Every address opens its own page, typed, bookmarked, or refreshed (v3 brief §8, 2026-12-15:
+  // a refresh keeps the route and query). This replaces the 2026-12-08 rule that sent typed
+  // addresses to the dashboard: browsers send the same headers for a refresh, so it also sent every
+  // refresh home. Pages still authorize every request; a page the role may not open redirects there.
 
   if (!session.userId) {
     if (pathname === "/") return redirectTo(getLocalizedPath(locale, request.cookies.has(startSeenCookie) ? "login" : "start"));
     if (!isPublicPath(pathname)) {
       return redirectTo(loginPath(locale, {
-        // A typed address is not resumed after sign-in.
-        next: fromAddressBar ? undefined : `${pathname}${search}`,
+        // Resumed after sign-in (validated there by `safeNextPath`).
+        next: `${pathname}${search}`,
         error: session.hadSessionCookie ? "sessionExpired" : undefined,
       }));
     }
-    if (fromAddressBar && request.nextUrl.searchParams.has("next")) {
-      const params = new URLSearchParams(search);
-      params.delete("next");
-      const query = params.toString();
-      return redirectTo(`${pathname}${query ? `?${query}` : ""}`);
-    }
   } else if (session.role) {
     // Without a role the account is sent to sign-in with a notice, so it is left alone here.
-    if (isSignedOutPage(pathname) || (fromAddressBar && !opensFromAddressBar(pathname))) return redirectTo("/");
+    if (isSignedOutPage(pathname)) {
+      // Pages verify the session with the Auth server and send a revoked one here, while the JWT alone
+      // still looks signed in: bouncing back to "/" looped until the JWT expired (QA 2026-12-15,
+      // ERR_TOO_MANY_REDIRECTS). Confirm first; a revoked session is cleared and sign-in is shown.
+      if (await session.confirmUser()) return redirectTo("/");
+      if (!request.nextUrl.searchParams.has("error")) return redirectTo(loginPath(locale, { error: "sessionExpired" }));
+    }
   }
 
   // Business dashboards other than the user's own are a Developer-only view; `/` is everyone's dashboard.

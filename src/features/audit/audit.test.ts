@@ -8,7 +8,7 @@ import { verifyRecordIntegrity } from "./integrity";
 import { AuditWriteError, createAuditLogger, type AuditFailureReport } from "./logger";
 import { AuditAccessDeniedError, createAuditReader, detectSuspiciousActivity } from "./reader";
 import { redactMetadata, redactString } from "./redaction";
-import { getAuditRequestContext, normalizeIp, parseUserAgent } from "./request-context";
+import { getAuditRequestContext, normalizeIp, parseUserAgent, trustedProxyCountFromEnv } from "./request-context";
 import { InMemoryAuditStore, type AuditStore } from "./store";
 import type { AuditActor, AuditEventInput, AuditRecord } from "./types";
 import { AuditValidationError, validateAuditQuery } from "./validation";
@@ -55,7 +55,7 @@ describe("authentication events", () => {
       actor: user("Driver"),
       outcome: "success",
       entity: { type: "session", id: "sess-ref-1" },
-      request: getAuditRequestContext(headers),
+      request: getAuditRequestContext(headers, { trustedProxyCount: 1 }),
     });
     assert.equal(record.category, "authentication");
     assert.equal(record.actorRole, "Driver");
@@ -351,6 +351,13 @@ describe("sensitive data protection", () => {
     assert.equal(normalizeIp("::ffff:192.0.2.1"), "192.0.2.1");
     assert.equal(normalizeIp("192.0.2.1:443"), "192.0.2.1");
     assert.equal(getAuditRequestContext(new Headers({ "x-forwarded-for": "1.2.3.4" }), { trustedProxyCount: 0 }).ipAddress, null);
+    // QA-SEC-01: with no proxy configured, a client-supplied header is ignored.
+    assert.equal(trustedProxyCountFromEnv(undefined), 0);
+    assert.equal(trustedProxyCountFromEnv("1"), 1);
+    assert.equal(trustedProxyCountFromEnv("9"), 5);
+    assert.equal(trustedProxyCountFromEnv("one"), 0);
+    assert.equal(trustedProxyCountFromEnv("-1"), 0);
+    assert.equal(getAuditRequestContext(new Headers({ "x-forwarded-for": "203.0.113.150" }), { trustedProxyCount: trustedProxyCountFromEnv(undefined) }).ipAddress, null);
     assert.equal(parseUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit Version/17.0 Mobile Safari/604.1")?.deviceType, "mobile");
   });
 });

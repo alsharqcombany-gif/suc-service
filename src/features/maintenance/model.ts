@@ -30,7 +30,7 @@ export type Transport = (typeof TRANSPORT_OPTIONS)[number];
 export const AT_WORKSHOP_STAGES: readonly Stage[] = ["in_progress", "inspection", "cleaning"];
 
 export const CARD_ERRORS = [
-  "invalid", "plate", "branch", "description", "workshop", "technicians", "branch_mismatch", "vehicle_scope",
+  "invalid", "plate", "branch", "description", "workshop", "technicians", "branch_mismatch", "vehicle_scope", "branch_scope",
   "open_card_exists", "not_found", "stale", "invalid_transition", "hold_reason", "inspection_required",
   "tasks_incomplete", "closed", "inspection", "task", "fault_type", "fault_days", "forbidden", "failed",
 ] as const;

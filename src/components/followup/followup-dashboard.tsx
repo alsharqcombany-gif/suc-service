@@ -21,11 +21,13 @@ import {
 } from "@/features/monitor/dashboard";
 import type { DelayQueue, FollowupDashboardData } from "@/features/monitor/server";
 import { DelayList, ExtensionDecisions } from "@/components/delays/delay-list";
+import { ActivityTabsPanel } from "@/components/dashboard/activity-tabs";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
 import { HeaderInbox } from "@/components/layout/header-inbox";
 import { faultTypeLabel } from "@/features/maintenance/fault-types";
+import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 
 /** Unread operational notifications of the viewer (all branches); null when they could not be loaded. */
 export type FeedSummary = Readonly<{ unread: number; urgent: number; stalled: number }>;
@@ -79,11 +81,9 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
   // Relative "last updated" label, and a quiet refresh while the page is visible.
   useEffect(() => {
     const timer = window.setInterval(() => setTick(Date.now()), CLOCK_TICK_MS);
-    const refresh = window.setInterval(() => {
-      if (document.visibilityState === "visible") startRefresh(() => router.refresh());
-    }, AUTO_REFRESH_MS);
-    return () => { window.clearInterval(timer); window.clearInterval(refresh); };
-  }, [router]);
+    return () => window.clearInterval(timer);
+  }, []);
+  useSafeRefresh(AUTO_REFRESH_MS, { run: startRefresh });
 
   function updateUrl(nextBranch: string, nextPeriod: DashboardPeriod) {
     const url = new URL(window.location.href);
@@ -104,6 +104,7 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
   // The queue follows the branch filter (the period does not apply: delays are about now).
   const visibleQueue = useMemo(() => (queue?.delays ?? []).filter((item) => !branchId || item.branchId === branchId), [queue, branchId]);
   const visibleExtensions = useMemo(() => (queue?.extensions ?? []).filter((item) => !branchId || item.branchId === branchId), [queue, branchId]);
+  const pendingExtensions = visibleExtensions.filter((request) => request.status === "pending").length;
 
   function runSearch() {
     const target = findSearchTarget(scopedVehicles, data.centers, query);
@@ -294,47 +295,72 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
       </section>
 
       <section className="content-grid">
-        <article className="panel admin-dashboard-activity-panel" id="followup-activity">
-          <div className="panel-head">
-            <div className="panel-title">
-              <h2>{copy.activity.title}</h2>
-              <p>{copy.activity.description}{branchId ? ` · ${branchName.get(branchId) ?? ""}` : ""} · {periodLabel[period]}</p>
-            </div>
-            {events.length > ACTIVITY_PREVIEW ? (
-              <button type="button" className="text-link" aria-expanded={activityExpanded} aria-controls="followup-activity-list" onClick={() => setActivityExpanded((value) => !value)}>
-                {activityExpanded ? copy.activity.showLess : copy.activity.showAll}
-              </button>
-            ) : null}
-          </div>
-          {events.length === 0 ? (
-            <div className="empty-state centered" role="status"><strong>{copy.activity.empty}</strong></div>
-          ) : (
-            <div className="timeline" id="followup-activity-list">
-              {visibleEvents.map((event) => {
-                const code = cardCode(event.cardNumber);
-                const text = event.kind === "stage_changed" && event.fromStage && event.toStage
-                  ? fill(fleet.detail.events.stage_changed, { from: fleet.stages[event.fromStage], to: fleet.stages[event.toStage] })
-                  : fleet.detail.events[event.kind as keyof typeof fleet.detail.events] ?? event.kind;
-                return (
-                  <div className="event" key={event.id}>
-                    <div>
-                      <strong>
-                        {links.cards
-                          ? <Link href={`/cards/${event.cardId}`} aria-label={fill(copy.activity.openCard, { code })}>{code}</Link>
-                          : code}
-                        {" · "}{event.plate} — {text}
-                      </strong>
-                      <small>{event.actor} · {event.branchName} · {format.dateTime(event.createdAt)}</small>
-                    </div>
-                    <span className="event-time">{format.ago(event.createdAt, clock)}</span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </article>
+        {/* Two tabs (user request 2026-12-15): Activities and Extension requests; the requests left the Support card. */}
+        <ActivityTabsPanel
+          id="followup-activity"
+          title={copy.activity.title}
+          description={<>{copy.activity.description}{branchId ? ` · ${branchName.get(branchId) ?? ""}` : ""} · {periodLabel[period]}</>}
+          label={messages.adminDashboardActivity.tabsLabel}
+          tabs={[
+            {
+              key: "activities",
+              label: messages.adminDashboardActivity.activitiesTab,
+              actions: events.length > ACTIVITY_PREVIEW ? (
+                <button type="button" className="text-link" aria-expanded={activityExpanded} aria-controls="followup-activity-list" onClick={() => setActivityExpanded((value) => !value)}>
+                  {activityExpanded ? copy.activity.showLess : copy.activity.showAll}
+                </button>
+              ) : null,
+              content: events.length === 0 ? (
+                <div className="empty-state centered" role="status"><strong>{copy.activity.empty}</strong></div>
+              ) : (
+                <div className="timeline" id="followup-activity-list">
+                  {visibleEvents.map((event) => {
+                    const code = cardCode(event.cardNumber);
+                    const text = event.kind === "stage_changed" && event.fromStage && event.toStage
+                      ? fill(fleet.detail.events.stage_changed, { from: fleet.stages[event.fromStage], to: fleet.stages[event.toStage] })
+                      : fleet.detail.events[event.kind as keyof typeof fleet.detail.events] ?? event.kind;
+                    return (
+                      <div className="event" key={event.id}>
+                        <div>
+                          <strong>
+                            {links.cards
+                              ? <Link href={`/cards/${event.cardId}`} aria-label={fill(copy.activity.openCard, { code })}>{code}</Link>
+                              : code}
+                            {" · "}{event.plate} — {text}
+                          </strong>
+                          <small>{event.actor} · {event.branchName} · {format.dateTime(event.createdAt)}</small>
+                        </div>
+                        <span className="event-time">{format.ago(event.createdAt, clock)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ),
+            },
+            {
+              key: "extensions",
+              label: messages.adminDashboardActivity.extensionsTab,
+              count: pendingExtensions > 0 ? format.number(pendingExtensions) : undefined,
+              content: visibleExtensions.length > 0 ? (
+                <ExtensionDecisions
+                  locale={locale}
+                  messages={messages}
+                  requests={visibleExtensions}
+                  viewerId={decisions.viewerId}
+                  canDecide={decisions.canDecide}
+                  canOverride={false}
+                  links={links.cards ? "followup" : "admin"}
+                />
+              ) : (
+                <div className="empty-state centered admin-dashboard-activity-empty" role="status">
+                  <strong>{queue === null ? copy.support.unavailable : messages.adminDashboardActivity.extensionsEmpty}</strong>
+                </div>
+              ),
+            },
+          ]}
+        />
 
-        <article className="panel admin-dashboard-activity-panel" id="followup-support">
+        <article className="panel admin-dashboard-activity-panel dashboard-capped" id="followup-support">
           <div className="panel-head">
             <div className="panel-title">
               <h2>{copy.support.title}</h2>
@@ -346,21 +372,10 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
               </button>
             ) : null}
           </div>
-          {visibleQueue.length === 0 && visibleExtensions.length === 0 ? (
+          {visibleQueue.length === 0 ? (
             <div className="empty-state centered admin-dashboard-activity-empty" role="status"><strong>{queue === null ? copy.support.unavailable : copy.support.empty}</strong></div>
           ) : (
             <>
-              {visibleExtensions.length > 0 ? (
-                <ExtensionDecisions
-                  locale={locale}
-                  messages={messages}
-                  requests={visibleExtensions}
-                  viewerId={decisions.viewerId}
-                  canDecide={decisions.canDecide}
-                  canOverride={false}
-                  links={links.cards ? "followup" : "admin"}
-                />
-              ) : null}
               {visibleQueue.length > 0 ? (
                 <DelayList
                   locale={locale}

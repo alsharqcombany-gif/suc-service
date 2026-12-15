@@ -3,6 +3,7 @@ import { fleet } from "@/i18n/messages/fleet/en";
 import { monitor } from "@/i18n/messages/monitor/en";
 import { supervisor } from "@/i18n/messages/supervisor/en";
 import { excellence } from "@/i18n/messages/excellence/en";
+import { carWashes } from "@/i18n/messages/car-washes/en";
 import { assignments } from "@/i18n/messages/assignments/en";
 import { viewAs } from "@/i18n/messages/view-as/en";
 import { vault } from "@/i18n/messages/vault/en";
@@ -16,6 +17,7 @@ export const messages: Messages = {
   monitor,
   supervisor,
   excellence,
+  carWashes,
   assignments,
   viewAs,
   vault,
@@ -66,6 +68,10 @@ export const messages: Messages = {
     supportTitle: "Support requests",
     supportDescription: "Delays that reached level 3: the supervisor and Follow-up did not resolve them within the monitoring thresholds.",
     supportEmpty: "No escalated cards right now.",
+    activitiesTab: "Activities",
+    extensionsTab: "Extension requests",
+    tabsLabel: "Activity view",
+    extensionsEmpty: "No extension requests.",
   },
   common: {
     demoLabel: "Preview",
@@ -108,7 +114,7 @@ export const messages: Messages = {
       support: "Technical support",
     },
     developerPages: { overview: "Overview", users: "System accounts", activity: "Sign-in & activity" },
-    fieldPages: { dashboard: "Home", work: "My work", excellence: "Excellence & evaluation", trips: "My trips", vehicle: "My vehicle", notifications: "Notifications", support: "Technical support" },
+    fieldPages: { dashboard: "Home", work: "My work", excellence: "Excellence & evaluation", "car-washes": "Car washes", trips: "My trips", vehicle: "My vehicle", notifications: "Notifications", support: "Technical support" },
     roles: {
       admin: "Admin",
       followup: "Follow-up Department",
@@ -378,7 +384,7 @@ export const messages: Messages = {
     saveProfile: "Save profile details",
     profileErrors: {
       missingFields: "Complete all fields before saving.",
-      invalidAge: "Enter a valid age.",
+      invalidAge: "Enter an age between 18 and 70.",
       invalidPhone: "Enter a valid phone number with country code.",
       failed: "We could not save your details. Try again.",
       forbidden: "Your session has expired. Sign in again.",
@@ -1089,7 +1095,7 @@ export const messages: Messages = {
       linkInvalid: "This link is invalid or has expired. Request a new one.",
       noRole: "Your account has no assigned role. Contact the system administrator.",
       pendingApproval: "Your account request is still under review. You can sign in once an administrator approves it.",
-      invalidName: "Enter your full name (2–100 characters).",
+      invalidName: "Enter your full name (2–100 characters, without symbols such as < or >).",
       passwordTooLong: "The password is too long (72 bytes at most).",
       invalidRole: "Choose a valid role.",
       invalidPhone: "Enter a valid mobile number, e.g. 05XXXXXXXX or +9665XXXXXXXX.",
@@ -1137,6 +1143,7 @@ export const messages: Messages = {
     urgentLabel: "Urgent",
     urgentDescription: "Urgent alerts that need attention.",
     stateLabels: { read: "Read", unread: "Unread" },
+    alarm: { label: "Alarm sounding", stop: "Mark read" },
     categories: { maintenance: "Maintenance", workshop: "Workshops", parts: "Parts", trips: "Trips", approvals: "Approvals", messages: "Messages", support: "Technical support", tasks: "Assigned tasks" },
     periods: { today: "Today", yesterday: "Yesterday", earlier: "Earlier" },
     emptyTitle: "No notifications",
@@ -1148,6 +1155,7 @@ export const messages: Messages = {
     ticketNewTitle: "New support ticket {number}",
     ticketActivityTitle: "New activity on support ticket {number}",
     taskAlerts: { started: "{name} started a task", completed: "{name} completed a task", late: "Task overdue — {name} (due {deadline})", lateMine: "Your task is overdue (due {deadline})" },
+    taskAssignedTitle: "New task",
     taskDue: "Due {deadline}",
     unreadBadge: "{count} unread notifications",
     unreadMessagesBadge: "{count} unread messages",

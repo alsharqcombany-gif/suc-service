@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
 import { formatMonthKey, isEarliestMonth, reportsHref, shiftMonth, type EmployeeRole, type ReportFocus, type ReportTab } from "@/features/reports/model";
 import type { Messages } from "@/i18n/types";
+import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 
 /** How often the current month's figures are reloaded while the page is visible. */
 const AUTO_REFRESH_MS = 60_000;
@@ -33,16 +33,7 @@ export function ReportsMonthBar({ locale, copy, month, currentMonth, months, tab
   const previous = isEarliestMonth(month) ? null : shiftMonth(month, -1);
   const next = month >= currentMonth ? null : shiftMonth(month, 1);
 
-  useEffect(() => {
-    if (!live) return;
-    const refresh = () => { if (document.visibilityState === "visible") router.refresh(); };
-    const timer = window.setInterval(refresh, AUTO_REFRESH_MS);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [live, router]);
+  useSafeRefresh(AUTO_REFRESH_MS, { enabled: live, onVisible: true });
 
   const chevronStart = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>;
   const chevronEnd = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>;

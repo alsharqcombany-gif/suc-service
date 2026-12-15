@@ -6,6 +6,7 @@ import {
   loadSupportWorkspace,
   loadTicketDetail,
   loadUnreadTickets,
+  markTicketsSeen,
   reportSupportError,
   supportActorOf,
   supportErrorFrom,
@@ -75,5 +76,21 @@ export async function fetchSupportUnreadCount(): Promise<number | null> {
   } catch (error) {
     reportSupportError("unread", error);
     return null;
+  }
+}
+
+/**
+ * Opening the Technical Support page marks the tickets it shows read and so
+ * clears the Support badge (v3 brief §6). Refused while viewing another account.
+ */
+export async function markSupportTicketsSeen(ticketIds: unknown): Promise<{ ok: true; marked: number } | { ok: false; error: SupportError }> {
+  if (!Array.isArray(ticketIds) || ticketIds.length > 200 || !ticketIds.every(isTicketId)) return { ok: false, error: "invalid" };
+  const auth = await authorize("support:use");
+  if (!auth.ok) return { ok: false, error: "forbidden" };
+  try {
+    return { ok: true, marked: await markTicketsSeen(supportActorOf(auth.user), ticketIds) };
+  } catch (error) {
+    reportSupportError("markSeen", error);
+    return { ok: false, error: supportErrorFrom(error) };
   }
 }

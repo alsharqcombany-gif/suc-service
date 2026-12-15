@@ -15,6 +15,8 @@ import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { StopIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "./toast";
 import { TRIP_TONE } from "./tones";
+import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
+import { useViewOnly } from "@/components/layout/view-only";
 
 type Props = Readonly<{ locale: Locale; messages: Messages; data: MyTripsData; canStart: boolean }>;
 
@@ -22,6 +24,8 @@ type Props = Readonly<{ locale: Locale; messages: Messages; data: MyTripsData; c
 const REFRESH_MS = 30_000;
 
 export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
+  // Viewing another account: no trip start or end (the server refuses writes there anyway).
+  const viewOnly = useViewOnly();
   const copy = messages.fleet;
   const text = copy.trips;
   const router = useRouter();
@@ -47,10 +51,8 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
   // Keeps the field camera/tracking provider in step with the trip state shown here.
   useEffect(() => { setTripActive?.(data.activeTripId !== null); }, [data.activeTripId, setTripActive]);
 
-  useEffect(() => {
-    const timer = setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [router]);
+  // Never while offline: a failed refresh would navigate away and stop tracking (QA-GPS-01).
+  useSafeRefresh(REFRESH_MS);
 
   function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -171,7 +173,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
         ))}
       </section>
 
-      {canStart ? (
+      {canStart && !viewOnly ? (
         <article className="panel span-all">
           <header className="panel-head compact">
             <div className="panel-title"><h2>{text.startTitle}</h2><p>{text.startDescription}</p></div>

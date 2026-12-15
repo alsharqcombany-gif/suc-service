@@ -356,7 +356,7 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
   }
 
   return (
-    <section className={`panel assignment-panel${className ? ` ${className}` : ""}`} aria-labelledby="my-assignments-title">
+    <section className={`panel assignment-panel dashboard-capped${className ? ` ${className}` : ""}`} aria-labelledby="my-assignments-title">
       <header className="panel-head">
         <div className="panel-title">
           <h2 id="my-assignments-title">{copy.mine.title}</h2>

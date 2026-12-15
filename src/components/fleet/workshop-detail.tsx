@@ -17,6 +17,7 @@ import { PRIORITY_TONE, STAGE_TONE, WORKSHOP_STATE_TONE } from "./tones";
 import { WorkshopFormDialog } from "./workshop-form-dialog";
 import { fleetPaths, SUPERVISOR_VIEW, type FleetView } from "./view";
 import { faultTypeLabel } from "@/features/maintenance/fault-types";
+import { useViewOnly } from "@/components/layout/view-only";
 
 function workshopEditable(canEdit: boolean, view: FleetView): boolean {
   return canEdit && !view.readOnly;
@@ -24,7 +25,10 @@ function workshopEditable(canEdit: boolean, view: FleetView): boolean {
 
 type Props = Readonly<{ locale: Locale; messages: Messages; detail: WorkshopDetail; generatedAt: string; view?: FleetView }>;
 
-export function WorkshopDetailView({ locale, messages, detail, generatedAt, view = SUPERVISOR_VIEW }: Props) {
+export function WorkshopDetailView({ locale, messages, detail, generatedAt, view: viewProp = SUPERVISOR_VIEW }: Props) {
+  // Viewing another account: the read-only view (the server refuses writes there anyway).
+  const viewOnly = useViewOnly();
+  const view: FleetView = viewOnly ? { ...viewProp, readOnly: true } : viewProp;
   const paths = fleetPaths(locale, view);
   const canEdit = workshopEditable(detail.workshop.canEdit, view);
   const copy = messages.fleet;

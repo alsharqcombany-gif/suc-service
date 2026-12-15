@@ -26,10 +26,22 @@ import type { DelayKind, DelayLevel, DelayType, ExtensionStatus } from "@/featur
 export const STALE_TICKET_DAYS = 4;
 export const DAY_MS = 24 * 60 * 60_000;
 
-type Base = Readonly<{ id: string; category: NotificationCategory; priority: NotificationPriority; occurredAt: string; read: boolean }>;
+type Base = Readonly<{
+  id: string; category: NotificationCategory; priority: NotificationPriority; occurredAt: string; read: boolean;
+  /**
+   * Acknowledged: opened or marked read on its own (not just shown when the
+   * Notifications page opened). An urgent item keeps its alarm until then
+   * (user decision 2026-12-15). Absent counts as not acknowledged.
+   */
+  acked?: boolean;
+}>;
 
 export type FeedItem =
-  | (Base & Readonly<{ source: "message"; contactId: string; senderName: string; preview: string; unreadCount: number }>)
+  | (Base & Readonly<{
+    source: "message"; contactId: string; senderName: string; preview: string; unreadCount: number;
+    /** Unread messages newer than the reader's Messages counter mark (what the red badge counts). */
+    unseenCount?: number;
+  }>)
   | (Base & Readonly<{
     source: "delay"; delayId: string; kind: DelayKind; type: DelayType; level: DelayLevel; paused: boolean; cardId: string | null; number: number | null;
     tripId: string | null; vehicle: string | null; branch: string | null; reason: string | null; responsible: string | null; mine: boolean;
@@ -37,7 +49,7 @@ export type FeedItem =
   | (Base & Readonly<{ source: "extension"; requestId: string; cardId: string; number: number | null; vehicle: string | null; state: ExtensionStatus; requestedDueAt: string; requester: string; mine: boolean }>)
   | (Base & Readonly<{ source: "task"; taskId: string; branchId: string; alert: TaskAlertKind; description: string; person: string | null; dueAt: string | null; mine: boolean }>)
   | (Base & Readonly<{ source: "support"; subject: string; idleDays: number }>)
-  | (Base & Readonly<{ source: "direct"; title: string; body: string | null }>)
+  | (Base & Readonly<{ source: "direct"; title: string; body: string | null; /** What it is about (for example "maintenance_card"), and its id; null for general notices. */ entityType?: string | null; entityId?: string | null }>)
   | (Base & Readonly<{ source: "ticket"; ticketId: string; number: number; subject: string; requester: string; isNew: boolean }>);
 
 export type Feed = Readonly<{ items: FeedItem[]; generatedAt: string }>;
@@ -135,14 +147,21 @@ export function feedSummary(items: readonly FeedItem[]): Readonly<{ unread: numb
 
 /** What the sidebar badge and the alert sound need: unread counts and the unread item ids (urgent ones marked). */
 export type FeedPulse = Readonly<{
-  /** Unread notifications other than messages (the notifications badge). */
+  /** Unread notifications other than messages and support tickets (the notifications badge). */
   unread: number;
   urgent: number;
-  /** Unread messages, counted per message (the communications badge). */
+  /** Unread messages newer than the counter mark, counted per message (the communications badge). */
   messages: number;
   /** Unread items, newest first: new ids play the alert sound. */
   items: ReadonlyArray<Readonly<{ id: string; urgent: boolean }>>;
+  /** Urgent items not yet acknowledged, read or not: the urgent tone repeats while any remain. */
+  alarm: ReadonlyArray<string>;
 }>;
+
+/** An urgent item that still sounds: not yet opened or marked read on its own. */
+export function isAlarming(item: FeedItem): boolean {
+  return item.priority === "urgent" && item.acked !== true && item.source !== "message" && item.source !== "ticket";
+}
 
 /** An item's id in the pulse: a message id carries its time, so a new message in the same conversation is new. */
 export function pulseItemId(item: FeedItem): string {
@@ -152,19 +171,35 @@ export function pulseItemId(item: FeedItem): string {
 /** Unread items only, newest first. */
 export function feedPulse(items: readonly FeedItem[], max = 50): FeedPulse {
   const unread = items.filter((item) => !item.read);
-  const notifications = unread.filter((item) => item.source !== "message");
+  // Messages and support tickets have their own badges (Communications, Support) and are read where they
+  // open; leaving them out lets opening the Notifications page clear this badge (v3 brief §6).
+  const notifications = unread.filter((item) => item.source !== "message" && item.source !== "ticket");
   return {
     unread: notifications.length,
     urgent: notifications.filter((item) => item.priority === "urgent").length,
-    messages: unread.reduce((sum, item) => sum + (item.source === "message" ? item.unreadCount : 0), 0),
+    messages: unread.reduce((sum, item) => sum + (item.source === "message" ? item.unseenCount ?? item.unreadCount : 0), 0),
     items: unread.slice(0, max).map((item) => ({
       id: pulseItemId(item),
       urgent: item.priority === "urgent",
     })),
+    alarm: items.filter(isAlarming).slice(0, max).map((item) => item.id),
   };
 }
 
 export type AlertTone = "chime" | "urgent";
+
+/** The urgent tone repeats this often while an urgent item is not acknowledged. */
+export const URGENT_REPEAT_MS = 15_000;
+
+/**
+ * Whether the repeating urgent tone is due now: something alarms, sound is on,
+ * and no tab of this browser played it within the repeat interval (one loop
+ * across tabs, never overlapping).
+ */
+export function urgentRepeatDue(alarm: number, muted: boolean, lastPlayedAt: number | null, now: number): boolean {
+  if (alarm === 0 || muted) return false;
+  return lastPlayedAt === null || now - lastPlayedAt >= URGENT_REPEAT_MS - 500 || lastPlayedAt > now;
+}
 
 export type PulseArrival = Readonly<{ id: string; urgent: boolean }>;
 

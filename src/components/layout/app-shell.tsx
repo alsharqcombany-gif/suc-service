@@ -28,6 +28,7 @@ import { fieldNavigation, type FieldPageKey } from "@/features/field/dashboard";
 import { fieldPageTitle } from "@/components/layout/field-page-title";
 import { getRoleHomePath, getSupportPath } from "@/features/auth/routes";
 import { fetchSupportUnreadCount } from "@/features/support/actions";
+import { SUPPORT_SEEN_EVENT } from "@/features/support/model";
 import { fetchSupervisorNavCounts, type SupervisorNavCounts } from "@/features/maintenance/nav-actions";
 import type { CurrentUser } from "@/features/auth/session";
 import { AuthSessionListener } from "@/components/auth/auth-session-listener";
@@ -40,6 +41,7 @@ import type { PulseArrival } from "@/features/notifications/model";
 import { HeaderInbox, HeaderInboxProvider } from "@/components/layout/header-inbox";
 import { MobileTopbarSearch } from "@/components/layout/mobile-topbar-search";
 import type { FeedLinkSection } from "@/components/admin/feed-item-href";
+import { ViewOnlyProvider } from "./view-only";
 
 type AppShellProps = Readonly<{
   children: ReactNode;
@@ -114,6 +116,7 @@ function DeveloperNavigationIcon({ page }: Readonly<{ page: DeveloperPageKey }>)
 function FieldNavigationIcon({ page }: Readonly<{ page: FieldPageKey }>) {
   if (page === "work") return <><path d="M8 6h13M8 12h13M8 18h13" /><path d="m3 6 1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2" /></>;
   if (page === "excellence") return <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z" />;
+  if (page === "car-washes") return <><path d="M4 16h16l-1.6-5H5.6L4 16Z" /><path d="M5 16v3h2v-1.5h10V19h2v-3" /><path d="M8 7c0-1.2 1-2 1-3M12 7c0-1.2 1-2 1-3M16 7c0-1.2 1-2 1-3" /></>;
   if (page === "trips") return <><path d="M4 19 20 5M5 5h5v5M19 19h-5v-5" /><circle cx="5" cy="19" r="2" /><circle cx="19" cy="5" r="2" /></>;
   if (page === "vehicle") return <><path d="M3 13h18l-2-6H5l-2 6Z" /><path d="M5 13v5h2m10 0h2v-5M7 18h10" /><circle cx="7" cy="15" r="1" /><circle cx="17" cy="15" r="1" /></>;
   if (page === "notifications") return <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>;
@@ -142,10 +145,12 @@ function useSupportUnreadCount(enabled: boolean): number {
     refresh();
     const timer = window.setInterval(refresh, SUPPORT_BADGE_REFRESH_MS);
     document.addEventListener("visibilitychange", refresh);
+    window.addEventListener(SUPPORT_SEEN_EVENT, refresh);
     return () => {
       active = false;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener(SUPPORT_SEEN_EVENT, refresh);
     };
   }, [enabled]);
   return count;
@@ -189,7 +194,8 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
   const [arrival, setArrival] = useState<PulseArrival[] | null>(null);
   const pulse = useNotificationPulse(feedEnabled, user.id, !user.viewedBy, setArrival);
   const notificationsBadge = <NavCount value={pulse?.unread} label={messages.notificationsCenter.unreadBadge} alert />;
-  const messagesBadge = <NavCount value={pulse?.messages} label={messages.notificationsCenter.unreadMessagesBadge} />;
+  // Red like the notifications badge (user requirement 2026-12-15): unread messages must stand out.
+  const messagesBadge = <NavCount value={pulse?.messages} label={messages.notificationsCenter.unreadMessagesBadge} alert />;
   const sharedNavCount = (page: string) => (page === "notifications" ? notificationsBadge : page === "communications" ? messagesBadge : page === "support" ? supportBadge : null);
   const supervisorNavCount = (page: SupervisorPageKey | "dashboard") => {
     const labels = messages.supervisor.nav;
@@ -388,7 +394,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
                 {supervisorNavCount(page)}
               </Link>
             );
-          }) : fieldRole ? fieldNavigation(fieldRole, fieldRole).map((page) => {
+          }) : fieldRole ? fieldNavigation(fieldRole, fieldRole).filter((page) => !(page === "car-washes" && user.viewedBy)).map((page) => {
             const isActive = !activeProfile && activeFieldPage === page;
             const href = page === "dashboard" ? getRoleHomePath(locale, fieldRole) : page === "support" ? getSupportPath(locale, fieldRole) : `/${page === "vehicle" ? "vehicle" : page}`;
             return (
@@ -453,10 +459,12 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
           </div>
         ) : null}
         <main>
+          <ViewOnlyProvider value={Boolean(user.viewedBy)}>
           {/* Field tracking (location and camera) runs on every page of a role that reports its location: Maintenance Supervisor, Worker (2026-12-09), and Driver (2026-12-10), and for the Developer while viewing any of them. Never while viewing another account ("view as"): the viewer's own device must not report for them. */}
           {!user.viewedBy && (user.role === "developer" ? currentRole === "supervisor" || currentRole === "worker" || currentRole === "driver" : hasPermission(user.role, "tracking:report"))
             ? <FieldAccessProvider messages={messages} userId={user.id}>{children}</FieldAccessProvider>
             : children}
+          </ViewOnlyProvider>
         </main>
       </div>
       {feedEnabled && !user.viewedBy ? <NotificationPopups arrival={arrival} locale={locale} messages={messages} linkSection={feedLinkSection(currentRole)} /> : null}

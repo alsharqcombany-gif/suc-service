@@ -1,3 +1,4 @@
+import { ActivityTabsPanel } from "@/components/dashboard/activity-tabs";
 import { AdminDashboardCharts } from "@/components/dashboard/admin-dashboard-charts";
 import { fill, formatters } from "@/components/fleet/format";
 import { cardCode } from "@/features/maintenance/model";
@@ -32,62 +33,67 @@ export function AdminDashboardReports({ locale, messages, summary, events, gener
   const delays = messages.delays;
   const hasEvents = events !== null && events.length > 0;
   const hasExtensions = extensions !== null && extensions.length > 0 && decisions !== null;
+  const pendingExtensions = extensions?.filter((request) => request.status === "pending").length ?? 0;
 
   return (
     <>
       <AdminDashboardCharts locale={locale} messages={messages} summary={summary} />
 
       <section className="content-grid admin-dashboard-activity" aria-label={`${activity.activitiesTitle} ${activity.supportTitle}`}>
-        {/* One card (user request 2026-12-13): extension requests are part of Recent activity, listed first since they may await a decision. */}
-        <article className="panel admin-dashboard-activity-panel">
-          <header className="panel-head">
-            <div className="panel-title">
-              <h2>{activity.activitiesTitle}</h2>
-              <p>{activity.activitiesDescription}</p>
-            </div>
-          </header>
-          {hasExtensions ? (
-            <section className="admin-activity-group" aria-label={delays.extension.listTitle}>
-              <h3 className="admin-activity-subhead">{delays.extension.listTitle}</h3>
-              <ExtensionDecisions
-                locale={locale}
-                messages={messages}
-                requests={extensions}
-                viewerId={decisions.viewerId}
-                canDecide={decisions.canDecide}
-                canOverride={decisions.canOverride}
-                links="admin"
-              />
-            </section>
-          ) : null}
-          {hasEvents ? (
-            <div className="timeline">
-              {events.map((event) => {
-                const text = event.kind === "stage_changed" && event.fromStage && event.toStage
-                  ? fill(fleet.detail.events.stage_changed, { from: fleet.stages[event.fromStage], to: fleet.stages[event.toStage] })
-                  : fleet.detail.events[event.kind as keyof typeof fleet.detail.events] ?? event.kind;
-                return (
-                  <div className="event" key={event.id}>
-                    <div>
-                      <strong>{cardCode(event.cardNumber)} · {event.plate} — {text}</strong>
-                      <small>{event.actor} · {event.branchName} · {format.dateTime(event.createdAt)}</small>
-                    </div>
-                    <span className="event-time">{format.ago(event.createdAt, generatedAt)}</span>
-                  </div>
-                );
-              })}
-            </div>
-          ) : null}
-          {!hasEvents && !hasExtensions ? (
-            <div className="empty-state centered admin-dashboard-activity-empty">
-              <strong>{activity.activitiesEmpty}</strong>
-            </div>
-          ) : null}
-          {/* Extension requests that could not be read are said so, without hiding the card events. */}
-          {extensions === null ? <p className="admin-activity-note">{delays.dashboard.unavailable}</p> : null}
-        </article>
+        {/* One card (user request 2026-12-13), two tabs (user request 2026-12-15): Activities and Extension requests. */}
+        <ActivityTabsPanel
+          title={activity.activitiesTitle}
+          description={activity.activitiesDescription}
+          label={activity.tabsLabel}
+          tabs={[
+            {
+              key: "activities",
+              label: activity.activitiesTab,
+              content: hasEvents ? (
+                <div className="timeline">
+                  {events.map((event) => {
+                    const text = event.kind === "stage_changed" && event.fromStage && event.toStage
+                      ? fill(fleet.detail.events.stage_changed, { from: fleet.stages[event.fromStage], to: fleet.stages[event.toStage] })
+                      : fleet.detail.events[event.kind as keyof typeof fleet.detail.events] ?? event.kind;
+                    return (
+                      <div className="event" key={event.id}>
+                        <div>
+                          <strong>{cardCode(event.cardNumber)} · {event.plate} — {text}</strong>
+                          <small>{event.actor} · {event.branchName} · {format.dateTime(event.createdAt)}</small>
+                        </div>
+                        <span className="event-time">{format.ago(event.createdAt, generatedAt)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="empty-state centered admin-dashboard-activity-empty"><strong>{activity.activitiesEmpty}</strong></div>
+              ),
+            },
+            {
+              key: "extensions",
+              label: activity.extensionsTab,
+              count: pendingExtensions > 0 ? format.number(pendingExtensions) : undefined,
+              content: hasExtensions ? (
+                <ExtensionDecisions
+                  locale={locale}
+                  messages={messages}
+                  requests={extensions}
+                  viewerId={decisions.viewerId}
+                  canDecide={decisions.canDecide}
+                  canOverride={decisions.canOverride}
+                  links="admin"
+                />
+              ) : (
+                <div className="empty-state centered admin-dashboard-activity-empty">
+                  <strong>{extensions === null || decisions === null ? delays.dashboard.unavailable : activity.extensionsEmpty}</strong>
+                </div>
+              ),
+            },
+          ]}
+        />
 
-        <article className="panel admin-dashboard-activity-panel">
+        <article className="panel admin-dashboard-activity-panel dashboard-capped">
           <header className="panel-head">
             <div className="panel-title">
               <h2>{delays.dashboard.escalatedTitle}</h2>

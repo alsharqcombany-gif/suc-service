@@ -3,13 +3,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
-import { fetchOperationalFeed, markNotificationRead } from "@/features/notifications/actions";
-import type { Feed, FeedItem } from "@/features/notifications/model";
+import { clearMessagesBadge, fetchOperationalFeed, markNotificationRead, markNotificationsRead } from "@/features/notifications/actions";
+import { isAlarming, type Feed, type FeedItem } from "@/features/notifications/model";
 import { feedItemHref, marksReadOnOpen } from "./feed-item-href";
 import type { Direction, Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { GeneralNotificationsFeed } from "./general-notifications-feed";
-import { AlertSoundToggle } from "@/components/layout/notification-pulse";
+import { AlertSoundToggle, pulseNow } from "@/components/layout/notification-pulse";
 
 type TabKey = "urgent" | "operational" | "accounts";
 
@@ -87,23 +87,61 @@ export function NotificationsTabs({
     };
   }, [feedEnabled]);
 
-  const setRead = (id: string, read: boolean) => setFeed((current) => current && {
+  // Opening this page marks every unread item it shows as read (user requirement 2026-12-15), including
+  // items that arrive while it stays open. They keep their "new" look for this visit; the sidebar badge,
+  // the header bell and the sound stop counting them on the next pulse. Items that arrive while the page
+  // is open are marked only after the pulse has run, so their sound and pop-up still play. Messages and
+  // support tickets are read where they open (Communications / Technical Support), so their red badges
+  // keep counting them.
+  const sentRead = useRef<Set<string>>(new Set());
+  const openedFeed = useRef(false);
+  // Opening this page also clears the red Messages badge through the feed it shows (v3 brief §6),
+  // without marking any conversation read. Refused while viewing another account or without Communications.
+  const clearedMessages = useRef(false);
+  useEffect(() => {
+    if (!feed || clearedMessages.current || document.visibilityState !== "visible") return;
+    clearedMessages.current = true;
+    if (!feed.items.some((item) => item.source === "message" && !item.read)) return;
+    void clearMessagesBadge(feed.generatedAt).then((result) => { if (result.ok) void pulseNow(); }, () => undefined);
+  }, [feed]);
+  useEffect(() => {
+    if (!feed || document.visibilityState !== "visible") return;
+    const arrivedWhileOpen = openedFeed.current;
+    openedFeed.current = true;
+    const ids = feed.items.filter((item) => !item.read && marksReadOnOpen(item) && !sentRead.current.has(item.id)).map((item) => item.id).slice(0, 100);
+    if (ids.length === 0) return;
+    ids.forEach((id) => sentRead.current.add(id));
+    const release = () => ids.forEach((id) => sentRead.current.delete(id));
+    void (arrivedWhileOpen ? pulseNow() : Promise.resolve())
+      .then(() => markNotificationsRead(ids))
+      .then((result) => { if (!result.ok) release(); })
+      .catch(release);
+  }, [feed]);
+
+  const setRead = (id: string, read: boolean, acked?: boolean) => setFeed((current) => current && {
     ...current,
-    items: current.items.map((item) => (item.id === id ? { ...item, read } : item)),
+    items: current.items.map((item) => (item.id === id ? { ...item, read, ...(acked === undefined ? {} : { acked }) } : item)),
   });
 
-  /** Optimistic: shown as read at once, stored on the server, undone if that fails. */
-  function markAsRead(id: string) {
-    setRead(id, true);
+  /**
+   * Optimistic: shown as read (and acknowledged) at once, stored on the server, undone if that fails.
+   * The pulse then runs, so an urgent alarm stops at once.
+   */
+  function markAsRead(item: FeedItem) {
+    const { id, read, acked } = item;
+    setRead(id, true, true);
     void markNotificationRead(id)
-      .then((result) => { if (!result.ok) setRead(id, false); })
-      .catch(() => setRead(id, false));
+      .then((result) => { if (result.ok) void pulseNow(); else setRead(id, read, acked); })
+      .catch(() => setRead(id, read, acked));
   }
 
-  /** A message or a ticket is marked read where it opens (shown read here at once); anything else is marked read here. */
+  /**
+   * A message or a ticket is marked read where it opens (shown read here at once); anything else is marked
+   * read and acknowledged here, including an urgent item already read when the page opened (stops its alarm).
+   */
   function openItem(item: FeedItem) {
     if (!marksReadOnOpen(item)) setRead(item.id, true);
-    else if (!item.read) markAsRead(item.id);
+    else if (!item.read || isAlarming(item)) markAsRead(item);
     const href = feedItemHref(item, linkSection);
     if (href) router.push(href);
   }
@@ -175,6 +213,7 @@ export function NotificationsTabs({
             generatedAt={feed?.generatedAt ?? new Date(0).toISOString()}
             urgentOnly={activeTab === "urgent"}
             onOpen={openItem}
+            onAcknowledge={markAsRead}
           />
         </section>
         {showAccounts && <section

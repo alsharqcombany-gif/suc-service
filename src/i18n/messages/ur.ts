@@ -3,6 +3,7 @@ import { fleet } from "@/i18n/messages/fleet/ur";
 import { monitor } from "@/i18n/messages/monitor/ur";
 import { supervisor } from "@/i18n/messages/supervisor/ur";
 import { excellence } from "@/i18n/messages/excellence/ur";
+import { carWashes } from "@/i18n/messages/car-washes/ur";
 import { assignments } from "@/i18n/messages/assignments/ur";
 import { viewAs } from "@/i18n/messages/view-as/ur";
 import { vault } from "@/i18n/messages/vault/ur";
@@ -16,6 +17,7 @@ export const messages: Messages = {
   monitor,
   supervisor,
   excellence,
+  carWashes,
   assignments,
   viewAs,
   vault,
@@ -66,6 +68,10 @@ export const messages: Messages = {
     supportTitle: "معاونت کی درخواستیں",
     supportDescription: "سطح 3 تک پہنچنے والی تاخیریں: سپروائزر اور فالو اپ نے نگرانی کی حدوں کے اندر انہیں حل نہیں کیا۔",
     supportEmpty: "اس وقت کوئی بھیجا گیا کارڈ نہیں۔",
+    activitiesTab: "سرگرمیاں",
+    extensionsTab: "توسیع کی درخواستیں",
+    tabsLabel: "سرگرمی کا منظر",
+    extensionsEmpty: "توسیع کی کوئی درخواست نہیں۔",
   },
   common: {
     demoLabel: "پیش نظارہ",
@@ -108,7 +114,7 @@ export const messages: Messages = {
       support: "تکنیکی معاونت",
     },
     developerPages: { overview: "جائزہ", users: "سسٹم اکاؤنٹس", activity: "سائن اِن اور سرگرمی" },
-    fieldPages: { dashboard: "صفحۂ اول", work: "میرا کام", excellence: "نمایاں کارکردگی کا بورڈ", trips: "میرے سفر", vehicle: "میری گاڑی", notifications: "اطلاعات", support: "تکنیکی معاونت" },
+    fieldPages: { dashboard: "صفحۂ اول", work: "میرا کام", excellence: "نمایاں کارکردگی کا بورڈ", "car-washes": "کار واش", trips: "میرے سفر", vehicle: "میری گاڑی", notifications: "اطلاعات", support: "تکنیکی معاونت" },
     roles: {
       admin: "ایڈمن",
       followup: "فالو اَپ شعبہ",
@@ -378,7 +384,7 @@ export const messages: Messages = {
     saveProfile: "پروفائل کی معلومات محفوظ کریں",
     profileErrors: {
       missingFields: "محفوظ کرنے سے پہلے تمام معلومات درج کریں۔",
-      invalidAge: "درست عمر درج کریں۔",
+      invalidAge: "18 سے 70 کے درمیان عمر درج کریں۔",
       invalidPhone: "ملکی کوڈ سمیت درست فون نمبر درج کریں۔",
       failed: "معلومات محفوظ نہیں ہو سکیں۔ دوبارہ کوشش کریں۔",
       forbidden: "آپ کا سیشن ختم ہو گیا ہے۔ دوبارہ سائن اِن کریں۔",
@@ -1089,7 +1095,7 @@ export const messages: Messages = {
       linkInvalid: "یہ لنک غلط ہے یا اس کی میعاد ختم ہو چکی ہے۔ نیا لنک طلب کریں۔",
       noRole: "آپ کے اکاؤنٹ کو کوئی کردار تفویض نہیں کیا گیا۔ سسٹم ایڈمنسٹریٹر سے رابطہ کریں۔",
       pendingApproval: "آپ کے اکاؤنٹ کی درخواست ابھی زیرِ جائزہ ہے۔ ایڈمنسٹریٹر کی منظوری کے بعد آپ سائن اِن کر سکتے ہیں۔",
-      invalidName: "اپنا پورا نام درج کریں (2 سے 100 حروف)۔",
+      invalidName: "اپنا پورا نام درج کریں (2 سے 100 حروف، < یا > جیسے نشانات کے بغیر)۔",
       passwordTooLong: "پاس ورڈ بہت لمبا ہے (زیادہ سے زیادہ 72 بائٹ)۔",
       invalidRole: "درست کردار منتخب کریں۔",
       invalidPhone: "درست موبائل نمبر درج کریں، جیسے 05XXXXXXXX یا ‎+9665XXXXXXXX۔",
@@ -1137,6 +1143,7 @@ export const messages: Messages = {
     urgentLabel: "فوری",
     urgentDescription: "فوری توجہ کے متقاضی انتباہات۔",
     stateLabels: { read: "پڑھی گئی", unread: "غیر پڑھی گئی" },
+    alarm: { label: "الارم بج رہا ہے", stop: "پڑھا ہوا نشان لگائیں" },
     categories: { maintenance: "مینٹیننس", workshop: "ورکشاپس", parts: "پرزے", trips: "ٹرپس", approvals: "منظوریاں", messages: "پیغامات", support: "تکنیکی معاونت", tasks: "تفویض کردہ کام" },
     periods: { today: "آج", yesterday: "کل", earlier: "پہلے" },
     emptyTitle: "کوئی اطلاع نہیں",
@@ -1148,6 +1155,7 @@ export const messages: Messages = {
     ticketNewTitle: "نیا معاونت ٹکٹ {number}",
     ticketActivityTitle: "معاونت ٹکٹ {number} پر نئی سرگرمی",
     taskAlerts: { started: "{name} نے ایک کام شروع کیا", completed: "{name} نے ایک کام مکمل کیا", late: "کام تاخیر کا شکار — {name} (مقررہ {deadline})", lateMine: "آپ کا کام تاخیر کا شکار ہے (مقررہ {deadline})" },
+    taskAssignedTitle: "نیا کام",
     taskDue: "مقررہ {deadline}",
     unreadBadge: "{count} غیر پڑھی اطلاعات",
     unreadMessagesBadge: "{count} غیر پڑھے پیغامات",

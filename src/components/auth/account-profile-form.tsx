@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { saveAccountProfile, updateAccountProfile } from "@/features/auth/profile-actions";
-import type { AccountProfile } from "@/features/auth/profile";
+import { isAcceptedAge, MAX_ACCOUNT_AGE, MIN_ACCOUNT_AGE, type AccountProfile } from "@/features/auth/profile";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { BranchOption } from "@/data/branch-directory";
@@ -53,7 +53,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
   const parsedAge = Number(age);
   const phoneDigits = phone.replace(/\D/g, "").length;
   const validPhoneFormat = /^\+?[0-9\s().-]+$/.test(phone);
-  const canContinue = Number.isSafeInteger(parsedAge) && parsedAge > 0 && validPhoneFormat && phoneDigits >= 7 && phoneDigits <= 15 &&
+  const canContinue = /^[0-9]{1,3}$/.test(age.trim()) && isAcceptedAge(parsedAge) && validPhoneFormat && phoneDigits >= 7 && phoneDigits <= 15 &&
     Boolean(nationality.trim()) && Boolean(address.trim()) && Boolean(city.trim()) && Boolean(branch.trim()) && Boolean(shift.trim());
   const continueLabel = locale === "ar" ? "أكمل" : locale === "hi" ? "आगे बढ़ें" : locale === "ur" ? "جاری رکھیں" : "Continue";
 
@@ -63,7 +63,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
       <input type="hidden" name="locale" value={locale} />
       <label className="field">
         <span className="field-label">{copy.age}</span>
-        <input className="input" type="number" name="age" min="1" step="1" inputMode="numeric" autoComplete="off" placeholder={copy.agePlaceholder} value={age} onChange={(event) => setAge(event.currentTarget.value)} required />
+        <input className="input" type="number" name="age" min={MIN_ACCOUNT_AGE} max={MAX_ACCOUNT_AGE} step="1" inputMode="numeric" autoComplete="off" placeholder={copy.agePlaceholder} value={age} onChange={(event) => setAge(event.currentTarget.value)} required />
       </label>
       <label className="field">
         <span className="field-label">{copy.phone}</span>

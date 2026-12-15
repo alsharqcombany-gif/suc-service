@@ -88,7 +88,7 @@ export function DriverDashboard({ locale, messages, summary, tripsData, assigned
 
       {/* First card: "My tasks and trips" (the ongoing trip); second: tasks assigned to me (user request 2026-12-12). */}
       <section className="content-grid" aria-label={roleName}>
-        <article className="panel" aria-labelledby="driver-current-title">
+        <article className="panel dashboard-capped" aria-labelledby="driver-current-title">
           <header className="panel-head">
             <div className="panel-title"><h2 id="driver-current-title">{messages.driver.tripsPage}</h2><p>{copy.currentDescription}</p></div>
             {summary?.current ? <span className={`status sm ${TRIP_TONE[summary.current.status]}`}>{fleet.statuses[summary.current.status]}</span> : null}

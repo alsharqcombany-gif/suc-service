@@ -16,6 +16,8 @@ import { tripDistanceKm, type MyTrip } from "@/features/trips/model";
 import type { MyTripsData } from "@/features/trips/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
+import { useViewOnly } from "@/components/layout/view-only";
 
 /** Positions and statuses change during a trip; the page refreshes while visible. */
 const REFRESH_MS = 30_000;
@@ -35,6 +37,8 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
   const format = formatters(locale);
   const [ending, setEnding] = useState(false);
   const [endError, setEndError] = useState<string | null>(null);
+  // Viewing another account: no "end trip" (the server refuses writes there anyway).
+  const viewOnly = useViewOnly();
   // Set after ending a trip that serves an assigned task: the task stays open and must be completed separately.
   const [endedTask, setEndedTask] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -45,10 +49,8 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
   // Keeps location tracking and the live camera in step with the trip state shown here.
   useEffect(() => { setTripActive?.(data.activeTripId !== null); }, [data.activeTripId, setTripActive]);
 
-  useEffect(() => {
-    const timer = setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [router]);
+  // Never while offline: a failed refresh would navigate away and stop tracking (QA-GPS-01).
+  useSafeRefresh(REFRESH_MS);
 
   function end(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -87,7 +89,7 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
           <TripLines trip={active} messages={messages} format={format} task={activeTask} />
           {activeTask ? <p className="notice fleet-panel-note" role="note">{fill(copy.taskNotCompletedNote, { task: activeTask })}</p> : null}
           <div className="form-actions fleet-panel-note">
-            <button type="button" className="btn primary" onClick={() => { setEndError(null); setEnding(true); }} disabled={pending}>{copy.end}</button>
+            {viewOnly ? null : <button type="button" className="btn primary" onClick={() => { setEndError(null); setEnding(true); }} disabled={pending}>{copy.end}</button>}
           </div>
         </article>
       ) : endedTask ? (

@@ -154,7 +154,7 @@ function BranchRow({ branch, locale, messages, formats, onOpen }: Readonly<{ bra
       <td className="num" data-card-group="2" data-label={copy.columns.delayedVehicles}>{count(branch.delayedVehicles)}</td>
       <td className="num" data-card-group="2" data-label={copy.columns.openCards}>{formats.number.format(branch.openCards)}</td>
       <td data-card-group="1" data-label={copy.columns.workshop}>{branch.workshop}</td>
-      <td className="num" data-card-group="1" data-label={copy.columns.completion}>{branch.completion == null ? "—" : <>{formats.percent.format(branch.completion / 100)} <CompletionChange locale={locale} messages={messages} branch={branch} /></>}</td>
+      <td className="num" data-card-group="1" data-label={copy.columns.completion}>{branch.completion == null ? "—" : <span className="branch-completion"><span>{formats.percent.format(branch.completion / 100)}</span><CompletionChange locale={locale} messages={messages} branch={branch} /></span>}</td>
       <td className="num" data-card-group="3" data-label={copy.columns.totalCost}>{money(branch.totalCost)}</td>
       <td className="num" data-card-group="3" data-label={copy.columns.paid}>{money(branch.paid)}</td>
       <td className="num" data-card-group="3" data-label={copy.columns.remaining}>{money(branch.remaining)}</td>

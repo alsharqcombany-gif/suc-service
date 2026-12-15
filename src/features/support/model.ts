@@ -180,3 +180,6 @@ export function matchesTicketFilter(ticket: Pick<SupportTicketSummary, "status">
     case "finished": return isFinishedStatus(ticket.status);
   }
 }
+
+/** Window event: tickets were just marked read, so the Support badge refreshes at once. */
+export const SUPPORT_SEEN_EVENT = "suc:support-seen";

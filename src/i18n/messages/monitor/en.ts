@@ -299,6 +299,7 @@ export const monitor: MonitorMessages = {
       invalidCarWash: "Car-wash staff names are 2 to 80 characters, at most 10 names.",
       invalidPlate: "The plate number must be 2–20 characters.",
       invalidBranch: "Choose the vehicle's branch.",
+      plateOtherBranch: "This plate is registered in another branch. You can only use vehicles of your own branch.",
       beforePhotosRequired: "Add the required number of before photos.",
       invalidFile: "Choose a JPG, PNG, or WebP image.",
       tooLarge: "The photo is larger than 5 MB.",
@@ -443,7 +444,7 @@ export const monitor: MonitorMessages = {
     },
     support: {
       title: "Support requests",
-      description: "Delays that reached Follow-up (level 2 and above) and extension requests awaiting your decision.",
+      description: "Delays that reached Follow-up (level 2 and above).",
       empty: "No delays need Follow-up right now.",
       unavailable: "Delays could not be loaded. Refresh the page later.",
     },

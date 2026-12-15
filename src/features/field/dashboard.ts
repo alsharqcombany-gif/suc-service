@@ -21,13 +21,15 @@ type Gate = Readonly<{
   dashboards?: readonly FieldRoleKey[];
 }>;
 
-export const FIELD_PAGE_KEYS = ["dashboard", "work", "excellence", "trips", "vehicle", "notifications", "support"] as const;
+export const FIELD_PAGE_KEYS = ["dashboard", "work", "excellence", "car-washes", "trips", "vehicle", "notifications", "support"] as const;
 export type FieldPageKey = (typeof FIELD_PAGE_KEYS)[number];
 
 const FIELD_PAGES: Readonly<Record<FieldPageKey, Gate>> = {
   dashboard: { permission: "own-dashboard" },
   work: { permission: "work:submit", dashboards: ["worker"] },
   excellence: { permission: "excellence:view", dashboards: ["worker"] },
+  // Car Washes (المغسلة, 2026-12-15): Workers only, their own branch.
+  "car-washes": { permission: "carwashes:manage", dashboards: ["worker"] },
   trips: { permission: "own-dashboard" },
   // Removed from the Driver sidebar at the user's request (2026-12-12); no dashboard lists it, so its route redirects home.
   vehicle: { permission: "own-dashboard", dashboards: [] },

@@ -8,10 +8,25 @@ export interface RequestContextOptions {
   /**
    * Number of trusted reverse proxies in front of the app. The client IP is
    * taken from X-Forwarded-For counting this many hops from the right, which
-   * the client cannot spoof. 0 ignores X-Forwarded-For entirely. The real
-   * value depends on the deployment, which is not decided yet.
+   * the client cannot spoof. 0 ignores X-Forwarded-For entirely.
+   * Defaults to the `TRUSTED_PROXY_COUNT` deployment setting (see `trustedProxyCountFromEnv`).
    */
   trustedProxyCount?: number;
+}
+
+const MAX_TRUSTED_PROXIES = 5;
+
+/**
+ * Trusted reverse proxies from the server-only `TRUSTED_PROXY_COUNT` setting
+ * (0–5). Unset or invalid means 0: X-Forwarded-For is then ignored, because
+ * without a proxy that overwrites it the client controls the header and could
+ * forge audit IPs or dodge the per-IP registration limit (QA-SEC-01). Set it to
+ * the number of proxies that append to the header (for example 1 behind a
+ * single load balancer) when the deployment is decided.
+ */
+export function trustedProxyCountFromEnv(value: string | undefined = process.env.TRUSTED_PROXY_COUNT): number {
+  if (value === undefined || !/^\d$/.test(value.trim())) return 0;
+  return Math.min(Number(value.trim()), MAX_TRUSTED_PROXIES);
 }
 
 /** Returns a normalized IP address, or null when the value is not an IP. */
@@ -41,7 +56,7 @@ export function sanitizeRequestId(value: string | null | undefined): string | nu
 
 /** Builds the request part of an audit event from server-side headers. */
 export function getAuditRequestContext(headers: Headers, options: RequestContextOptions = {}): AuditRequestContext {
-  const trustedProxyCount = options.trustedProxyCount ?? 1;
+  const trustedProxyCount = options.trustedProxyCount ?? trustedProxyCountFromEnv();
   let ipAddress: string | null = null;
   if (trustedProxyCount > 0) {
     const hops = (headers.get("x-forwarded-for") ?? "")

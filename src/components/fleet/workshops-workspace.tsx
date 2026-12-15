@@ -14,12 +14,16 @@ import { useToast } from "./toast";
 import { WORKSHOP_STATE_TONE } from "./tones";
 import { WorkshopFormDialog } from "./workshop-form-dialog";
 import { fleetPaths, SUPERVISOR_VIEW, type FleetView } from "./view";
+import { useViewOnly } from "@/components/layout/view-only";
 
 type Props = Readonly<{ locale: Locale; messages: Messages; data: WorkshopsData; view?: FleetView; title?: string; description?: string }>;
 
 const STATES: WorkshopState[] = ["active", "late", "inactive"];
 
-export function WorkshopsWorkspace({ locale, messages, data, view = SUPERVISOR_VIEW, title, description }: Props) {
+export function WorkshopsWorkspace({ locale, messages, data, view: viewProp = SUPERVISOR_VIEW, title, description }: Props) {
+  // Viewing another account: the read-only view (the server refuses writes there anyway).
+  const viewOnly = useViewOnly();
+  const view: FleetView = viewOnly ? { ...viewProp, readOnly: true } : viewProp;
   const paths = fleetPaths(locale, view);
   const copy = messages.fleet;
   const text = copy.workshops;

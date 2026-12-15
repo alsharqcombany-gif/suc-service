@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { serverBranchOf } from "@/features/auth/server-branch";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isInServiceRegion } from "@/features/tracking/geo";
 import { detectPhotoType, PHOTO_MAX_BYTES, type PhotoCard, type PhotoError, type UploadedPhoto } from "./model";
@@ -36,15 +37,19 @@ type CardRow = {
   id: string;
   title: string;
   status: string;
-  vehicle: { plate_number: string; supervisor_id: string | null } | null;
+  branch_id: string;
+  vehicle: { plate_number: string; supervisor_id: string | null; branch_id: string } | null;
   branch: { name: string; supervisor_id: string | null } | null;
 };
 
-const CARD_COLUMNS = "id,title,status,vehicle:vehicles(plate_number,supervisor_id),branch:branches(name,supervisor_id)";
+const CARD_COLUMNS = "id,title,status,branch_id,vehicle:vehicles(plate_number,supervisor_id,branch_id),branch:branches(name,supervisor_id)";
 
-function isResponsible(row: CardRow, userId: string, unrestricted: boolean): boolean {
+/** The card's supervisor, limited to their own branch (branch isolation, 2026-12-15, same rule as `maintenance_card_in_scope`). */
+function isResponsible(row: CardRow, userId: string, unrestricted: boolean, ownBranch: string | null): boolean {
   if (row.status !== "open") return false;
-  return unrestricted || row.vehicle?.supervisor_id === userId || row.branch?.supervisor_id === userId;
+  if (unrestricted) return true;
+  if (ownBranch === null || row.branch_id !== ownBranch || row.vehicle?.branch_id !== ownBranch) return false;
+  return row.vehicle?.supervisor_id === userId || row.branch?.supervisor_id === userId;
 }
 
 /** Open cards the account may attach photos to. `unrestricted` is for the Developer support account. */
@@ -52,8 +57,9 @@ export async function loadPhotoCards(userId: string, unrestricted: boolean): Pro
   const client = createSupabaseAdminClient();
   const { data, error } = await client.from("maintenance_cards").select(CARD_COLUMNS).eq("status", "open").order("opened_at", { ascending: false }).limit(500);
   if (error) throw new PhotoStoreError("cards", error.code);
+  const ownBranch = unrestricted ? null : await serverBranchOf(client, userId);
   return ((data ?? []) as unknown as CardRow[])
-    .filter((row) => isResponsible(row, userId, unrestricted))
+    .filter((row) => isResponsible(row, userId, unrestricted, ownBranch))
     .map((row) => ({ id: row.id, title: row.title, plate: row.vehicle?.plate_number ?? null, branch: row.branch?.name ?? null }));
 }
 
@@ -61,7 +67,9 @@ async function canUseCard(cardId: string, userId: string, unrestricted: boolean)
   const client = createSupabaseAdminClient();
   const { data, error } = await client.from("maintenance_cards").select(CARD_COLUMNS).eq("id", cardId).maybeSingle();
   if (error) throw new PhotoStoreError("card", error.code);
-  return data !== null && isResponsible(data as unknown as CardRow, userId, unrestricted);
+  if (data === null) return false;
+  const ownBranch = unrestricted ? null : await serverBranchOf(client, userId);
+  return isResponsible(data as unknown as CardRow, userId, unrestricted, ownBranch);
 }
 
 export async function uploadMaintenancePhoto(input: {

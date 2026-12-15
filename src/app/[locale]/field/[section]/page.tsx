@@ -8,6 +8,7 @@ import { loadDriverVehicle } from "@/features/driver/server";
 import { reportTripsError } from "@/features/trips/server";
 import { WorkerWorkContent } from "@/components/worker/worker-work-content";
 import { ExcellencePage } from "@/components/excellence/excellence-page";
+import { CarWashesPage } from "@/components/worker/car-washes-page";
 import { NotificationsTabs } from "@/components/admin/notifications-tabs";
 import { canReadFeed, loadFeedFor, reportNotificationError } from "@/features/notifications/server";
 import { hasPermission } from "@/features/auth/permissions";
@@ -30,6 +31,8 @@ export default async function FieldSectionPage({ params, searchParams }: { param
   const user = await requireUser(localeValue);
   if (!isFieldRole(user.role)) redirect(getRoleHomePath(localeValue, user.role));
   if (!fieldNavigation(user.role, user.role).includes(page)) redirect(getRoleHomePath(localeValue, user.role));
+  // Car Washes are for Workers only (2026-12-15): not shown to an Admin or Developer viewing a Worker's account.
+  if (page === "car-washes" && user.viewedBy) redirect(getRoleHomePath(localeValue, user.role));
   const messages = await getMessages(localeValue);
   const title = fieldPageTitle(messages, page, user.role);
   // Worker and Driver notifications (2026-12-09): notifications addressed to them, e.g. assigned tasks.
@@ -47,6 +50,8 @@ export default async function FieldSectionPage({ params, searchParams }: { param
       {page === "work" ? (
         // My work: renders its own header with the add-task button.
         <WorkerWorkContent locale={localeValue} messages={messages} userId={user.id} branchId={user.branchId} />
+      ) : page === "car-washes" ? (
+        <CarWashesPage locale={localeValue} messages={messages} userId={user.id} title={title} />
       ) : page === "excellence" ? (
         // لوحة التميز والتقييم (2026-12-09): replaces the empty "نقاط التميز والتقييم" page at the same route.
         <ExcellencePage locale={localeValue} messages={messages} user={user} />

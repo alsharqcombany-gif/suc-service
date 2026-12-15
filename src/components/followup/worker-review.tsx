@@ -13,6 +13,7 @@ import { CONDITION_ITEMS, finishedOnTime, participantNames, REVIEW_NOTE_MAX, sor
 import type { WorkerReports } from "@/features/work/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useViewOnly } from "@/components/layout/view-only";
 
 const STATUS_TONE: Readonly<Record<WorkStatus, string>> = { in_progress: "tone-info", pending: "tone-warning", approved: "tone-success", rejected: "tone-danger", cancelled: "tone-neutral" };
 
@@ -63,6 +64,8 @@ type Pending = Readonly<{ report: WorkReport; decision: WorkDecision }>;
 
 /** One Worker's jobs: photo, facts, and a one-time approve/reject decision with an optional note. */
 export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ locale: Locale; messages: Messages; data: WorkerReports; generatedAt: string }>) {
+  // Viewing another account: no approve or reject (the server refuses writes there anyway).
+  const viewOnly = useViewOnly();
   const copy = messages.monitor.review;
   const work = messages.monitor.work;
   const router = useRouter();
@@ -194,7 +197,7 @@ export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ l
                         <b>{fill(copy.decidedBy, { decision: work.statuses[report.status], name: report.reviewedBy ?? "—", time: format.dateTime(report.reviewedAt) })}</b>
                         {report.reviewNote ? <p>{report.reviewNote}</p> : null}
                       </div>
-                    ) : (
+                    ) : viewOnly ? null : (
                       <>
                         <label className="field">
                           <span className="field-label">{copy.reviewNote}</span>

@@ -3,6 +3,9 @@ import { getFaultCategory, listFaultCategories } from "./fault-types-server";
 import type { FaultCategory } from "./fault-types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { serverBranchOf } from "@/features/auth/server-branch";
+
+export { serverBranchOf };
 import { displayNames, endCardTrips, endTrip, startLinkedTrip, type LinkedTripTarget } from "@/features/tracking/server";
 import { listCardPhotosForViewer } from "@/features/photos/server";
 import type { UploadedPhoto } from "@/features/photos/model";
@@ -68,11 +71,18 @@ const num = (value: number | string | null): number | null => (value === null ? 
 
 export type Scope = Readonly<{ vehicleIds: string[]; branchIds: string[] }> | "all";
 
+/**
+ * Cards and vehicles a supervisor may see: the vehicles they supervise and the branch they
+ * supervise, both limited to their own server-held branch (strict branch isolation,
+ * 2026-12-15; the database function `maintenance_card_in_scope` applies the same rule).
+ */
 export async function loadScope(client: Client, actor: Actor): Promise<Scope> {
   if (actor.unrestricted) return "all";
+  const branchId = await serverBranchOf(client, actor.id);
+  if (branchId === null) return { vehicleIds: [], branchIds: [] };
   const [vehicles, branches] = await Promise.all([
-    client.from("vehicles").select("id").eq("supervisor_id", actor.id).limit(5000),
-    client.from("branches").select("id").eq("supervisor_id", actor.id).limit(1000),
+    client.from("vehicles").select("id").eq("supervisor_id", actor.id).eq("branch_id", branchId).limit(5000),
+    client.from("branches").select("id").eq("supervisor_id", actor.id).eq("id", branchId).limit(1000),
   ]);
   if (vehicles.error) throw new MaintenanceStoreError("scopeVehicles", vehicles.error.code);
   if (branches.error) throw new MaintenanceStoreError("scopeBranches", branches.error.code);
@@ -195,7 +205,12 @@ export type CardsWorkspace = Readonly<{ cards: CardSummary[]; branches: BranchOp
 
 export async function loadCardsWorkspace(actor: Actor): Promise<CardsWorkspace> {
   const client = createSupabaseAdminClient();
-  const [cards, branches, centers, faultTypes] = await Promise.all([listCards(client, actor), listBranchOptions(client), listCenterOptions(client), listFaultCategories()]);
+  const [cards, allBranches, centers, faultTypes, ownBranch] = await Promise.all([
+    listCards(client, actor), listBranchOptions(client), listCenterOptions(client), listFaultCategories(),
+    actor.unrestricted ? Promise.resolve(null) : serverBranchOf(client, actor.id),
+  ]);
+  // A supervisor opens cards only in their own branch (branch isolation, 2026-12-15; enforced by maintenance_card_create).
+  const branches = actor.unrestricted ? allBranches : allBranches.filter((branch) => branch.id === ownBranch);
   return { cards, branches, centers, faultTypes, generatedAt: new Date().toISOString() };
 }
 

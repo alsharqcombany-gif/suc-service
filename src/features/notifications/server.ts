@@ -47,7 +47,13 @@ type MessageRow = { conversation_id: string; sender_id: string; body: string; cr
 
 /** One item per direct conversation with messages from the other person in the window. */
 async function messageItems(client: Client, readerId: string, now: number): Promise<FeedItem[]> {
-  const mine = await client.from("conversation_participants").select("conversation_id,user_id,last_read_at").eq("user_id", readerId).limit(1000);
+  const [mine, mark] = await Promise.all([
+    client.from("conversation_participants").select("conversation_id,user_id,last_read_at").eq("user_id", readerId).limit(1000),
+    client.from("notification_counter_marks").select("cleared_at").eq("user_id", readerId).eq("counter", "messages").maybeSingle(),
+  ]);
+  // A missing counter mark only means the badge counts every unread message.
+  if (mark.error) reportNotificationError("counterMark", new NotificationStoreError("counterMark", mark.error.code));
+  const clearedAt = mark.data ? Date.parse((mark.data as { cleared_at: string }).cleared_at) : null;
   if (mine.error) throw new NotificationStoreError("participants", mine.error.code);
   const own = (mine.data ?? []) as ParticipantRow[];
   if (own.length === 0) return [];
@@ -89,6 +95,7 @@ async function messageItems(client: Client, readerId: string, now: number): Prom
       senderName: names.get(contactId)?.name ?? "—",
       preview: messagePreview(latest.body),
       unreadCount: unread.length,
+      unseenCount: clearedAt === null ? unread.length : unread.filter((row) => Date.parse(row.created_at) > clearedAt).length,
     };
   });
 }
@@ -127,9 +134,11 @@ async function delayItems(readerId: string, minLevel: 2 | 3 | null): Promise<Fee
 const HOUR_MS = 3_600_000;
 
 /**
- * Extension requests: pending ones for those who decide them (Follow-up at
- * once; the Admin once undecided for `extensionDecisionHours`), and decisions
- * on the reader's own requests in the window.
+ * Extension requests: pending ones for those who decide them, Follow-up and
+ * the Admin both at once (user requirement 2026-12-15; previously the Admin
+ * only after `extensionDecisionHours`). The Admin's item turns urgent once the
+ * request is still undecided after `extensionDecisionHours`. Also decisions on
+ * the reader's own requests in the window.
  */
 async function extensionItems(readerId: string, decides: "followup" | "admin" | null, now: number): Promise<FeedItem[]> {
   const [pending, decided, settings] = await Promise.all([
@@ -141,11 +150,11 @@ async function extensionItems(readerId: string, decides: "followup" | "admin" | 
   const items: FeedItem[] = [];
   for (const request of pending) {
     if (request.requestedById === readerId) continue;
-    const due = decides === "admin" ? Date.parse(request.createdAt) + adminAfter : Date.parse(request.createdAt);
-    if (due > now) continue;
+    const created = Date.parse(request.createdAt);
+    const overdue = decides === "admin" && now >= created + adminAfter;
     items.push({
-      id: extensionItemId(request.id, "pending"), source: "extension", category: "approvals", priority: decides === "admin" ? "urgent" : "normal",
-      occurredAt: new Date(due).toISOString(), read: false, requestId: request.id, cardId: request.cardId, number: request.cardNumber, vehicle: request.plate,
+      id: extensionItemId(request.id, "pending"), source: "extension", category: "approvals", priority: overdue ? "urgent" : "normal",
+      occurredAt: new Date(created).toISOString(), read: false, requestId: request.id, cardId: request.cardId, number: request.cardNumber, vehicle: request.plate,
       state: "pending", requestedDueAt: request.requestedDueAt, requester: request.requestedBy, mine: false,
     });
   }
@@ -234,10 +243,10 @@ async function taskItems(client: Client, readerId: string, now: number): Promise
   })));
 }
 
-type DirectRow = { id: string; category: NotificationCategory; priority: NotificationPriority; title: string; body: string | null; read_at: string | null; created_at: string };
+type DirectRow = { id: string; category: NotificationCategory; priority: NotificationPriority; title: string; body: string | null; entity_type: string | null; entity_id: string | null; read_at: string | null; created_at: string };
 
 async function directItems(client: Client, readerId: string, now: number): Promise<FeedItem[]> {
-  const { data, error } = await client.from("notifications").select("id,category,priority,title,body,read_at,created_at")
+  const { data, error } = await client.from("notifications").select("id,category,priority,title,body,entity_type,entity_id,read_at,created_at")
     .eq("recipient_id", readerId).gte("created_at", new Date(now - MESSAGE_WINDOW_DAYS * DAY_MS).toISOString())
     .order("created_at", { ascending: false }).limit(LIMIT);
   if (error) throw new NotificationStoreError("direct", error.code);
@@ -250,6 +259,8 @@ async function directItems(client: Client, readerId: string, now: number): Promi
     read: row.read_at !== null,
     title: row.title,
     body: row.body,
+    entityType: row.entity_type,
+    entityId: row.entity_id,
   }));
 }
 
@@ -307,7 +318,16 @@ export async function loadFeed(readerId: string, withMessages: boolean, options:
     if (error) throw new NotificationStoreError("reads", error.code);
     for (const row of (data ?? []) as { item_key: string }[]) readKeys.add(row.item_key);
   }
-  const items = [...messages, ...derived.map((item) => ({ ...item, read: readKeys.has(item.id) })), ...direct, ...tickets];
+  const marked = [...messages, ...derived.map((item) => ({ ...item, read: readKeys.has(item.id) })), ...direct, ...tickets];
+  // Acknowledgements of urgent items (their alarm repeats until acknowledged).
+  const urgent = marked.filter((item) => item.priority === "urgent" && item.source !== "message" && item.source !== "ticket").map((item) => item.id);
+  const ackKeys = new Set<string>();
+  for (let index = 0; index < urgent.length; index += 200) {
+    const { data, error } = await client.from("notification_item_acks").select("item_key").eq("user_id", readerId).in("item_key", urgent.slice(index, index + 200));
+    if (error) throw new NotificationStoreError("acks", error.code);
+    for (const row of (data ?? []) as { item_key: string }[]) ackKeys.add(row.item_key);
+  }
+  const items = marked.map((item) => (item.priority === "urgent" ? { ...item, acked: ackKeys.has(item.id) } : item));
   return { items: sortFeed(items).slice(0, LIMIT), generatedAt: new Date(now).toISOString() };
 }
 
@@ -362,4 +382,30 @@ export async function markDirectRead(readerId: string, id: string): Promise<bool
   const existing = await client.from("notifications").select("id").eq("id", id).eq("recipient_id", readerId).maybeSingle();
   if (existing.error) throw new NotificationStoreError("markDirectCheck", existing.error.code);
   return existing.data !== null;
+}
+
+/** Records that the reader acknowledged this item (opened it or marked it read on its own); idempotent. */
+export async function acknowledgeItem(readerId: string, key: string): Promise<void> {
+  const client = createSupabaseAdminClient();
+  const { error } = await client.from("notification_item_acks").upsert({ user_id: readerId, item_key: key }, { onConflict: "user_id,item_key", ignoreDuplicates: true });
+  if (error) throw new NotificationStoreError("ack", error.code);
+}
+
+/**
+ * Clears the reader's Messages counter through `through` (never later than
+ * now): unread messages up to then stop counting on the badge, while every
+ * conversation keeps its own unread state until it is opened. Never moves
+ * the mark back.
+ */
+export async function clearMessagesCounter(readerId: string, through: number): Promise<void> {
+  const client = createSupabaseAdminClient();
+  const at = new Date(Math.min(through, Date.now())).toISOString();
+  const current = await client.from("notification_counter_marks").select("cleared_at").eq("user_id", readerId).eq("counter", "messages").maybeSingle();
+  if (current.error) throw new NotificationStoreError("counterRead", current.error.code);
+  const existing = current.data as { cleared_at: string } | null;
+  if (existing && Date.parse(existing.cleared_at) >= Date.parse(at)) return;
+  const write = existing
+    ? await client.from("notification_counter_marks").update({ cleared_at: at, updated_at: new Date().toISOString() }).eq("user_id", readerId).eq("counter", "messages").lt("cleared_at", at)
+    : await client.from("notification_counter_marks").upsert({ user_id: readerId, counter: "messages", cleared_at: at }, { onConflict: "user_id,counter", ignoreDuplicates: true });
+  if (write.error) throw new NotificationStoreError("counterWrite", write.error.code);
 }

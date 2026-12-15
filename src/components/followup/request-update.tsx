@@ -5,6 +5,7 @@ import { useId, useState, useTransition } from "react";
 import { requestCardUpdateAction } from "@/features/monitor/actions";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useViewOnly } from "@/components/layout/view-only";
 
 type Props = Readonly<{
   locale: Locale;
@@ -28,7 +29,9 @@ export function RequestUpdate({ messages, cardId, stage }: Props) {
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const allowed = stage !== "closed";
+  // Viewing another account: no request (the server refuses writes there anyway).
+  const viewOnly = useViewOnly();
+  const allowed = stage !== "closed" && !viewOnly;
 
   function send() {
     setFeedback(null);
