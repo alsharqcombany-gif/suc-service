@@ -20,16 +20,22 @@ Other commands, run from this directory:
 
 ```bash
 npm run lint
-npm test        # unit tests: audit core + auth/roles/permissions
+npm run typecheck   # next typegen (route and image types) + tsc
+npm test            # unit tests
+npm run verify      # lint + typecheck + tests: the same gate CI and Vercel run
 npm run build
 npm run start
 ```
+
+`next-env.d.ts` and `.next/` are generated and git-ignored. On a fresh checkout run `npm run typecheck` (or `npm run build`) before calling `tsc` directly; otherwise `PageProps`, `LayoutProps` and `*.png` imports are reported as missing.
 
 `NEXT_PUBLIC_*` values are inlined into the browser bundle at build time, so set them before `npm run build` for a deployable build. The build itself works without them. Every request needs them: the proxy refreshes the Supabase session on each request and stops with a clear error if the variables are missing.
 
 ## CI/CD
 
-GitHub Actions runs `npm ci`, lint, the unit tests, and a production build for pull requests and pushes to `main` (`.github/workflows/ci-cd.yml`). The checks use Node.js 22 and need no application secrets. You can also run the workflow manually from GitHub Actions on `main`.
+GitHub Actions runs `npm ci`, `npm audit --omit=dev --audit-level=high`, lint, the type check (`npm run typecheck`), the unit tests, and a production build for pull requests and pushes to `main` (`.github/workflows/ci-cd.yml`). The checks use Node.js 22 and need no application secrets. You can also run the workflow manually from GitHub Actions on `main`.
+
+**Vercel cannot deploy unverified code:** `vercel.json` sets the build command to `npm run vercel-build` (`verify`, then `next build`), so a commit that fails lint, types or tests produces no deployment, whether it arrives through the Git integration or the deploy hook. Make sure the Vercel project settings do not override the build command.
 
 After those checks pass on `main`, the workflow sends a `POST` to the repository secret `DEPLOY_HOOK_URL`. Add the deployment provider's production deploy hook URL as that secret to enable automatic deployment. Until it is configured, CI still runs and the deployment job reports that deployment was skipped. Configure the app's production environment variables (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and `APP_ORIGIN`, plus any server-only values the deployment needs) in the hosting provider. The hosting provider and production environment are not selected by this repository, so provider setup, Supabase production configuration, and deploy-hook behavior must be confirmed there.
 
@@ -45,6 +51,9 @@ After those checks pass on `main`, the workflow sends a `POST` to the repository
 | `DEVELOPER_EMAIL` | Email of the single Developer account | **Server-only.** Used by `npm run create-developer`, and by the server to decide which account may hold the Developer role. Leave it empty to disable the role. |
 | `AUDIT_INTEGRITY_KEY` | Random secret key for HMAC-SHA-256 audit record hashes | **Server-only.** Optional but recommended; keep stable and outside the database |
 | `AUDIT_FINGERPRINT_KEY` | Random secret key for failed-login identifier fingerprints | **Server-only.** Optional; without it, attempted identifiers are omitted from audit records |
+| `SUPABASE_PLAN` | `free` (default) or `pro` | Server-only. Plan quotas the Developer health checks compare database and Storage size against. Set `pro` after upgrading |
+| `BACKUP_GPG_RECIPIENT` | GPG public key id | Local backup script only (`.env.local` of the backup machine). Encrypts each verified backup; keep the private key elsewhere |
+| `BACKUP_ALERT_WEBHOOK_URL` | A chat/incident webhook | Local backup script only. Receives a message when a backup fails |
 
 The secret key is read only in `src/lib/supabase/admin.ts` (marked `server-only`) and in the provisioning scripts (`scripts/`). Never put it in a `NEXT_PUBLIC_` variable: those are shipped to the browser. `src/lib/supabase/env.ts` refuses to start if it detects a secret or service-role key in the public variable. `.env.local` is git-ignored; only `.env.example` is committed.
 
@@ -74,6 +83,8 @@ Admin approval is the **only** gate. There is no email, SMS, or OTP verification
 ### Setup
 
 - **Apply the migrations** in `supabase/migrations/` in order (SQL editor or `supabase db push`). Migration `20261206280000_audit_events.sql` creates the server-only audit table, locks it against edits, and schedules a daily 90-day retention purge with Supabase Cron. Apply it before deploying the matching app code: production sign-in is denied if its required success event cannot be stored.
+
+Sign-in is throttled to 10 attempts per 15 minutes per identifier (a phone counts in its E.164 form, whatever format is typed) and per account (its username, email and phone share one allowance). If the counter cannot be checked, sign-in is refused (fails closed). Wrong password and unknown account get the same message.
 
 Code: `src/features/registration/` (`model.ts` rules, `service.ts` workflow, `supabase.ts` adapters, `server.ts` wiring, `actions.ts` server actions, `registration.test.ts` tests).
 
@@ -112,7 +123,7 @@ URLs are clean: no locale and no role segment. `http://localhost:3000/` is the s
 | `/saved`, `/communications`, `/support` | The role's own page (Worker and Driver: shared support page) |
 | `/vehicles`, `/vehicles/{id}`, `/cards/{id}`, `/maintenance-centers`, `/worker-evaluation` | Follow-up (Developer can open) |
 | `/maintenance-cards`, `/workshops` (and `/{id}`) | Maintenance Supervisor (Developer can open) |
-| `/users`, `/activity` | Developer console only |
+| `/users`, `/activity` | Developer console only. The Developer `/` includes **System health** (see [Operations](#operations)) |
 | `/dashboards/{admin\|followup\|supervisor\|worker\|driver}` | Developer only: open a business role's dashboard. Everyone else is sent to `/` |
 | `/auth/confirm` | Completes email links (`token_hash` or `code`); a localized `next` saves its language |
 | `GET /api/auth/session` | Current user `{ id, email, role, permissions }`; 401 signed out, 403 no role |
@@ -140,6 +151,8 @@ src/proxy.ts        Session refresh → locale redirect → optimistic sign-in g
 - **Remember me** keeps the session for up to 400 days. Without it, the auth cookies become browser-session cookies, and token refreshes keep that choice.
 - **Expired sessions**: if a request carries auth cookies that can no longer be refreshed, the stale cookies are cleared and the user lands on login with a "session expired" message and a safe return path.
 - **Authorization is enforced on the server.** The proxy only redirects signed-out users. Every protected page calls `requireUser()`, which validates the user with Supabase Auth (`getUser()`) and checks a permission. Server Actions use `authorize()` and route handlers use `authorizeRequest()`. Client code only receives a user's permission list for display, and hiding navigation is not a security control.
+- **Data access** is server-side: the browser never queries tables. Server code reads with the service role (`src/lib/supabase/admin.ts`) after authorizing in TypeScript; tables have RLS enabled and no grants to `anon`/`authenticated` except where the browser needs them (Realtime topics). Account lists come from the `service_role`-only RPC `account_directory` (slim metadata, paged), not from `auth.admin.listUsers`. PostgREST returns at most 1000 rows per request: read larger sets with `readAll()` (`src/lib/supabase/read-all.ts`).
+- **Display names** come from `app_metadata.full_name` (set by the server), never from user-editable `user_metadata` alone (`src/features/auth/display-name.ts`).
 - **Roles** are read only from `app_metadata.role`, which users cannot change. Registration never touches Auth; Admin approval stores the chosen role as `approved_role`, which becomes `role` only after the invitee sets a password. `user_metadata` is user-editable and is never used for authorization. Future RLS policies should use the same claim: `(auth.jwt() -> 'app_metadata' ->> 'role')`.
 - **Errors** are mapped to generic, localized messages. Wrong email and wrong password show the same message.
 
@@ -147,17 +160,55 @@ src/proxy.ts        Session refresh → locale redirect → optimistic sign-in g
 
 Five business roles plus the protected Developer system role (`src/lib/roles.ts`, documented in `../docs/ROLES_AND_PERMISSIONS.md`):
 
-| Role | `app_metadata.role` | Current permissions |
-|---|---|---|
-| Admin | `admin` | `dashboard:admin`, `accounts:review` (approve/reject account requests) |
-| Follow-up Department | `followup` | `dashboard:followup` |
-| Maintenance Supervisor | `supervisor` | `dashboard:supervisor` |
-| Worker | `worker` | `dashboard:worker` |
-| Driver | `driver` | `dashboard:driver` |
-| Developer (protected, one account) | `developer` | Every permission, including future ones. Honored only for the `DEVELOPER_EMAIL` account. |
+| Role | `app_metadata.role` |
+|---|---|
+| Admin | `admin` |
+| Follow-up Department | `followup` |
+| Maintenance Supervisor | `supervisor` |
+| Worker | `worker` |
+| Driver | `driver` |
+| Developer (protected, one account) | `developer`, honored only for the `DEVELOPER_EMAIL` account |
 
-Each business role can currently open only its own dashboard. Cross-role access (for example, Admin viewing other dashboards) is not confirmed, so it isn't granted; Developer is the deliberate exception. Change access in `ROLE_PERMISSIONS` only; never compare role names in pages or components. No business tables, workflows, or applied RLS policies exist yet. Proposed SQL is in `db/proposed/`.
+The permissions of each role are defined in one place, `ROLE_PERMISSIONS` in `src/features/auth/permissions.ts`. Change access there only; never compare role names in pages or components. Operational users are isolated by branch (`app_metadata.branch_id`), checked on the server for every read and write.
+
+## Operations
+
+Runbooks are in `docs/operations/`:
+
+| Document | Contents |
+|---|---|
+| `BACKUP-AND-RECOVERY.md` | Backup layers, RPO/RTO, recovery procedures, restore-test log |
+| `DATA-RETENTION.md` | What is deleted when, and what still needs a retention decision |
+| `LOAD-TEST-PLAN.md` | Staging load-test plan (50/100/300 users); not yet executed |
+| `storage-orphans.sql` | Read-only report of Storage files without a database row |
+
+**Scheduled database jobs** (`pg_cron`, defined in `supabase/migrations/`):
+
+| Job (UTC) | Does |
+|---|---|
+| `suc-delay-monitor` every minute | Detects maintenance and road delays |
+| `suc-gps-retention` 02:45 | Deletes raw GPS points and tracking events older than `retention_settings.gps_history` (30 days), in batches, with a run log in `maintenance_job_runs`. Trips are never deleted; their movement history says the detailed route expired |
+| `suc-audit-retention` 03:00 | Audit events older than 90 days |
+| `suc-registration-handoff-retention` 03:15 | Expired registration hand-offs |
+| `suc-cron-log-retention` 03:30 | `cron.job_run_details` older than 7 days |
+| `suc-metric-snapshot` 00:05 | Daily database and Storage size snapshot (growth) |
+
+**Backups**
+- `node scripts/backup/export-data.mjs --storage` exports every table, Auth account metadata and a Storage mirror to `~/suc-backups`. It verifies counts and checksums, allows one run at a time, keeps 14 runs, and records each run in the database (`record_backup_run`).
+- To run it daily, install the systemd user timer from `scripts/backup/systemd/` (instructions in the backup document).
+- `.github/workflows/db-backup.yml` makes an encrypted `pg_dump` once its secrets (`SUPABASE_DB_URL`, `BACKUP_AGE_RECIPIENT`) are set.
+- Never commit backups: the repository must not contain personal data.
+
+**Monitoring:** the Developer dashboard's *System health* panel (`developer_system_metrics()`, refreshed every 60 s) shows:
+- Database round trip, database and Storage size against the plan, and connections.
+- Scheduled jobs and the delay monitor.
+- GPS retention and backup age.
+- Open trips older than 12 h, the largest tables, Storage per bucket, and daily growth.
+
+A check that cannot be verified shows *Unknown*, never *Healthy*. When live data cannot be read, the panel shows *Disconnected* with the last snapshot this browser received. Egress and API p95/p99 are not available inside the app (Supabase Usage page / Vercel Speed Insights).
+
+**Open trips** still open 12 h after they started are listed on the Admin and Follow-up Trips page. They are never closed automatically.
 
 ## Other notes
 
-Locale strings live in `src/i18n/messages/`, with server-only dictionary loading in `src/i18n/`. Reuse the SUC Services logo with `SUCServiceLogo` from `src/components/branding/suc-service-logo.tsx`. A server-only audit logging core lives in `src/features/audit/` (see its README) and is not yet connected to any workflow.
+Locale strings live in `src/i18n/messages/`, with server-only dictionary loading in `src/i18n/`. Reuse the SUC Services logo with `SUCServiceLogo` from `src/components/branding/suc-service-logo.tsx`. Server-only audit logging lives in `src/features/audit/` (see its README); events are stored in `public.audit_events` and shown in the Developer *Activity* page.
