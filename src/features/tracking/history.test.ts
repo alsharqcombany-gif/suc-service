@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { earliestHistoryMonth, groupTripsByDay, pathDistanceM, resolveHistoryMonth, type HistoryTrip } from "./history";
+import { earliestHistoryMonth, groupTripsByDay, pathDistanceM, resolveHistoryMonth, routeRetention, type HistoryTrip } from "./history";
 
 // 2026-12-07 12:00 Asia/Riyadh.
 const now = Date.parse("2026-12-07T09:00:00Z");
@@ -24,12 +24,22 @@ test("current month has no next; invalid or future months fall back to the curre
   assert.equal(resolveHistoryMonth(["2026-11"], now).key, "2026-12");
 });
 
-test("navigation stops at the GPS retention window (90 days)", () => {
-  assert.equal(earliestHistoryMonth(now), "2026-09");
-  const earliest = resolveHistoryMonth("2026-09", now);
-  assert.equal(earliest.key, "2026-09");
+test("trips stay listed for 24 months; navigation stops there", () => {
+  assert.equal(earliestHistoryMonth(now), "2025-01");
+  const earliest = resolveHistoryMonth("2025-01", now);
+  assert.equal(earliest.key, "2025-01");
   assert.equal(earliest.previous, null);
-  assert.equal(resolveHistoryMonth("2026-08", now).key, "2026-12");
+  assert.equal(resolveHistoryMonth("2026-09", now).key, "2026-09");
+  assert.equal(resolveHistoryMonth("2024-12", now).key, "2026-12");
+});
+
+test("GPS route retention: expired, partial and kept trips", () => {
+  const day = 24 * 60 * 60_000;
+  const at = (daysAgo: number) => new Date(now - daysAgo * day).toISOString();
+  assert.equal(routeRetention(at(40), at(39.9), 30, now), "expired");
+  assert.equal(routeRetention(at(30.1), at(29.9), 30, now), "partial");
+  assert.equal(routeRetention(at(29), at(28.9), 30, now), "kept");
+  assert.equal(routeRetention(at(40), null, 30, now), "partial", "an open trip is never fully expired");
 });
 
 test("year boundaries", () => {
@@ -47,7 +57,7 @@ test("distance is measured along recorded points only", () => {
 });
 
 test("trips are grouped by Riyadh day, newest first, each trip separate", () => {
-  const trip = (id: string, startedAt: string): HistoryTrip => ({ id, number: null, origin: null, destination: null, startedAt, endedAt: null, distanceM: null, pointCount: 0, purpose: null, purposeNote: null });
+  const trip = (id: string, startedAt: string): HistoryTrip => ({ id, number: null, origin: null, destination: null, startedAt, endedAt: null, distanceM: null, pointCount: 0, routeExpired: false, purpose: null, purposeNote: null });
   const days = groupTripsByDay([
     trip("a", "2026-12-05T06:00:00Z"),
     trip("b", "2026-12-05T22:30:00Z"), // 01:30 on Dec 6 in Riyadh

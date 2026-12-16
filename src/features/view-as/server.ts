@@ -4,9 +4,10 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { listBranchOptions, type BranchOption } from "@/features/maintenance/server";
 import { effectiveRoleOf, serverBranchId } from "@/features/auth/session";
 import { isBannedUntil, isViewAsRole, type ViewAsCandidate, type ViewAsRole } from "./model";
+import { accountDisplayName } from "@/features/auth/display-name";
+import { loadAccounts } from "@/features/auth/account-directory";
 
 /** Upper bound of accounts read for the dialog (same page size as the other account lists). */
-const ACCOUNT_PAGE = 1000;
 
 export class ViewAsStoreError extends Error {
   readonly code: string | undefined;
@@ -27,17 +28,18 @@ export function reportViewAsError(operation: string, error: unknown): void {
   }));
 }
 
-function isBanned(user: User, now: number): boolean {
+type ViewableUser = Pick<User, "id" | "app_metadata" | "user_metadata"> & { email?: string | null; banned_until?: string | null };
+
+function isBanned(user: ViewableUser, now: number): boolean {
   return isBannedUntil((user as { banned_until?: unknown }).banned_until, now);
 }
 
-function displayName(user: User): string | null {
-  const name = user.user_metadata?.full_name;
-  return typeof name === "string" && name.trim() ? name.trim() : null;
+function displayName(user: ViewableUser): string | null {
+  return accountDisplayName(user);
 }
 
 /** An account that may be viewed: an eligible role, a name, and not banned. */
-export function viewableAccount(user: User, now: number): ViewAsCandidate | null {
+export function viewableAccount(user: ViewableUser, now: number): ViewAsCandidate | null {
   const role = effectiveRoleOf(user);
   const name = displayName(user);
   if (!isViewAsRole(role) || !name || isBanned(user, now)) return null;
@@ -53,10 +55,9 @@ export async function loadViewAsOptions(now: number = Date.now()): Promise<ViewA
   const client = createSupabaseAdminClient();
   const [branches, users] = await Promise.all([
     listBranchOptions(client),
-    client.auth.admin.listUsers({ page: 1, perPage: ACCOUNT_PAGE }),
+    loadAccounts(client, { roles: ["worker", "supervisor", "followup", "driver"] }).catch((error: { code?: string }) => { throw new ViewAsStoreError("accounts", error.code); }),
   ]);
-  if (users.error) throw new ViewAsStoreError("accounts", users.error.code);
-  const people = users.data.users
+  const people = users
     .map((user) => viewableAccount(user, now))
     .filter((person): person is ViewAsCandidate => person !== null)
     .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.name.localeCompare(b.name, "ar"));

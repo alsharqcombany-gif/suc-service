@@ -202,7 +202,8 @@ export function createSupabaseAccountGateway(client: SupabaseClient): AccountGat
         email_confirm: true,
         password_hash: passwordHash,
         user_metadata: { full_name: fullName, locale },
-        app_metadata: appMetadata,
+        // Server-held copy: the name others see cannot be changed by its owner (features/auth/display-name.ts).
+        app_metadata: { ...appMetadata, full_name: fullName },
       });
       if (error) return { ok: false, reason: error.code === "email_exists" || error.code === "user_already_exists" ? "exists" : "failed" };
       return data.user ? { ok: true, userId: data.user.id } : { ok: false, reason: "failed" };

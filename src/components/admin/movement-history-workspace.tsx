@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { MovementHistoryMap } from "@/components/admin/movement-history-map";
 import { fetchHistoryRoute } from "@/features/tracking/actions";
-import { TRACKING_CONFIG } from "@/features/tracking/config";
 import { formatDuration } from "@/features/tracking/diagnostics";
 import { groupTripsByDay, type HistoryTrip } from "@/features/tracking/history";
 import type { HistoryRoute, MovementHistory } from "@/features/tracking/server";
@@ -99,6 +98,7 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
   if (!selected) mapOverlay = { text: history.trips.length === 0 ? copy.emptyTitle : copy.mapEmpty };
   else if (!routeState || routeState.status === "loading") mapOverlay = { text: copy.mapLoading, busy: true };
   else if (routeState.status === "error") mapOverlay = { text: copy.mapError, retry: true };
+  else if (routeState.route.retention === "expired") mapOverlay = { text: fill(copy.routeExpired, { days: history.retentionDays }) };
   else if (routeState.route.path.length === 0) mapOverlay = { text: copy.mapNoPoints };
 
   return (
@@ -172,7 +172,7 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
                               </span>
                               <span className="movement-history-card-stats">
                                 <span><Icon name="clock" /> {copy.duration}: <b>{durationOf(trip)}</b></span>
-                                <span><Icon name="route" /> {copy.distance}: <b>{distanceOf(trip.distanceM)}</b></span>
+                                <span><Icon name="route" /> {copy.distance}: <b>{trip.routeExpired ? copy.routeExpiredShort : distanceOf(trip.distanceM)}</b></span>
                               </span>
                             </button>
                           </li>
@@ -183,7 +183,7 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
                 ))}
               </>
             )}
-            <p className="movement-history-retention">{fill(copy.retentionNote, { days: TRACKING_CONFIG.retentionDays })}</p>
+            <p className="movement-history-retention">{fill(copy.retentionNote, { days: history.retentionDays })}</p>
           </div>
         </aside>
 
@@ -196,7 +196,7 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
             {selected ? (
               <span className="movement-history-map-stats">
                 <span className="status tone-neutral no-dot">{durationOf(selected)}</span>
-                <span className="status tone-brand no-dot">{distanceOf(selected.distanceM)}</span>
+                <span className="status tone-brand no-dot">{selected.routeExpired ? copy.routeExpiredShort : distanceOf(selected.distanceM)}</span>
               </span>
             ) : null}
           </header>
@@ -216,6 +216,7 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
                 {mapOverlay.retry && selectedId ? <button type="button" className="btn secondary sm" onClick={() => void loadRoute(selectedId)}>{copy.retry}</button> : null}
               </div>
             ) : null}
+            {route?.retention === "partial" ? <p className="notice tone-warning movement-history-map-note" role="status">{fill(copy.routePartial, { days: history.retentionDays })}</p> : null}
             {route?.truncated ? <p className="notice tone-warning movement-history-map-note" role="status">{fill(copy.truncated, { count: route.pointCount })}</p> : null}
           </div>
           {route && route.path.length > 0 ? (

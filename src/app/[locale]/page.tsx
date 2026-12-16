@@ -4,7 +4,7 @@ import { DeveloperOverview } from "@/components/developer/developer-workspace";
 import { RoleDashboardView } from "@/components/dashboard/role-dashboard-view";
 import { requireUser } from "@/features/auth/session";
 import { requireDeveloper } from "@/features/developer/access";
-import { loadDeveloperSystemSummary } from "@/features/developer/server";
+import { loadDeveloperSystemSummary, loadSystemHealth } from "@/features/developer/server";
 import { getMessages } from "@/i18n/dictionaries";
 import { isLocale } from "@/i18n/config";
 
@@ -23,10 +23,10 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
   if (user.role === "developer") {
     const developer = await requireDeveloper(locale, "/");
     const messages = await getMessages(locale);
-    const summary = await loadDeveloperSystemSummary(developer, messages.navigation.roles);
+    const [summary, health] = await Promise.all([loadDeveloperSystemSummary(developer, messages.navigation.roles), loadSystemHealth()]);
     return (
       <AppShell locale={locale} messages={messages} activeRole="developer" activeDeveloperPage="overview" user={developer}>
-        <DeveloperOverview locale={locale} messages={messages} summary={summary} />
+        <DeveloperOverview locale={locale} messages={messages} summary={summary} health={health} />
       </AppShell>
     );
   }

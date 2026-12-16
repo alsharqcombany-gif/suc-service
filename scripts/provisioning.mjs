@@ -101,7 +101,7 @@ export async function provisionSingleAccount(role, { reservedEmailVars = [] } = 
     password,
     email_confirm: true,
     user_metadata: { full_name: role.displayName },
-    app_metadata: { role: role.key },
+    app_metadata: { role: role.key, full_name: role.displayName },
   });
   if (error || !data.user) fail(`Could not create the ${role.name} account: ${error?.message ?? "unknown error"}`);
 

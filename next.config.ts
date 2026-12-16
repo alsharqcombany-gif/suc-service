@@ -1,9 +1,30 @@
 import path from "node:path";
 import type { NextConfig } from "next";
 
+/**
+ * Security headers on every response (production audit v4, 2026-12-16). Conservative on purpose:
+ * no script-src policy (Next inline scripts would need nonces), only directives that cannot break the
+ * app: no framing (clickjacking), no MIME sniffing, no plugin objects or <base> hijacking, forms post
+ * only to this origin, and the browser features the app actually uses limited to this origin
+ * (camera: live camera; microphone: voice notes; geolocation: field tracking).
+ * HSTS is sent only in production builds so local http development keeps working.
+ */
+const securityHeaders = [
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(self), payment=(), usb=(), interest-cohort=()" },
+  ...(process.env.NODE_ENV === "production" ? [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }] : []),
+];
+
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   turbopack: {
     root: path.resolve(process.cwd()),
+  },
+  async headers() {
+    return [{ source: "/(.*)", headers: securityHeaders }];
   },
 };
 

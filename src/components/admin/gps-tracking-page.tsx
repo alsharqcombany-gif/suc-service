@@ -1,5 +1,6 @@
 import { GpsTrackingWorkspace } from "@/components/admin/gps-tracking-workspace";
 import { RoadIncidentsSection } from "@/components/delays/road-incidents-section";
+import { StaleTripsSection } from "@/components/admin/stale-trips-section";
 import { authorize } from "@/features/auth/session";
 import { loadLiveTracking, reportTrackingError } from "@/features/tracking/server";
 import type { Locale } from "@/i18n/config";
@@ -19,6 +20,7 @@ export async function GpsTrackingPage({ locale, messages }: Readonly<{ locale: L
   return (
     <>
       {auth.ok ? <RoadIncidentsSection locale={locale} messages={messages} /> : null}
+      {auth.ok ? <StaleTripsSection locale={locale} messages={messages} tripsPath="/trips" /> : null}
       <GpsTrackingWorkspace messages={messages} locale={locale} initial={initial} canView={auth.ok} tripsPath="/trips" />
     </>
   );

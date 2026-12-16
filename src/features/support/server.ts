@@ -1,11 +1,11 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import type { User } from "@supabase/supabase-js";
 import { hasPermission, resolveEffectiveRole } from "@/features/auth/permissions";
 import { detectPhotoType, PHOTO_MAX_BYTES, type PhotoType } from "@/features/photos/model";
 import { isViewingAs } from "@/features/auth/session";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { SystemRoleKey } from "@/lib/roles";
+import { accountLabel } from "@/features/auth/display-name";
 import {
   canCreateTicket,
   canChangeStatus,
@@ -25,6 +25,7 @@ import {
   type SupportTicketSummary,
   type SupportTimelineEntry,
 } from "./model";
+import { loadAccounts } from "@/features/auth/account-directory";
 
 /**
  * Technical Support data access. The tables are server-only (see
@@ -76,18 +77,18 @@ export function supportActorOf(user: { id: string; role: SystemRoleKey | null })
 
 type Directory = Map<string, SupportPerson & { manage: boolean }>;
 
-function personOf(user: User): SupportPerson & { manage: boolean } {
-  const fullName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
-  const username = typeof user.app_metadata?.username === "string" ? user.app_metadata.username : "";
+function personOf(user: { id: string; email?: string | null; app_metadata?: unknown; user_metadata?: unknown }): SupportPerson & { manage: boolean } {
   // The same rule as sign-in: Developer counts only for the designated account.
   const role = resolveEffectiveRole(user, process.env.DEVELOPER_EMAIL);
-  return { id: user.id, name: fullName || username || "—", role, manage: hasPermission(role, "support:manage") };
+  return { id: user.id, name: accountLabel(user), role, manage: hasPermission(role, "support:manage") };
 }
 
-async function loadDirectory(client: Client): Promise<Directory> {
-  const { data, error } = await client.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  if (error) throw new SupportStoreError("users", error.code);
-  return new Map(data.users.map((user) => [user.id, personOf(user)]));
+/** Every account, or (`rows`) only the people these tickets name: their creator, assignee and last writer. */
+async function loadDirectory(client: Client, rows?: readonly TicketRow[]): Promise<Directory> {
+  const ids = rows ? [...new Set(rows.flatMap((row) => [row.created_by, row.assigned_to, row.last_message_by]).filter((id): id is string => Boolean(id)))] : undefined;
+  if (ids && ids.length === 0) return new Map();
+  const users = await loadAccounts(client, ids ? { ids } : {}).catch((error: { code?: string }) => { throw new SupportStoreError("users", error.code); });
+  return new Map(users.map((user) => [user.id, personOf(user)]));
 }
 
 // ── Rows ────────────────────────────────────────────────────────────────────
@@ -197,7 +198,7 @@ export async function loadUnreadTickets(actor: SupportActor): Promise<SupportTic
     return isUnread(actor, { createdBy: row.created_by, activityAt: last.at, activityBy: last.by }, reads.get(row.id) ?? null);
   });
   if (unreadRows.length === 0) return [];
-  const directory = await loadDirectory(client);
+  const directory = await loadDirectory(client, unreadRows);
   return unreadRows.map((row) => toSummary(row, directory, actor, reads.get(row.id) ?? null));
 }
 
@@ -215,7 +216,7 @@ export async function loadTicketFeed(actor: SupportActor, since: string): Promis
     return last.by !== actor.id && Date.parse(last.at) >= Date.parse(since);
   });
   if (rows.length === 0) return [];
-  const [reads, directory] = await Promise.all([readMarks(client, actor.id, rows.map((row) => row.id)), loadDirectory(client)]);
+  const [reads, directory] = await Promise.all([readMarks(client, actor.id, rows.map((row) => row.id)), loadDirectory(client, rows)]);
   return rows.map((row) => ({ ...toSummary(row, directory, actor, reads.get(row.id) ?? null), isNew: row.last_message_at === null && row.created_by !== actor.id }));
 }
 

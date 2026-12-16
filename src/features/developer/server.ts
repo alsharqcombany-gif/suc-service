@@ -11,6 +11,9 @@ import { resolveAccountStatus } from "@/features/auth/accounts";
 import { resolveEffectiveRole } from "@/features/auth/permissions";
 import type { AuditActor } from "@/features/audit/types";
 import type { AuditQuery } from "@/features/audit/validation";
+import { accountDisplayName, accountLabel } from "@/features/auth/display-name";
+import { loadAccounts } from "@/features/auth/account-directory";
+import { evaluateHealth, PLAN_LIMITS, type PlanLimits, type SystemHealth, type SystemMetrics } from "./health";
 
 const USERS_PER_PAGE = 50;
 
@@ -93,7 +96,7 @@ export async function loadDeveloperAccounts(pageNumber: number) {
     const username = typeof user.app_metadata?.username === "string" ? user.app_metadata.username : null;
     return {
       id: user.id,
-      name: typeof user.user_metadata?.full_name === "string" && user.user_metadata.full_name.trim() ? user.user_metadata.full_name.trim() : null,
+      name: accountDisplayName(user),
       identifier: username ?? email ?? phone ?? user.id,
       role: effectiveRole,
       status,
@@ -123,14 +126,11 @@ export async function loadDeveloperActivity(developer: { id: string }, params: {
 export async function loadDeveloperActorNames(records: { actorUserId: string | null }[]): Promise<Record<string, string>> {
   const wanted = new Set(records.flatMap((record) => record.actorUserId ? [record.actorUserId] : []));
   if (wanted.size === 0) return {};
-  const { data, error } = await createSupabaseAdminClient().auth.admin.listUsers({ page: 1, perPage: 1000 });
-  if (error) return {};
+  const accounts = await loadAccounts(createSupabaseAdminClient(), { ids: [...wanted] }).catch(() => null);
+  if (!accounts) return {};
   const names: Record<string, string> = {};
-  for (const account of data.users) {
-    if (!wanted.has(account.id)) continue;
-    const fullName = typeof account.user_metadata?.full_name === "string" ? account.user_metadata.full_name.trim() : "";
-    const username = typeof account.app_metadata?.username === "string" ? account.app_metadata.username : "";
-    names[account.id] = fullName || username || account.id.slice(0, 8);
+  for (const account of accounts) {
+    names[account.id] = accountLabel(account, account.id.slice(0, 8));
   }
   return names;
 }
@@ -145,3 +145,26 @@ export function isAuditStoreMissing(error: unknown): boolean {
   return code === "42P01" || code === "PGRST205" || code === "PGRST204";
 }
 
+
+/** Plan quotas the health checks compare against: `SUPABASE_PLAN=pro` after an upgrade; Free otherwise. */
+function planLimits(): PlanLimits {
+  return process.env.SUPABASE_PLAN === "pro" ? PLAN_LIMITS.pro : PLAN_LIMITS.free;
+}
+
+/**
+ * One health snapshot: `developer_system_metrics()` read with the service
+ * role, timed from this server. A failed read is "disconnected" with the
+ * error code, never a guessed value. Callers verify the Developer account.
+ */
+export async function loadSystemHealth(now: () => number = Date.now): Promise<SystemHealth> {
+  const started = now();
+  try {
+    const { data, error } = await createSupabaseAdminClient().rpc("developer_system_metrics");
+    const latencyMs = Math.round(now() - started);
+    if (error || !data) return evaluateHealth(null, { latencyMs: null, error: error?.code ?? "empty", limits: planLimits(), now: now() });
+    return evaluateHealth(data as SystemMetrics, { latencyMs, error: null, limits: planLimits(), now: now() });
+  } catch (error) {
+    const code = error instanceof Error ? error.name : "unknown";
+    return evaluateHealth(null, { latencyMs: null, error: code, limits: planLimits(), now: now() });
+  }
+}

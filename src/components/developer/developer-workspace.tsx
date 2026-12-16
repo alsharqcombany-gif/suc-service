@@ -5,16 +5,19 @@ import type { AuditRecord } from "@/features/audit/types";
 import type { DeveloperAccount, DeveloperActivityFilter, DeveloperSystemSummary } from "@/features/developer/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import type { SystemHealth } from "@/features/developer/health";
+import { SystemHealthPanel } from "./system-health-panel";
 
 type CommonProps = Readonly<{ locale: Locale; messages: Messages }>;
 
-export function DeveloperOverview({ locale, messages, summary }: CommonProps & { summary: DeveloperSystemSummary }) {
+export function DeveloperOverview({ locale, messages, summary, health }: CommonProps & { summary: DeveloperSystemSummary; health: SystemHealth }) {
   const copy = messages.developerPage;
   const numberFormat = new Intl.NumberFormat(locale);
   const status = (value: boolean) => <span className={`status sm ${value ? "tone-success" : "tone-warning"}`}>{value ? copy.connected : copy.unavailable}</span>;
   const auditStatus = summary.auditMode === "memory" ? copy.memoryOnly : status(summary.auditConnected && summary.auditMode === "database");
   return <>
     <DashboardHeader title={copy.overviewTitle} description={copy.overviewDescription} messages={messages} showControls={false} showHeaderImage={false} />
+    <SystemHealthPanel locale={locale} messages={messages} initial={health} />
     <section className="panel developer-system-panel" aria-labelledby="developer-system-title">
       <header className="panel-head"><div className="panel-title"><h2 id="developer-system-title">{copy.statusTitle}</h2></div></header>
       <dl className="developer-system-grid">

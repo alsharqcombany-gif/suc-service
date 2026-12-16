@@ -1,0 +1,70 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { evaluateHealth, formatBytes, overallStatus, PLAN_LIMITS, type SystemMetrics } from "./health";
+
+const now = Date.parse("2026-12-16T12:00:00Z");
+const ago = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
+const base = (): SystemMetrics => ({
+  measured_at: ago(0),
+  database_bytes: 100 * 1024 * 1024,
+  tables: [],
+  connections: { total: 8, active: 1, idle: 7, idle_in_transaction: 0, max: 60 },
+  cache_hit_ratio: 0.999,
+  storage: [{ bucket: "photos", public: false, objects: 10, bytes: 200 * 1024 * 1024 }],
+  cron_jobs: [{ jobname: "suc-delay-monitor", schedule: "* * * * *", active: true, last_status: "succeeded", last_start: ago(0.5 / 60), last_end: ago(0.4 / 60), last_message: "1 row", failures_24h: 0, runs_24h: 1440 }],
+  maintenance_runs: [
+    { job: "gps_retention", status: "succeeded", started_at: ago(10), finished_at: ago(10), details: {}, error: null, last_success: ago(10) },
+    { job: "backup-local", status: "succeeded", started_at: ago(5), finished_at: ago(5), details: {}, error: null, last_success: ago(5) },
+  ],
+  gps: { retention_days: 30, oldest_point: ago(24 * 29), estimated_points: 1000 },
+  open_trips: { total: 2, older_than_12h: 0 },
+  growth: [],
+});
+const run = (metrics: SystemMetrics | null) => evaluateHealth(metrics, { latencyMs: metrics ? 200 : null, error: metrics ? null : "fetch", limits: PLAN_LIMITS.free, now });
+const check = (metrics: SystemMetrics, key: string) => run(metrics).checks.find((entry) => entry.key === key)!.status;
+
+test("every check verified and within limits: healthy", () => {
+  assert.equal(run(base()).status, "healthy");
+});
+
+test("unreadable snapshot is disconnected, never healthy", () => {
+  const health = run(null);
+  assert.equal(health.status, "disconnected");
+  assert.equal(health.metrics, null);
+});
+
+test("no backup recorded is unknown, and the overall status is not healthy", () => {
+  const metrics = { ...base(), maintenance_runs: base().maintenance_runs.filter((entry) => entry.job !== "backup-local") };
+  assert.equal(check(metrics, "backups"), "unknown");
+  assert.equal(run(metrics).status, "unknown");
+});
+
+test("backup age: warning after 26 h, critical after 48 h", () => {
+  const at = (hours: number) => ({ ...base(), maintenance_runs: [base().maintenance_runs[0], { ...base().maintenance_runs[1], last_success: ago(hours) }] });
+  assert.equal(check(at(27), "backups"), "warning");
+  assert.equal(check(at(49), "backups"), "critical");
+});
+
+test("database and Storage size against the plan: 70 % warning, 90 % critical", () => {
+  assert.equal(check({ ...base(), database_bytes: 360 * 1024 * 1024 }, "databaseSize"), "warning");
+  assert.equal(check({ ...base(), database_bytes: 460 * 1024 * 1024 }, "databaseSize"), "critical");
+  assert.equal(check({ ...base(), storage: [{ bucket: "a", public: false, objects: 1, bytes: 0.95 * 1024 ** 3 }] }, "storageSize"), "critical");
+});
+
+test("delay monitor: no run for 5 minutes is critical; failures in 24 h are a warning", () => {
+  const job = base().cron_jobs[0];
+  assert.equal(check({ ...base(), cron_jobs: [{ ...job, last_start: ago(10 / 60) }] }, "delayMonitor"), "critical");
+  assert.equal(check({ ...base(), cron_jobs: [{ ...job, failures_24h: 3 }] }, "delayMonitor"), "warning");
+});
+
+test("open trips older than 12 h are a warning", () => {
+  assert.equal(check({ ...base(), open_trips: { total: 4, older_than_12h: 4 } }, "staleTrips"), "warning");
+});
+
+test("overall status precedence and byte formatting", () => {
+  assert.equal(overallStatus(["healthy", "unknown", "warning"]), "warning");
+  assert.equal(overallStatus(["warning", "critical"]), "critical");
+  assert.equal(overallStatus([]), "unknown");
+  assert.equal(formatBytes(1536), "1.5 KB");
+  assert.equal(formatBytes(211083165), "201 MB");
+});

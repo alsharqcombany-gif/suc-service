@@ -1,6 +1,7 @@
 import "server-only";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { displayNames } from "@/features/tracking/server";
+import { readAll } from "@/lib/supabase/read-all";
 import {
   delaySettingsOrDefault, type Delay, type DelayEvent, type DelayEventKind, type DelayKind, type DelayLevel, type DelayResolution,
   type DelaySettings, type DelayStatus, type DelayType, type DelayWriteError, type ExtensionReason, type ExtensionRequest, type ExtensionStatus,
@@ -175,7 +176,7 @@ export async function getExtension(id: string): Promise<{ cardId: string; reques
 
 /** Vehicles with an open delay (maintenance or road), per branch. */
 export async function delayedVehicleCounts(): Promise<Map<string, number>> {
-  const { data, error } = await createSupabaseAdminClient().from("delays").select("branch_id,vehicle_id").neq("status", "resolved").limit(5000);
+  const { data, error } = await ((client) => readAll((from, to) => client.from("delays").select("branch_id,vehicle_id").neq("status", "resolved").order("id").range(from, to)))(createSupabaseAdminClient());
   if (error) throw new DelayStoreError("branchCounts", error.code);
   const byBranch = new Map<string, Set<string>>();
   for (const row of (data ?? []) as { branch_id: string | null; vehicle_id: string | null }[]) {
@@ -187,7 +188,7 @@ export async function delayedVehicleCounts(): Promise<Map<string, number>> {
 
 /** Vehicle ids with an open delay. */
 export async function delayedVehicleIds(): Promise<Set<string>> {
-  const { data, error } = await createSupabaseAdminClient().from("delays").select("vehicle_id").neq("status", "resolved").limit(5000);
+  const { data, error } = await ((client) => readAll((from, to) => client.from("delays").select("vehicle_id").neq("status", "resolved").order("id").range(from, to)))(createSupabaseAdminClient());
   if (error) throw new DelayStoreError("vehicles", error.code);
   return new Set(((data ?? []) as { vehicle_id: string | null }[]).flatMap((row) => (row.vehicle_id ? [row.vehicle_id] : [])));
 }

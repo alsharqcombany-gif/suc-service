@@ -7,6 +7,9 @@ import type { TaskType, TaskTypeNames } from "@/features/work/model";
 import { typeAvailableInBranch } from "@/features/excellence/model";
 import { cardInScope, type Actor } from "@/features/maintenance/server";
 import { ASSIGNABLE_ROLES, nextStatus, sortAssignments, type AssignableRole, type AssignedTask, type AssignmentError, type AssignmentInput, type AssignmentStatus, type TransportInput } from "./model";
+import { accountLabel } from "@/features/auth/display-name";
+import { loadAccounts } from "@/features/auth/account-directory";
+import { readAll } from "@/lib/supabase/read-all";
 
 /**
  * Assigned tasks (server-only table `assigned_tasks`, migration
@@ -46,9 +49,7 @@ export type BranchTeamMember = Readonly<{
 }>;
 
 function nameOf(user: AuthUser): string {
-  const fullName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
-  const username = typeof user.app_metadata?.username === "string" ? user.app_metadata.username : "";
-  return fullName || username || "—";
+  return accountLabel(user);
 }
 
 function assignableRole(user: AuthUser): AssignableRole | null {
@@ -62,9 +63,10 @@ function assignableRole(user: AuthUser): AssignableRole | null {
  * branch (`app_metadata.branch_id`) is this branch.
  */
 export async function loadBranchTeam(client: Client, branchId: string, supervisorIds: { branch: string | null; vehicles: readonly (string | null)[] }): Promise<BranchTeamMember[]> {
-  const { data, error } = await client.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  if (error) throw new AssignmentStoreError("users", error.code);
-  const users = data.users as AuthUser[];
+  const named = [...supervisorIds.vehicles, supervisorIds.branch].filter((id): id is string => Boolean(id));
+  const [members, supervisors] = await Promise.all([loadAccounts(client, { branchId }), loadAccounts(client, { ids: named })])
+    .catch((error: { code?: string }) => { throw new AssignmentStoreError("users", error.code); });
+  const users: AuthUser[] = [...members, ...supervisors];
   const vehicleCount = new Map<string, number>();
   for (const id of supervisorIds.vehicles) if (id) vehicleCount.set(id, (vehicleCount.get(id) ?? 0) + 1);
   const ids = new Set<string>([...vehicleCount.keys(), ...(supervisorIds.branch ? [supervisorIds.branch] : [])]);
@@ -87,7 +89,7 @@ export async function loadBranchTeam(client: Client, branchId: string, superviso
 async function branchSupervisorIds(client: Client, branchId: string): Promise<{ exists: boolean; branch: string | null; vehicles: (string | null)[] }> {
   const [branch, vehicles] = await Promise.all([
     client.from("branches").select("supervisor_id").eq("id", branchId).maybeSingle(),
-    client.from("vehicles").select("supervisor_id").eq("branch_id", branchId).limit(2000),
+    readAll((from, to) => client.from("vehicles").select("supervisor_id").eq("branch_id", branchId).order("id").range(from, to)),
   ]);
   if (branch.error) throw new AssignmentStoreError("branch", branch.error.code);
   if (vehicles.error) throw new AssignmentStoreError("vehicles", vehicles.error.code);
@@ -229,9 +231,8 @@ export type TransportDriver = Readonly<{ id: string; name: string }>;
 export async function listBranchDrivers(branchId: string | null): Promise<TransportDriver[]> {
   if (!branchId) return [];
   const client = createSupabaseAdminClient();
-  const { data, error } = await client.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  if (error) throw new AssignmentStoreError("users", error.code);
-  return (data.users as AuthUser[])
+  const users = await loadAccounts(client, { branchId, roles: ["driver"] }).catch((error: { code?: string }) => { throw new AssignmentStoreError("users", error.code); });
+  return (users as AuthUser[])
     .filter((user) => assignableRole(user) === "driver" && serverBranchId(user.app_metadata) === branchId)
     .map((user) => ({ id: user.id, name: nameOf(user) }))
     .sort((a, b) => a.name.localeCompare(b.name, "ar"));

@@ -29,6 +29,9 @@ const MUTE_EVENT = "suc:alert-sound";
 const PULSE_NOW_EVENT = "suc:pulse-now";
 const URGENT_LAST_KEY = "suc.urgent-last";
 const URGENT_CHECK_MS = 2_000;
+/** Pulse shared between this browser's tabs: one request per interval, whatever the number of open tabs. */
+const SHARED_PULSE_KEY = "suc.pulse";
+const SHARED_LOCK_MS = 10_000;
 
 /**
  * Runs the pulse at once (sound and pop-ups included) and resolves once it has
@@ -220,6 +223,26 @@ function saveSeen(userId: string, seen: Set<string>) {
   }
 }
 
+// ── Shared pulse (per browser and account) ──────────────────────────────────
+type SharedPulse = { userId: string; at: number; value?: FeedPulse; lockAt?: number };
+
+function readShared(userId: string): SharedPulse | null {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(SHARED_PULSE_KEY) ?? "null") as SharedPulse | null;
+    return parsed && parsed.userId === userId ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeShared(entry: SharedPulse) {
+  try {
+    window.localStorage.setItem(SHARED_PULSE_KEY, JSON.stringify(entry));
+  } catch {
+    // Without storage every tab polls on its own, as before.
+  }
+}
+
 /**
  * The reader's notification pulse (refreshed while the page is visible), with
  * the alerts: the sound, and `onArrival` with the items to show as pop-ups
@@ -236,29 +259,56 @@ export function useNotificationPulse(enabled: boolean, userId: string, sound: bo
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    const refresh = (done?: () => void) => {
+    const apply = (value: FeedPulse) => {
+      setPulse(value);
+      if (!sound) return;
+      alarm.current = value.alarm.length;
+      const { tone, seen, fresh } = pulseTone(value, loadSeen(userId));
+      saveSeen(userId, seen);
+      // A new urgent item joins the shared loop (at most one urgent tone per interval); a chime plays once.
+      if (tone === "urgent") ringUrgent(Math.max(1, alarm.current));
+      else if (tone) playTone(tone);
+      if (fresh.length > 0) arrival.current?.(fresh);
+    };
+    // `force`: after an action of this tab (mark read, ...), never served from the shared copy.
+    const refresh = (done?: () => void, force = false) => {
       if (document.visibilityState !== "visible") return done?.();
+      const shared = readShared(userId);
+      const now = Date.now();
+      if (!force && shared) {
+        // Another tab fetched within the interval: use its result.
+        if (shared.value && now - shared.at < PULSE_REFRESH_MS - 1_000) {
+          apply(shared.value);
+          return done?.();
+        }
+        // Another tab is fetching right now: its result arrives through the storage event.
+        if (shared.lockAt && now - shared.lockAt < SHARED_LOCK_MS) return done?.();
+      }
+      writeShared({ userId, at: shared?.at ?? 0, value: shared?.value, lockAt: now });
       void fetchNotificationPulse().then((value) => {
-        if (!active || !value) return;
-        setPulse(value);
-        if (!sound) return;
-        alarm.current = value.alarm.length;
-        const { tone, seen, fresh } = pulseTone(value, loadSeen(userId));
-        saveSeen(userId, seen);
-        // A new urgent item joins the shared loop (at most one urgent tone per interval); a chime plays once.
-        if (tone === "urgent") ringUrgent(Math.max(1, alarm.current));
-        else if (tone) playTone(tone);
-        if (fresh.length > 0) arrival.current?.(fresh);
-      }, () => undefined).finally(() => done?.());
+        if (!value) {
+          writeShared({ userId, at: shared?.at ?? 0, value: shared?.value });
+          return;
+        }
+        writeShared({ userId, at: Date.now(), value });
+        if (active) apply(value);
+      }, () => writeShared({ userId, at: shared?.at ?? 0, value: shared?.value })).finally(() => done?.());
+    };
+    // A visible tab takes the pulse another tab just fetched (hidden tabs catch up when shown).
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== SHARED_PULSE_KEY || document.visibilityState !== "visible") return;
+      const shared = readShared(userId);
+      if (shared?.value && !shared.lockAt) apply(shared.value);
     };
     const onVisible = () => refresh();
-    const onNow = (event: Event) => refresh((event as CustomEvent<() => void>).detail);
+    const onNow = (event: Event) => refresh((event as CustomEvent<() => void>).detail, true);
     refresh();
     const timer = window.setInterval(onVisible, PULSE_REFRESH_MS);
     // The urgent loop also runs in a background tab: the alarm must be heard until acknowledged.
     const loop = sound ? window.setInterval(() => ringUrgent(alarm.current), URGENT_CHECK_MS) : undefined;
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener(PULSE_NOW_EVENT, onNow);
+    window.addEventListener("storage", onStorage);
     return () => {
       active = false;
       alarm.current = 0;
@@ -266,6 +316,7 @@ export function useNotificationPulse(enabled: boolean, userId: string, sound: bo
       if (loop !== undefined) window.clearInterval(loop);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener(PULSE_NOW_EVENT, onNow);
+      window.removeEventListener("storage", onStorage);
     };
   }, [enabled, userId, sound]);
   return pulse;

@@ -16,7 +16,7 @@ export type HistoryMonth = Readonly<{
   /** Window as epoch ms: [start, end). */
   start: number;
   end: number;
-  /** Navigable neighbours; null past the GPS retention window or the current month. */
+  /** Navigable neighbours; null past `historyMonths` or the current month. */
   previous: string | null;
   next: string | null;
 }>;
@@ -33,12 +33,23 @@ function shiftMonth(key: string, months: number): string {
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
 }
 
-/** Oldest month that can still hold stored GPS points (location history is purged after the retention period). */
+/** Oldest month the movement history lists. Trips are permanent; only their GPS routes expire (see `routeRetention`). */
 export function earliestHistoryMonth(now: number): string {
-  return riyadhDateKey(now - TRACKING_CONFIG.retentionDays * 24 * 60 * 60_000).slice(0, 7);
+  return shiftMonth(riyadhDateKey(now).slice(0, 7), -(TRACKING_CONFIG.historyMonths - 1));
 }
 
-/** The requested month, or the current one when missing, malformed, in the future, or before the retention window. */
+/**
+ * Whether a trip's raw GPS route is still stored: points older than
+ * `retentionDays` are deleted daily by the database. "expired" when the whole
+ * trip is before the cutoff, "partial" when it started before it.
+ */
+export function routeRetention(startedAt: string, endedAt: string | null, retentionDays: number, now: number): "kept" | "partial" | "expired" {
+  const cutoff = now - retentionDays * 24 * 60 * 60_000;
+  if (endedAt !== null && Date.parse(endedAt) < cutoff) return "expired";
+  return Date.parse(startedAt) < cutoff ? "partial" : "kept";
+}
+
+/** The requested month, or the current one when missing, malformed, in the future, or older than `historyMonths`. */
 export function resolveHistoryMonth(value: unknown, now: number): HistoryMonth {
   const current = riyadhDateKey(now).slice(0, 7);
   const earliest = earliestHistoryMonth(now);
@@ -75,6 +86,8 @@ export type HistoryTrip = Readonly<{
   distanceM: number | null;
   /** Stored GPS points in the trip window (before the path filter). */
   pointCount: number;
+  /** The trip's GPS points were deleted after the retention period; the trip record itself is kept. */
+  routeExpired: boolean;
   /** Trip reason (Driver trips since 2026-12-12; a `TripPurpose` key) and the written reason for "other"; null when none. */
   purpose: string | null;
   purposeNote: string | null;

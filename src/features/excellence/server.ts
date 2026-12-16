@@ -5,6 +5,8 @@ import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { serverBranchId } from "@/features/auth/session";
 import { isBuiltinTaskType, type PhotoMinimums, type TaskType, type TaskTypeNames, type WorkStatus } from "@/features/work/model";
 import { buildExcellenceBoard, riyadhMonthWindow, sortTaskTypeCards, type BranchWorker, type ExcellenceBoard, type RankingTask, type RatingError, type TaskTypeCard, type TaskTypeSettings } from "./model";
+import { accountLabel } from "@/features/auth/display-name";
+import { loadAccounts } from "@/features/auth/account-directory";
 
 /**
  * Task types and their ratings (`worker_task_types`) and the branch
@@ -122,16 +124,13 @@ export async function deleteTaskType(taskType: TaskType): Promise<{ ok: true } |
 type AuthUser = { id: string; app_metadata?: Record<string, unknown>; user_metadata?: Record<string, unknown> };
 
 function nameOf(user: AuthUser): string {
-  const fullName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
-  const username = typeof user.app_metadata?.username === "string" ? user.app_metadata.username : "";
-  return fullName || username || "—";
+  return accountLabel(user);
 }
 
-/** Every account with a role, with its server-held branch (null when none is set). Reads at most the first 1000 accounts. */
+/** Every account with a role, with its server-held branch (null when none is set). Reads every account through the slim directory. */
 export async function listRoleAccounts(): Promise<(BranchWorker & { role: string; branchId: string | null })[]> {
-  const { data, error } = await createSupabaseAdminClient().auth.admin.listUsers({ page: 1, perPage: 1000 });
-  if (error) throw new ExcellenceStoreError("users", error.code);
-  return (data.users as AuthUser[]).flatMap((user) => {
+  const users = await loadAccounts(createSupabaseAdminClient()).catch((error: { code?: string }) => { throw new ExcellenceStoreError("users", error.code); });
+  return (users as AuthUser[]).flatMap((user) => {
     const role = resolveRoleFromAppMetadata(user.app_metadata);
     return role ? [{ id: user.id, name: nameOf(user), role, branchId: serverBranchId(user.app_metadata) }] : [];
   });

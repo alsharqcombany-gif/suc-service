@@ -282,6 +282,17 @@ async function supportItems(actor: SupportActor, now: number): Promise<FeedItem[
   }));
 }
 
+/** Which of `keys` this reader has a row for in a per-reader key table (read marks, acknowledgements). */
+async function itemKeys(client: Client, table: "notification_item_reads" | "notification_item_acks", readerId: string, keys: readonly string[]): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (let index = 0; index < keys.length; index += 200) {
+    const { data, error } = await client.from(table).select("item_key").eq("user_id", readerId).in("item_key", keys.slice(index, index + 200));
+    if (error) throw new NotificationStoreError(table === "notification_item_reads" ? "reads" : "acks", error.code);
+    for (const row of (data ?? []) as { item_key: string }[]) found.add(row.item_key);
+  }
+  return found;
+}
+
 /**
  * The reader's feed. `withMessages`: the reader may use Communications.
  * `support`: the reader may use Technical Support (`manage`: the support desk).
@@ -310,23 +321,16 @@ export async function loadFeed(readerId: string, withMessages: boolean, options:
     support ? supportItems({ id: readerId, manage: support.manage }, now) : Promise.resolve([]),
   ]);
 
-  // Read marks of derived items (their ids carry the stage or event time).
+  // Read marks of derived items (their ids carry the stage or event time) and acknowledgements of urgent
+  // items (their alarm repeats until acknowledged): independent lookups, read together.
   const derived = [...delays, ...extensions, ...stalledSupport, ...tasks];
-  const readKeys = new Set<string>();
-  for (let index = 0; index < derived.length; index += 200) {
-    const { data, error } = await client.from("notification_item_reads").select("item_key").eq("user_id", readerId).in("item_key", derived.slice(index, index + 200).map((item) => item.id));
-    if (error) throw new NotificationStoreError("reads", error.code);
-    for (const row of (data ?? []) as { item_key: string }[]) readKeys.add(row.item_key);
-  }
+  const urgent = [...messages, ...derived, ...direct, ...tickets]
+    .filter((item) => item.priority === "urgent" && item.source !== "message" && item.source !== "ticket").map((item) => item.id);
+  const [readKeys, ackKeys] = await Promise.all([
+    itemKeys(client, "notification_item_reads", readerId, derived.map((item) => item.id)),
+    itemKeys(client, "notification_item_acks", readerId, urgent),
+  ]);
   const marked = [...messages, ...derived.map((item) => ({ ...item, read: readKeys.has(item.id) })), ...direct, ...tickets];
-  // Acknowledgements of urgent items (their alarm repeats until acknowledged).
-  const urgent = marked.filter((item) => item.priority === "urgent" && item.source !== "message" && item.source !== "ticket").map((item) => item.id);
-  const ackKeys = new Set<string>();
-  for (let index = 0; index < urgent.length; index += 200) {
-    const { data, error } = await client.from("notification_item_acks").select("item_key").eq("user_id", readerId).in("item_key", urgent.slice(index, index + 200));
-    if (error) throw new NotificationStoreError("acks", error.code);
-    for (const row of (data ?? []) as { item_key: string }[]) ackKeys.add(row.item_key);
-  }
   const items = marked.map((item) => (item.priority === "urgent" ? { ...item, acked: ackKeys.has(item.id) } : item));
   return { items: sortFeed(items).slice(0, LIMIT), generatedAt: new Date(now).toISOString() };
 }

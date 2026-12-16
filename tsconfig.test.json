@@ -17,6 +17,8 @@
   },
   "include": [
     "src/features/audit/**/*.ts",
+    "src/features/developer/health.ts",
+    "src/features/developer/health.test.ts",
     "src/lib/roles.ts",
     "src/features/auth/auth.test.ts",
     "src/features/auth/permissions.ts",
@@ -28,6 +30,8 @@
     "src/lib/supabase/env.ts",
     "src/lib/supabase/in-chunks.ts",
     "src/lib/supabase/in-chunks.test.ts",
+    "src/lib/supabase/read-all.ts",
+    "src/lib/supabase/read-all.test.ts",
     "src/features/car-washes/model.ts",
     "src/features/car-washes/model.test.ts",
     "src/lib/supabase/cookie-policy.ts",
@@ -101,7 +105,9 @@
     "src/features/tracking/speed-limits.ts",
     "src/features/tracking/speed-limits.test.ts",
     "src/components/admin/feed-item-href.ts",
-    "src/components/admin/feed-item-href.test.ts"
+    "src/components/admin/feed-item-href.test.ts",
+    "src/features/auth/display-name.ts",
+    "src/features/auth/display-name.test.ts"
   ],
   "exclude": [
     "src/features/audit/server.ts"

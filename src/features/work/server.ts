@@ -9,11 +9,13 @@ import { displayNames } from "@/features/tracking/server";
 import { findOrRegisterVehicle } from "@/features/vehicles/register";
 import { todayWindow } from "@/features/tracking/model";
 import { typeAvailableInBranch } from "@/features/excellence/model";
+import { accountLabel } from "@/features/auth/display-name";
 import {
   defaultPhotoMinimums, detectVoiceType, durationMinutes, MAX_PHOTOS, parseFinishInput, SUBMITTED_STATUSES, summarizeToday, TASK_TYPES, VOICE_MAX_BYTES, WORK_STATUSES,
   type ConditionItem, type ConditionValue, type Difficulty, type FuelLevel, type ReviewError, type StartInput, type TaskType, type PhotoMinimums, type TaskTypeNames, type TaskTypeOption,
   type PhotoPhase, type WorkDecision, type WorkError, type WorkerDashboardData, type WorkerSummary, type WorkReport, type WorkStatus,
 } from "./model";
+import { loadAccounts } from "@/features/auth/account-directory";
 
 /**
  * Worker tasks: server-only tables `worker_work_reports` and
@@ -201,9 +203,8 @@ export type ParticipantChoice = Readonly<{ id: string; name: string }>;
  */
 export async function listParticipantChoices(workerId: string, branchId: string | null): Promise<ParticipantChoice[]> {
   if (!branchId) return [];
-  const { data, error } = await createSupabaseAdminClient().auth.admin.listUsers({ page: 1, perPage: 1000 });
-  if (error) throw new WorkStoreError("participants", error.code);
-  return (data.users as AuthUser[])
+  const users = await loadAccounts(createSupabaseAdminClient(), { branchId, roles: ["worker"] }).catch((error: { code?: string }) => { throw new WorkStoreError("participants", error.code); });
+  return (users as AuthUser[])
     .filter((user) => user.id !== workerId && resolveRoleFromAppMetadata(user.app_metadata) === "worker" && serverBranchId(user.app_metadata) === branchId)
     .map((user) => ({ id: user.id, name: personOf(user).name }))
     .sort((a, b) => a.name.localeCompare(b.name, "ar"));
@@ -406,18 +407,16 @@ export async function cancelTask(workerId: string, reportId: string): Promise<{ 
 type AuthUser = { id: string; app_metadata?: Record<string, unknown>; user_metadata?: Record<string, unknown> };
 
 function personOf(user: AuthUser): { name: string; branch: string | null } {
-  const fullName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
-  const username = typeof user.app_metadata?.username === "string" ? user.app_metadata.username : "";
   const profile = user.user_metadata?.profile as { branch?: unknown } | undefined;
   const branch = typeof profile?.branch === "string" ? profile.branch.trim() : "";
-  return { name: fullName || username || "—", branch: branch || null };
+  return { name: accountLabel(user), branch: branch || null };
 }
 
 /** Every Worker account, plus anyone else with finished tasks, with pending and total counts (finished tasks only). */
 export async function listWorkers(): Promise<WorkerSummary[]> {
   const client = createSupabaseAdminClient();
   const [users, reports] = await Promise.all([
-    client.auth.admin.listUsers({ page: 1, perPage: 1000 }),
+    loadAccounts(client).then((list) => ({ data: { users: list }, error: null }), (error: { code?: string }) => ({ data: { users: [] }, error })),
     client.from("worker_work_reports").select("worker_id,status").in("status", SUBMITTED_STATUSES).limit(20000),
   ]);
   if (users.error) throw new WorkStoreError("users", users.error.code);

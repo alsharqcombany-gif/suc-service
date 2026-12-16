@@ -12,6 +12,7 @@ import type { Delay, ExtensionRequest } from "@/features/delays/model";
 import { adminDashboardSummary, adminFinancialSummary, netCardPayments, type AdminDashboardSummary, type AdminFinancialSummary, type CardPaymentEntry, type VaultFunds } from "./admin-dashboard";
 import { authorize } from "@/features/auth/session";
 import { hasPermission } from "@/features/auth/permissions";
+import { readAll } from "@/lib/supabase/read-all";
 
 /**
  * Follow-up fleet monitoring: read-only views of every branch's vehicles,
@@ -73,7 +74,7 @@ export type VehiclesWorkspace = Readonly<{ vehicles: VehicleRow[]; cards: CardSu
 export async function loadVehiclesWorkspace(viewer: Viewer, now: number = Date.now()): Promise<VehiclesWorkspace> {
   const client = createSupabaseAdminClient();
   const [vehicles, cards, savedVehicles, savedCards, branches, centers] = await Promise.all([
-    client.from("vehicles").select(VEHICLE_COLUMNS).order("plate_number").limit(5000),
+    readAll((from, to) => client.from("vehicles").select(VEHICLE_COLUMNS).order("plate_number").order("id").range(from, to)),
     listCards(client, actorOf(viewer), { limit: 5000 }),
     savedIds(viewer.id, "vehicle"),
     savedIds(viewer.id, "maintenance_card"),
@@ -210,7 +211,7 @@ const EVENT_WINDOW_MS = Math.max(...DASHBOARD_PERIODS) * 24 * 60 * 60_000;
 export async function loadFollowupDashboard(viewer: Viewer, now: number = Date.now()): Promise<FollowupDashboardData> {
   const client = createSupabaseAdminClient();
   const [vehicles, cards, branches, centers, events] = await Promise.all([
-    client.from("vehicles").select(VEHICLE_COLUMNS).order("plate_number").limit(5000),
+    readAll((from, to) => client.from("vehicles").select(VEHICLE_COLUMNS).order("plate_number").order("id").range(from, to)),
     // A summary: test/demo cards are left out (2026-12-13).
     listCards(client, actorOf(viewer), { limit: 5000, excludeTest: true }),
     listBranchOptions(client),

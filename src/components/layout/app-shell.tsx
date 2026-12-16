@@ -1,10 +1,24 @@
 "use client";
 
-import Image from "next/image";
+import { getImageProps } from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import sucLogo from "../../../vendor/prime-branch-design/assets/suc-logo.png";
+
+/**
+ * The sidebar logo as one optimized rendition (384 px wide: the mark is at most
+ * 180 CSS px, so this covers 2x screens) with no `srcset`. Chromium keeps every
+ * <img srcset> registered for viewport changes, and because the shell is
+ * rendered by each page, each navigation's old sidebar (≈700 DOM nodes) stayed
+ * in memory through its logo (measured 2026-12-16).
+ */
+const BRAND_LOGO = (() => {
+  const { props } = getImageProps({ src: sucLogo, alt: "SUC Services", width: 180, height: Math.round((180 * sucLogo.height) / sucLogo.width), priority: true });
+  const { srcSet: _unused, ...rest } = props;
+  void _unused;
+  return rest;
+})();
 import type { Locale } from "@/i18n/config";
 import {
   ADMIN_PAGE_KEYS,
@@ -334,7 +348,8 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
         </button>
         <Link className="brand" href={user.role ? getRoleHomePath(locale, user.role) : getLocalizedPath(locale, "dashboard")} aria-label={`${messages.appName} — ${messages.navigation.dashboard}`}>
           <span className="brand-mark">
-            <Image src={sucLogo} alt="SUC Services" priority />
+            {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- one fixed rendition, see BRAND_LOGO */}
+            <img {...BRAND_LOGO} />
           </span>
           <span className="brand-copy">
             <strong>SUC Services</strong>

@@ -9,6 +9,7 @@ export { serverBranchOf };
 import { displayNames, endCardTrips, endTrip, startLinkedTrip, type LinkedTripTarget } from "@/features/tracking/server";
 import { listCardPhotosForViewer } from "@/features/photos/server";
 import type { UploadedPhoto } from "@/features/photos/model";
+import { readAll } from "@/lib/supabase/read-all";
 import {
   cardErrorFromDb,
   type CardError,
@@ -81,7 +82,7 @@ export async function loadScope(client: Client, actor: Actor): Promise<Scope> {
   const branchId = await serverBranchOf(client, actor.id);
   if (branchId === null) return { vehicleIds: [], branchIds: [] };
   const [vehicles, branches] = await Promise.all([
-    client.from("vehicles").select("id").eq("supervisor_id", actor.id).eq("branch_id", branchId).limit(5000),
+    readAll((from, to) => client.from("vehicles").select("id").eq("supervisor_id", actor.id).eq("branch_id", branchId).order("id").range(from, to)),
     client.from("branches").select("id").eq("supervisor_id", actor.id).eq("id", branchId).limit(1000),
   ]);
   if (vehicles.error) throw new MaintenanceStoreError("scopeVehicles", vehicles.error.code);

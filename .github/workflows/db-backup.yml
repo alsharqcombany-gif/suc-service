@@ -1,0 +1,98 @@
+name: Database backup (encrypted pg_dump)
+
+# Daily full-fidelity backup of the Supabase database (production audit v4, 2026-12-16).
+# The Supabase Free plan keeps NO backups, and Pro keeps 7 days inside Supabase only: this job is
+# the independent copy. Restore procedure: docs/operations/BACKUP-AND-RECOVERY.md.
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL       Session pooler connection string (Supabase → Connect → Session pooler,
+#                         IPv4; GitHub runners have no IPv6). Contains the database password.
+#   BACKUP_AGE_RECIPIENT  An age public key (age1…). The matching private key stays OFFLINE with the
+#                         company (never in GitHub). Dumps are encrypted before they leave the runner,
+#                         which matters because artifacts of a public repository are downloadable.
+# Until both are set the job reports a notice and does nothing. A failed run fails the workflow, and
+# GitHub emails the repository owner: that is the backup-failure alert.
+
+on:
+  schedule:
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+    steps:
+      - name: Check configuration
+        id: config
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$BACKUP_AGE_RECIPIENT" ]; then
+            echo "::notice::Backup skipped: set the SUPABASE_DB_URL and BACKUP_AGE_RECIPIENT secrets to enable it."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install PostgreSQL 17 client and age
+        if: steps.config.outputs.enabled == 'true'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17 age
+          pg_dump --version
+
+      - name: Dump, verify and encrypt
+        if: steps.config.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          umask 077
+          stamp=$(date -u +%Y%m%dT%H%M%SZ)
+          mkdir -p out work
+          # 1. Application schema and data (public schema: tables, functions, policies, triggers).
+          pg_dump "$SUPABASE_DB_URL" --format=custom --no-owner --no-privileges --schema=public --file=work/public.dump
+          # 2. Platform data needed to restore accounts and file records (data only; Supabase owns these schemas).
+          pg_dump "$SUPABASE_DB_URL" --format=custom --data-only \
+            --table=auth.users --table=auth.identities --table=storage.buckets --table=storage.objects \
+            --table=cron.job --file=work/platform-data.dump
+          # Verify: each archive must list its contents, and the public dump must hold every expected table.
+          for f in work/*.dump; do pg_restore --list "$f" > "$f.toc"; test -s "$f.toc"; done
+          for t in maintenance_cards trips assigned_tasks vault_transactions worker_work_reports branches vehicles; do
+            grep -q "TABLE DATA public $t " work/public.dump.toc || { echo "::error::table $t missing from the dump"; exit 1; }
+          done
+          tar -C work -cf "work/suc-db-$stamp.tar" public.dump platform-data.dump
+          age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "out/suc-db-$stamp.tar.age" "work/suc-db-$stamp.tar"
+          (cd out && sha256sum "suc-db-$stamp.tar.age" > "suc-db-$stamp.tar.age.sha256")
+          ls -l out
+          rm -rf work
+
+      - name: Upload encrypted backup
+        if: steps.config.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: suc-db-backup-${{ github.run_id }}
+          path: out/
+          retention-days: 30
+          if-no-files-found: error
+
+      # Logged for the Developer dashboard (job "backup-github"): succeeded only after verify, encrypt and upload.
+      - name: Record the run
+        if: always() && steps.config.outputs.enabled == 'true'
+        env:
+          RUN_STATUS: ${{ job.status == 'success' && 'succeeded' || 'failed' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -q -c \
+            "select public.record_backup_run('backup-github', '$RUN_STATUS', now(), jsonb_build_object('run', '$RUN_URL', 'verified', '$RUN_STATUS' = 'succeeded'), case when '$RUN_STATUS' = 'failed' then 'GitHub backup job failed' end)" \
+            || echo "::warning::could not record the run in the database"

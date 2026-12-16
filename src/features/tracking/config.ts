@@ -59,8 +59,22 @@ export const TRACKING_CONFIG = {
   /** A jump between two fixes faster than this (after allowing for their accuracy) is a GPS glitch, not movement (~200 km/h). */
   maxPlausibleSpeedMps: 55,
 
-  /** Location history retention. */
-  retentionDays: 90,
+  /**
+   * Raw GPS retention (location_reports, tracking_events). The database job
+   * `suc-gps-retention` reads `public.retention_settings.gps_history`; this is
+   * only the fallback when that row cannot be read. Trips are never purged.
+   */
+  retentionDays: 30,
+
+  /**
+   * An open trip older than this is listed for Admin and Follow-up as possibly
+   * forgotten (Trips page). It is never closed automatically: the trip may be
+   * real, and only its driver ends it.
+   */
+  staleTripHours: 12,
+
+  /** How many months back the movement history lists trips (trips are permanent; their routes expire). */
+  historyMonths: 24,
 
   /** Upload limits. */
   maxPointsPerBatch: 120,

@@ -8,6 +8,7 @@ import { findOrRegisterVehicle } from "@/features/vehicles/register";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
 import { advanceAssignment } from "@/features/assignments/server";
 import { estimateArrival, tripStatus, type MyTrip, type TripAssignment, type TripPurpose, type TripScopeKind } from "./model";
+import { readAll } from "@/lib/supabase/read-all";
 
 /**
  * My Trips: the signed-in account's own trips (it traveled) and the trips of
@@ -52,7 +53,7 @@ async function supervisedVehicleIds(client: Client, actor: Actor): Promise<strin
   const scope = await loadScope(client, actor);
   if (scope === "all") return null;
   if (scope.branchIds.length === 0) return scope.vehicleIds;
-  const { data, error } = await client.from("vehicles").select("id").in("branch_id", scope.branchIds).limit(5000);
+  const { data, error } = await readAll((from, to) => client.from("vehicles").select("id").in("branch_id", scope.branchIds).order("id").range(from, to));
   if (error) throw new TripsStoreError("branchVehicles", error.code);
   return [...new Set([...scope.vehicleIds, ...((data ?? []) as { id: string }[]).map((row) => row.id)])];
 }
@@ -168,7 +169,7 @@ export async function loadMyTrips(actor: Actor, now: number = Date.now(), scope:
       ? client.from("tracking_state").select("user_id,last_latitude,last_longitude,stop_started_at").in("user_id", openTravelers)
       : Promise.resolve({ data: [], error: null }),
     openTravelers.length
-      ? client.from("location_reports").select("user_id,speed_mps,recorded_at").in("user_id", openTravelers).gte("recorded_at", new Date(now - 10 * 60_000).toISOString()).order("recorded_at", { ascending: false }).limit(1000)
+      ? client.rpc("latest_location_speeds", { p_since: new Date(now - 10 * 60_000).toISOString(), p_user_ids: openTravelers })
       : Promise.resolve({ data: [], error: null }),
     displayNames(client, [...new Set(rows.map((row) => row.driver_id))]),
   ]);

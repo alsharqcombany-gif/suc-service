@@ -8,6 +8,7 @@ import { isInternalEmail } from "@/features/registration/model";
 import type { TaskType, TaskTypeNames, WorkStatus } from "@/features/work/model";
 import type { SystemRoleKey } from "@/lib/roles";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { readAll } from "@/lib/supabase/read-all";
 
 /**
  * Profile pages opened from the Admin branch page: one team member, or one
@@ -48,7 +49,7 @@ export async function loadRatings(client: Client, ids: readonly string[]): Promi
 async function branchContext(client: Client, branchId: string) {
   const [branch, vehicles] = await Promise.all([
     client.from("branches").select("name,supervisor_id").eq("id", branchId).maybeSingle(),
-    client.from("vehicles").select("supervisor_id").eq("branch_id", branchId).limit(2000),
+    readAll((from, to) => client.from("vehicles").select("supervisor_id").eq("branch_id", branchId).order("id").range(from, to)),
   ]);
   if (branch.error || vehicles.error) throw new Error(`branch context failed (${branch.error?.code ?? vehicles.error?.code})`);
   const row = branch.data as { name: string; supervisor_id: string | null } | null;

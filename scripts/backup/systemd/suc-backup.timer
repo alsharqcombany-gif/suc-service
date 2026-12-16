@@ -1,0 +1,11 @@
+# Runs the backup daily at 04:30 local time; Persistent=true runs a missed backup at the next start-up.
+[Unit]
+Description=Daily SUC Services local backup
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

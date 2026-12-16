@@ -4,6 +4,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { serverBranchOf } from "@/features/auth/server-branch";
 import { AT_WORKSHOP_STAGES, isPastDue, type CardSummary } from "@/features/maintenance/model";
 import { listBranchOptions, listCards, type Actor, type BranchOption } from "@/features/maintenance/server";
+import { readAll } from "@/lib/supabase/read-all";
 import {
   averageScore,
   workshopPerformance,
@@ -101,9 +102,10 @@ function toSummary(row: CenterRow, actor: Actor, cards: readonly CardSummary[], 
 }
 
 async function fetchRatings(client: SupabaseClient, centerId?: string): Promise<RatingRow[]> {
-  let query = client.from("workshop_ratings").select("center_id,rated_by,quality,speed,cost,service").limit(10000);
-  if (centerId) query = query.eq("center_id", centerId);
-  const { data, error } = await query;
+  const { data, error } = await readAll((from, to) => {
+    const query = client.from("workshop_ratings").select("center_id,rated_by,quality,speed,cost,service");
+    return (centerId ? query.eq("center_id", centerId) : query).order("center_id").order("rated_by").range(from, to);
+  });
   if (error) throw new WorkshopStoreError("ratings", error.code);
   return (data ?? []) as RatingRow[];
 }

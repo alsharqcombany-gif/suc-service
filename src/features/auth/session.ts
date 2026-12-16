@@ -14,6 +14,7 @@ import { getRoleHomePath, loginPath } from "./routes";
 import { readAccountProfile, type AccountProfile } from "./profile";
 import { isInternalEmail } from "../registration/model";
 import { decodeViewAs, isBannedUntil, isViewAsRole, isViewReferer, VIEW_AS_COOKIE, VIEW_AS_EXIT_PATH, VIEW_AS_HEADER } from "../view-as/model";
+import { accountDisplayName } from "./display-name";
 
 /**
  * Server-side authentication and authorization (data access layer).
@@ -84,8 +85,7 @@ export function serverBranchId(appMetadata: unknown): string | null {
 
 function toCurrentUser(user: User): CurrentUser {
   const role = effectiveRoleOf(user);
-  const fullName = user.user_metadata?.full_name;
-  const name = typeof fullName === "string" && fullName.trim() ? fullName.trim() : null;
+  const name = accountDisplayName(user);
   // The Auth phone, else the mobile number the account registered with (set by the server at approval).
   const contactPhone = user.app_metadata?.contact_phone;
   const phone = [user.phone, contactPhone].find((value): value is string => typeof value === "string" && value.trim() !== "")?.trim() ?? null;

@@ -8,8 +8,11 @@ import { TRACKING_CONFIG } from "./config";
 import { speedLimits } from "./speed-limits";
 import { initialState, liveStatus, processReport, type DeviceStatus, type EngineState, type EventKind, type LiveStatus, type LocationError, type PlannedRoute, type TrackingEvent, type Zone } from "./engine";
 import { cleanTrackWithStats, distanceM, isInServiceRegion, type LatLng, type TrackStats } from "./geo";
-import { pathDistanceM, resolveHistoryMonth, type HistoryMonth, type HistoryTrip } from "./history";
+import { pathDistanceM, resolveHistoryMonth, routeRetention, type HistoryMonth, type HistoryTrip } from "./history";
 import { todayWindow, type ReportPayload, type ZoneInput } from "./model";
+import { accountLabel } from "@/features/auth/display-name";
+import { loadAccounts } from "@/features/auth/account-directory";
+import { readAll } from "@/lib/supabase/read-all";
 
 /**
  * Field-tracking storage. The tables are server-only (see
@@ -260,10 +263,7 @@ export async function ingestReport(userId: string, payload: ReportPayload, recei
       const { error } = await client.from("tracking_events").insert(events.map((event) => eventRow(userId, event)));
       if (error) reportTrackingError("insertEvents", new TrackingStoreError("insertEvents", error.code));
     }
-    if (Math.random() < 0.02) {
-      const { error } = await client.rpc("purge_tracking_history", { p_days: TRACKING_CONFIG.retentionDays });
-      if (error) reportTrackingError("purge", new TrackingStoreError("purge", error.code));
-    }
+    // Old points are purged by the daily batched database job `suc-gps-retention`, not on this request path.
     return { accepted: payload.points.length, dropped: payload.dropped, status: state.status, events: events.map((event) => event.kind) };
   }
   throw new TrackingStoreError("stateConflict", "40001");
@@ -404,6 +404,54 @@ export async function endTrip(userId: string, endOdometerKm: number | null = nul
   if (stateError) reportTrackingError("endTripState", new TrackingStoreError("endTripState", stateError.code));
 }
 
+export type StaleTrip = Readonly<{
+  id: string;
+  number: number | null;
+  userId: string;
+  person: string;
+  origin: string | null;
+  destination: string | null;
+  startedAt: string;
+  /** Last GPS report received from this person; null when none is stored. */
+  lastSeenAt: string | null;
+}>;
+
+/**
+ * Trips still open `staleTripHours` after they started, oldest first, with
+ * the total. Read only: they are shown to Admin and Follow-up, never closed
+ * here. Caller authorizes `tracking:manage`.
+ */
+export async function loadStaleTrips(now: number = Date.now(), limit = 50): Promise<{ trips: StaleTrip[]; total: number }> {
+  const client = createSupabaseAdminClient();
+  const before = new Date(now - TRACKING_CONFIG.staleTripHours * 60 * 60_000).toISOString();
+  const { data, error, count } = await client.from("trips").select("id,trip_number,driver_id,origin,destination,started_at", { count: "exact" })
+    .is("ended_at", null).not("started_at", "is", null).lt("started_at", before)
+    .order("started_at", { ascending: true }).limit(limit);
+  if (error) throw new TrackingStoreError("staleTrips", error.code);
+  const rows = (data ?? []) as { id: string; trip_number: number | string | null; driver_id: string; origin: string | null; destination: string | null; started_at: string }[];
+  if (rows.length === 0) return { trips: [], total: count ?? 0 };
+  const userIds = [...new Set(rows.map((row) => row.driver_id))];
+  const [names, states] = await Promise.all([
+    displayNames(client, userIds),
+    client.from("tracking_state").select("user_id,last_seen_at").in("user_id", userIds),
+  ]);
+  if (states.error) throw new TrackingStoreError("staleTripStates", states.error.code);
+  const seen = new Map(((states.data ?? []) as { user_id: string; last_seen_at: string | null }[]).map((row) => [row.user_id, row.last_seen_at]));
+  return {
+    total: count ?? rows.length,
+    trips: rows.map((row) => ({
+      id: row.id,
+      number: row.trip_number === null ? null : Number(row.trip_number),
+      userId: row.driver_id,
+      person: names.get(row.driver_id)?.name ?? "—",
+      origin: row.origin,
+      destination: row.destination,
+      startedAt: row.started_at,
+      lastSeenAt: seen.get(row.driver_id) ?? null,
+    })),
+  };
+}
+
 export type SupervisorFieldData = Readonly<{
   destinations: { type: Zone["type"]; id: string; name: string }[];
   trip: { destination: string | null; startedAt: string | null } | null;
@@ -470,23 +518,40 @@ type Person = { name: string; branch: string | null; role: SystemRoleKey | null 
 type AuthUserMeta = { user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> };
 
 function personOf(user: AuthUserMeta): Person {
-  const fullName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
-  const username = typeof user.app_metadata?.username === "string" ? user.app_metadata.username : "";
   // The first-login profile is stored in user_metadata.profile (see features/auth/profile-actions.ts).
   const profile = user.user_metadata?.profile as { branch?: unknown } | undefined;
   const branch = typeof profile?.branch === "string" ? profile.branch.trim() : "";
   // Display only: the role label for trip pages. Authorization never reads it from here.
-  return { name: fullName || username || "—", branch: branch || null, role: resolveRoleFromAppMetadata(user.app_metadata) };
+  return { name: accountLabel(user), branch: branch || null, role: resolveRoleFromAppMetadata(user.app_metadata) };
 }
+
+/**
+ * Display names (and profile branch) of these accounts, for showing only:
+ * never use them to decide access. Cached per server instance for
+ * NAME_CACHE_MS, so the feeds polled every 30 s do not re-read the same
+ * accounts on every request; a rename shows up within that time.
+ */
+const NAME_CACHE_MS = 60_000;
+const NAME_CACHE_MAX = 2_000;
+const nameCache = new Map<string, { person: Person; at: number }>();
 
 export async function displayNames(client: SupabaseClient, ids: readonly string[]): Promise<Map<string, Person>> {
   const names = new Map<string, Person>();
   if (ids.length === 0) return names;
-  const { data, error } = await client.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  if (error) throw new TrackingStoreError("users", error.code);
-  for (const user of data.users) {
-    if (!ids.includes(user.id)) continue;
-    names.set(user.id, personOf(user));
+  const now = Date.now();
+  const missing: string[] = [];
+  for (const id of new Set(ids)) {
+    const hit = nameCache.get(id);
+    if (hit && now - hit.at < NAME_CACHE_MS) names.set(id, hit.person);
+    else missing.push(id);
+  }
+  if (missing.length === 0) return names;
+  const users = await loadAccounts(client, { ids: missing }).catch((error: { code?: string }) => { throw new TrackingStoreError("users", error.code); });
+  if (nameCache.size + users.length > NAME_CACHE_MAX) nameCache.clear();
+  for (const user of users) {
+    const person = personOf(user);
+    names.set(user.id, person);
+    nameCache.set(user.id, { person, at: now });
   }
   return names;
 }
@@ -514,7 +579,8 @@ export async function loadLiveTracking(now: number = Date.now()): Promise<LiveTr
       : client.from("tracking_state").select(STATE_COLUMNS).in("user_id", visibleIds),
     client.from("tracking_events").select("id,user_id,kind,occurred_at,zone_name,duration_s,distance_m").gte("occurred_at", since).order("occurred_at", { ascending: false }).limit(100),
     fetchZoneRecords(client),
-    client.from("location_reports").select("user_id,speed_mps,recorded_at").gte("recorded_at", new Date(now - 10 * 60_000).toISOString()).order("recorded_at", { ascending: false }).limit(1000),
+    // One row per person: their newest report in the last 10 minutes.
+    client.rpc("latest_location_speeds", { p_since: new Date(now - 10 * 60_000).toISOString() }),
   ]);
   if (states.error) throw new TrackingStoreError("liveStates", states.error.code);
   if (events.error) throw new TrackingStoreError("liveEvents", events.error.code);
@@ -530,7 +596,6 @@ export async function loadLiveTracking(now: number = Date.now()): Promise<LiveTr
     const route = a !== null && b !== null && c !== null && d !== null ? { start: { lat: a, lng: b }, end: { lat: c, lng: d }, startedAt: row.started_at } : null;
     return [row.driver_id, { destination: row.destination, route }];
   }));
-  // Rows are newest first: keep each user's latest speed.
   const speedByUser = new Map<string, number | null>();
   for (const row of (speeds.error ? [] : speeds.data ?? []) as { user_id: string; speed_mps: number | string | null }[]) {
     if (!speedByUser.has(row.user_id)) speedByUser.set(row.user_id, num(row.speed_mps));
@@ -655,7 +720,8 @@ export async function loadTripDetail(userId: string, now: number = Date.now()): 
 
   const [userResult, points, notes, tripRow] = await Promise.all([
     client.auth.admin.getUserById(userId),
-    client.from("location_reports").select("latitude,longitude,accuracy_m,recorded_at").eq("user_id", userId).gte("recorded_at", since).order("recorded_at", { ascending: true }).limit(2000),
+    // Paged: one response holds at most 1000 rows; a full day at one point per 30 s is up to 2,880.
+    readAll((from, to) => client.from("location_reports").select("latitude,longitude,accuracy_m,recorded_at").eq("user_id", userId).gte("recorded_at", since).order("recorded_at", { ascending: true }).range(from, to), { max: 3000 }),
     client.from("trip_notes").select("id,body,created_at,author_id,trip_id").eq("subject_id", userId).order("created_at", { ascending: false }).limit(50),
     trip ? client.from("trips").select("purpose,purpose_note,vehicle:vehicles(plate_number,description)").eq("id", trip.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
   ]);
@@ -722,7 +788,25 @@ const POINT_READ_CONCURRENCY = 4;
 
 type HistoryTripRow = { id: string; trip_number: number | string | null; origin: string | null; destination: string | null; started_at: string; ended_at: string | null; purpose: string | null; purpose_note: string | null };
 
-type TripTrack = { path: LatLng[]; pointCount: number; truncated: boolean };
+type TripTrack = { path: LatLng[]; pointCount: number; truncated: boolean; retention: "kept" | "partial" | "expired" };
+
+let retentionCache: { days: number; at: number } | null = null;
+
+/**
+ * Days raw GPS points are kept (`retention_settings.gps_history`, the value the
+ * purge job uses). Cached for 10 minutes; falls back to the config value when
+ * the row cannot be read, so a read failure never hides a stored route.
+ */
+async function gpsRetentionDays(client: SupabaseClient, now: number): Promise<number> {
+  if (retentionCache && now - retentionCache.at < 10 * 60_000) return retentionCache.days;
+  const { data, error } = await client.from("retention_settings").select("days").eq("key", "gps_history").maybeSingle();
+  if (error || !data) {
+    if (error) reportTrackingError("retentionSettings", new TrackingStoreError("retentionSettings", error.code));
+    return TRACKING_CONFIG.retentionDays;
+  }
+  retentionCache = { days: Number((data as { days: number }).days), at: now };
+  return retentionCache.days;
+}
 
 /**
  * The recorded route of one trip: this person's stored points between the
@@ -730,7 +814,10 @@ type TripTrack = { path: LatLng[]; pointCount: number; truncated: boolean };
  * filter as the live trip detail. Pages through the rows so the API row cap
  * never cuts a route short silently.
  */
-async function readTripTrack(client: SupabaseClient, userId: string, row: Pick<HistoryTripRow, "started_at" | "ended_at">, now: number): Promise<TripTrack> {
+async function readTripTrack(client: SupabaseClient, userId: string, row: Pick<HistoryTripRow, "started_at" | "ended_at">, now: number, retentionDays: number): Promise<TripTrack> {
+  const retention = routeRetention(row.started_at, row.ended_at, retentionDays, now);
+  // Every point of this trip is past the retention period: nothing to read.
+  if (retention === "expired") return { path: [], pointCount: 0, truncated: false, retention };
   const to = row.ended_at ?? new Date(now).toISOString();
   const rows: PathRow[] = [];
   let truncated = false;
@@ -749,7 +836,7 @@ async function readTripTrack(client: SupabaseClient, userId: string, row: Pick<H
     if (page.length < POINT_PAGE_SIZE) break;
     if (rows.length >= MAX_TRIP_POINTS) { truncated = true; break; }
   }
-  return { path: tripPath(rows).path, pointCount: rows.length, truncated };
+  return { path: tripPath(rows).path, pointCount: rows.length, truncated, retention };
 }
 
 async function mapLimit<T, R>(items: readonly T[], limit: number, task: (item: T) => Promise<R>): Promise<R[]> {
@@ -768,7 +855,8 @@ async function mapLimit<T, R>(items: readonly T[], limit: number, task: (item: T
 
 const tripNumber = (value: number | string | null) => (value === null ? null : Number(value));
 
-export type HistoryRoute = Readonly<{ tripId: string; path: LatLng[]; pointCount: number; truncated: boolean }>;
+/** `retention`: "expired" when the trip's GPS points were deleted by the retention job, "partial" when its start was. */
+export type HistoryRoute = Readonly<{ tripId: string; path: LatLng[]; pointCount: number; truncated: boolean; retention: "kept" | "partial" | "expired" }>;
 
 export type MovementHistory = Readonly<{
   person: { name: string; branch: string | null };
@@ -778,6 +866,8 @@ export type MovementHistory = Readonly<{
   limited: boolean;
   /** Route of the trip opened first (the requested one, else the newest), if any. */
   initialRoute: HistoryRoute | null;
+  /** Days raw GPS points are kept (trips themselves are permanent). */
+  retentionDays: number;
   generatedAt: string;
 }>;
 
@@ -807,7 +897,8 @@ export async function loadMovementHistory(userId: string, requestedMonth: unknow
 
   const allRows = (trips.data ?? []) as HistoryTripRow[];
   const rows = allRows.slice(0, HISTORY_TRIP_LIMIT);
-  const tracks = await mapLimit(rows, POINT_READ_CONCURRENCY, (row) => readTripTrack(client, userId, row, now));
+  const retentionDays = await gpsRetentionDays(client, now);
+  const tracks = await mapLimit(rows, POINT_READ_CONCURRENCY, (row) => readTripTrack(client, userId, row, now, retentionDays));
   const selectedIndex = Math.max(0, rows.findIndex((row) => row.id === selectedTripId));
   const selected = rows[selectedIndex];
 
@@ -823,11 +914,13 @@ export async function loadMovementHistory(userId: string, requestedMonth: unknow
       endedAt: row.ended_at,
       distanceM: pathDistanceM(tracks[index].path),
       pointCount: tracks[index].pointCount,
+      routeExpired: tracks[index].retention === "expired",
       purpose: row.purpose,
       purposeNote: row.purpose_note,
     })),
     limited: allRows.length > HISTORY_TRIP_LIMIT,
     initialRoute: selected ? { tripId: selected.id, ...tracks[selectedIndex] } : null,
+    retentionDays,
     generatedAt: new Date(now).toISOString(),
   };
 }
@@ -839,5 +932,5 @@ export async function loadHistoryRoute(userId: string, tripId: string, now: numb
   if (error) throw new TrackingStoreError("historyTrip", error.code);
   if (!data) return null;
   const row = data as Pick<HistoryTripRow, "id" | "started_at" | "ended_at">;
-  return { tripId: row.id, ...(await readTripTrack(client, userId, row, now)) };
+  return { tripId: row.id, ...(await readTripTrack(client, userId, row, now, await gpsRetentionDays(client, now))) };
 }

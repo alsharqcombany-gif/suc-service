@@ -14,6 +14,8 @@ import type {
 } from "@/data/branch-directory";
 import { isBranchRegion, isBranchStatus } from "./model";
 import { branchPerformance, countWorkersByBranch, shownSupervisors, COMPLETION_LOOKBACK_DAYS, type BranchPerformance, type PerformanceCard } from "./performance";
+import { loadAccounts } from "@/features/auth/account-directory";
+import { readAll } from "@/lib/supabase/read-all";
 
 /**
  * Branch data access. Every query runs with the signed-in user's session
@@ -117,20 +119,14 @@ type StaffByBranch = { workers: Map<string, number>; supervisors: Map<string, st
 async function staffByBranch(now: number): Promise<StaffByBranch> {
   const client = createSupabaseAdminClient();
   const users: { id: string; role: string | null; branchId: string | null }[] = [];
-  for (let page = 1; page <= 50; page += 1) {
-    const { data, error } = await client.auth.admin.listUsers({ page, perPage: PAGE });
-    if (error) throw new BranchStoreError("workers", error.code);
-    for (const user of data.users) {
-      if (isBannedUntil((user as { banned_until?: unknown }).banned_until, now)) continue;
-      users.push({ id: user.id, role: resolveRoleFromAppMetadata(user.app_metadata), branchId: serverBranchId(user.app_metadata) });
-    }
-    if (data.users.length < PAGE) {
-      const supervisors = new Map<string, string[]>();
-      for (const user of users) if (user.role === "supervisor" && user.branchId) supervisors.set(user.branchId, [...(supervisors.get(user.branchId) ?? []), user.id]);
-      return { workers: countWorkersByBranch(users), supervisors };
-    }
+  const accounts = await loadAccounts(client, { roles: ["worker", "supervisor"] }).catch((error: { code?: string }) => { throw new BranchStoreError("workers", error.code); });
+  for (const user of accounts) {
+    if (isBannedUntil(user.banned_until, now)) continue;
+    users.push({ id: user.id, role: resolveRoleFromAppMetadata(user.app_metadata), branchId: serverBranchId(user.app_metadata) });
   }
-  throw new BranchStoreError("workers", "incomplete");
+  const supervisors = new Map<string, string[]>();
+  for (const user of users) if (user.role === "supervisor" && user.branchId) supervisors.set(user.branchId, [...(supervisors.get(user.branchId) ?? []), user.id]);
+  return { workers: countWorkersByBranch(users), supervisors };
 }
 
 /** Rolling completion per branch from the cards that can affect it (`performance.ts`). Caller authorized `branches:manage`. */
@@ -165,7 +161,7 @@ async function fetchDirectory(client: SupabaseClient, now: number = Date.now()):
       .limit(1000),
     fetchSupervisorOptions(client),
     fetchMaintenanceCenters(client),
-    client.from("vehicles").select("branch_id,supervisor_id").not("supervisor_id", "is", null).limit(10000),
+    readAll((from, to) => client.from("vehicles").select("branch_id,supervisor_id").not("supervisor_id", "is", null).order("id").range(from, to)),
   ]);
   if (branches.error) throw new BranchStoreError("list", branches.error.code);
   if (summary.error) throw new BranchStoreError("summary", summary.error.code);

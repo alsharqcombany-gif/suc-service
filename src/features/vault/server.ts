@@ -3,6 +3,7 @@ import { inChunks } from "@/lib/supabase/in-chunks";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { listRoleAccounts } from "@/features/excellence/server";
+import { accountLabel } from "@/features/auth/display-name";
 import {
   HISTORY_LIMIT,
   monthBounds,
@@ -16,6 +17,7 @@ import {
   type VaultSummary,
   type VaultTransaction,
 } from "./model";
+import { loadAccounts } from "@/features/auth/account-directory";
 
 /**
  * Vault ledger (server-only table `vault_transactions`, migration
@@ -75,13 +77,10 @@ async function recipientPeople(): Promise<(VaultRecipientOption & { role: string
 }
 
 async function allNames(client: Client): Promise<Map<string, string>> {
-  const { data, error } = await client.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  if (error) throw new VaultStoreError("users", error.code);
+  const users = await loadAccounts(client).catch((error: { code?: string }) => { throw new VaultStoreError("users", error.code); });
   const names = new Map<string, string>();
-  for (const user of data.users) {
-    const fullName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
-    const username = typeof user.app_metadata?.username === "string" ? user.app_metadata.username : "";
-    names.set(user.id, fullName || username || "—");
+  for (const user of users) {
+    names.set(user.id, accountLabel(user));
   }
   return names;
 }

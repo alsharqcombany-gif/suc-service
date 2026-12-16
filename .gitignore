@@ -63,3 +63,6 @@ Thumbs.db
 
 # local tooling
 /.claude/settings.local.json
+
+# database snapshots contain operational/personal data: keep them outside the repository (see docs/operations/BACKUP-AND-RECOVERY.md)
+/db/backups/
