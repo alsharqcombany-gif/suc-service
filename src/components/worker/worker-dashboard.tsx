@@ -11,6 +11,9 @@ import { useStartTaskDialog } from "./start-task-dialog";
 import { useTaskActions, WorkTaskRow } from "./work-task-row";
 import { MyAssignmentsPanel } from "@/components/assignments/assignments";
 import { countByStatus, type AssignedTask } from "@/features/assignments/model";
+import { loadMoreOwnTasks } from "@/features/work/actions";
+import type { WorkReport } from "@/features/work/model";
+import { LoadMoreButton, usePagedList } from "@/components/layout/load-more";
 
 type Props = Readonly<{
   locale: Locale;
@@ -21,6 +24,8 @@ type Props = Readonly<{
   taskTypes: TaskTypeOption[] | null;
   /** null: the Worker's reports could not be loaded. */
   data: WorkerDashboardData | null;
+  /** First page of the Worker's own tasks, newest first (the "My work" list); null: could not be loaded. */
+  tasks: Readonly<{ reports: WorkReport[]; hasMore: boolean }> | null;
   userId: string;
   /** Tasks assigned from the branch page; null: could not be loaded; undefined: this viewer cannot receive tasks. */
   assignments?: AssignedTask[] | null;
@@ -33,15 +38,19 @@ function Dots() {
 }
 
 /**
- * Worker dashboard: six summary cards, "My tasks today", and "Tasks assigned
- * to me". "+ Add new task" starts a task; the task in progress is finished
+ * Worker dashboard: six summary cards, "My tasks" (the Worker's own tasks,
+ * newest first, the same list as "My work", loaded page by page), and "Tasks
+ * assigned to me". "+ Add new task" starts a task; the task in progress is finished
  * (photos, inspection) or cancelled from its row, then goes to Follow-up review. Every figure comes
  * from the Worker's own `worker_work_reports` rows; "assigned" counts the
  * open tasks assigned from the branch page (إسناد مهمة); "due today" counts
  * those whose Admin-set due date falls today (Saudi time), with the overdue
  * ones in its note.
  */
-export function WorkerDashboard({ locale, messages, vehicles, participants, branches, taskTypes, data, userId, assignments, due }: Props) {
+const NO_TASKS: WorkReport[] = [];
+const nextOwnTasks = (after: WorkReport) => loadMoreOwnTasks({ createdAt: after.createdAt, id: after.id });
+
+export function WorkerDashboard({ locale, messages, vehicles, participants, branches, taskTypes, data, tasks, userId, assignments, due }: Props) {
   const copy = messages.monitor.workerDashboard;
   const roleName = messages.navigation.roles.worker;
   const addTask = useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes });
@@ -50,6 +59,7 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
   const n = (value: number) => format.number(value);
   const unavailable = <span aria-label={messages.common.unavailable}>—</span>;
   const assignedCounts = assignments ? countByStatus(assignments) : null;
+  const ownTasks = usePagedList(tasks?.reports ?? NO_TASKS, tasks?.hasMore ?? false, nextOwnTasks);
 
   const metrics: { key: string; label: string; value: ReactNode; note: string }[] = [
     {
@@ -89,20 +99,23 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
       </section>
 
       <section className="content-grid" aria-label={roleName}>
-        <article className="panel dashboard-capped">
+        <article className="panel dashboard-capped" aria-labelledby="worker-tasks-title">
           <header className="panel-head">
-            <div className="panel-title"><h2>{copy.todayTitle}</h2><p>{copy.todayDescription}</p></div>
+            <div className="panel-title"><h2 id="worker-tasks-title">{copy.tasksTitle}</h2><p>{copy.tasksDescription}</p></div>
           </header>
-          {data === null ? (
+          {tasks === null ? (
             <p className="notice tone-warning" role="status">{copy.loadError}</p>
-          ) : data.today.length === 0 ? (
-            <p className="empty-state">{copy.todayEmpty}</p>
+          ) : ownTasks.items.length === 0 ? (
+            <p className="empty-state">{messages.monitor.work.empty}</p>
           ) : (
-            <div className="row-list">
-              {data.today.map((report) => (
-                <WorkTaskRow key={report.id} report={report} locale={locale} messages={messages} actions={taskActions.actions(report)} />
-              ))}
-            </div>
+            <>
+              <div className="row-list" id="worker-tasks-list">
+                {ownTasks.items.map((report) => (
+                  <WorkTaskRow key={report.id} report={report} locale={locale} messages={messages} actions={taskActions.actions(report)} />
+                ))}
+              </div>
+              {ownTasks.hasMore ? <LoadMoreButton messages={messages} onClick={ownTasks.more} pending={ownTasks.pending} failed={ownTasks.failed} controls="worker-tasks-list" /> : null}
+            </>
           )}
         </article>
         {assignments !== undefined ? (

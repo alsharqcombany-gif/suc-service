@@ -213,11 +213,20 @@ export async function listParticipantChoices(workerId: string, branchId: string 
 /** Most tasks shown on the Worker's "My work" page. */
 export const OWN_REPORTS_LIMIT = 500;
 
-/** The Worker's own tasks, newest first; `truncated` when older ones were not loaded. */
-export async function listOwnReports(workerId: string, limit = OWN_REPORTS_LIMIT): Promise<{ reports: WorkReport[]; truncated: boolean }> {
+/** Where a page of own tasks continues: the last task already shown. */
+export type ReportCursor = Readonly<{ createdAt: string; id: string }>;
+
+/**
+ * The Worker's own tasks, newest first (then by id); `truncated` when more
+ * exist. With `after`, the page continues after that task (keyset paging: no
+ * task is read twice, even when a new one is added meanwhile). The "My work"
+ * page and the dashboard card read the same list.
+ */
+export async function listOwnReports(workerId: string, limit = OWN_REPORTS_LIMIT, after?: ReportCursor): Promise<{ reports: WorkReport[]; truncated: boolean }> {
   const client = createSupabaseAdminClient();
-  const { data, error } = await client.from("worker_work_reports").select(REPORT_COLUMNS).eq("worker_id", workerId)
-    .order("created_at", { ascending: false }).order("id").limit(limit + 1);
+  let query = client.from("worker_work_reports").select(REPORT_COLUMNS).eq("worker_id", workerId);
+  if (after) query = query.or(`created_at.lt."${after.createdAt}",and(created_at.eq."${after.createdAt}",id.gt.${after.id})`);
+  const { data, error } = await query.order("created_at", { ascending: false }).order("id").limit(limit + 1);
   if (error) throw new WorkStoreError("own", error.code);
   const rows = (data ?? []) as unknown as ReportRow[];
   return { reports: await toReports(client, rows.slice(0, limit)), truncated: rows.length > limit };

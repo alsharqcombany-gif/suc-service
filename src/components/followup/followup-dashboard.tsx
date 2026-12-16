@@ -28,6 +28,7 @@ import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
 import { HeaderInbox } from "@/components/layout/header-inbox";
 import { faultTypeLabel } from "@/features/maintenance/fault-types";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
+import { LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
 
 /** Unread operational notifications of the viewer (all branches); null when they could not be loaded. */
 export type FeedSummary = Readonly<{ unread: number; urgent: number; stalled: number }>;
@@ -47,8 +48,9 @@ type Props = Readonly<{
   links: Readonly<{ vehicles?: string; cards?: string; notifications?: string; centers?: string }>;
 }>;
 
-const TABLE_PREVIEW = 8;
-const ACTIVITY_PREVIEW = 6;
+/** First batch and each "Load more" (2026-12-16) of the vehicles table, the activity and the support queue. */
+const TABLE_PAGE = 8;
+const ACTIVITY_PAGE = 6;
 const AUTO_REFRESH_MS = 120_000;
 const CLOCK_TICK_MS = 30_000;
 
@@ -69,9 +71,6 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
   const [branchId, setBranchId] = useState(data.branches.some((branch) => branch.id === initialBranch) ? initialBranch : "");
   const [period, setPeriod] = useState<DashboardPeriod>(initialPeriod);
   const [query, setQuery] = useState("");
-  const [tableExpanded, setTableExpanded] = useState(false);
-  const [activityExpanded, setActivityExpanded] = useState(false);
-  const [queueExpanded, setQueueExpanded] = useState(false);
   const [tick, setTick] = useState(generatedAt);
   // Never earlier than the data itself (after a refresh the data is newer than the last tick).
   const clock = Math.max(tick, generatedAt);
@@ -99,10 +98,14 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
   const allRows = useMemo(() => followUpRows(scopedVehicles, scopedCards, generatedAt), [scopedVehicles, scopedCards, generatedAt]);
   const rows = useMemo(() => searchRows(allRows, query), [allRows, query]);
   const events = useMemo(() => recentEvents(data.events, { branchId, period }, generatedAt), [data.events, branchId, period, generatedAt]);
-  const visibleRows = tableExpanded || query ? rows : rows.slice(0, TABLE_PREVIEW);
-  const visibleEvents = activityExpanded ? events : events.slice(0, ACTIVITY_PREVIEW);
+  // A new branch, period or search starts each list again from its first batch.
+  const tablePage = useLoadMore(rows, TABLE_PAGE, `${branchId}|${period}|${query}`);
+  const eventsPage = useLoadMore(events, ACTIVITY_PAGE, `${branchId}|${period}`);
+  const visibleRows = tablePage.visible;
+  const visibleEvents = eventsPage.visible;
   // The queue follows the branch filter (the period does not apply: delays are about now).
   const visibleQueue = useMemo(() => (queue?.delays ?? []).filter((item) => !branchId || item.branchId === branchId), [queue, branchId]);
+  const queuePage = useLoadMore(visibleQueue, ACTIVITY_PAGE, branchId);
   const visibleExtensions = useMemo(() => (queue?.extensions ?? []).filter((item) => !branchId || item.branchId === branchId), [queue, branchId]);
   const pendingExtensions = visibleExtensions.filter((request) => request.status === "pending").length;
 
@@ -217,7 +220,7 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
       </section>
 
       <section className="content-grid">
-        <article className="panel span-all" id="followup-vehicles" aria-busy={refreshing}>
+        <article className="panel span-all dashboard-capped" id="followup-vehicles" aria-busy={refreshing}>
           <div className="panel-head">
             <div className="panel-title">
               <h2>{copy.table.title}</h2>
@@ -250,7 +253,7 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
                       <th scope="col"><span className="sr-only">{copy.table.columns.open}</span></th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody id="followup-vehicles-body">
                     {visibleRows.map((row) => {
                       const href = links.vehicles ? `${links.vehicles}/${row.vehicleId}` : null;
                       return (
@@ -282,13 +285,7 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
                   </tbody>
                 </table>
               </div>
-              {!query && rows.length > TABLE_PREVIEW ? (
-                <div className="panel-foot followup-dashboard-more">
-                  <button type="button" className="btn secondary compact" aria-expanded={tableExpanded} aria-controls="followup-vehicles" onClick={() => setTableExpanded((value) => !value)}>
-                    {tableExpanded ? copy.table.showLess : fill(copy.table.showMore, { count: n(rows.length) })}
-                  </button>
-                </div>
-              ) : null}
+              {tablePage.hasMore ? <LoadMoreButton messages={messages} onClick={tablePage.more} shown={n(visibleRows.length)} total={n(rows.length)} controls="followup-vehicles-body" /> : null}
             </>
           )}
         </article>
@@ -305,11 +302,6 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
             {
               key: "activities",
               label: messages.adminDashboardActivity.activitiesTab,
-              actions: events.length > ACTIVITY_PREVIEW ? (
-                <button type="button" className="text-link" aria-expanded={activityExpanded} aria-controls="followup-activity-list" onClick={() => setActivityExpanded((value) => !value)}>
-                  {activityExpanded ? copy.activity.showLess : copy.activity.showAll}
-                </button>
-              ) : null,
               content: events.length === 0 ? (
                 <div className="empty-state centered" role="status"><strong>{copy.activity.empty}</strong></div>
               ) : (
@@ -334,6 +326,7 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
                       </div>
                     );
                   })}
+                  {eventsPage.hasMore ? <LoadMoreButton messages={messages} onClick={eventsPage.more} shown={n(visibleEvents.length)} total={n(events.length)} controls="followup-activity-list" /> : null}
                 </div>
               ),
             },
@@ -350,6 +343,8 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
                   canDecide={decisions.canDecide}
                   canOverride={false}
                   links={links.cards ? "followup" : "admin"}
+                  pageSize={ACTIVITY_PAGE}
+                  id="followup-extensions-list"
                 />
               ) : (
                 <div className="empty-state centered admin-dashboard-activity-empty" role="status">
@@ -366,11 +361,6 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
               <h2>{copy.support.title}</h2>
               <p>{copy.support.description}{branchId ? ` · ${branchName.get(branchId) ?? ""}` : ""}</p>
             </div>
-            {visibleQueue.length > ACTIVITY_PREVIEW ? (
-              <button type="button" className="text-link" aria-expanded={queueExpanded} aria-controls="followup-support-list" onClick={() => setQueueExpanded((value) => !value)}>
-                {queueExpanded ? copy.activity.showLess : copy.activity.showAll}
-              </button>
-            ) : null}
           </div>
           {visibleQueue.length === 0 ? (
             <div className="empty-state centered admin-dashboard-activity-empty" role="status"><strong>{queue === null ? copy.support.unavailable : copy.support.empty}</strong></div>
@@ -380,12 +370,13 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
                 <DelayList
                   locale={locale}
                   messages={messages}
-                  delays={queueExpanded ? visibleQueue : visibleQueue.slice(0, ACTIVITY_PREVIEW)}
+                  delays={queuePage.visible}
                   now={clock}
                   links="followup"
                   id="followup-support-list"
                 />
               ) : null}
+              {queuePage.hasMore ? <LoadMoreButton messages={messages} onClick={queuePage.more} shown={n(queuePage.visible.length)} total={n(visibleQueue.length)} controls="followup-support-list" /> : null}
             </>
           )}
         </article>

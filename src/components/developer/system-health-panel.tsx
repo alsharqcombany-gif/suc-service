@@ -11,6 +11,10 @@ const REFRESH_MS = 60_000;
 const CACHE_KEY = "suc.dev-health";
 
 const TONE: Record<HealthStatus, string> = { healthy: "tone-success", warning: "tone-warning", critical: "tone-danger", disconnected: "tone-danger", unknown: "tone-neutral" };
+/** Problems first: the order checks are listed in. */
+const SEVERITY: Record<HealthStatus, number> = { disconnected: 0, critical: 1, warning: 2, unknown: 3, healthy: 4 };
+
+type DetailTab = "tables" | "buckets" | "cron" | "growth";
 
 function fill(template: string, values: Record<string, string | number | null | undefined>) {
   return template.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key] ?? "—"));
@@ -25,12 +29,16 @@ function readCache(): SystemHealth | null {
 }
 
 /**
- * Developer system health: live checks with honest statuses (unknown when a
- * check cannot be verified), database and Storage use against the plan, the
- * largest tables, scheduled jobs, growth, and what is not measured here.
+ * Developer system health: an "at a glance" row (overall status, checks
+ * needing attention, database and Storage use against the plan), the live
+ * checks as compact tiles with problems first (unknown when a check cannot be
+ * verified), and the details (largest tables, buckets, scheduled jobs,
+ * growth) in tabs, with what is not measured here.
  */
 export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ locale: Locale; messages: Messages; initial: SystemHealth }>) {
   const copy = messages.developerPage.health;
+  const ui = messages.developerPage.console;
+  const [tab, setTab] = useState<DetailTab>("tables");
   const [live, setLive] = useState<SystemHealth>(initial);
   const [cached, setCached] = useState<SystemHealth | null>(null);
   const [pending, startTransition] = useTransition();
@@ -89,81 +97,131 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
     }
   }
 
+  const checks = shown ? [...shown.checks].sort((a, b) => SEVERITY[live.metrics ? a.status : "unknown"] - SEVERITY[live.metrics ? b.status : "unknown"]) : [];
+  const statusOf = (check: HealthCheck): HealthStatus => (live.metrics ? check.status : "unknown");
+  const attention = checks.filter((check) => statusOf(check) !== "healthy").length;
+  const storageBytes = metrics ? metrics.storage.reduce((sum, bucket) => sum + bucket.bytes, 0) : null;
+  const usage = (used: number | null, limit: number) => used === null ? null : { percent: percent(used, limit), text: fill(ui.glanceUsage, { percent: percent(used, limit), limit: formatBytes(limit) }), used: formatBytes(used) };
+  const database = usage(metrics?.database_bytes ?? null, live.limits.databaseBytes);
+  const storage = usage(storageBytes, live.limits.storageBytes);
+  const usageTone = (value: number) => (value >= 90 ? "tone-danger" : value >= 70 ? "tone-warning" : "tone-success");
+  const tabs: { key: DetailTab; label: string }[] = [
+    { key: "tables", label: copy.tablesTitle },
+    { key: "buckets", label: copy.bucketsTitle },
+    { key: "cron", label: copy.cronTitle },
+    { key: "growth", label: copy.growthTitle },
+  ];
+
   return (
-    <section className="panel span-all developer-health" aria-labelledby="developer-health-title">
-      <header className="panel-head">
-        <div className="panel-title">
-          <h2 id="developer-health-title">{copy.title} <span className={`status sm ${TONE[live.status]}`}>{copy.statuses[live.status]}</span></h2>
-          <p>{fill(copy.checkedAt, { time: dateTime.format(new Date(live.checkedAt)) })} · {fill(copy.plan, { plan: live.limits.plan })}</p>
-        </div>
-        <button type="button" className="btn secondary sm" onClick={refresh} disabled={pending}>{pending ? copy.refreshing : copy.refresh}</button>
-      </header>
+    <>
+      {/* At a glance (2026-12-16): the four figures a developer checks first. */}
+      <section className="metrics developer-glance" aria-label={ui.glanceLabel}>
+        <article className="metric">
+          <div className="metric-head"><span>{ui.glanceStatus}</span></div>
+          <div className="metric-bottom">
+            <span className="metric-note">{fill(ui.glanceStatusNote, { count: number.format(checks.length) })}</span>
+            <strong className="metric-value"><span className={`status ${TONE[live.status]}`}>{copy.statuses[live.status]}</span></strong>
+          </div>
+        </article>
+        <article className={`metric${attention > 0 ? " metric-danger" : ""}`}>
+          <div className="metric-head"><span>{ui.glanceAttention}</span></div>
+          <div className="metric-bottom">
+            <span className="metric-note">{attention > 0 ? fill(ui.glanceAttentionNote, { count: number.format(attention), total: number.format(checks.length) }) : ui.glanceAllClear}</span>
+            <strong className="metric-value">{number.format(attention)}</strong>
+          </div>
+        </article>
+        {([[ui.glanceDatabase, database], [ui.glanceStorage, storage]] as const).map(([label, value]) => (
+          <article className="metric" key={label}>
+            <div className="metric-head"><span>{label}</span></div>
+            <div className="metric-bottom">
+              <span className="metric-note">{value ? value.text : copy.statuses.unknown}</span>
+              <strong className="metric-value">{value ? value.used : "—"}</strong>
+            </div>
+            {value ? <span className={`developer-meter ${usageTone(value.percent)}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value.percent}><i style={{ inlineSize: `${Math.min(100, value.percent)}%` }} /></span> : null}
+          </article>
+        ))}
+      </section>
 
-      {!live.metrics ? (
-        <p className="notice tone-danger" role="alert">
-          {cached?.metrics ? fill(copy.offline, { time: dateTime.format(new Date(cached.checkedAt)) }) : copy.offlineNone}
-        </p>
-      ) : null}
+      <section className="panel developer-health" aria-labelledby="developer-health-title">
+        <header className="panel-head">
+          <div className="panel-title">
+            <h2 id="developer-health-title">{ui.checksTitle} <span className={`status sm ${TONE[live.status]}`}>{copy.statuses[live.status]}</span></h2>
+            <p>{fill(copy.checkedAt, { time: dateTime.format(new Date(live.checkedAt)) })} · {fill(copy.plan, { plan: live.limits.plan })}</p>
+          </div>
+          <button type="button" className="btn secondary sm" onClick={refresh} disabled={pending} aria-busy={pending || undefined}>{pending ? copy.refreshing : copy.refresh}</button>
+        </header>
 
-      {shown && shown.checks.length > 0 ? (
-        <ul className="admin-escalation-list developer-health-checks">
-          {shown.checks.map((check) => (
-            <li key={check.key}>
-              <div>
-                <strong>{copy.checks[check.key]}</strong>
+        {!live.metrics ? (
+          <p className="notice tone-danger" role="alert">
+            {cached?.metrics ? fill(copy.offline, { time: dateTime.format(new Date(cached.checkedAt)) }) : copy.offlineNone}
+          </p>
+        ) : null}
+
+        {checks.length > 0 ? (
+          <ul className="developer-check-grid" aria-describedby="developer-checks-hint">
+            {checks.map((check) => (
+              <li key={check.key} className={`developer-check ${TONE[statusOf(check)]}`}>
+                <div className="developer-check-head">
+                  <strong>{copy.checks[check.key]}</strong>
+                  <span className={`status xs ${TONE[statusOf(check)]}`}>{copy.statuses[statusOf(check)]}</span>
+                </div>
                 <small>{detail(check)}</small>
-              </div>
-              <span className={`status sm ${TONE[live.metrics ? check.status : "unknown"]}`}>{copy.statuses[live.metrics ? check.status : "unknown"]}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <p className="field-hint developer-checks-hint" id="developer-checks-hint">{ui.checksDescription}</p>
+      </section>
 
       {metrics ? (
-        <div className="content-grid developer-overview-grid">
-          <div className="table-scroll developer-table-wrap">
-            <table className="developer-table">
-              <caption>{copy.tablesTitle}</caption>
-              <thead><tr><th scope="col">{copy.table}</th><th scope="col">{copy.size}</th><th scope="col">{copy.rows}</th></tr></thead>
-              <tbody>{metrics.tables.map((table) => <tr key={table.name}><th scope="row"><code>{table.name}</code></th><td>{formatBytes(table.total_bytes)}</td><td>{number.format(table.estimated_rows)}</td></tr>)}</tbody>
-            </table>
+        <section className="panel developer-details" aria-labelledby="developer-details-title">
+          <header className="panel-head activity-tabs-head">
+            <div className="panel-title"><h2 id="developer-details-title">{ui.detailsTitle}</h2><p>{ui.detailsDescription}</p></div>
+            <div className="segmented activity-tabs" role="tablist" aria-label={ui.detailsTitle}>
+              {tabs.map((item) => (
+                <button key={item.key} type="button" role="tab" id={`developer-tab-${item.key}`} aria-selected={tab === item.key} aria-controls="developer-tab-panel" onClick={() => setTab(item.key)}>{item.label}</button>
+              ))}
+            </div>
+          </header>
+          <div role="tabpanel" id="developer-tab-panel" aria-labelledby={`developer-tab-${tab}`} className="table-scroll developer-table-wrap developer-detail-table">
+            {tab === "tables" ? (
+              <table className="developer-table">
+                <thead><tr><th scope="col">{copy.table}</th><th scope="col" className="num">{copy.size}</th><th scope="col" className="num">{copy.rows}</th></tr></thead>
+                <tbody>{metrics.tables.map((table) => <tr key={table.name}><th scope="row"><code>{table.name}</code></th><td className="num">{formatBytes(table.total_bytes)}</td><td className="num">{number.format(table.estimated_rows)}</td></tr>)}</tbody>
+              </table>
+            ) : tab === "buckets" ? (
+              <table className="developer-table">
+                <thead><tr><th scope="col">{copy.bucket}</th><th scope="col" className="num">{copy.objects}</th><th scope="col" className="num">{copy.size}</th></tr></thead>
+                <tbody>{metrics.storage.map((bucket) => <tr key={bucket.bucket}><th scope="row"><code>{bucket.bucket}</code></th><td className="num">{number.format(bucket.objects)}</td><td className="num">{formatBytes(bucket.bytes)}</td></tr>)}</tbody>
+              </table>
+            ) : tab === "cron" ? (
+              <table className="developer-table developer-cron-table">
+                <thead><tr><th scope="col">{copy.job}</th><th scope="col">{copy.schedule}</th><th scope="col">{copy.lastRun}</th><th scope="col">{copy.failures}</th></tr></thead>
+                <tbody>{metrics.cron_jobs.map((job) => (
+                  <tr key={job.jobname}>
+                    <th scope="row"><code>{job.jobname}</code></th>
+                    <td><code dir="ltr">{job.schedule}</code></td>
+                    <td>{job.last_start ? <span className="cell-primary"><span>{dateTime.format(new Date(job.last_start))}</span><small>{job.last_status ?? "—"}</small></span> : <span className="cell-muted">{copy.notRun}</span>}</td>
+                    <td><span className={`status sm ${job.failures_24h > 0 ? "tone-danger" : "tone-success"}`}>{fill(copy.failuresValue, { failures: job.failures_24h, runs: job.runs_24h })}</span></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            ) : (
+              <>
+                <table className="developer-table">
+                  <thead><tr><th scope="col">{copy.day}</th><th scope="col" className="num">{copy.database}</th><th scope="col" className="num">{copy.storage}</th></tr></thead>
+                  <tbody>{metrics.growth.map((day) => <tr key={day.taken_on}><th scope="row">{day.taken_on}</th><td className="num">{formatBytes(day.database_bytes)}</td><td className="num">{formatBytes(day.storage_bytes)}</td></tr>)}</tbody>
+                </table>
+                {metrics.growth.length < 2 ? <p className="field-hint developer-checks-hint">{copy.growthNone}</p> : null}
+              </>
+            )}
           </div>
-          <div className="table-scroll developer-table-wrap">
-            <table className="developer-table">
-              <caption>{copy.bucketsTitle}</caption>
-              <thead><tr><th scope="col">{copy.bucket}</th><th scope="col">{copy.objects}</th><th scope="col">{copy.size}</th></tr></thead>
-              <tbody>{metrics.storage.map((bucket) => <tr key={bucket.bucket}><th scope="row"><code>{bucket.bucket}</code></th><td>{number.format(bucket.objects)}</td><td>{formatBytes(bucket.bytes)}</td></tr>)}</tbody>
-            </table>
-          </div>
-          <div className="table-scroll developer-table-wrap">
-            <table className="developer-table">
-              <caption>{copy.cronTitle}</caption>
-              <thead><tr><th scope="col">{copy.job}</th><th scope="col">{copy.schedule}</th><th scope="col">{copy.lastRun}</th><th scope="col">{copy.failures}</th></tr></thead>
-              <tbody>{metrics.cron_jobs.map((job) => (
-                <tr key={job.jobname}>
-                  <th scope="row"><code>{job.jobname}</code></th>
-                  <td><code>{job.schedule}</code></td>
-                  <td>{job.last_start ? `${dateTime.format(new Date(job.last_start))} · ${job.last_status ?? "—"}` : copy.notRun}</td>
-                  <td>{fill(copy.failuresValue, { failures: job.failures_24h, runs: job.runs_24h })}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
-          <div className="table-scroll developer-table-wrap">
-            <table className="developer-table">
-              <caption>{copy.growthTitle}</caption>
-              <thead><tr><th scope="col">{copy.day}</th><th scope="col">{copy.database}</th><th scope="col">{copy.storage}</th></tr></thead>
-              <tbody>{metrics.growth.map((day) => <tr key={day.taken_on}><th scope="row">{day.taken_on}</th><td>{formatBytes(day.database_bytes)}</td><td>{formatBytes(day.storage_bytes)}</td></tr>)}</tbody>
-            </table>
-            {metrics.growth.length < 2 ? <p className="hint">{copy.growthNone}</p> : null}
-          </div>
-        </div>
+          <dl className="developer-unmeasured" aria-label={ui.otherTitle}>
+            <div><dt>{copy.egressTitle}</dt><dd><span className="status xs tone-neutral">{copy.notMeasured}</span> <small>{copy.egressUnavailable}</small></dd></div>
+            <div><dt>{copy.apiLatencyTitle}</dt><dd><span className="status xs tone-neutral">{copy.notMeasured}</span> <small>{copy.apiLatencyUnavailable}</small></dd></div>
+          </dl>
+        </section>
       ) : null}
-
-      <dl className="developer-system-grid">
-        <div className="developer-system-item"><dt>{copy.egressTitle}</dt><dd><span className="status sm tone-neutral">{copy.notMeasured}</span> <small>{copy.egressUnavailable}</small></dd></div>
-        <div className="developer-system-item"><dt>{copy.apiLatencyTitle}</dt><dd><span className="status sm tone-neutral">{copy.notMeasured}</span> <small>{copy.apiLatencyUnavailable}</small></dd></div>
-      </dl>
-    </section>
+    </>
   );
 }

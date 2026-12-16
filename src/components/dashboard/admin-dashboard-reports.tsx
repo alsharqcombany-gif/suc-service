@@ -1,4 +1,5 @@
 import { ActivityTabsPanel } from "@/components/dashboard/activity-tabs";
+import { DASHBOARD_PAGE_SIZE, ProgressiveList } from "@/components/layout/load-more";
 import { AdminDashboardCharts } from "@/components/dashboard/admin-dashboard-charts";
 import { fill, formatters } from "@/components/fleet/format";
 import { cardCode } from "@/features/maintenance/model";
@@ -26,6 +27,9 @@ type AdminDashboardReportsProps = Readonly<{
   decisions: AdminDashboardData["decisions"] | null;
 }>;
 
+/** Activity rows per batch: the first batch and each "Load more" (2026-12-16). */
+const ADMIN_ACTIVITY_PAGE = 8;
+
 export function AdminDashboardReports({ locale, messages, summary, events, generatedAt, escalations, extensions, decisions }: AdminDashboardReportsProps) {
   const fleet = messages.fleet;
   const format = formatters(locale);
@@ -50,7 +54,7 @@ export function AdminDashboardReports({ locale, messages, summary, events, gener
               key: "activities",
               label: activity.activitiesTab,
               content: hasEvents ? (
-                <div className="timeline">
+                <ProgressiveList className="timeline" id="admin-activity-list" pageSize={ADMIN_ACTIVITY_PAGE} locale={locale} messages={messages}>
                   {events.map((event) => {
                     const text = event.kind === "stage_changed" && event.fromStage && event.toStage
                       ? fill(fleet.detail.events.stage_changed, { from: fleet.stages[event.fromStage], to: fleet.stages[event.toStage] })
@@ -65,7 +69,7 @@ export function AdminDashboardReports({ locale, messages, summary, events, gener
                       </div>
                     );
                   })}
-                </div>
+                </ProgressiveList>
               ) : (
                 <div className="empty-state centered admin-dashboard-activity-empty"><strong>{activity.activitiesEmpty}</strong></div>
               ),
@@ -83,6 +87,8 @@ export function AdminDashboardReports({ locale, messages, summary, events, gener
                   canDecide={decisions.canDecide}
                   canOverride={decisions.canOverride}
                   links="admin"
+                  pageSize={DASHBOARD_PAGE_SIZE}
+                  id="admin-extensions-list"
                 />
               ) : (
                 <div className="empty-state centered admin-dashboard-activity-empty">
@@ -101,7 +107,7 @@ export function AdminDashboardReports({ locale, messages, summary, events, gener
             </div>
           </header>
           {escalations && escalations.length > 0 ? (
-            <DelayList locale={locale} messages={messages} delays={escalations} now={generatedAt} links="admin" />
+            <DelayList locale={locale} messages={messages} delays={escalations} now={generatedAt} links="admin" pageSize={DASHBOARD_PAGE_SIZE} id="admin-escalations-list" />
           ) : (
             <div className="empty-state centered admin-dashboard-activity-empty">
               <strong>{escalations === null ? delays.dashboard.unavailable : delays.dashboard.empty}</strong>

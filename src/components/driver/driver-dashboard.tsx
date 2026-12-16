@@ -15,6 +15,16 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { DriverAddTripButton } from "./driver-start-trip";
 import { TripLines } from "./driver-trips";
+import { DASHBOARD_PAGE_SIZE, LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
+import type { MyTrip } from "@/features/trips/model";
+
+const NO_TRIPS: MyTrip[] = [];
+
+/** The Driver's own trips, newest first, with the ongoing trip on top. */
+function ownTrips(trips: readonly MyTrip[], activeTripId: string | null): MyTrip[] {
+  const mine = trips.filter((trip) => trip.isMine);
+  return [...mine.filter((trip) => trip.id === activeTripId), ...mine.filter((trip) => trip.id !== activeTripId)];
+}
 
 function Dots() {
   return <span className="dots" aria-hidden="true">{Array.from({ length: 10 }, (_, index) => <i key={index} />)}</span>;
@@ -23,7 +33,9 @@ function Dots() {
 /**
  * Driver dashboard (2026-12-10): live trip summary from the Driver's own trips
  * and assigned tasks, the tasks assigned to them (with "Start trip" for tasks
- * that carry a vehicle) and the ongoing trip.
+ * that carry a vehicle) and "My tasks and trips": the Driver's own trip log,
+ * ongoing trip first, the same list as the page of that name (it showed only
+ * the ongoing trip before 2026-12-16, so it looked empty between trips).
  * "Add trip" opens the start-trip form in a dialog here. `summary` and
  * `tripsData` are null when loading failed (values show as dashes).
  */
@@ -39,6 +51,8 @@ export function DriverDashboard({ locale, messages, summary, tripsData, assigned
   const toast = useToast();
   const setTripActive = useFieldAccess()?.setTripActive;
   const activeTripId = tripsData?.activeTripId ?? null;
+  const myTrips = ownTrips(tripsData?.trips ?? NO_TRIPS, activeTripId);
+  const tripList = useLoadMore(myTrips, DASHBOARD_PAGE_SIZE);
 
   // Keeps location tracking in step with the trip state, as on "My trips".
   useEffect(() => { if (tripsData) setTripActive?.(activeTripId !== null); }, [tripsData, activeTripId, setTripActive]);
@@ -93,21 +107,28 @@ export function DriverDashboard({ locale, messages, summary, tripsData, assigned
             <div className="panel-title"><h2 id="driver-current-title">{messages.driver.tripsPage}</h2><p>{copy.currentDescription}</p></div>
             {summary?.current ? <span className={`status sm ${TRIP_TONE[summary.current.status]}`}>{fleet.statuses[summary.current.status]}</span> : null}
           </header>
-          {summary === null ? (
+          {summary === null || tripsData === null ? (
             <p className="notice tone-warning" role="status">{messages.fleet.common.loadError}</p>
-          ) : summary.current ? (
-            <div className="row-list">
-              <div className="row-item">
-                <div className="row-text">
-                  <strong>{summary.current.plate ?? trips.noVehicle} · TR-{summary.current.number}</strong>
-                  <small>{format.dateTime(summary.current.startedAt)}</small>
-                  <TripLines trip={summary.current} messages={messages} format={format} task={null} compact />
-                </div>
-                <Link className="btn compact primary" href="/trips">{trips.end}</Link>
-              </div>
-            </div>
+          ) : myTrips.length === 0 ? (
+            <p className="empty-state">{copy.noTrips}</p>
           ) : (
-            <p className="empty-state">{copy.noCurrent}</p>
+            <>
+              <div className="row-list" id="driver-trips-list">
+                {tripList.visible.map((trip) => (
+                  <div className="row-item" key={trip.id}>
+                    <div className="row-text">
+                      <strong>{trip.plate ?? trips.noVehicle} · TR-{trip.number}</strong>
+                      <small>{format.dateTime(trip.startedAt)}{trip.endedAt ? ` · ${fill(fleet.completedAt, { time: format.time(trip.endedAt) })}` : ""}</small>
+                      <TripLines trip={trip} messages={messages} format={format} task={null} compact />
+                    </div>
+                    {trip.id === activeTripId
+                      ? <Link className="btn compact primary" href="/trips">{trips.end}</Link>
+                      : <span className={`status sm ${TRIP_TONE[trip.status]}`}>{fleet.statuses[trip.status]}</span>}
+                  </div>
+                ))}
+              </div>
+              {tripList.hasMore ? <LoadMoreButton messages={messages} onClick={tripList.more} shown={format.number(tripList.visible.length)} total={format.number(tripList.total)} controls="driver-trips-list" /> : null}
+            </>
           )}
         </article>
 

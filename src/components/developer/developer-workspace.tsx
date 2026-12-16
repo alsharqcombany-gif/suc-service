@@ -1,166 +1,317 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
+import { fill } from "@/components/fleet/format";
+import { ProgressiveList } from "@/components/layout/load-more";
 import type { AuditPage } from "@/features/audit/store";
 import type { AuditRecord } from "@/features/audit/types";
-import type { DeveloperAccount, DeveloperActivityFilter, DeveloperSystemSummary } from "@/features/developer/server";
+import type { DeveloperAccount, DeveloperAccountRoleFilter, DeveloperAccountsPage, DeveloperActivityFilter, DeveloperSystemSummary } from "@/features/developer/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { SystemHealth } from "@/features/developer/health";
+import { ROLE_BY_KEY, type SystemRoleKey } from "@/lib/roles";
 import { SystemHealthPanel } from "./system-health-panel";
 
 type CommonProps = Readonly<{ locale: Locale; messages: Messages }>;
 
+const ROLE_KEYS = Object.keys(ROLE_BY_KEY) as SystemRoleKey[];
+
+/** The audit log stores role names ("Worker"); the page shows them in the reader's language. */
+function roleLabel(role: string | null | undefined, messages: Messages): string | null {
+  if (!role) return null;
+  const key = ROLE_KEYS.find((candidate) => ROLE_BY_KEY[candidate] === role);
+  return key ? messages.navigation.roles[key] : role;
+}
+
+/** Relative links keep the other filters; empty values are left out. */
+function href(path: string, params: Record<string, string | number | null | undefined>) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value !== null && value !== undefined && value !== "") search.set(key, String(value));
+  const text = search.toString();
+  return text ? `${path}?${text}` : path;
+}
+
+/** Developer console home: live health first, then configuration, recent activity and the role/permission map. */
 export function DeveloperOverview({ locale, messages, summary, health }: CommonProps & { summary: DeveloperSystemSummary; health: SystemHealth }) {
   const copy = messages.developerPage;
+  const ui = copy.console;
   const numberFormat = new Intl.NumberFormat(locale);
   const status = (value: boolean) => <span className={`status sm ${value ? "tone-success" : "tone-warning"}`}>{value ? copy.connected : copy.unavailable}</span>;
-  const auditStatus = summary.auditMode === "memory" ? copy.memoryOnly : status(summary.auditConnected && summary.auditMode === "database");
+  const auditStatus = summary.auditMode === "memory" ? <span className="status sm tone-warning">{copy.memoryOnly}</span> : status(summary.auditConnected && summary.auditMode === "database");
   return <>
     <DashboardHeader title={copy.overviewTitle} description={copy.overviewDescription} messages={messages} showControls={false} showHeaderImage={false} />
     <SystemHealthPanel locale={locale} messages={messages} initial={health} />
-    <section className="panel developer-system-panel" aria-labelledby="developer-system-title">
-      <header className="panel-head"><div className="panel-title"><h2 id="developer-system-title">{copy.statusTitle}</h2></div></header>
-      <dl className="developer-system-grid">
-        <SystemValue label={copy.versionLabel} value={summary.version} />
-        <SystemValue label={copy.runtimeLabel} value={summary.runtime} />
-        <SystemValue label={copy.localesLabel} value={summary.locales.join(" · ")} />
-        <SystemValue label={copy.rolesLabel} value={numberFormat.format(summary.roles.length)} />
-        <SystemValue label={copy.permissionsLabel} value={numberFormat.format(summary.roles.find((role) => role.key === "developer")?.permissionCount ?? 0)} />
-        <div className="developer-system-item"><dt>{copy.authLabel}</dt><dd>{status(summary.authConnected)}</dd></div>
-        <div className="developer-system-item"><dt>{copy.auditLabel}</dt><dd>{auditStatus}</dd></div>
-        <SystemValue label={copy.retentionLabel} value={copy.retentionDays} />
-      </dl>
-    </section>
 
     <section className="content-grid developer-overview-grid">
-      <article className="panel developer-role-panel">
-        <header className="panel-head"><div className="panel-title"><h2>{copy.accessTitle}</h2><p>{copy.accessDescription}</p></div></header>
-        <div className="table-scroll table-cards developer-table-wrap"><table className="developer-table developer-permissions-table">
-          <thead><tr><th scope="col">{copy.roleColumn}</th><th scope="col">{copy.permissionsLabel}</th></tr></thead>
-          <tbody>{summary.roles.map((role) => <tr key={role.key}><th scope="row">{role.label}</th><td className="cell-wide" data-label={copy.permissionsLabel}><div className="developer-permission-list">{role.permissions.map((permission) => <code key={permission}>{permission}</code>)}</div></td></tr>)}</tbody>
-        </table></div>
-      </article>
-      <article className="panel developer-recent-panel">
-        <header className="panel-head"><div className="panel-title"><h2>{messages.navigation.developerPages.activity}</h2><p>{messages.developerPage.activityDescription}</p></div>
-          <Link className="btn secondary sm" href={`/activity`}>{messages.navigation.developerPages.activity}</Link>
+      <article className="panel dashboard-capped developer-recent-panel" aria-labelledby="developer-recent-title">
+        <header className="panel-head">
+          <div className="panel-title"><h2 id="developer-recent-title">{ui.activityRecentTitle}</h2><p>{copy.activityDescription}</p></div>
+          <Link className="text-link" href="/activity">{ui.viewAll} <span aria-hidden="true">{locale === "ar" || locale === "ur" ? "←" : "→"}</span></Link>
         </header>
-        {summary.recentActivity?.items.length ? <ActivityList records={summary.recentActivity.items} actorNames={summary.actorNames} locale={locale} messages={messages} /> : (
+        {summary.recentActivity?.items.length ? (
+          <ProgressiveList className="developer-activity-list" id="developer-recent-list" pageSize={5} locale={locale} messages={messages}>
+            {summary.recentActivity.items.map((record) => <ActivityRow key={record.id} record={record} actorNames={summary.actorNames} locale={locale} messages={messages} />)}
+          </ProgressiveList>
+        ) : (
           <div className="empty-state centered developer-empty"><strong>{summary.auditConnected ? copy.activityEmpty : copy.activityError}</strong>
             {!summary.auditConnected ? <p>{copy.activityNotConfigured}</p> : null}
           </div>
         )}
       </article>
+
+      <article className="panel developer-system-panel" aria-labelledby="developer-system-title">
+        <header className="panel-head"><div className="panel-title"><h2 id="developer-system-title">{ui.configTitle}</h2><p>{copy.statusTitle}</p></div></header>
+        <dl className="developer-config-list">
+          <ConfigRow label={copy.authLabel}>{status(summary.authConnected)}</ConfigRow>
+          <ConfigRow label={copy.auditLabel}>{auditStatus}</ConfigRow>
+          <ConfigRow label={copy.retentionLabel}>{copy.retentionDays}</ConfigRow>
+          <ConfigRow label={copy.versionLabel}><code>{summary.version}</code></ConfigRow>
+          <ConfigRow label={copy.runtimeLabel}><code>{summary.runtime}</code></ConfigRow>
+          <ConfigRow label={copy.localesLabel}>{summary.locales.join(" · ")}</ConfigRow>
+          <ConfigRow label={copy.rolesLabel}>{numberFormat.format(summary.roles.length)}</ConfigRow>
+          <ConfigRow label={copy.permissionsLabel}>{numberFormat.format(summary.roles.find((role) => role.key === "developer")?.permissionCount ?? 0)}</ConfigRow>
+        </dl>
+      </article>
+    </section>
+
+    <section className="panel developer-role-panel" aria-labelledby="developer-roles-title">
+      <header className="panel-head"><div className="panel-title"><h2 id="developer-roles-title">{copy.accessTitle}</h2><p>{copy.accessDescription} {ui.permissionsHint}</p></div></header>
+      <div className="developer-role-list">
+        {summary.roles.map((role) => (
+          <details key={role.key} className="developer-role">
+            <summary>
+              <strong>{role.label}</strong>
+              <span className="status sm tone-neutral">{fill(ui.permissionsCount, { count: numberFormat.format(role.permissionCount) })}</span>
+            </summary>
+            <dl className="developer-permission-groups">
+              {groupPermissions(role.permissions).map(([area, permissions]) => (
+                <div key={area}>
+                  <dt><code>{area}</code></dt>
+                  <dd className="developer-permission-list">{permissions.map((permission) => <code key={permission}>{permission}</code>)}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        ))}
+      </div>
     </section>
   </>;
 }
 
-export function DeveloperUsers({ locale, messages, page, accounts, hasNext, unavailable }: CommonProps & {
+/** Permissions grouped by their area (the part before ":"), areas in alphabetical order. */
+function groupPermissions(permissions: readonly string[]): [string, string[]][] {
+  const groups = new Map<string, string[]>();
+  for (const permission of permissions) {
+    const area = permission.split(":")[0] ?? permission;
+    groups.set(area, [...(groups.get(area) ?? []), permission]);
+  }
+  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+function ConfigRow({ label, children }: Readonly<{ label: string; children: ReactNode }>) {
+  return <div className="developer-config-row"><dt>{label}</dt><dd>{children}</dd></div>;
+}
+
+/** Previous / "Page X of Y" / Next, shown above and below long tables. */
+function Pagination({ label, page, pages, previous, next, locale, messages }: Readonly<{ label: string; page: number; pages: number | null; previous: string | null; next: string | null; locale: Locale; messages: Messages }>) {
+  const copy = messages.developerPage;
+  const number = new Intl.NumberFormat(locale);
+  return (
+    <nav className="developer-pagination" aria-label={label}>
+      <span>{pages ? fill(copy.console.pageOf, { page: number.format(page), pages: number.format(pages) }) : copy.pageNumber.replace("{page}", number.format(page))}</span>
+      <div>
+        {previous ? <Link className="btn secondary sm" href={previous}>{copy.previous}</Link> : null}
+        {next ? <Link className="btn secondary sm" href={next}>{copy.next}</Link> : null}
+      </div>
+    </nav>
+  );
+}
+
+export function DeveloperUsers({ locale, messages, page, pages, accounts, hasNext, totals, search, role, unavailable }: CommonProps & {
   page: number;
+  pages: number | null;
   accounts: DeveloperAccount[];
   hasNext: boolean;
+  totals: DeveloperAccountsPage["totals"];
+  search: string;
+  role: DeveloperAccountRoleFilter | null;
   unavailable: boolean;
 }) {
   const copy = messages.developerPage;
+  const ui = copy.console;
+  const number = new Intl.NumberFormat(locale);
   const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  const filtered = Boolean(search || role);
+  const roleName = (key: DeveloperAccountRoleFilter) => (key === "none" ? ui.noRole : messages.navigation.roles[key]);
+  const link = (nextPage: number) => href("/users", { page: nextPage > 1 ? nextPage : null, q: search, role });
+  const pagination = !unavailable && (page > 1 || hasNext) ? (
+    <Pagination label={copy.usersTitle} page={page} pages={pages} previous={page > 1 ? link(page - 1) : null} next={hasNext ? link(page + 1) : null} locale={locale} messages={messages} />
+  ) : null;
+  const roleFilters: DeveloperAccountRoleFilter[] = [...ROLE_KEYS, "none"];
+
   return <>
     <DashboardHeader title={copy.usersTitle} description={copy.usersDescription} messages={messages} showControls={false} showHeaderImage={false} />
+
+    {totals ? (
+      <nav className="developer-role-chips" aria-label={ui.byRole}>
+        <Link className={`chip${!role ? " is-active" : ""}`} aria-current={!role ? "page" : undefined} href={href("/users", { q: search })}>
+          {ui.allRoles} <b>{number.format(totals.all)}</b>
+        </Link>
+        {roleFilters.filter((key) => totals.byRole[key] > 0).map((key) => (
+          <Link key={key} className={`chip${role === key ? " is-active" : ""}`} aria-current={role === key ? "page" : undefined} href={href("/users", { q: search, role: key })}>
+            {roleName(key)} <b>{number.format(totals.byRole[key])}</b>
+          </Link>
+        ))}
+      </nav>
+    ) : null}
+
     <section className="panel developer-list-panel" aria-labelledby="developer-users-title">
-      <header className="panel-head"><div className="panel-title"><h2 id="developer-users-title">{copy.userCount}</h2></div>
-        {!unavailable ? <span className="status tone-brand">{new Intl.NumberFormat(locale).format(accounts.length)}</span> : null}
+      <header className="panel-head">
+        <div className="panel-title">
+          <h2 id="developer-users-title">{copy.usersTitle}</h2>
+          {totals ? <p>{fill(filtered ? ui.matchingAccounts : ui.totalAccounts, { count: number.format(filtered ? totals.matching : totals.all) })}</p> : null}
+        </div>
       </header>
+
+      <form className="developer-toolbar" action="/users" method="get" role="search" aria-label={ui.filtersLabel}>
+        <label className="field developer-toolbar-search">
+          <span className="sr-only">{ui.searchLabel}</span>
+          <input className="input" type="search" name="q" defaultValue={search} placeholder={ui.searchPlaceholder} maxLength={100} autoComplete="off" />
+        </label>
+        <label className="field">
+          <span className="sr-only">{ui.roleFilter}</span>
+          <select className="select" name="role" defaultValue={role ?? ""}>
+            <option value="">{ui.allRoles}</option>
+            {roleFilters.map((key) => <option key={key} value={key}>{roleName(key)}</option>)}
+          </select>
+        </label>
+        <button className="btn primary sm" type="submit">{ui.apply}</button>
+        {filtered ? <Link className="btn secondary sm" href="/users">{ui.clear}</Link> : null}
+      </form>
+
+      {pagination}
       {unavailable ? <div className="empty-state centered developer-empty" role="alert"><strong>{copy.usersError}</strong></div>
         : accounts.length === 0 ? <div className="empty-state centered developer-empty"><strong>{copy.usersEmpty}</strong></div>
           : <div className="table-scroll table-cards developer-table-wrap"><table className="developer-table developer-users-table">
-            <thead><tr><th scope="col">{copy.userName}</th><th scope="col">{copy.userIdentifier}</th><th scope="col">{copy.userRole}</th><th scope="col">{copy.userStatus}</th><th scope="col">{copy.joinedAt}</th><th scope="col">{copy.lastSignIn}</th></tr></thead>
+            <thead><tr><th scope="col">{copy.userName}</th><th scope="col">{copy.userRole}</th><th scope="col">{copy.userStatus}</th><th scope="col">{copy.joinedAt}</th><th scope="col">{copy.lastSignIn}</th></tr></thead>
             <tbody>{accounts.map((account) => {
               const statusLabel = copy.accountStatuses[account.status];
-              const statusTone = account.status === "active" ? "tone-success" : account.status === "pending" ? "tone-warning" : "tone-neutral";
+              const statusTone = account.status === "active" ? "tone-success" : account.status === "pending" || account.status === "invited" ? "tone-warning" : account.status === "banned" ? "tone-danger" : "tone-neutral";
               return <tr key={account.id}>
-                <td data-label={copy.userName}>{account.name ?? copy.unknownUser}</td>
-                <td data-label={copy.userIdentifier} title={account.id}>{account.identifier}</td>
-                <td data-label={copy.userRole}>{account.role ? messages.navigation.roles[account.role] : "—"}</td>
+                <td data-label={copy.userName}>
+                  <span className="cell-primary"><strong>{account.name ?? copy.unknownUser}</strong><small dir="ltr" title={account.id}>{account.identifier}</small></span>
+                </td>
+                <td data-label={copy.userRole}>{account.role ? <span className="status sm no-dot tone-info">{messages.navigation.roles[account.role]}</span> : <span className="cell-muted">{ui.noRole}</span>}</td>
                 <td data-label={copy.userStatus}><span className={`status sm ${statusTone}`}>{statusLabel}</span></td>
-                <td data-label={copy.joinedAt}>{dateFormat.format(new Date(account.createdAt))}</td>
-                <td data-label={copy.lastSignIn}>{account.lastSignInAt ? dateFormat.format(new Date(account.lastSignInAt)) : "—"}</td>
+                <td data-label={copy.joinedAt} className="cell-muted">{account.createdAt ? dateFormat.format(new Date(account.createdAt)) : "—"}</td>
+                <td data-label={copy.lastSignIn}>{account.lastSignInAt ? dateFormat.format(new Date(account.lastSignInAt)) : <span className="cell-muted">—</span>}</td>
               </tr>;
             })}</tbody>
           </table></div>}
-      {!unavailable ? <nav className="developer-pagination" aria-label={copy.usersTitle}>
-        <span>{copy.pageNumber.replace("{page}", new Intl.NumberFormat(locale).format(page))}</span>
-        <div>{page > 1 ? <Link className="btn secondary sm" href={`/users?page=${page - 1}`}>{copy.previous}</Link> : null}
-          {hasNext ? <Link className="btn secondary sm" href={`/users?page=${page + 1}`}>{copy.next}</Link> : null}</div>
-      </nav> : null}
+      {pagination}
     </section>
   </>;
 }
 
-export function DeveloperActivity({ locale, messages, page, filter, data, actorNames, unavailable, notConfigured }: CommonProps & {
+export function DeveloperActivity({ locale, messages, page, filter, role, data, actorNames, unavailable, notConfigured }: CommonProps & {
   page: number;
   filter: DeveloperActivityFilter;
+  role: SystemRoleKey | null;
   data: AuditPage | null;
   actorNames: Record<string, string>;
   unavailable: boolean;
   notConfigured: boolean;
 }) {
   const copy = messages.developerPage;
+  const ui = copy.console;
   const filters: DeveloperActivityFilter[] = ["all", "logins", "failures", "security"];
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : null;
+  const link = (nextPage: number) => href("/activity", { page: nextPage > 1 ? nextPage : null, filter: filter === "all" ? null : filter, role });
+  const pagination = !unavailable && data && (page > 1 || page * data.pageSize < data.total) ? (
+    <Pagination label={copy.activityTitle} page={page} pages={pages} previous={page > 1 ? link(page - 1) : null} next={page * data.pageSize < data.total ? link(page + 1) : null} locale={locale} messages={messages} />
+  ) : null;
+
   return <>
     <DashboardHeader title={copy.activityTitle} description={copy.activityDescription} messages={messages} showControls={false} showHeaderImage={false} />
     <section className="panel developer-list-panel" aria-labelledby="developer-activity-title">
       <header className="panel-head"><div className="panel-title"><h2 id="developer-activity-title">{copy.activityTitle}</h2>
         {data ? <p>{copy.activityCount.replace("{count}", new Intl.NumberFormat(locale).format(data.total))}</p> : null}
       </div></header>
-      <nav className="developer-activity-filters" aria-label={copy.activityTitle}>
-        {filters.map((key) => <Link key={key} className={`chip${filter === key ? " is-active" : ""}`} aria-current={filter === key ? "page" : undefined} href={`/activity?filter=${key}`}>
-          {copy.activityFilters[key]}
-        </Link>)}
-      </nav>
+      <div className="developer-toolbar">
+        <nav className="developer-activity-filters" aria-label={copy.activityTitle}>
+          {filters.map((key) => <Link key={key} className={`chip${filter === key ? " is-active" : ""}`} aria-current={filter === key ? "page" : undefined} href={href("/activity", { filter: key === "all" ? null : key, role })}>
+            {copy.activityFilters[key]}
+          </Link>)}
+        </nav>
+        <form className="developer-toolbar-inline" action="/activity" method="get" aria-label={ui.roleFilter}>
+          {filter !== "all" ? <input type="hidden" name="filter" value={filter} /> : null}
+          <label className="field">
+            <span className="sr-only">{ui.roleFilter}</span>
+            <select className="select" name="role" defaultValue={role ?? ""}>
+              <option value="">{ui.allRoles}</option>
+              {ROLE_KEYS.map((key) => <option key={key} value={key}>{messages.navigation.roles[key]}</option>)}
+            </select>
+          </label>
+          <button className="btn primary sm" type="submit">{ui.apply}</button>
+          {role ? <Link className="btn secondary sm" href={href("/activity", { filter: filter === "all" ? null : filter })}>{ui.clear}</Link> : null}
+        </form>
+      </div>
+      {pagination}
       {unavailable ? <div className="empty-state centered developer-empty" role="alert"><strong>{notConfigured ? copy.activityNotConfigured : copy.activityError}</strong></div>
         : data?.items.length ? <ActivityTable records={data.items} actorNames={actorNames} locale={locale} messages={messages} />
           : <div className="empty-state centered developer-empty"><strong>{copy.activityEmpty}</strong></div>}
-      {!unavailable && data ? <nav className="developer-pagination" aria-label={copy.activityTitle}>
-        <span>{copy.pageNumber.replace("{page}", new Intl.NumberFormat(locale).format(page))}</span>
-        <div>{page > 1 ? <Link className="btn secondary sm" href={`/activity?page=${page - 1}&filter=${filter}`}>{copy.previous}</Link> : null}
-          {page * data.pageSize < data.total ? <Link className="btn secondary sm" href={`/activity?page=${page + 1}&filter=${filter}`}>{copy.next}</Link> : null}
-        </div>
-      </nav> : null}
+      {pagination}
     </section>
   </>;
 }
 
-function SystemValue({ label, value }: Readonly<{ label: string; value: string }>) {
-  return <div className="developer-system-item"><dt>{label}</dt><dd>{value}</dd></div>;
-}
-
-function ActivityList({ records, actorNames, locale, messages }: CommonProps & { records: AuditRecord[]; actorNames: Record<string, string> }) {
+function ActivityRow({ record, actorNames, locale, messages }: CommonProps & { record: AuditRecord; actorNames: Record<string, string> }) {
+  const copy = messages.developerPage;
   const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
-  return <ol className="developer-activity-list">{records.map((record) => <li key={record.id}>
-    <ActivitySummary record={record} actorNames={actorNames} messages={messages} />
-    <time dateTime={record.occurredAt}>{dateFormat.format(new Date(record.occurredAt))}</time>
-  </li>)}</ol>;
+  const failed = record.outcome !== "success";
+  return (
+    <div className="developer-activity-row">
+      <span className={`developer-activity-dot ${failed ? "tone-danger" : "tone-success"}`} aria-hidden="true" />
+      <div>
+        <strong>{activityAction(record, copy.actionLabels)}</strong>
+        <small><ActivityActor record={record} actorNames={actorNames} messages={messages} /></small>
+      </div>
+      <span className="developer-activity-meta">
+        {failed ? <span className="status xs tone-danger">{copy.failure}</span> : null}
+        <time dateTime={record.occurredAt}>{dateFormat.format(new Date(record.occurredAt))}</time>
+      </span>
+    </div>
+  );
 }
 
 function ActivityTable({ records, actorNames, locale, messages }: CommonProps & { records: AuditRecord[]; actorNames: Record<string, string> }) {
   const copy = messages.developerPage;
   const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   return <div className="table-scroll table-cards developer-table-wrap"><table className="developer-table developer-activity-table">
-    <thead><tr><th scope="col">{copy.actorColumn}</th><th scope="col">{copy.actionColumn}</th><th scope="col">{copy.timeColumn}</th><th scope="col">{copy.ipColumn}</th><th scope="col">{copy.deviceColumn}</th><th scope="col">{copy.outcomeColumn}</th></tr></thead>
-    <tbody>{records.map((record) => <tr key={record.id}>
-      <td data-label={copy.actorColumn}><ActivitySummary record={record} actorNames={actorNames} messages={messages} /></td>
-      <td data-label={copy.actionColumn}>{activityAction(record, copy.actionLabels)}</td>
-      <td data-label={copy.timeColumn}>{dateFormat.format(new Date(record.occurredAt))}</td>
-      <td data-label={copy.ipColumn} dir="ltr">{record.ipAddress ?? "—"}</td>
-      <td data-label={copy.deviceColumn}>{[record.device?.browser, record.device?.os].filter(Boolean).join(" · ") || "—"}</td>
-      <td data-label={copy.outcomeColumn}><span className={`status sm ${record.outcome === "success" ? "tone-success" : "tone-warning"}`}>{record.outcome === "success" ? copy.success : copy.failure}</span></td>
-    </tr>)}</tbody>
+    <thead><tr><th scope="col">{copy.actionColumn}</th><th scope="col">{copy.actorColumn}</th><th scope="col">{copy.timeColumn}</th><th scope="col">{copy.console.sourceColumn}</th><th scope="col">{copy.outcomeColumn}</th></tr></thead>
+    <tbody>{records.map((record) => {
+      const failed = record.outcome !== "success";
+      const device = [record.device?.browser, record.device?.os].filter(Boolean).join(" · ");
+      return <tr key={record.id} className={failed ? "is-failure" : undefined}>
+        <td data-label={copy.actionColumn}><strong>{activityAction(record, copy.actionLabels)}</strong></td>
+        <td data-label={copy.actorColumn}><ActivityActor record={record} actorNames={actorNames} messages={messages} stacked /></td>
+        <td data-label={copy.timeColumn} className="cell-muted">{dateFormat.format(new Date(record.occurredAt))}</td>
+        <td data-label={copy.console.sourceColumn}>
+          <span className="cell-primary"><span dir="ltr">{record.ipAddress ?? "—"}</span><small>{device || "—"}</small></span>
+        </td>
+        <td data-label={copy.outcomeColumn}><span className={`status sm ${failed ? "tone-danger" : "tone-success"}`}>{failed ? copy.failure : copy.success}</span></td>
+      </tr>;
+    })}</tbody>
   </table></div>;
 }
 
-function ActivitySummary({ record, actorNames, messages }: Pick<CommonProps, "messages"> & { record: AuditRecord; actorNames: Record<string, string> }) {
-  const actor = record.actorUserId
-    ? `${actorNames[record.actorUserId] ?? record.actorUserId.slice(0, 8)} · ${record.actorRole ?? ""}`
-    : messages.developerPage.anonymous;
-  return <span className="developer-activity-actor" title={record.actorUserId ?? undefined}>{actor}</span>;
+/** The actor's name and role (in the reader's language), or "Unauthenticated". */
+function ActivityActor({ record, actorNames, messages, stacked = false }: Pick<CommonProps, "messages"> & { record: AuditRecord; actorNames: Record<string, string>; stacked?: boolean }) {
+  if (!record.actorUserId) return <span className="developer-activity-actor">{messages.developerPage.anonymous}</span>;
+  const name = actorNames[record.actorUserId] ?? record.actorUserId.slice(0, 8);
+  const role = roleLabel(record.actorRole, messages);
+  if (stacked) return <span className="cell-primary developer-activity-actor" title={record.actorUserId}><strong>{name}</strong>{role ? <small>{role}</small> : null}</span>;
+  return <span className="developer-activity-actor" title={record.actorUserId}>{[name, role].filter(Boolean).join(" · ")}</span>;
 }
 
 function activityAction(record: AuditRecord, labels: Messages["developerPage"]["actionLabels"]) {

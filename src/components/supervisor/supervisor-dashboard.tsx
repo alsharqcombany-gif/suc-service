@@ -15,6 +15,7 @@ import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
 import { HeaderInbox } from "@/components/layout/header-inbox";
 import { faultTypeLabel } from "@/features/maintenance/fault-types";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
+import { LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
 
 type Props = Readonly<{
   locale: Locale;
@@ -29,9 +30,10 @@ type Props = Readonly<{
   assignedPanel?: ReactNode;
 }>;
 
-const TABLE_PREVIEW = 6;
-const ALERTS_PREVIEW = 5;
-const WORKSHOPS_PREVIEW = 3;
+/** First batch and each "Load more" (2026-12-16) of the cards table, the alerts and the workshops. */
+const TABLE_PAGE = 6;
+const ALERTS_PAGE = 5;
+const WORKSHOPS_PAGE = 3;
 const AUTO_REFRESH_MS = 120_000;
 const CLOCK_TICK_MS = 30_000;
 
@@ -55,8 +57,6 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
   const rtl = locale === "ar" || locale === "ur";
   const now = Date.parse(generatedAt);
   const [query, setQuery] = useState("");
-  const [tableExpanded, setTableExpanded] = useState(false);
-  const [alertsExpanded, setAlertsExpanded] = useState(false);
   const [tick, setTick] = useState(now);
   const clock = Math.max(tick, now);
   const [refreshing, startRefresh] = useTransition();
@@ -73,9 +73,13 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
   const openCards = useMemo(() => (cards ? dashboardCards(cards, now) : []), [cards, now]);
   const rows = useMemo(() => filterCards(openCards, { ...EMPTY_FILTERS, query }), [openCards, query]);
   const alerts = useMemo(() => (cards ? cardAlerts(cards, now) : []), [cards, now]);
-  const busy = useMemo(() => (workshops ? busyWorkshops(workshops).slice(0, WORKSHOPS_PREVIEW) : []), [workshops]);
-  const visibleRows = tableExpanded || query ? rows : rows.slice(0, TABLE_PREVIEW);
-  const visibleAlerts = alertsExpanded ? alerts : alerts.slice(0, ALERTS_PREVIEW);
+  const busy = useMemo(() => (workshops ? busyWorkshops(workshops) : []), [workshops]);
+  // A new search starts the table again from its first batch.
+  const tablePage = useLoadMore(rows, TABLE_PAGE, query);
+  const alertsPage = useLoadMore(alerts, ALERTS_PAGE);
+  const workshopsPage = useLoadMore(busy, WORKSHOPS_PAGE);
+  const visibleRows = tablePage.visible;
+  const visibleAlerts = alertsPage.visible;
   const arrow = rtl ? "←" : "→";
   const n = (value: number) => format.number(value);
   const loadError = <div className="empty-state centered" role="status"><strong>{fleet.common.loadError}</strong></div>;
@@ -170,7 +174,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
 
       {/* Two equal columns in both rows, so the four panels line up (user request 2026-12-13). */}
       <section className={`content-grid${assignedPanel ? " supervisor-split" : ""}`}>
-        <article className={`panel${assignedPanel ? "" : " span-all"}`} id="supervisor-cards" aria-busy={refreshing}>
+        <article className={`panel dashboard-capped${assignedPanel ? "" : " span-all"}`} id="supervisor-cards" aria-busy={refreshing}>
           <div className="panel-head">
             <div className="panel-title">
               <h2>{copy.table.title}</h2>
@@ -200,7 +204,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
                       <th scope="col" className="num">{copy.table.columns.cost}</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody id="supervisor-cards-body">
                     {visibleRows.map((card) => {
                       const href = `/maintenance-cards/${card.id}`;
                       const lateDays = daysPastDue(card, now);
@@ -244,13 +248,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
                   </tbody>
                 </table>
               </div>
-              {!query && rows.length > TABLE_PREVIEW ? (
-                <div className="panel-foot followup-dashboard-more">
-                  <button type="button" className="btn secondary compact" aria-expanded={tableExpanded} aria-controls="supervisor-cards" onClick={() => setTableExpanded((value) => !value)}>
-                    {tableExpanded ? copy.table.showLess : fill(copy.table.showMore, { count: n(rows.length) })}
-                  </button>
-                </div>
-              ) : null}
+              {tablePage.hasMore ? <LoadMoreButton messages={messages} onClick={tablePage.more} shown={n(visibleRows.length)} total={n(rows.length)} controls="supervisor-cards-body" /> : null}
             </>
           )}
         </article>
@@ -264,11 +262,6 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
               <h2>{copy.alerts.title}</h2>
               <p>{copy.alerts.description}</p>
             </div>
-            {alerts.length > ALERTS_PREVIEW ? (
-              <button type="button" className="text-link" aria-expanded={alertsExpanded} aria-controls="supervisor-alert-list" onClick={() => setAlertsExpanded((value) => !value)}>
-                {alertsExpanded ? copy.alerts.showLess : copy.alerts.viewAll}
-              </button>
-            ) : null}
           </div>
           {cards === null ? loadError : alerts.length === 0 ? (
             <div className="empty-state centered" role="status"><strong>{copy.alerts.empty}</strong></div>
@@ -288,6 +281,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
               ))}
             </ul>
           )}
+          {cards !== null && alertsPage.hasMore ? <LoadMoreButton messages={messages} onClick={alertsPage.more} shown={n(visibleAlerts.length)} total={n(alerts.length)} controls="supervisor-alert-list" /> : null}
         </article>
 
         <article className="panel dashboard-capped" id="supervisor-workshops">
@@ -301,8 +295,8 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
           {workshops === null ? loadError : busy.length === 0 ? (
             <div className="empty-state centered" role="status"><strong>{copy.workshops.empty}</strong></div>
           ) : (
-            <ul className="supervisor-workshops">
-              {busy.map((workshop) => (
+            <ul className="supervisor-workshops" id="supervisor-workshop-list">
+              {workshopsPage.visible.map((workshop) => (
                 <li key={workshop.id}>
                   <Link className="supervisor-workshop" href={`/workshops/${workshop.id}`} aria-label={fill(copy.workshops.openWorkshop, { name: workshop.name })}>
                     <span className="supervisor-workshop-head">
@@ -323,6 +317,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
               ))}
             </ul>
           )}
+          {workshops !== null && workshopsPage.hasMore ? <LoadMoreButton messages={messages} onClick={workshopsPage.more} shown={n(workshopsPage.visible.length)} total={n(busy.length)} controls="supervisor-workshop-list" /> : null}
         </article>
       </section>
     </>

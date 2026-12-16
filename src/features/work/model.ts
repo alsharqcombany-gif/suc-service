@@ -327,6 +327,9 @@ export function isSubmitted(status: WorkStatus): boolean {
   return (SUBMITTED_STATUSES as readonly string[]).includes(status);
 }
 
+/** Tasks per batch on the Worker dashboard's "My tasks" card: the first batch and each "Load more" (2026-12-16). */
+export const OWN_TASKS_PAGE = 5;
+
 /** Worker dashboard figures, each from the Worker's own reports in the database. */
 export type WorkerDashboardData = Readonly<{
   /** Today's tasks (Saudi day): in progress and finished today, newest first, each once. */

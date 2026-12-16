@@ -22,8 +22,8 @@ export const driver: DriverMessages = {
       km: "{km} km",
     },
     currentTitle: "Ongoing trip",
-    currentDescription: "Destination, departure time, and odometer reading.",
-    noCurrent: "No trip in progress. Use \"Add trip\" or start one from an assigned task.",
+    currentDescription: "Your trips, the ongoing one first, then newest, with destination and odometer; the same log as the \"My tasks and trips\" page.",
+    noTrips: "No trips recorded yet. Use \"Add trip\" or start one from an assigned task.",
     addTrip: "Add trip",
   },
   trips: {

@@ -270,7 +270,8 @@ export type AdminDashboardData = Readonly<{
   generatedAt: string;
 }>;
 
-const ADMIN_ACTIVITY_LIMIT = 8;
+/** Latest activity events sent to the Admin dashboard; the card shows 8 and "Load more" adds 8 at a time (2026-12-16). */
+const ADMIN_ACTIVITY_LIMIT = 64;
 /** Decided extension requests shown on the Admin dashboard: the last week. */
 const DECIDED_EXTENSION_DAYS = 7;
 

@@ -13,6 +13,7 @@ import type { BranchTeamMember } from "@/features/assignments/server";
 import { taskTypeName, type TaskTypeOption } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { DASHBOARD_PAGE_SIZE, LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
 
 export const STATUS_TONE: Record<AssignmentStatus, string> = { new: "tone-info", in_progress: "tone-warning", completed: "tone-success" };
 
@@ -293,12 +294,13 @@ export function BranchAssignmentsList({ tasks, locale, messages }: Readonly<{ ta
   const copy = messages.assignments;
   const format = formatters(locale);
   const [now] = useState(() => Date.now());
+  const list = useLoadMore(sortAssignments(tasks), DASHBOARD_PAGE_SIZE);
   if (tasks.length === 0) return <div className="empty-state centered branch-detail-empty"><strong>{copy.branch.empty}</strong></div>;
   return (
     <>
       <div className="assignment-summary"><StatusCounts tasks={tasks} messages={messages} /></div>
-      <ul className="branch-detail-list assignment-list">
-        {sortAssignments(tasks).map((task) => (
+      <ul className="branch-detail-list assignment-list" id="branch-assignments-list">
+        {list.visible.map((task) => (
           <li key={task.id}>
             <span className={`icon-tile ${STATUS_TONE[task.status]}`} aria-hidden="true"><ClipboardIcon /></span>
             <div>
@@ -313,6 +315,7 @@ export function BranchAssignmentsList({ tasks, locale, messages }: Readonly<{ ta
           </li>
         ))}
       </ul>
+      {list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} shown={format.number(list.visible.length)} total={format.number(list.total)} controls="branch-assignments-list" /> : null}
     </>
   );
 }
@@ -343,6 +346,7 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
   const [pending, startTransition] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<AssignmentError | null>(null);
+  const list = useLoadMore(tasks ? sortAssignments(tasks) : [], DASHBOARD_PAGE_SIZE);
 
   function advance(task: AssignedTask) {
     setBusyId(task.id);
@@ -370,8 +374,9 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
       ) : tasks.length === 0 ? (
         <div className="empty-state centered"><strong>{copy.mine.empty}</strong></div>
       ) : (
-        <ul className="branch-detail-list assignment-list">
-          {sortAssignments(tasks).map((task) => {
+        <>
+        <ul className="branch-detail-list assignment-list" id="my-assignments-list">
+          {list.visible.map((task) => {
             const busy = pending && busyId === task.id;
             const asBackup = task.assigneeId !== userId;
             const tripTask = Boolean(tripStartPath && task.vehicleId);
@@ -404,6 +409,8 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
             );
           })}
         </ul>
+        {list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} shown={format.number(list.visible.length)} total={format.number(list.total)} controls="my-assignments-list" /> : null}
+        </>
       )}
     </section>
   );

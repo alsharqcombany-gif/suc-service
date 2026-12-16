@@ -114,6 +114,8 @@ export type Messages = {
     tabsLabel: string;
     extensionsEmpty: string;
   };
+  /** Progressive loading on dashboard cards (2026-12-16). */
+  loadMore: { label: string; loading: string; showing: string; failed: string };
   common: {
     demoLabel: string;
     demoNotice: string;
@@ -248,6 +250,8 @@ export type Messages = {
       accessDenied: string;
       auditViewed: string;
     };
+    /** Developer console layout (2026-12-16). */
+    console: Record<"glanceLabel" | "glanceStatus" | "glanceStatusNote" | "glanceAttention" | "glanceAttentionNote" | "glanceAllClear" | "glanceDatabase" | "glanceStorage" | "glanceUsage" | "glanceAudit" | "glanceAuditNote" | "checksTitle" | "checksDescription" | "detailsTitle" | "detailsDescription" | "otherTitle" | "configTitle" | "activityRecentTitle" | "viewAll" | "permissionsCount" | "permissionsHint" | "searchLabel" | "searchPlaceholder" | "roleFilter" | "allRoles" | "noRole" | "apply" | "clear" | "totalAccounts" | "matchingAccounts" | "byRole" | "pageOf" | "filtersLabel" | "sourceColumn" | "filteredHint", string>;
   };
   headerControls: {
     searchPlaceholder: string;
