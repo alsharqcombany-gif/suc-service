@@ -38,7 +38,8 @@ jobs:
         run: npm run lint
 
       - name: Type check
-        run: npx tsc --noEmit -p .
+        # next typegen writes next-env.d.ts and the route types (git-ignored) that tsc needs.
+        run: npm run typecheck
 
       - name: Run unit tests
         run: npm test

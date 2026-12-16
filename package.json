@@ -8,7 +8,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "verify": "npm run lint && npx tsc --noEmit -p . && npm test",
+    "typecheck": "next typegen && tsc --noEmit -p .",
+    "verify": "npm run lint && npm run typecheck && npm test",
     "vercel-build": "npm run verify && next build",
     "start": "next start",
     "lint": "eslint",
