@@ -7,7 +7,7 @@ import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, EditIcon, EyeOffIcon, SaveIcon, WrenchIcon } from "@/components/fleet/modal-icons";
 import { addFaultCategory, removeFaultCategory, saveFaultCategory, setFaultCategoryVisibility } from "@/features/maintenance/fault-types-actions";
-import { FAULT_DAYS_MAX, FAULT_DAYS_MIN, FAULT_TYPE_NAME_MAX, faultTypeLabel, type FaultCategory, type FaultType, type FaultTypeError } from "@/features/maintenance/fault-types";
+import { FAULT_DAYS_MAX, FAULT_DAYS_MIN, FAULT_HOURS_MAX, FAULT_HOURS_MIN, FAULT_TYPE_NAME_MAX, faultTypeLabel, type DurationUnit, type FaultCategory, type FaultType, type FaultTypeError } from "@/features/maintenance/fault-types";
 import { locales, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
@@ -32,6 +32,8 @@ export function FaultCategoryCards({ locale, messages, categories }: Readonly<{ 
   const format = formatters(locale);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Unit of the minimum in the open form (2026-12-17): days, or hours.
+  const [minUnit, setMinUnit] = useState<DurationUnit>("days");
   const [pending, startTransition] = useTransition();
   const [confirm, confirmNode] = useConfirm();
   const list = categories ?? [];
@@ -41,6 +43,8 @@ export function FaultCategoryCards({ locale, messages, categories }: Readonly<{ 
 
   function open(next: Editing) {
     setError(null);
+    const target = next.mode === "edit" ? list.find((category) => category.key === next.key) : undefined;
+    setMinUnit(target?.minHours != null ? "hours" : "days");
     setEditing(next);
   }
 
@@ -62,7 +66,7 @@ export function FaultCategoryCards({ locale, messages, categories }: Readonly<{ 
     if (!editing) return;
     const form = new FormData(event.currentTarget);
     const names = askNames ? Object.fromEntries(locales.map((code) => [code, form.get(`name-${code}`)])) : null;
-    const days = { minDays: form.get("min-days"), maxDays: form.get("max-days"), defaultDays: form.get("default-days"), supervisorChooses: form.get("supervisor-chooses") === "on" };
+    const days = { minDays: form.get("min-days"), minUnit, maxDays: form.get("max-days"), defaultDays: form.get("default-days"), supervisorChooses: form.get("supervisor-chooses") === "on" };
     if (editing.mode === "new") {
       perform(() => addFaultCategory(names, days), () => setEditing(null));
       return;
@@ -109,7 +113,7 @@ export function FaultCategoryCards({ locale, messages, categories }: Readonly<{ 
                 <div className="evaluation-card-head">
                   <strong>{nameOf(category)}</strong>
                   <span className="status sm tone-brand no-dot">
-                    {fill(copy.daysRange, { min: format.number(category.minDays), max: format.number(category.maxDays), default: format.number(category.defaultDays) })}
+                    {fill(category.minHours !== null ? copy.daysRangeHours : copy.daysRange, { min: format.number(category.minHours ?? category.minDays), max: format.number(category.maxDays), default: format.number(category.defaultDays) })}
                   </span>
                 </div>
                 <small className="evaluation-card-photos">{category.supervisorChooses ? copy.supervisorChooses : copy.adminSets}</small>
@@ -169,7 +173,29 @@ export function FaultCategoryCards({ locale, messages, categories }: Readonly<{ 
               </fieldset>
             ) : null}
             <fieldset className="evaluation-settings" disabled={pending} aria-describedby="fault-days-hint">
-              {([["min-days", copy.minDays, current?.minDays ?? 1], ["max-days", copy.maxDays, current?.maxDays ?? 30], ["default-days", copy.defaultDays, current?.defaultDays ?? 7]] as const).map(([name, label, value]) => (
+              <div className="field">
+                <label className="field-label" htmlFor="fault-min-value">{copy.minDays}</label>
+                <span className="fault-min-duration">
+                  <input
+                    id="fault-min-value"
+                    className="input"
+                    name="min-days"
+                    type="number"
+                    inputMode="numeric"
+                    min={minUnit === "hours" ? FAULT_HOURS_MIN : FAULT_DAYS_MIN}
+                    max={minUnit === "hours" ? FAULT_HOURS_MAX : FAULT_DAYS_MAX}
+                    step={1}
+                    required
+                    defaultValue={current?.minHours ?? current?.minDays ?? 1}
+                    aria-invalid={error === copy.errors.invalidDays || undefined}
+                  />
+                  <select className="select" value={minUnit} onChange={(event) => setMinUnit(event.currentTarget.value as DurationUnit)} aria-label={copy.minUnit}>
+                    <option value="days">{copy.unitDays}</option>
+                    <option value="hours">{copy.unitHours}</option>
+                  </select>
+                </span>
+              </div>
+              {([["max-days", copy.maxDays, current?.maxDays ?? 30], ["default-days", copy.defaultDays, current?.defaultDays ?? 7]] as const).map(([name, label, value]) => (
                 <label key={name} className="field">
                   <span className="field-label">{label}</span>
                   <input

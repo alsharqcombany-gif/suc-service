@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState, useTransition } from "react";
+import { useId, useState, useTransition, type ReactNode } from "react";
 import { fill, formatters, toLocalInput } from "@/components/fleet/format";
 import { actOnDelayAction, decideCardExtension, requestCardExtension, type DelayActionResult } from "@/features/delays/actions";
 import { EXTENSION_REASONS, type Delay, type DelayEvent, type DelayLevel, type ExtensionReason, type ExtensionRequest } from "@/features/delays/model";
@@ -33,6 +33,11 @@ type Props = Readonly<{
    * pages show the requests on one side, the status and delay on the other). Otherwise they close the delay panel.
    */
   separateExtensions?: boolean;
+  /**
+   * One card (user request 2026-12-17): the card's status opens this panel under `lead.title`, and the delay
+   * follows as a section of the same card.
+   */
+  lead?: Readonly<{ title: string; content: ReactNode }>;
 }>;
 
 export const LEVEL_TONE: Record<DelayLevel, string> = { 1: "tone-warning", 2: "tone-warning", 3: "tone-danger" };
@@ -45,7 +50,7 @@ type Feedback = Readonly<{ tone: "success" | "danger"; text: string }> | null;
  * decisions; and the delay history. Progress itself is a status change on the
  * card (stage, inspection, task), never an action here.
  */
-export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data, viewerId, can, separateExtensions = false }: Props) {
+export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data, viewerId, can, separateExtensions = false, lead }: Props) {
   const copy = messages.delays;
   const format = formatters(locale);
   const router = useRouter();
@@ -75,9 +80,13 @@ export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data
 
   if (data === null) {
     return (
-      <section className="panel" aria-labelledby={`${textId}-title`}>
-        <header className="panel-head compact"><div className="panel-title"><h2 id={`${textId}-title`}>{copy.panel.title}</h2></div></header>
-        <p className="notice tone-danger" role="alert">{copy.dashboard.unavailable}</p>
+      <section className={`panel card-delay-panel${lead ? " has-lead" : ""}`} aria-labelledby={`${textId}-title`}>
+        {lead ? <header className="panel-head compact"><div className="panel-title"><h2 id={`${textId}-title`}>{lead.title}</h2></div></header> : null}
+        {lead ? <div className="fleet-panel-body card-status-lead">{lead.content}</div> : null}
+        {lead
+          ? <div className="card-delay-subhead"><h3>{copy.panel.title}</h3></div>
+          : <header className="panel-head compact"><div className="panel-title"><h2 id={`${textId}-title`}>{copy.panel.title}</h2></div></header>}
+        <div className="card-delay-body"><p className="notice tone-danger" role="alert">{copy.dashboard.unavailable}</p></div>
       </section>
     );
   }
@@ -110,13 +119,24 @@ export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data
   const delayPanel = (
     // Laid out in sections (user request 2026-12-17): the due date, the open delay as one structured alert,
     // the actions, then extension requests and the history, each under its own heading.
-    <section className="panel card-delay-panel" aria-labelledby={`${textId}-title`}>
-      <header className="panel-head compact">
-        <div className="panel-title">
-          <h2 id={`${textId}-title`}>{copy.panel.title}</h2>
-          <p>{copy.panel.description}</p>
-        </div>
-      </header>
+    <section className={`panel card-delay-panel${lead ? " has-lead" : ""}`} aria-labelledby={`${textId}-title`}>
+      {lead ? (
+        <>
+          <header className="panel-head compact"><div className="panel-title"><h2 id={`${textId}-title`}>{lead.title}</h2></div></header>
+          <div className="fleet-panel-body card-status-lead">{lead.content}</div>
+          <div className="card-delay-subhead">
+            <h3>{copy.panel.title}</h3>
+            <p>{copy.panel.description}</p>
+          </div>
+        </>
+      ) : (
+        <header className="panel-head compact">
+          <div className="panel-title">
+            <h2 id={`${textId}-title`}>{copy.panel.title}</h2>
+            <p>{copy.panel.description}</p>
+          </div>
+        </header>
+      )}
 
       <div className="card-delay-body">
         <p className="card-delay-due">

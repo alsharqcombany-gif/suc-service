@@ -4,7 +4,12 @@ import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent, ty
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { loadCommunicationThread, sendCommunicationMessage } from "@/features/communications/actions";
 import { onConversationActivity, pulseNow, setViewingConversation } from "@/components/layout/notification-pulse";
-import { matchesContactSearch, MESSAGE_MAX_LENGTH, type CommunicationContact, type CommunicationError, type CommunicationMessage } from "@/features/communications/model";
+import {
+  ATTACHMENT_MAX_BYTES, matchesContactSearch, MESSAGE_MAX_LENGTH, VOICE_MESSAGE_MAX_SECONDS,
+  type AttachmentKind, type CommunicationContact, type CommunicationError, type CommunicationMessage,
+} from "@/features/communications/model";
+import { useVoiceRecorder, voiceClock } from "@/components/media/use-voice-recorder";
+import { MicIcon, StopIcon, TrashIcon } from "@/components/media/voice-icons";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
@@ -18,6 +23,27 @@ type Props = Readonly<{ messages: Messages; locale: Locale; state: Communication
 
 /** How often the open conversation is re-read while the page is visible, so replies appear without reopening it. */
 const THREAD_REFRESH_MS = 10_000;
+/** Attachment links are signed for an hour (server ATTACHMENT_URL_SECONDS): an open thread re-reads them well before that. */
+const ATTACHMENT_RESIGN_MS = 40 * 60_000;
+/** Image types the server accepts (checked again there from the file's bytes). */
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+/** Sends one image or voice recording with optional text (multipart route; text-only messages use the server action). */
+async function sendAttachment(contactId: string, body: string, file: Blob): Promise<{ ok: true; message: CommunicationMessage } | { ok: false; error: CommunicationError }> {
+  const form = new FormData();
+  form.set("contactId", contactId);
+  form.set("body", body);
+  form.set("attachment", file);
+  try {
+    const response = await fetch("/api/communications/messages", { method: "POST", body: form, credentials: "same-origin" });
+    const data = (await response.json().catch(() => null)) as { message?: CommunicationMessage; error?: string } | null;
+    if (response.ok && data?.message) return { ok: true, message: data.message };
+    const error = data?.error;
+    return { ok: false, error: error === "forbidden" || error === "invalid" || error === "tooLarge" ? error : "failed" };
+  } catch {
+    return { ok: false, error: "failed" };
+  }
+}
 
 type Thread =
   | { status: "loading" }
@@ -34,10 +60,36 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   const [draft, setDraft] = useState("");
   const [sendError, setSendError] = useState<CommunicationError | null>(null);
   const [sending, startSending] = useTransition();
+  const [image, setImage] = useState<{ file: File; url: string } | null>(null);
+  const [voice, setVoice] = useState<Blob | null>(null);
+  const recorder = useVoiceRecorder({ maxSeconds: VOICE_MESSAGE_MAX_SECONDS, onChange: setVoice });
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const requestRef = useRef(0);
   const endRef = useRef<HTMLDivElement>(null);
+  /** When the open thread (and its signed attachment links) was last read from the server. */
+  const loadedAtRef = useRef(0);
+
+  useEffect(() => () => { if (image) URL.revokeObjectURL(image.url); }, [image]);
+
+  function clearAttachments() {
+    setImage(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (recorder.state !== "idle") recorder.remove();
+  }
+
+  function pickImage(file: File | undefined) {
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (!file) return;
+    if (!IMAGE_TYPES.includes(file.type)) return setSendError("invalid");
+    if (file.size > ATTACHMENT_MAX_BYTES) return setSendError("tooLarge");
+    if (recorder.state !== "idle") recorder.remove();
+    setSendError(null);
+    setImage({ file, url: URL.createObjectURL(file) });
+  }
 
   const roleLabel = (contact: CommunicationContact) => messages.navigation.roles[contact.role];
+  const kindLabel = (kind: AttachmentKind) => (kind === "image" ? copy.imageLabel : copy.voiceLabel);
+  const preview = (contact: CommunicationContact) => [contact.lastMessageKind ? kindLabel(contact.lastMessageKind) : null, contact.lastMessage || null].filter(Boolean).join(" · ");
   const displayName = (contact: CommunicationContact) => contact.name ?? contact.username ?? copy.unnamedContact;
   const visible = useMemo(
     () => contacts.filter((contact) => matchesContactSearch(contact, messages.navigation.roles[contact.role], query)),
@@ -68,9 +120,11 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
     setThread({ status: "loading" });
     setSendError(null);
     setDraft("");
+    clearAttachments();
     void loadCommunicationThread(contactId).then(
       (result) => {
         if (request !== requestRef.current) return;
+        loadedAtRef.current = Date.now();
         setThread(result.ok ? { status: "ready", messages: result.messages } : { status: "error" });
         // Opening the conversation read its messages (on the server): the badges update now, not at the next pulse.
         if (result.ok) lastSeenRef.current = result.messages[result.messages.length - 1]?.createdAt ?? null;
@@ -84,27 +138,35 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
 
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected || thread?.status !== "ready" || sending) return;
-    const body = draft.trim();
-    if (!body || body.length > MESSAGE_MAX_LENGTH) {
+    if (!selected || thread?.status !== "ready" || sending || recorder.state === "recording") return;
+    const body = voice ? "" : draft.trim();
+    const file = voice ?? image?.file ?? null;
+    if ((!body && !file) || body.length > MESSAGE_MAX_LENGTH) {
       setSendError("invalid");
+      return;
+    }
+    if (file && file.size > ATTACHMENT_MAX_BYTES) {
+      setSendError("tooLarge");
       return;
     }
     const contactId = selected.id;
     startSending(async () => {
-      const result = await sendCommunicationMessage(contactId, body).catch(() => ({ ok: false as const, error: "failed" as const }));
+      const result = file
+        ? await sendAttachment(contactId, body, file)
+        : await sendCommunicationMessage(contactId, body).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) {
         setSendError(result.error);
         return;
       }
       setSendError(null);
       setDraft("");
+      if (contactId === selectedIdRef.current) clearAttachments();
       setThread((current) => (current?.status === "ready" && contactId === selectedIdRef.current
         ? { status: "ready", messages: [...current.messages, result.message] }
         : current));
       setContacts((current) => {
         const updated = current.map((contact) => contact.id === contactId
-          ? { ...contact, lastMessage: result.message.body.slice(0, 200), lastMessageAt: result.message.createdAt, lastMessageMine: true }
+          ? { ...contact, lastMessage: result.message.body.slice(0, 200), lastMessageAt: result.message.createdAt, lastMessageMine: true, lastMessageKind: result.message.attachment?.kind ?? null }
           : contact);
         const moved = updated.find((contact) => contact.id === contactId);
         return moved ? [moved, ...updated.filter((contact) => contact.id !== contactId)] : updated;
@@ -128,12 +190,14 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
           inFlight = false;
           if (!result.ok || request !== requestRef.current || contactId !== selectedIdRef.current) return;
           const latest = result.messages[result.messages.length - 1];
+          // Unchanged threads keep their links (no re-download), until the links near their expiry.
+          const resign = Date.now() - loadedAtRef.current > ATTACHMENT_RESIGN_MS;
           setThread((current) => {
             if (current?.status !== "ready") return current;
             const last = (list: CommunicationMessage[]) => list[list.length - 1]?.id;
-            return current.messages.length === result.messages.length && last(current.messages) === last(result.messages)
-              ? current
-              : { status: "ready", messages: result.messages };
+            if (!resign && current.messages.length === result.messages.length && last(current.messages) === last(result.messages)) return current;
+            loadedAtRef.current = Date.now();
+            return { status: "ready", messages: result.messages };
           });
           // A new message from the contact, read because the conversation is open and visible: update the badges.
           if (latest && latest.senderId !== currentUserId && latest.createdAt !== lastSeenRef.current) {
@@ -142,7 +206,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
           }
           if (latest) {
             setContacts((current) => current.map((contact) => contact.id === contactId && contact.lastMessageAt !== latest.createdAt
-              ? { ...contact, lastMessage: latest.body.slice(0, 200), lastMessageAt: latest.createdAt, lastMessageMine: latest.senderId === currentUserId }
+              ? { ...contact, lastMessage: latest.body.slice(0, 200), lastMessageAt: latest.createdAt, lastMessageMine: latest.senderId === currentUserId, lastMessageKind: latest.attachment?.kind ?? null }
               : contact));
           }
         },
@@ -230,7 +294,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                       </span>
                       <span className="communications-contact-role">{roleLabel(contact)}</span>
                       <span className="communications-contact-preview">
-                        {contact.lastMessage !== null ? `${contact.lastMessageMine ? copy.youPrefix : ""}${contact.lastMessage}` : copy.startConversation}
+                        {contact.lastMessageAt !== null ? `${contact.lastMessageMine ? copy.youPrefix : ""}${preview(contact)}` : copy.startConversation}
                       </span>
                     </span>
                   </button>
@@ -249,11 +313,20 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
           </header>
           {selected && thread?.status === "ready" && thread.messages.length > 0 ? (
             <div className="communications-messages" role="log" aria-live="polite" aria-labelledby="communications-thread-title">
-              {thread.messages.map((message) => {
+              {thread.messages.map((message, index) => {
                 const mine = ready && message.senderId === state.currentUserId;
+                const isLast = index === thread.messages.length - 1;
                 return (
-                  <div key={message.id} className={`communications-message${mine ? " is-mine" : ""}`}>
-                    <p>{message.body}</p>
+                  <div key={message.id} className={`communications-message${mine ? " is-mine" : ""}${message.attachment ? " has-attachment" : ""}`}>
+                    {message.attachment ? (
+                      <MessageAttachment
+                        kind={message.attachment.kind}
+                        url={message.attachment.url}
+                        copy={copy}
+                        onImageLoad={isLast ? () => endRef.current?.scrollIntoView({ block: "end" }) : undefined}
+                      />
+                    ) : null}
+                    {message.body ? <p>{message.body}</p> : null}
                     <time dateTime={message.createdAt} suppressHydrationWarning>{timeFormat.format(new Date(message.createdAt))}</time>
                   </div>
                 );
@@ -279,33 +352,81 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
               )}
             </div>
           )}
-          {sendError ? (
-            <p className="communications-send-error" role="alert">
-              {sendError === "invalid" ? copy.invalidMessage : sendError === "forbidden" ? copy.forbidden : copy.sendFailed}
-            </p>
+          {/* The composer exists only for an open conversation. */}
+          {selected ? (
+            <>
+              {sendError ? (
+                <p className="communications-send-error" role="alert">
+                  {sendError === "invalid" ? (image || voice ? copy.attachmentInvalid : copy.invalidMessage) : sendError === "tooLarge" ? copy.attachmentTooLarge : sendError === "forbidden" ? copy.forbidden : copy.sendFailed}
+                </p>
+              ) : null}
+              {image ? (
+                <div className="communications-attachment-preview">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- local preview of the chosen file (blob: URL) */}
+                  <img src={image.url} alt={copy.imageLabel} />
+                  <span>{image.file.name}</span>
+                  <button type="button" className="communications-icon-button is-quiet" onClick={() => setImage(null)} disabled={sending} aria-label={copy.removeImage} title={copy.removeImage}><TrashIcon /></button>
+                </div>
+              ) : null}
+              {recorder.problem ? (
+                <p className="communications-send-error" role="status">{recorder.problem === "denied" ? copy.voiceDenied : copy.voiceUnsupported}</p>
+              ) : null}
+              <form className="communications-composer" role="group" aria-label={copy.composerLabel} onSubmit={send}>
+                {/* WhatsApp style: a rounded field (text, attach) and one round button: mic while empty, send once there is something to send. */}
+                <div className={`communications-composer-field is-${recorder.state}`}>
+                  {recorder.state === "recording" ? (
+                    <>
+                      <span className="communications-recording" role="status"><span className="communications-recording-dot" aria-hidden="true" />{copy.recording.replace("{time}", voiceClock(recorder.seconds))}</span>
+                      <button type="button" className="communications-icon-button is-quiet" onClick={recorder.remove} aria-label={copy.deleteRecording} title={copy.deleteRecording}><TrashIcon /></button>
+                    </>
+                  ) : recorder.state === "done" ? (
+                    <>
+                      {recorder.url ? <audio className="communications-composer-audio" controls src={recorder.url} aria-label={copy.recorded.replace("{time}", voiceClock(recorder.seconds))} /> : null}
+                      <button type="button" className="communications-icon-button is-quiet" onClick={recorder.remove} disabled={sending} aria-label={copy.deleteRecording} title={copy.deleteRecording}><TrashIcon /></button>
+                    </>
+                  ) : (
+                    <>
+                      <input
+                        className="communications-composer-input"
+                        type="text"
+                        placeholder={image ? copy.captionPlaceholder : copy.composerPlaceholder}
+                        disabled={!canWrite}
+                        aria-label={copy.composerLabel}
+                        value={draft}
+                        maxLength={MESSAGE_MAX_LENGTH}
+                        onChange={(event) => setDraft(event.target.value)}
+                      />
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept={IMAGE_TYPES.join(",")}
+                        hidden
+                        tabIndex={-1}
+                        onChange={(event) => pickImage(event.target.files?.[0])}
+                      />
+                      <button type="button" className="communications-icon-button is-quiet" onClick={() => fileInputRef.current?.click()} disabled={!canWrite || sending} aria-label={copy.attachImage} title={copy.attachImage}><ImageIcon /></button>
+                    </>
+                  )}
+                </div>
+                {recorder.state === "recording" ? (
+                  <button type="button" className="communications-round-button is-recording" onClick={recorder.stop} aria-label={copy.stopRecording} title={copy.stopRecording}><StopIcon /></button>
+                ) : recorder.state === "idle" && draft.trim() === "" && !image ? (
+                  <button type="button" className="communications-round-button" onClick={() => void recorder.start()} disabled={!canWrite || sending} aria-label={copy.recordVoice} title={copy.recordVoice}><MicIcon /></button>
+                ) : (
+                  <button
+                    className="communications-round-button"
+                    type="submit"
+                    disabled={!canWrite || sending}
+                    aria-busy={sending || undefined}
+                    aria-label={copy.sendMessage}
+                    title={copy.sendMessage}
+                  >
+                    <SendIcon />
+                  </button>
+                )}
+              </form>
+            </>
           ) : null}
-          <form className="communications-composer" role="group" aria-label={copy.composerLabel} onSubmit={send}>
-            <input
-              className="input"
-              type="text"
-              placeholder={copy.composerPlaceholder}
-              disabled={!canWrite}
-              aria-label={copy.composerLabel}
-              value={draft}
-              maxLength={MESSAGE_MAX_LENGTH}
-              onChange={(event) => setDraft(event.target.value)}
-            />
-            <button
-              className="btn primary communications-send"
-              type="submit"
-              disabled={!canWrite || sending || draft.trim() === ""}
-              aria-busy={sending || undefined}
-              aria-label={copy.sendMessage}
-              title={copy.sendMessage}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 16-8-5 16-3-6-8-2Z" /><path d="m12 14 4-5" /></svg>
-            </button>
-          </form>
         </section>
       </section>
     </>
@@ -319,5 +440,26 @@ function ListMessage({ title, description, action, role, busy }: Readonly<{ titl
       {description ? <p>{description}</p> : null}
       {action}
     </div>
+  );
+}
+
+/** Paper plane pointing to the reading direction's end (mirrored in RTL by CSS). */
+const SendIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z" /></svg>
+);
+
+const ImageIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m21 16-5-5-9 9" /></svg>
+);
+
+/** An image (opens full size in a new tab) or a voice recording; a notice when its link could not be made. */
+function MessageAttachment({ kind, url, copy, onImageLoad }: Readonly<{ kind: AttachmentKind; url: string | null; copy: Messages["communicationsPage"]; onImageLoad?: () => void }>) {
+  if (!url) return <span className="communications-attachment-missing">{copy.attachmentUnavailable}</span>;
+  if (kind === "voice") return <audio className="communications-message-audio" controls preload="metadata" src={url} aria-label={copy.voiceLabel} />;
+  return (
+    <a className="communications-message-image" href={url} target="_blank" rel="noopener noreferrer" aria-label={copy.openImage}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed storage URL, not optimizable */}
+      <img src={url} alt={copy.imageLabel} loading="lazy" onLoad={onImageLoad} />
+    </a>
   );
 }

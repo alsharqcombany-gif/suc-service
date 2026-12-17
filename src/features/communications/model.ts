@@ -20,6 +20,17 @@ export type CommunicationContactRole = (typeof COMMUNICATION_CONTACT_ROLES)[numb
 
 export const MESSAGE_MAX_LENGTH = 4000;
 
+/** A message may carry one image or one voice recording (migration 20261217140000). */
+export type AttachmentKind = "image" | "voice";
+/** Same limit as the bucket `communication-attachments` and the worker voice notes. */
+export const ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
+/** Longest voice recording the composer takes. */
+export const VOICE_MESSAGE_MAX_SECONDS = 180;
+
+export function isAttachmentKind(value: unknown): value is AttachmentKind {
+  return value === "image" || value === "voice";
+}
+
 export type CommunicationContact = Readonly<{
   id: string;
   name: string | null;
@@ -28,16 +39,20 @@ export type CommunicationContact = Readonly<{
   lastMessage: string | null;
   lastMessageAt: string | null;
   lastMessageMine: boolean;
+  /** The latest message's attachment, if any (its text may then be empty). */
+  lastMessageKind: AttachmentKind | null;
 }>;
 
 export type CommunicationMessage = Readonly<{
   id: string;
   senderId: string;
+  /** May be empty when the message has an attachment. */
   body: string;
   createdAt: string;
+  attachment: Readonly<{ kind: AttachmentKind; url: string | null }> | null;
 }>;
 
-export type CommunicationError = "forbidden" | "invalid" | "failed";
+export type CommunicationError = "forbidden" | "invalid" | "tooLarge" | "failed";
 
 export function isCommunicationContactRole(value: unknown): value is CommunicationContactRole {
   return typeof value === "string" && isSystemRoleKey(value) && COMMUNICATION_CONTACT_ROLES.some((role) => role === value);
@@ -54,6 +69,14 @@ export function parseMessageBody(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const body = value.trim();
   return body.length >= 1 && body.length <= MESSAGE_MAX_LENGTH ? body : null;
+}
+
+/** Trimmed caption of an attachment message (may be empty), or null when too long. */
+export function parseCaption(value: unknown): string | null {
+  if (value === null || value === undefined) return "";
+  if (typeof value !== "string") return null;
+  const body = value.trim();
+  return body.length <= MESSAGE_MAX_LENGTH ? body : null;
 }
 
 function normalizeSearch(value: string): string {

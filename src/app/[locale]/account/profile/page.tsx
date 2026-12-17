@@ -8,6 +8,8 @@ import { loadBranchOptions } from "@/features/branches/server";
 import { hasPermission } from "@/features/auth/permissions";
 import { listTaskTypeCards, reportExcellenceError } from "@/features/excellence/server";
 import { EvaluationCards } from "@/components/excellence/evaluation-cards";
+import { BranchEvaluationCard } from "@/components/excellence/branch-evaluation-card";
+import { listEvaluations, loadStarValues } from "@/features/excellence/evaluation-server";
 import { listBranchChoices, reportWorkError } from "@/features/work/server";
 import { FaultCategoryCards } from "@/components/maintenance/fault-category-cards";
 import { listFaultCategories, reportFaultTypeError } from "@/features/maintenance/fault-types-server";
@@ -36,12 +38,15 @@ export default async function AccountProfilePage({ params, searchParams }: { par
   // Admin profile → Tasks and Evaluations: every task type, its 1–5 rating, and whether Workers can choose it.
   // Each type also has an allotted time and a branch, chosen from every branch (2026-12-12).
   const canManageEvaluations = user.role === "admin" && hasPermission(user.role, "evaluations:manage");
-  const [evaluations, typeBranches] = canManageEvaluations
+  // Admin profile → Evaluation (2026-12-17), above it: branch evaluations and the stars of each task type and difficulty.
+  const [evaluations, typeBranches, branchEvaluations, starValues] = canManageEvaluations
     ? await Promise.all([
       listTaskTypeCards().catch((error: unknown) => { reportExcellenceError("types", error); return null; }),
       listBranchChoices().catch((error: unknown) => { reportWorkError("branches", error); return null; }),
+      listEvaluations().catch((error: unknown) => { reportExcellenceError("evaluations", error); return null; }),
+      loadStarValues().catch((error: unknown) => { reportExcellenceError("stars", error); return null; }),
     ])
-    : [undefined, null];
+    : [undefined, null, null, null];
   // Admin profile → Fault categories (2026-12-13): days per category for a new card's expected completion date.
   const canManageFaultTypes = user.role === "admin" && hasPermission(user.role, "fault-types:manage");
   const faultCategories = canManageFaultTypes
@@ -64,6 +69,7 @@ export default async function AccountProfilePage({ params, searchParams }: { par
         evaluations={evaluations !== undefined || faultCategories !== undefined ? (
           <>
             {faultCategories !== undefined ? <FaultCategoryCards locale={localeParam} messages={messages} categories={faultCategories} /> : null}
+            {evaluations !== undefined ? <BranchEvaluationCard locale={localeParam} messages={messages} evaluations={branchEvaluations} stars={starValues} types={evaluations} branches={typeBranches} /> : null}
             {evaluations !== undefined ? <EvaluationCards locale={localeParam} messages={messages} types={evaluations} branches={typeBranches} /> : null}
           </>
         ) : undefined}

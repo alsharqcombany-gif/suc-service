@@ -1,0 +1,50 @@
+import { NextResponse } from "next/server";
+import { authorizeRequest } from "@/features/auth/session";
+import { ATTACHMENT_MAX_BYTES, isContactId, parseCaption } from "@/features/communications/model";
+import { errorFromStore, reportCommunicationError, sendAttachmentMessage } from "@/features/communications/server";
+import { isSameOriginRequest } from "@/lib/http/same-origin";
+
+const noStore = { "Cache-Control": "private, no-store" };
+
+function fail(error: "forbidden" | "invalid" | "tooLarge" | "failed") {
+  const status = error === "forbidden" ? 403 : error === "tooLarge" ? 413 : error === "invalid" ? 400 : 503;
+  return NextResponse.json({ error }, { status, headers: noStore });
+}
+
+/**
+ * Multipart: sends one image or voice recording (`attachment`, up to 5 MB) with
+ * optional text (`body`) to `contactId`. Text-only messages keep using the
+ * `sendCommunicationMessage` server action. The contact's reach is checked by
+ * the database (same rules as text); the file type is read from its bytes.
+ */
+export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) return fail("forbidden");
+  const auth = await authorizeRequest("communications:manage");
+  if (!auth.ok) return auth.response;
+
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (declared > ATTACHMENT_MAX_BYTES + 64 * 1024) return fail("tooLarge");
+
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return fail("invalid");
+  }
+  const contactId = form.get("contactId");
+  if (!isContactId(contactId) || contactId === auth.user.id) return fail("forbidden");
+  const caption = parseCaption(form.get("body"));
+  if (caption === null) return fail("invalid");
+  const file = form.get("attachment");
+  if (!(file instanceof File) || file.size === 0) return fail("invalid");
+  if (file.size > ATTACHMENT_MAX_BYTES) return fail("tooLarge");
+
+  try {
+    const result = await sendAttachmentMessage(auth.user.id, contactId, caption, new Uint8Array(await file.arrayBuffer()));
+    if (!result.ok) return fail(result.error);
+    return NextResponse.json({ message: result.message }, { status: 201, headers: noStore });
+  } catch (error) {
+    reportCommunicationError("sendAttachment", error);
+    return fail(errorFromStore(error));
+  }
+}

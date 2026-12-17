@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ROLE_KEYS } from "../../lib/roles";
-import { eligibleContacts, isCommunicationContactRole, isContactId, matchesContactSearch, parseMessageBody, MESSAGE_MAX_LENGTH } from "./model";
+import { eligibleContacts, isAttachmentKind, isCommunicationContactRole, isContactId, matchesContactSearch, parseCaption, parseMessageBody, MESSAGE_MAX_LENGTH } from "./model";
 
 test("every role may be contacted, Worker and Driver included (2026-12-17)", () => {
   const allowed = ROLE_KEYS.filter((role) => isCommunicationContactRole(role));
@@ -39,4 +39,21 @@ test("searches by name, username, and role label", () => {
   assert.equal(matchesContactSearch(contact, "قسم المتابعة", "المتابعة"), true);
   assert.equal(matchesContactSearch(contact, "قسم المتابعة", "  "), true);
   assert.equal(matchesContactSearch({ name: null, username: null }, "مشرف الصيانة", "sara"), false);
+});
+
+test("an attachment's caption is optional, trimmed, and limited like a message", () => {
+  assert.equal(parseCaption(null), "");
+  assert.equal(parseCaption(undefined), "");
+  assert.equal(parseCaption("   "), "");
+  assert.equal(parseCaption("  صورة العطل  "), "صورة العطل");
+  assert.equal(parseCaption("a".repeat(MESSAGE_MAX_LENGTH)), "a".repeat(MESSAGE_MAX_LENGTH));
+  assert.equal(parseCaption("a".repeat(MESSAGE_MAX_LENGTH + 1)), null);
+  assert.equal(parseCaption(42), null);
+});
+
+test("only image and voice attachments are recognized", () => {
+  assert.equal(isAttachmentKind("image"), true);
+  assert.equal(isAttachmentKind("voice"), true);
+  assert.equal(isAttachmentKind("video"), false);
+  assert.equal(isAttachmentKind(null), false);
 });

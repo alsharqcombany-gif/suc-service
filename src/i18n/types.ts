@@ -967,6 +967,22 @@ export type Messages = {
     threadLoadError: string;
     sendFailed: string;
     invalidMessage: string;
+    attachImage: string;
+    recordVoice: string;
+    stopRecording: string;
+    deleteRecording: string;
+    recording: string;
+    recorded: string;
+    removeImage: string;
+    imageLabel: string;
+    voiceLabel: string;
+    captionPlaceholder: string;
+    openImage: string;
+    attachmentUnavailable: string;
+    attachmentTooLarge: string;
+    attachmentInvalid: string;
+    voiceUnsupported: string;
+    voiceDenied: string;
   };
   supportPage: {
     description: string;

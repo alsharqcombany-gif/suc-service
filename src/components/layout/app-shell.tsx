@@ -180,7 +180,6 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
   const badgeLabels = messages.navigation.badges;
   const adminNavCount = (page: AdminPageKey) => {
     switch (page) {
-      case "branches": return badge("delayedVehicles", badgeLabels.delayedVehicles);
       case "trips": return badge("onTheRoad", badgeLabels.onTheRoad);
       default: return sharedNavCount(page);
     }

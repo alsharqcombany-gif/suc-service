@@ -31,7 +31,9 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale): { 
     case "message":
       return {
         title: (item.unreadCount > 1 ? copy.messagesTitle.replace("{count}", number.format(item.unreadCount)) : copy.messageTitle).replace("{name}", item.senderName),
-        description: item.preview,
+        description: item.attachment
+          ? [item.attachment === "image" ? messages.communicationsPage.imageLabel : messages.communicationsPage.voiceLabel, item.preview].filter(Boolean).join(" · ")
+          : item.preview,
       };
     case "delay": {
       const feed = messages.delays.feed;

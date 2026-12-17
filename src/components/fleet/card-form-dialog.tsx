@@ -83,11 +83,20 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, branche
   const [faultType, setFaultType] = useState<FaultType>(card?.faultType ?? (categories.find((category) => category.key === "damage") ?? categories[0])?.key ?? "");
   const category = faultTypes.find((item) => item.key === faultType);
   const [days, setDays] = useState(String(category?.defaultDays ?? ""));
+  // Hours are offered only when the category's minimum is in hours (2026-12-17).
+  const [unit, setUnit] = useState<"days" | "hours">("days");
+  const hoursAllowed = category?.minHours != null;
 
   function chooseFault(key: FaultType) {
     setFaultType(key);
     const next = faultTypes.find((item) => item.key === key);
     if (next) setDays(String(next.defaultDays));
+    setUnit("days");
+  }
+
+  function chooseUnit(next: "days" | "hours") {
+    setUnit(next);
+    if (category) setDays(String(next === "hours" ? category.defaultDays * 24 : category.defaultDays));
   }
   const [kind, setKind] = useState<"" | "internal" | "external">("");
   const [centerId, setCenterId] = useState(card?.centerId ?? "");
@@ -169,7 +178,7 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, branche
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget).entries());
-    const values = { ...data, faultType, centerId, technicians, ...(editing ? {} : { faultDays: days }) };
+    const values = { ...data, faultType, centerId, technicians, ...(editing ? {} : { faultDays: days, faultUnit: hoursAllowed ? unit : "days" }) };
     startTransition(async () => {
       if (editing) {
         const result = await updateMaintenanceCard(card.id, { ...values, updatedAt: card.updatedAt });
@@ -271,22 +280,35 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, branche
               {/* Fault categories (2026-12-13): a new card's expected completion date comes from the category's days. */}
               {!editing && category ? (
                 category.supervisorChooses ? (
-                  <label className="field">
-                    <span className="field-label">{form.faultDays} <span className="required">*</span></span>
-                    <input
-                      className="input"
-                      type="number"
-                      inputMode="numeric"
-                      required
-                      min={category.minDays}
-                      max={category.maxDays}
-                      step={1}
-                      value={days}
-                      onChange={(event) => setDays(event.currentTarget.value)}
-                      aria-describedby="fleet-card-days-hint"
-                    />
-                    <span className="hint" id="fleet-card-days-hint">{fill(form.faultDaysRange, { min: category.minDays, max: category.maxDays })}</span>
-                  </label>
+                  <div className="field">
+                    <label className="field-label" htmlFor="fleet-card-days">{form.faultDays} <span className="required">*</span></label>
+                    <span className={hoursAllowed ? "fault-min-duration" : undefined}>
+                      <input
+                        id="fleet-card-days"
+                        className="input"
+                        type="number"
+                        inputMode="numeric"
+                        required
+                        min={hoursAllowed && unit === "hours" ? category.minHours ?? 1 : category.minDays}
+                        max={hoursAllowed && unit === "hours" ? category.maxDays * 24 : category.maxDays}
+                        step={1}
+                        value={days}
+                        onChange={(event) => setDays(event.currentTarget.value)}
+                        aria-describedby="fleet-card-days-hint"
+                      />
+                      {hoursAllowed ? (
+                        <select className="select" value={unit} onChange={(event) => chooseUnit(event.currentTarget.value as "days" | "hours")} aria-label={form.faultUnit}>
+                          <option value="days">{form.faultUnitDays}</option>
+                          <option value="hours">{form.faultUnitHours}</option>
+                        </select>
+                      ) : null}
+                    </span>
+                    <span className="hint" id="fleet-card-days-hint">
+                      {hoursAllowed && unit === "hours"
+                        ? fill(form.faultHoursRange, { min: category.minHours ?? 1, max: category.maxDays * 24, days: category.maxDays })
+                        : fill(form.faultDaysRange, { min: category.minDays, max: category.maxDays })}
+                    </span>
+                  </div>
                 ) : (
                   <div className="field">
                     <span className="field-label">{form.faultDays}</span>

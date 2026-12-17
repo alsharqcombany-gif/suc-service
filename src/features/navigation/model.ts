@@ -60,7 +60,8 @@ const BADGE_PERMISSION: Readonly<Record<NavBadgeKey, Permission | readonly Permi
  * every permission but its sidebar has only Notifications and Support).
  */
 const ROLE_BADGES: Readonly<Record<SystemRoleKey, readonly NavBadgeKey[]>> = {
-  admin: ["support", "accountRequests", "delayedVehicles", "onTheRoad"],
+  // Branches has no count (user request 2026-12-17): `delayedVehicles` is not shown, so it is not counted.
+  admin: ["support", "accountRequests", "onTheRoad"],
   developer: ["support", "accountRequests"],
   followup: ["support", "onTheRoad", "vehiclesNeedingAction", "lateWorkshops", "pendingReviews"],
   supervisor: ["support", "openCards", "lateWorkshops", "newTasks"],

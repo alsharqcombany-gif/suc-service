@@ -38,7 +38,7 @@ type Base = Readonly<{
 }>;
 
 export type FeedItem =
-  | (Base & Readonly<{ source: "message"; contactId: string; senderName: string; preview: string; unreadCount: number }>)
+  | (Base & Readonly<{ source: "message"; contactId: string; senderName: string; preview: string; unreadCount: number; /** The latest message is an image or voice recording (its text may be empty). */ attachment?: "image" | "voice" }>)
   | (Base & Readonly<{
     source: "delay"; delayId: string; kind: DelayKind; type: DelayType; level: DelayLevel; paused: boolean; cardId: string | null; number: number | null;
     tripId: string | null; vehicle: string | null; branch: string | null; reason: string | null; responsible: string | null; mine: boolean;

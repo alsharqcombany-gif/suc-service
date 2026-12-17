@@ -1,7 +1,7 @@
 import "server-only";
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
-import { CardDetailView } from "@/components/fleet/card-detail";
+import { CardDetailView, CardStatusSummary } from "@/components/fleet/card-detail";
 import { WorkshopDetailView } from "@/components/fleet/workshop-detail";
 import { WorkshopsWorkspace } from "@/components/fleet/workshops-workspace";
 import type { FleetView } from "@/components/fleet/view";
@@ -184,11 +184,24 @@ export async function MonitorCardPage({ locale, messages, user, cardId }: Base &
       canUploadPhotos={false}
       view={fleet ? fleetViewOf(user) : { ...fleetViewOf(user), section: "admin" }}
       actions={allowed(user, "saved:use") ? <SaveToggle key="saved" kind="maintenance_card" id={card.id} initial={saved} messages={messages} /> : null}
-      statusAction={allowed(user, "maintenance:request-update") ? <RequestUpdate locale={locale} messages={messages} cardId={card.id} stage={card.stage} /> : null}
+      // The status and the delay are one card (user request 2026-12-17); the extension requests sit beside it.
+      statusInNotice
       notice={(
         <Fragment key="notice">
           <CardDelayPanel
             separateExtensions
+            lead={{
+              title: messages.fleet.detail.statusTitle,
+              content: (
+                <CardStatusSummary
+                  locale={locale}
+                  messages={messages}
+                  card={card}
+                  generatedAt={generatedAt}
+                  action={allowed(user, "maintenance:request-update") ? <RequestUpdate locale={locale} messages={messages} cardId={card.id} stage={card.stage} /> : null}
+                />
+              ),
+            }}
             locale={locale}
             messages={messages}
             cardId={card.id}

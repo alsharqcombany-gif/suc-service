@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { badgeText, lateFleetCounts, navBadgeKeys, sumCounts } from "./model";
 
 test("each role counts only the badges its sidebar shows", () => {
-  assert.deepEqual(navBadgeKeys("admin"), ["support", "accountRequests", "delayedVehicles", "onTheRoad"]);
+  assert.deepEqual(navBadgeKeys("admin"), ["support", "accountRequests", "onTheRoad"]);
   assert.deepEqual(navBadgeKeys("developer"), ["support", "accountRequests"], "the Developer holds every permission but has no fleet pages");
   assert.deepEqual(navBadgeKeys("followup"), ["support", "onTheRoad", "vehiclesNeedingAction", "lateWorkshops", "pendingReviews"]);
   assert.deepEqual(navBadgeKeys("supervisor"), ["support", "openCards", "lateWorkshops", "newTasks"]);

@@ -28,15 +28,15 @@ export function reportFaultTypeError(source: string, error: unknown) {
   }));
 }
 
-const COLUMNS = "key,builtin,names,min_days,max_days,default_days,supervisor_chooses,hidden,created_at,updated_at";
+const COLUMNS = "key,builtin,names,min_days,min_hours,max_days,default_days,supervisor_chooses,hidden,created_at,updated_at";
 
 type Row = {
-  key: FaultType; builtin: boolean; names: FaultTypeNames | null; min_days: number; max_days: number; default_days: number;
+  key: FaultType; builtin: boolean; names: FaultTypeNames | null; min_days: number; min_hours: number | null; max_days: number; default_days: number;
   supervisor_chooses: boolean; hidden: boolean; created_at: string; updated_at: string;
 };
 
 const toCategory = (row: Row): FaultCategory => ({
-  key: row.key, builtin: row.builtin, names: row.names, minDays: row.min_days, maxDays: row.max_days, defaultDays: row.default_days,
+  key: row.key, builtin: row.builtin, names: row.names, minDays: row.min_days, minHours: row.min_hours, maxDays: row.max_days, defaultDays: row.default_days,
   supervisorChooses: row.supervisor_chooses, hidden: row.hidden, updatedAt: row.updated_at,
 });
 
@@ -53,7 +53,7 @@ export async function getFaultCategory(key: FaultType): Promise<FaultCategory | 
   return data ? toCategory(data as Row) : null;
 }
 
-const daysColumns = (days: FaultDays) => ({ min_days: days.minDays, max_days: days.maxDays, default_days: days.defaultDays, supervisor_chooses: days.supervisorChooses });
+const daysColumns = (days: FaultDays) => ({ min_days: days.minDays, min_hours: days.minHours, max_days: days.maxDays, default_days: days.defaultDays, supervisor_chooses: days.supervisorChooses });
 
 /** Adds a category that new cards can use right away. */
 export async function createFaultCategory(adminId: string, names: FaultTypeNames, days: FaultDays): Promise<{ ok: true } | { ok: false; error: FaultTypeError }> {

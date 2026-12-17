@@ -580,10 +580,21 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .communications-thread-empty p { max-width: 420px; margin: 0; color: var(--suc-color-text-secondary); }
 .communications-empty-icon { width: 48px; height: 48px; display: grid; place-items: center; margin-block-end: 4px; border-radius: 50%; background: var(--suc-color-accent-soft); color: var(--suc-color-accent); }
 .communications-empty-icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.communications-composer { display: flex; align-items: center; gap: 8px; padding: var(--suc-layout-grid-gap); border-top: 1px solid var(--suc-color-border-subtle); }
-.communications-composer .input { min-width: 0; flex: 1; }
-.communications-send { width: 44px; min-width: 44px; height: 44px; padding: 0; }
-.communications-send svg { width: 18px; height: 18px; }
+.communications-composer { display: flex; align-items: flex-end; gap: 8px; padding: 10px var(--suc-layout-grid-gap); border-top: 1px solid var(--suc-color-border-subtle); background: var(--suc-color-surface-sunken); }
+.communications-composer-field { min-width: 0; min-height: 48px; flex: 1; display: flex; align-items: center; gap: 4px; padding-block: 2px; padding-inline: 18px 4px; border: 1px solid var(--suc-color-border-subtle); border-radius: 24px; background: var(--suc-color-surface); box-shadow: 0 1px 1px rgb(0 0 0 / 4%); }
+.communications-composer-field:focus-within { border-color: var(--suc-color-focus-border); }
+.communications-composer-field.is-done, .communications-composer-field.is-recording { padding-inline-start: 12px; }
+.communications-composer-input { min-width: 0; flex: 1; height: 42px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--suc-color-text); font: inherit; }
+.communications-composer-input::placeholder { color: var(--suc-color-text-tertiary); }
+.communications-composer-input:disabled { cursor: not-allowed; }
+.communications-round-button { flex: none; width: 48px; height: 48px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: var(--suc-color-brand); color: #fff; cursor: pointer; box-shadow: 0 1px 2px rgb(0 0 0 / 12%); transition: transform .12s ease, opacity .12s ease; }
+.communications-round-button:hover:not(:disabled) { transform: scale(1.04); }
+.communications-round-button:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
+.communications-round-button:focus-visible { outline: 2px solid var(--suc-color-focus-border); outline-offset: 2px; }
+.communications-round-button.is-recording { background: var(--suc-tone-danger-text); }
+.communications-round-button svg { width: 22px; height: 22px; }
+[dir="rtl"] .communications-round-button[type="submit"] svg { transform: scaleX(-1); }
+@media (prefers-reduced-motion: reduce) { .communications-round-button { transition: none; } }
 .communications-contacts { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 8px; list-style: none; display: grid; align-content: start; gap: 4px; }
 .communications-contact { width: 100%; display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid transparent; border-radius: 12px; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .communications-contact:hover { background: var(--suc-color-surface-sunken); }
@@ -602,6 +613,29 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .communications-message p { margin: 0; color: var(--suc-color-text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .communications-message time { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-small); }
 .communications-send-error { margin: 0; padding: 8px var(--suc-layout-grid-gap) 0; color: var(--suc-color-danger); font-size: 13px; }
+/* Communications attachments (image / voice messages, 2026-12-17). */
+.communications-icon-button { flex: none; width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: var(--suc-color-brand); color: #fff; cursor: pointer; }
+.communications-icon-button.is-quiet { background: transparent; color: var(--suc-color-text-secondary); }
+.communications-icon-button.is-quiet:hover:not(:disabled) { background: var(--suc-color-surface-sunken); color: var(--suc-color-text); }
+.communications-icon-button.is-recording { background: var(--suc-tone-danger-text); }
+.communications-icon-button:disabled { opacity: .5; cursor: not-allowed; }
+.communications-icon-button:focus-visible { outline: 2px solid var(--suc-color-focus-border); outline-offset: 2px; }
+.communications-icon-button svg { width: 20px; height: 20px; }
+.communications-icon-button svg:not([fill]) { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.communications-recording { min-width: 0; flex: 1; display: inline-flex; align-items: center; gap: 8px; color: var(--suc-tone-danger-text); font-variant-numeric: tabular-nums; font-weight: 600; }
+.communications-recording-dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; animation: composer-pulse 1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .communications-recording-dot { animation: none; } }
+.communications-composer-audio { min-width: 0; flex: 1; height: 40px; }
+.communications-attachment-preview { display: flex; align-items: center; gap: 10px; padding: 8px var(--suc-layout-grid-gap) 0; }
+.communications-attachment-preview img { width: 56px; height: 56px; flex: none; border: 1px solid var(--suc-color-border-subtle); border-radius: 10px; object-fit: cover; }
+.communications-attachment-preview span { min-width: 0; flex: 1; overflow: hidden; color: var(--suc-color-text-secondary); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.communications-message.has-attachment { padding: 6px; }
+.communications-message.has-attachment p, .communications-message.has-attachment time { padding-inline: 6px; }
+.communications-message-image { display: block; border-radius: 10px; overflow: hidden; }
+.communications-message-image img { display: block; width: 100%; max-width: 320px; max-height: 320px; object-fit: cover; }
+.communications-message-image:focus-visible { outline: 2px solid var(--suc-color-focus-border); outline-offset: 2px; }
+.communications-message-audio { display: block; width: min(300px, 100%); max-width: 100%; height: 44px; }
+.communications-attachment-missing { padding: 6px; color: var(--suc-color-text-tertiary); font-size: 13px; font-style: italic; }
 /* Technical Support: reuses the Communications two-pane layout (list + detail). */
 .support-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--suc-layout-grid-gap); margin-block-end: var(--suc-layout-stack-gap); }
 .support-stat { min-width: 0; min-height: 88px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: var(--suc-layout-grid-gap); }
@@ -1427,6 +1461,11 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .fleet-status-grid.is-readonly > :not(.card-extensions-panel) { grid-column: 1; }
 .suc-ds .fleet-status-grid.is-readonly > .card-extensions-panel { grid-column: 2; grid-row: 1 / span 2; }
 .suc-ds .card-extensions-panel h2 { display: inline-flex; align-items: center; gap: 8px; }
+/* One card (user request 2026-12-17): the card's status on top, then the delay as a section of the same card. */
+.suc-ds .card-delay-panel.has-lead > .card-status-lead { padding-bottom: 17px; }
+.suc-ds .card-delay-subhead { padding: 16px 17px 0; border-top: 1px solid var(--suc-color-border); }
+.suc-ds .card-delay-subhead h3 { margin: 0; color: var(--suc-color-text); font-size: var(--suc-text-panel-subtitle, 15px); font-weight: var(--suc-weight-extrabold); }
+.suc-ds .card-delay-subhead p { margin: 4px 0 0; color: var(--suc-color-text-secondary); font-size: var(--suc-text-body); }
 .suc-ds .card-extensions-feedback { margin: 14px 17px 0; }
 @media (max-width: 1100px) {
   .suc-ds .fleet-status-grid.is-readonly { grid-template-columns: minmax(0, 1fr); }
@@ -1669,6 +1708,54 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .evaluation-cards-note { margin: 0; color: var(--suc-color-text-tertiary); font-size: 12px; }
 /* Fault categories (Admin profile, 2026-12-13): same cards as Tasks and Evaluations, plus the Supervisor-choice switch. */
 .suc-ds .evaluation-settings .fault-days-hint { grid-column: 1 / -1; margin: 0; }
+/* Fault categories: minimum value + unit (days / hours), 2026-12-17. */
+.suc-ds .fault-min-duration { display: grid; grid-template-columns: minmax(0, 1fr) minmax(84px, auto); gap: 8px; }
+/* Admin profile → Evaluation (التقييم, 2026-12-17): same card layout as "Tasks and Evaluations". */
+.suc-ds .branch-evaluation-stars { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); background: var(--suc-color-surface-subtle); }
+.suc-ds .branch-evaluation-stars-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.suc-ds .branch-evaluation-stars-head > div { display: grid; gap: 4px; min-width: 0; }
+.suc-ds .branch-evaluation-stars-head strong { color: var(--suc-color-text-emphasis); font-size: 15px; }
+.suc-ds .branch-evaluation-stars-head small { color: var(--suc-color-text-tertiary); font-size: 12.5px; line-height: 1.6; }
+.suc-ds .branch-evaluation-stars-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; margin: 0; }
+.suc-ds .branch-evaluation-stars-list > div { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--suc-color-border-faint); border-radius: var(--suc-radius-sm); background: var(--suc-color-surface); }
+.suc-ds .branch-evaluation-stars-list dt { color: var(--suc-color-text-tertiary); font-size: 12px; }
+.suc-ds .branch-evaluation-stars-list dd { margin: 0; color: var(--suc-color-text-emphasis); font-size: 14px; font-weight: var(--suc-weight-semibold); }
+.suc-ds .branch-evaluation-rule-summary { display: grid; gap: 2px; margin: 0; padding-inline-start: 18px; color: var(--suc-color-text-secondary); font-size: 12.5px; }
+.suc-ds .branch-evaluation-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 16px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.suc-ds .branch-evaluation-grid > legend { grid-column: 1 / -1; margin-bottom: 6px; padding: 0; }
+.suc-ds .evaluation-card-form .branch-evaluation-grid .field { max-width: none; }
+.suc-ds .branch-evaluation-criteria { display: grid; gap: 10px; }
+.suc-ds .branch-evaluation-criteria .evaluation-card-hint { margin-top: 4px; }
+.suc-ds .branch-evaluation-criterion { display: grid; gap: 12px; margin: 0; padding: 12px 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); background: var(--suc-color-surface); min-width: 0; }
+.suc-ds .branch-evaluation-criterion.is-on { border-color: var(--suc-color-border-accent); background: var(--suc-color-accent-wash); }
+.suc-ds .branch-evaluation-toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.suc-ds .branch-evaluation-toggle input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--suc-color-brand); }
+.suc-ds .branch-evaluation-toggle span { display: grid; gap: 2px; min-width: 0; }
+.suc-ds .branch-evaluation-toggle strong { color: var(--suc-color-text-emphasis); font-size: 14px; }
+.suc-ds .branch-evaluation-toggle small { color: var(--suc-color-text-tertiary); font-size: 12.5px; line-height: 1.6; }
+.suc-ds .branch-evaluation-criterion-body { display: grid; gap: 10px; padding-inline-start: 28px; }
+.suc-ds .branch-evaluation-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px 16px; align-items: end; }
+.suc-ds .evaluation-card-form .branch-evaluation-row .field, .suc-ds .evaluation-card-form .branch-evaluation-rule .field { max-width: none; }
+.suc-ds .branch-evaluation-unit-wide { max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suc-ds .branch-evaluation-row .evaluation-allotted-input .input { padding-inline-end: 72px; }
+.suc-ds .branch-evaluation-rules { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.suc-ds .branch-evaluation-rule { display: grid; grid-template-columns: 24px repeat(auto-fit, minmax(130px, 1fr)) auto; gap: 8px 10px; align-items: end; padding: 10px; border: 1px solid var(--suc-color-border-faint); border-radius: var(--suc-radius-sm); background: var(--suc-color-surface); }
+.suc-ds .branch-evaluation-rule-index { align-self: center; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--suc-radius-round); background: var(--suc-color-accent-soft); color: var(--suc-color-brand); font-size: 12px; font-weight: var(--suc-weight-bold); }
+.suc-ds .branch-evaluation-rule-remove { align-self: end; }
+.suc-ds .branch-evaluation-table-wrap { overflow-x: auto; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); }
+.suc-ds .branch-evaluation-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.suc-ds .branch-evaluation-table th, .suc-ds .branch-evaluation-table td { padding: 9px 12px; border-bottom: 1px solid var(--suc-color-border-faint); text-align: start; white-space: nowrap; }
+.suc-ds .branch-evaluation-table thead th { background: var(--suc-color-surface-subtle); color: var(--suc-color-text-secondary); font-size: 12px; font-weight: var(--suc-weight-semibold); }
+.suc-ds .branch-evaluation-table tbody th { color: var(--suc-color-text-emphasis); font-weight: var(--suc-weight-semibold); }
+.suc-ds .branch-evaluation-table tbody tr:last-child > * { border-bottom: 0; }
+.suc-ds .branch-evaluation-table strong { color: var(--suc-color-brand); }
+.suc-ds .branch-evaluation-workers { display: grid; gap: 8px; }
+.suc-ds .branch-evaluation-workers > summary { cursor: pointer; color: var(--suc-color-text-emphasis); font-weight: var(--suc-weight-semibold); font-size: 14px; }
+@media (max-width: 760px) {
+  .suc-ds .branch-evaluation-criterion-body { padding-inline-start: 0; }
+  .suc-ds .branch-evaluation-rule { grid-template-columns: 1fr; }
+  .suc-ds .branch-evaluation-rule-index { display: none; }
+}
 .suc-ds .fault-choose-toggle { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); cursor: pointer; }
 .suc-ds .fault-choose-toggle input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--suc-color-brand); }
 .suc-ds .fault-choose-toggle span { display: grid; gap: 4px; }

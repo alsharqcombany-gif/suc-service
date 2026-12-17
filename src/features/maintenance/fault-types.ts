@@ -12,6 +12,9 @@ import { riyadhDateKey } from "../reports/model";
  *   days, at 23:59 Riyadh.
  * - Per category, the Admin lets the Maintenance Supervisor pick the days
  *   within the range, or not (the card then gets the default).
+ * - The minimum may be in hours instead of days (user request 2026-12-17,
+ *   migration 20261217160000). The Supervisor may then also choose a duration
+ *   in hours; the card is due that many hours after it opens.
  * - Hidden categories cannot be chosen for new cards; only an added category
  *   that no card uses can be deleted.
  */
@@ -25,6 +28,11 @@ export type FaultTypeNames = Readonly<Record<Locale, string>>;
 /** Days limits (mirror of SQL `maintenance_fault_types_days`; 365 is also the extension limit). */
 export const FAULT_DAYS_MIN = 1;
 export const FAULT_DAYS_MAX = 365;
+/** Hours limits of a minimum set in hours (mirror of SQL `maintenance_fault_types_min_hours`): up to 365 days. */
+export const FAULT_HOURS_MIN = 1;
+export const FAULT_HOURS_MAX = FAULT_DAYS_MAX * 24;
+export const DURATION_UNITS = ["days", "hours"] as const;
+export type DurationUnit = (typeof DURATION_UNITS)[number];
 export const FAULT_TYPE_NAME_MIN = 2;
 export const FAULT_TYPE_NAME_MAX = 60;
 
@@ -32,7 +40,10 @@ export type FaultCategory = Readonly<{
   key: FaultType;
   builtin: boolean;
   names: FaultTypeNames | null;
+  /** The minimum in whole days (the hours rounded up when the minimum is in hours). */
   minDays: number;
+  /** The minimum in hours when the Admin set it in hours; null = in days (minDays). */
+  minHours: number | null;
   maxDays: number;
   defaultDays: number;
   /** The Maintenance Supervisor picks the days (within the range) when creating a card. */
@@ -41,7 +52,7 @@ export type FaultCategory = Readonly<{
   updatedAt: string;
 }>;
 
-export type FaultDays = Readonly<{ minDays: number; maxDays: number; defaultDays: number; supervisorChooses: boolean }>;
+export type FaultDays = Readonly<{ minDays: number; minHours: number | null; maxDays: number; defaultDays: number; supervisorChooses: boolean }>;
 
 export type FaultTypeError = "invalidKey" | "invalidNames" | "invalidDays" | "inUse" | "builtin" | "notFound" | "forbidden" | "failed";
 
@@ -61,22 +72,36 @@ export function faultTypeLabel(key: FaultType, names: FaultTypeNames | null | un
   return names?.[locale] ?? names?.ar ?? "—";
 }
 
-const wholeNumber = (value: unknown): number | null => {
+const wholeNumber = (value: unknown, digits = 3): number | null => {
   const raw = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "";
-  if (!/^\d{1,3}$/.test(raw)) return null;
+  if (!new RegExp(`^\\d{1,${digits}}$`).test(raw)) return null;
   return Number(raw);
 };
 
-/** Validates a category's days: whole numbers, 1–365, minimum ≤ default ≤ maximum. */
+/** Whole days needed to cover `hours` (mirror of SQL `(min_hours + 23) / 24`). */
+export function daysCovering(hours: number): number {
+  return Math.ceil(hours / 24);
+}
+
+/**
+ * Validates a category's durations: maximum and default in whole days
+ * (1–365); the minimum in days (1–365) or, with `minUnit` "hours", in hours
+ * (1–8760); minimum ≤ default ≤ maximum.
+ */
 export function parseFaultDays(raw: unknown): { ok: true; value: FaultDays } | { ok: false; error: FaultTypeError } {
   const source = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const minDays = wholeNumber(source.minDays);
+  const unit = source.minUnit === undefined || source.minUnit === null || source.minUnit === "" ? "days" : DURATION_UNITS.find((value) => value === source.minUnit);
+  if (!unit) return { ok: false, error: "invalidDays" };
+  const minValue = wholeNumber(source.minDays, unit === "hours" ? 4 : 3);
   const maxDays = wholeNumber(source.maxDays);
   const defaultDays = wholeNumber(source.defaultDays);
-  if (minDays === null || maxDays === null || defaultDays === null) return { ok: false, error: "invalidDays" };
+  if (minValue === null || maxDays === null || defaultDays === null) return { ok: false, error: "invalidDays" };
+  if (unit === "hours" && (minValue < FAULT_HOURS_MIN || minValue > FAULT_HOURS_MAX)) return { ok: false, error: "invalidDays" };
+  const minHours = unit === "hours" ? minValue : null;
+  const minDays = minHours === null ? minValue : daysCovering(minHours);
   if (minDays < FAULT_DAYS_MIN || maxDays > FAULT_DAYS_MAX || minDays > maxDays || defaultDays < minDays || defaultDays > maxDays) return { ok: false, error: "invalidDays" };
   const chooses = source.supervisorChooses;
-  return { ok: true, value: { minDays, maxDays, defaultDays, supervisorChooses: chooses === true || chooses === "on" || chooses === "true" } };
+  return { ok: true, value: { minDays, minHours, maxDays, defaultDays, supervisorChooses: chooses === true || chooses === "on" || chooses === "true" } };
 }
 
 /** The four names of an added category: trimmed, single-spaced, 2–60 characters (mirror of SQL `worker_task_type_names_valid`). */
@@ -102,6 +127,33 @@ export function daysForNewCard(category: Pick<FaultCategory, "minDays" | "maxDay
   if (empty) return category.defaultDays;
   const days = wholeNumber(requested);
   return days !== null && days >= category.minDays && days <= category.maxDays ? days : null;
+}
+
+/** A new card's completion time: whole days (due 23:59 Riyadh) or hours (due exactly that long after opening). */
+export type CardDuration = Readonly<{ unit: DurationUnit; value: number }>;
+
+/**
+ * The duration a new card gets. Without the Supervisor's choice, or with an
+ * empty one: the default days. Hours are accepted only when the category's
+ * minimum is in hours, from that minimum to the maximum days × 24.
+ * null = a choice outside the range.
+ */
+export function durationForNewCard(category: Pick<FaultCategory, "minDays" | "minHours" | "maxDays" | "defaultDays" | "supervisorChooses">, requested: unknown, unit: unknown): CardDuration | null {
+  const days = { unit: "days", value: category.defaultDays } as const;
+  if (!category.supervisorChooses) return days;
+  if (unit === "hours") {
+    if (category.minHours === null) return null;
+    const hours = wholeNumber(requested, 4);
+    return hours !== null && hours >= category.minHours && hours <= category.maxDays * 24 ? { unit: "hours", value: hours } : null;
+  }
+  if (unit !== undefined && unit !== null && unit !== "" && unit !== "days") return null;
+  const chosen = daysForNewCard(category, requested);
+  return chosen === null ? null : { unit: "days", value: chosen };
+}
+
+/** The expected completion of a new card opened at `now` (UTC ISO). */
+export function dueForDuration(now: number, duration: CardDuration): string {
+  return duration.unit === "hours" ? new Date(now + duration.value * 3_600_000).toISOString() : dueAfterDays(now, duration.value);
 }
 
 /** The Riyadh calendar date `days` after the day of `now` (YYYY-MM-DD), for display. */

@@ -41,6 +41,8 @@ type Props = Readonly<{
   notice?: ReactNode;
   /** Read-only views: an action shown inside the Status panel, under the stage (e.g. Follow-up "Request update"). */
   statusAction?: ReactNode;
+  /** The status is shown by `notice` itself (one card with the delay, `CardStatusSummary`): no Status panel of its own. */
+  statusInNotice?: boolean;
 }>;
 
 type PhotoError = keyof Messages["fleet"]["detail"]["photoErrors"];
@@ -49,7 +51,32 @@ type WorkTab = "details" | "status" | "tasks" | "inspection" | "photos" | "trips
 /** A work tab's label with its item count, when it has items. */
 const tabLabel = (title: string, count: number) => (count > 0 ? `${title} (${count})` : title);
 
-export function CardDetailView({ locale, messages, card, branches, centers, faultTypes = [], generatedAt, canUploadPhotos: canUploadProp, view: viewProp = SUPERVISOR_VIEW, actions, notice, statusAction }: Props) {
+/**
+ * A read-only card's status: stage, progress, last update, and an optional action (e.g. Follow-up "Request update")
+ * under a divider. Shown at the top of the Status tab's single card (user request 2026-12-17).
+ */
+export function CardStatusSummary({ locale, messages, card, generatedAt, action }: Readonly<{
+  locale: Locale;
+  messages: Messages;
+  card: Pick<CardDetail, "stage" | "holdResumeStage" | "updatedAt" | "openedBy">;
+  generatedAt: string;
+  action?: ReactNode;
+}>) {
+  const copy = messages.fleet;
+  const format = formatters(locale);
+  return (
+    <>
+      <div className="fleet-status-current">
+        <span className={`status ${STAGE_TONE[card.stage]}`}>{copy.stages[card.stage]}</span>
+        <div className="progress thin" role="presentation"><i style={{ ["--value" as string]: `${Math.round(stageProgress(card.stage, card.holdResumeStage) * 100)}%` }} /></div>
+        <small>{fill(copy.detail.updatedBy, { time: format.ago(card.updatedAt, Date.parse(generatedAt)), name: card.openedBy })}</small>
+      </div>
+      {action ? <div className="fleet-status-action">{action}</div> : null}
+    </>
+  );
+}
+
+export function CardDetailView({ locale, messages, card, branches, centers, faultTypes = [], generatedAt, canUploadPhotos: canUploadProp, view: viewProp = SUPERVISOR_VIEW, actions, notice, statusAction, statusInNotice = false }: Props) {
   // Viewing another account: the read-only view (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
   const view: FleetView = viewOnly ? { ...viewProp, readOnly: true } : viewProp;
@@ -227,19 +254,14 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
           {/* Read-only (user request 2026-12-17): a narrow Status panel holding the stage and its action, beside a
               wide delay panel, instead of loose pieces stacked at the top of two columns. */}
           <div className={`fleet-status-grid${view.readOnly ? " is-readonly" : ""}`}>
-            <section className="panel fleet-status-panel">
+            {statusInNotice && view.readOnly ? null : <section className="panel fleet-status-panel">
               <header className="panel-head compact"><div className="panel-title"><h2>{text.statusTitle}</h2></div></header>
               <div className="fleet-panel-body">
-                {view.readOnly ? (
-                  <div className="fleet-status-current">
-                    <span className={`status ${STAGE_TONE[card.stage]}`}>{copy.stages[card.stage]}</span>
-                    <div className="progress thin" role="presentation"><i style={{ ["--value" as string]: `${Math.round(stageProgress(card.stage, card.holdResumeStage) * 100)}%` }} /></div>
-                    <small>{fill(text.updatedBy, { time: format.ago(card.updatedAt, now), name: card.openedBy })}</small>
-                  </div>
-                ) : <StageForm key={card.updatedAt} card={card} copy={copy} onDone={done} />}
-                {statusAction ? <div className="fleet-status-action">{statusAction}</div> : null}
+                {view.readOnly
+                  ? <CardStatusSummary locale={locale} messages={messages} card={card} generatedAt={generatedAt} action={statusAction} />
+                  : <StageForm key={card.updatedAt} card={card} copy={copy} onDone={done} />}
               </div>
-            </section>
+            </section>}
             {notice}
           </div>
         </ModalTabPanel>

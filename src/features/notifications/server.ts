@@ -43,7 +43,7 @@ const MESSAGE_WINDOW_DAYS = 14;
 const LIMIT = 200;
 
 type ParticipantRow = { conversation_id: string; user_id: string; last_read_at: string | null };
-type MessageRow = { conversation_id: string; sender_id: string; body: string; created_at: string };
+type MessageRow = { conversation_id: string; sender_id: string; body: string; created_at: string; attachment_kind: string | null };
 
 /** Unread conversations are looked up this many at a time (one indexed query each). */
 const UNREAD_LOOKUP_BATCH = 20;
@@ -67,7 +67,7 @@ async function messageItems(client: Client, readerId: string, now: number): Prom
   const since = new Date(now - MESSAGE_WINDOW_DAYS * DAY_MS).toISOString();
   const [others, recent, activity] = await Promise.all([
     client.from("conversation_participants").select("conversation_id,user_id,last_read_at").in("conversation_id", ids).neq("user_id", readerId).limit(2000),
-    client.from("messages").select("conversation_id,sender_id,body,created_at").in("conversation_id", ids).neq("sender_id", readerId)
+    client.from("messages").select("conversation_id,sender_id,body,created_at,attachment_kind").in("conversation_id", ids).neq("sender_id", readerId)
       .gte("created_at", since).order("created_at", { ascending: false }).limit(1000),
     client.from("conversations").select("id,last_message_at").in("id", ids).not("last_message_at", "is", null).limit(1000),
   ]);
@@ -89,7 +89,7 @@ async function messageItems(client: Client, readerId: string, now: number): Prom
   for (let index = 0; index < candidates.length; index += UNREAD_LOOKUP_BATCH) {
     await Promise.all(candidates.slice(index, index + UNREAD_LOOKUP_BATCH).map(async (conversationId) => {
       const lastRead = lastReadOf.get(conversationId) ?? null;
-      let query = client.from("messages").select("conversation_id,sender_id,body,created_at", { count: "exact" })
+      let query = client.from("messages").select("conversation_id,sender_id,body,created_at,attachment_kind", { count: "exact" })
         .eq("conversation_id", conversationId).eq("sender_id", contactOf.get(conversationId)!);
       if (lastRead !== null) query = query.gt("created_at", lastRead);
       const { data, count, error } = await query.order("created_at", { ascending: false }).limit(1);
@@ -122,6 +122,7 @@ async function messageItems(client: Client, readerId: string, now: number): Prom
       senderName: names.get(contactId)?.name ?? "—",
       preview: messagePreview(latest.body),
       unreadCount: pending?.count ?? 0,
+      ...(latest.attachment_kind === "image" || latest.attachment_kind === "voice" ? { attachment: latest.attachment_kind } : {}),
     };
   });
 }

@@ -96,6 +96,8 @@
     "src/features/field/dashboard.test.ts",
     "src/features/excellence/model.ts",
     "src/features/excellence/model.test.ts",
+    "src/features/excellence/evaluation.ts",
+    "src/features/excellence/evaluation.test.ts",
     "src/features/assignments/model.ts",
     "src/features/assignments/model.test.ts",
     "src/features/driver/model.ts",

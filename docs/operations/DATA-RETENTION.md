@@ -26,5 +26,6 @@ These grow slowly today (2026-12-16: 26 notifications, 19 support tickets, 32 me
 - Read marks and acknowledgements (`notification_item_reads`, `notification_item_acks`): keys of items that are no longer shown could be purged after the feed window plus a margin.
 - Support tickets and messages, and Communications messages: usually kept for the life of the business or a legal period.
 - Photos and voice notes in Storage (largest growth: `worker-work-photos` ≈ 201 MB for 12,160 files).
+- Communications images and voice messages (`communication-attachments`, since 2026-12-17, up to 5 MB each): kept with their message; no period decided.
 
 Recommendation: decide a period per category (for example read marks 90 days, closed support tickets 2 years, photos tied to the retention of their report) and add a job like `purge_gps_history` for each.
