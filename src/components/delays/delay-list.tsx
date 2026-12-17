@@ -1,24 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
+import { LoadMoreButton, useLoadMore, usePagedList } from "@/components/layout/load-more";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useCallback, useState, useTransition } from "react";
 import { fill, formatters } from "@/components/fleet/format";
 import { decideCardExtension, type DelayActionResult } from "@/features/delays/actions";
-import type { Delay, ExtensionRequest } from "@/features/delays/model";
+import type { Delay, DelayPage, ExtensionRequest } from "@/features/delays/model";
+import { loadMoreEscalations } from "@/features/monitor/actions";
 import { cardCode } from "@/features/maintenance/model";
+import { tripHref } from "@/components/admin/feed-item-href";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { ExtensionRow, LEVEL_TONE } from "./card-delay-panel";
 
-/** Whose dashboard: where items link to (Admin: the branch vehicle page; Follow-up: the read-only card). */
+/**
+ * Whose dashboard (Admin or Follow-up): both open the exact record (user request 2026-12-17): a maintenance delay
+ * its read-only card, a road incident the traveler's tracking page.
+ */
 export type DelayLinks = "admin" | "followup";
 
-function delayHref(links: DelayLinks, delay: Delay): string | null {
-  if (delay.kind === "road") return "/trips";
-  if (links === "followup") return delay.cardId ? `/cards/${encodeURIComponent(delay.cardId)}` : null;
-  return delay.branchId && delay.vehicleId ? `/branches/${encodeURIComponent(delay.branchId)}/vehicles/${encodeURIComponent(delay.vehicleId)}` : null;
+function delayHref(_links: DelayLinks, delay: Delay): string | null {
+  if (delay.kind === "road") return delay.responsibleId ? tripHref(delay.responsibleId, null, false) : "/trips";
+  return delay.cardId ? `/cards/${encodeURIComponent(delay.cardId)}` : null;
 }
 
 /** Open delays (dashboards): what, where, who is responsible, the recorded reason, and the level reached. */
@@ -60,7 +64,38 @@ export function DelayList({ locale, messages, delays, now, links, id, pageSize }
         );
       })}
     </ul>
-    {page.hasMore ? <LoadMoreButton messages={messages} onClick={page.more} shown={format.number(page.visible.length)} total={format.number(page.total)} controls={id} /> : null}
+    {page.hasMore ? <LoadMoreButton messages={messages} onClick={page.more} fit={page.fit} shown={format.number(page.visible.length)} total={format.number(page.total)} controls={id} /> : null}
+    </>
+  );
+}
+
+/**
+ * The Admin dashboard's escalations (level 3), read from the server page by page (2026-12-17):
+ * the first page comes with the dashboard (with the total, for "5 of 18"); "Load more" reads the
+ * next page after the last one shown, in the same branch filter. A refresh after any change
+ * brings a new first page and the list starts again from it.
+ */
+export function EscalationsList({ locale, messages, initial, branchId, now, id }: Readonly<{
+  locale: Locale;
+  messages: Messages;
+  initial: DelayPage;
+  branchId: string;
+  now: number;
+  id: string;
+}>) {
+  const format = formatters(locale);
+  const fetchPage = useCallback(
+    (after: Delay | null) => (after ? loadMoreEscalations(branchId, { levelAt: after.levelAt, id: after.id }) : Promise.resolve({ ok: false } as const)),
+    [branchId],
+  );
+  const list = usePagedList({ initial: initial.items, initialHasMore: initial.hasMore, fetchPage });
+  const total = initial.total === null ? undefined : format.number(Math.max(initial.total, list.items.length));
+  return (
+    <>
+      <DelayList locale={locale} messages={messages} delays={list.items} now={now} links="admin" id={id} />
+      {list.hasMore || list.failed ? (
+        <LoadMoreButton messages={messages} onClick={list.more} fit={list.fit} pending={list.pending} failed={list.failed} shown={total ? format.number(list.items.length) : undefined} total={total} controls={id} />
+      ) : null}
     </>
   );
 }
@@ -70,7 +105,7 @@ export function DelayList({ locale, messages, delays, now, links, id, pageSize }
  * (`canDecide`: Follow-up, Admin; never one's own), and reverse the latest
  * decision on a card (`canOverride`: Admin).
  */
-export function ExtensionDecisions({ locale, messages, requests, viewerId, canDecide, canOverride, links, pageSize, id }: Readonly<{
+export function ExtensionDecisions({ locale, messages, requests, viewerId, canDecide, canOverride, pageSize, id }: Readonly<{
   locale: Locale;
   messages: Messages;
   requests: readonly ExtensionRequest[];
@@ -115,14 +150,14 @@ export function ExtensionDecisions({ locale, messages, requests, viewerId, canDe
             messages={messages}
             request={request}
             pending={pending}
-            href={links === "followup" ? `/cards/${encodeURIComponent(request.cardId)}` : null}
+            href={`/cards/${encodeURIComponent(request.cardId)}`}
             canDecide={canDecide && request.status === "pending" && request.requestedById !== viewerId}
             canReverse={canOverride && request.status !== "pending" && latestByCard.get(request.cardId)?.id === request.id}
             onDecide={(approve, note, override) => decide(request, approve, note, override)}
           />
         ))}
       </ul>
-      {page.hasMore ? <LoadMoreButton messages={messages} onClick={page.more} shown={format.number(page.visible.length)} total={format.number(page.total)} controls={id} /> : null}
+      {page.hasMore ? <LoadMoreButton messages={messages} onClick={page.more} fit={page.fit} shown={format.number(page.visible.length)} total={format.number(page.total)} controls={id} /> : null}
     </>
   );
 }

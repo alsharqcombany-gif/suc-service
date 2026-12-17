@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { BackLink } from "@/components/layout/back-link";
 import { addCardTask, completeCardTask, saveCardInspection } from "@/features/maintenance/actions";
 import { cardCode, isPastDue, nextFollowUpAt, stageProgress } from "@/features/maintenance/model";
 import type { BranchOption, CardDetail, CenterOption } from "@/features/maintenance/server";
@@ -16,6 +17,7 @@ import { StageForm } from "./stage-form";
 import { useToast } from "./toast";
 import { PRIORITY_TONE, STAGE_TONE } from "./tones";
 import { fleetPaths, SUPERVISOR_VIEW, type FleetView } from "./view";
+import { tripHref } from "@/components/admin/feed-item-href";
 import { BackIcon, CameraIcon, CarIcon, CheckIcon, ClipboardIcon, ClockIcon, EditIcon, FlagIcon, RouteIcon } from "@/components/fleet/modal-icons";
 import { ModalTabPanel, ModalTabs } from "@/components/fleet/modal";
 import { faultTypeLabel, type FaultCategory } from "@/features/maintenance/fault-types";
@@ -37,6 +39,8 @@ type Props = Readonly<{
   actions?: ReactNode;
   /** Shown under the heading: the delay panel (and Follow-up's "Request update"). */
   notice?: ReactNode;
+  /** Read-only views: an action shown inside the Status panel, under the stage (e.g. Follow-up "Request update"). */
+  statusAction?: ReactNode;
 }>;
 
 type PhotoError = keyof Messages["fleet"]["detail"]["photoErrors"];
@@ -45,7 +49,7 @@ type WorkTab = "details" | "status" | "tasks" | "inspection" | "photos" | "trips
 /** A work tab's label with its item count, when it has items. */
 const tabLabel = (title: string, count: number) => (count > 0 ? `${title} (${count})` : title);
 
-export function CardDetailView({ locale, messages, card, branches, centers, faultTypes = [], generatedAt, canUploadPhotos: canUploadProp, view: viewProp = SUPERVISOR_VIEW, actions, notice }: Props) {
+export function CardDetailView({ locale, messages, card, branches, centers, faultTypes = [], generatedAt, canUploadPhotos: canUploadProp, view: viewProp = SUPERVISOR_VIEW, actions, notice, statusAction }: Props) {
   // Viewing another account: the read-only view (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
   const view: FleetView = viewOnly ? { ...viewProp, readOnly: true } : viewProp;
@@ -161,9 +165,9 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
     <>
       <section className="page-heading fleet-detail-head" aria-labelledby="fleet-card-title">
         <div>
-          <Link className="back-link" href={paths.cards}><BackIcon />{text.back}</Link>
+          <BackLink href={paths.cards} label={text.back} backLabel={messages.common.back}><BackIcon /></BackLink>
           <small className="eyebrow">{faultTypeLabel(card.faultType, card.faultTypeNames, locale, copy.faultTypes)} · {code}</small>
-          <h1 id="fleet-card-title">{paths.vehicle ? <Link href={paths.vehicle(card.vehicleId)}>{card.plate}</Link> : card.plate}</h1>
+          <h1 id="fleet-card-title">{paths.vehicle ? <Link href={paths.vehicle(card.vehicleId, card.branchId)}>{card.plate}</Link> : card.plate}</h1>
           <p>{[card.centerName, card.branchName].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="page-heading-actions">
@@ -220,13 +224,20 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
           </div>
         </ModalTabPanel>
         <ModalTabPanel idPrefix="fleet-work" tab="status" active={workTab === "status"}>
-          <div className="fleet-status-grid">
-            <section className="panel">
+          {/* Read-only (user request 2026-12-17): a narrow Status panel holding the stage and its action, beside a
+              wide delay panel, instead of loose pieces stacked at the top of two columns. */}
+          <div className={`fleet-status-grid${view.readOnly ? " is-readonly" : ""}`}>
+            <section className="panel fleet-status-panel">
               <header className="panel-head compact"><div className="panel-title"><h2>{text.statusTitle}</h2></div></header>
               <div className="fleet-panel-body">
-                {view.readOnly
-                  ? <p><span className={`status ${STAGE_TONE[card.stage]}`}>{copy.stages[card.stage]}</span></p>
-                  : <StageForm key={card.updatedAt} card={card} copy={copy} onDone={done} />}
+                {view.readOnly ? (
+                  <div className="fleet-status-current">
+                    <span className={`status ${STAGE_TONE[card.stage]}`}>{copy.stages[card.stage]}</span>
+                    <div className="progress thin" role="presentation"><i style={{ ["--value" as string]: `${Math.round(stageProgress(card.stage, card.holdResumeStage) * 100)}%` }} /></div>
+                    <small>{fill(text.updatedBy, { time: format.ago(card.updatedAt, now), name: card.openedBy })}</small>
+                  </div>
+                ) : <StageForm key={card.updatedAt} card={card} copy={copy} onDone={done} />}
+                {statusAction ? <div className="fleet-status-action">{statusAction}</div> : null}
               </div>
             </section>
             {notice}
@@ -336,7 +347,12 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
               {card.trips.map((trip) => (
                 <li key={trip.id}>
                   <div>
-                    <strong>TR-{trip.number} · {trip.destination ?? "—"}</strong>
+                    {/* Follow-up and the Admin track trips: each opens on the traveler's tracking page (2026-12-17). */}
+                    <strong>
+                      {view.section !== "supervisor" && trip.travelerId
+                        ? <Link href={tripHref(trip.travelerId, trip.id, trip.endedAt !== null)}>TR-{trip.number}</Link>
+                        : <>TR-{trip.number}</>} · {trip.destination ?? "—"}
+                    </strong>
                     <small>{trip.traveler} · {format.dateTime(trip.startedAt)}{trip.endedAt ? ` → ${format.dateTime(trip.endedAt)}` : ""}</small>
                   </div>
                   <span className={`status sm ${trip.endedAt ? "tone-success" : "tone-info"}`}>{trip.endedAt ? copy.trips.statuses.completed : copy.trips.statuses.active}</span>

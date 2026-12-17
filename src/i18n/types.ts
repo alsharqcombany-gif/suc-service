@@ -122,6 +122,8 @@ export type Messages = {
     demoAccount: string;
     languageLabel: string;
     unavailable: string;
+    /** A back link that returns to the previous page. */
+    back: string;
   };
   navigation: {
     label: string;
@@ -132,6 +134,16 @@ export type Messages = {
     developerPages: Record<DeveloperPageKey, string>;
     fieldPages: Record<FieldPageKey, string>;
     roles: Record<SystemRoleKey, string>;
+    /** Screen-reader text of the sidebar badges; "{count}" is the number. */
+    badges: {
+      accountRequests: string;
+      delayedVehicles: string;
+      onTheRoad: string;
+      vehiclesNeedingAction: string;
+      lateWorkshops: string;
+      pendingReviews: string;
+      newTasks: string;
+    };
     hideSidebar: string;
     showSidebar: string;
     openMenu: string;
@@ -1121,6 +1133,8 @@ export type Messages = {
     messagesTitle: string;
     /** {days}: days without an update. */
     staleSupportTitle: string;
+    /** A trip started (monitoring department, user decision 2026-12-17). */
+    tripStarted: { title: string; track: string; maintenance: string; flagged: string; driver: string; destination: string };
     /** Assigned task alerts. {name}: who started / completed it, or the responsible person; {deadline}: the due date. */
     taskAlerts: Record<"started" | "completed" | "late" | "lateMine", string>;
     /** A new task for the reader as responsible or backup person (its description is shown under it). */

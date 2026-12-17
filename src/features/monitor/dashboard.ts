@@ -11,6 +11,11 @@ import type { VehicleStatus } from "./model";
 export const DASHBOARD_PERIODS = [7, 30, 90] as const;
 export type DashboardPeriod = (typeof DASHBOARD_PERIODS)[number];
 export const DEFAULT_PERIOD: DashboardPeriod = 30;
+/**
+ * Card events per batch on the Admin and Follow-up "Latest activity" cards: the first page the
+ * server renders and each "Load more" (2026-12-17). Six rows and the bar fit the capped card.
+ */
+export const ACTIVITY_PAGE_SIZE = 6;
 const DAY_MS = 24 * 60 * 60_000;
 
 export function parsePeriod(value: unknown): DashboardPeriod {
@@ -27,6 +32,12 @@ export type DashboardVehicle = Readonly<{
   branchName: string;
   supervisorName: string | null;
   updatedAt: string;
+  /** On a trip that started and has not ended. */
+  onTrip?: boolean;
+  /** The account traveling on that trip: its tracking page is /trips/<id>. */
+  tripDriverId?: string | null;
+  /** Has an open delay (maintenance or road). */
+  delayed?: boolean;
 }>;
 
 /** A maintenance card without costs. */
@@ -101,6 +112,17 @@ export type FollowUpRow = Readonly<{
   /** The vehicle is flagged "needs follow-up" by its supervisor. */
   flagged: boolean;
   late: boolean;
+  /** An open delay on the vehicle (maintenance or road). */
+  delayed: boolean;
+  /** On a trip that started and has not ended. */
+  onTrip: boolean;
+  /** The account traveling on that trip (its tracking page); null when not on the road. */
+  tripDriverId: string | null;
+  /**
+   * The row flashes red (user decision 2026-12-17, narrowed the same day): only a
+   * vehicle on the road right now, whatever its other status (flag, late card, delay).
+   */
+  alerting: boolean;
   cardCount: number;
   workshopEntryAt: string | null;
   dueAt: string | null;
@@ -109,7 +131,10 @@ export type FollowUpRow = Readonly<{
 
 const inBranch = (branchId: string) => (item: { branchId: string | null }) => !branchId || item.branchId === branchId;
 
-/** Vehicles that need Follow-up attention: an open card or the "needs follow-up" flag. Flagged, then late, then most recent. */
+/**
+ * Vehicles that need Follow-up attention: an open card, the "needs follow-up" flag, an open delay,
+ * or a trip under way. Alerting rows (on the road) first, then flagged, then late or delayed, then most recent.
+ */
 export function followUpRows(vehicles: readonly DashboardVehicle[], cards: readonly DashboardCard[], now: number): FollowUpRow[] {
   const byVehicle = new Map<string, DashboardCard[]>();
   for (const card of cards) byVehicle.set(card.vehicleId, [...(byVehicle.get(card.vehicleId) ?? []), card]);
@@ -118,7 +143,10 @@ export function followUpRows(vehicles: readonly DashboardVehicle[], cards: reado
     const own = byVehicle.get(vehicle.id) ?? [];
     const open = own.find((card) => card.stage !== "closed") ?? null;
     const flagged = vehicle.status === "needs_follow_up";
-    if (!open && !flagged) continue;
+    const delayed = vehicle.delayed === true;
+    const onTrip = vehicle.onTrip === true;
+    if (!open && !flagged && !delayed && !onTrip) continue;
+    const late = open ? isPastDue(open, now) : false;
     const latest = own.reduce((max, card) => Math.max(max, Date.parse(card.updatedAt)), Date.parse(vehicle.updatedAt));
     rows.push({
       vehicleId: vehicle.id,
@@ -132,14 +160,19 @@ export function followUpRows(vehicles: readonly DashboardVehicle[], cards: reado
       faultTypeNames: open?.faultTypeNames ?? null,
       stage: open?.stage ?? null,
       flagged,
-      late: open ? isPastDue(open, now) : false,
+      late,
+      delayed,
+      onTrip,
+      tripDriverId: onTrip ? vehicle.tripDriverId ?? null : null,
+      alerting: onTrip,
       cardCount: own.length,
       workshopEntryAt: open?.workshopEntryAt ?? null,
       dueAt: open?.dueAt ?? null,
       lastActivityAt: new Date(latest).toISOString(),
     });
   }
-  return rows.sort((a, b) => Number(b.flagged) - Number(a.flagged) || Number(b.late) - Number(a.late)
+  return rows.sort((a, b) => Number(b.alerting) - Number(a.alerting) || Number(b.flagged) - Number(a.flagged)
+    || Number(b.late || b.delayed) - Number(a.late || a.delayed)
     || Date.parse(b.lastActivityAt) - Date.parse(a.lastActivityAt) || a.plate.localeCompare(b.plate));
 }
 
@@ -148,6 +181,35 @@ export function searchRows(rows: readonly FollowUpRow[], query: string): FollowU
   if (!needle) return [...rows];
   return rows.filter((row) => [row.plate, row.description, row.branchName, row.supervisorName, row.centerName]
     .some((value) => value?.toLocaleLowerCase().includes(needle)));
+}
+
+/** Table filters of the Follow-up vehicles table (user request 2026-12-17); "" means any. */
+export const ROW_STATUS_FILTERS = ["on_road", "flagged", "late", "delayed", "in_workshop", "no_card"] as const;
+export type RowStatusFilter = (typeof ROW_STATUS_FILTERS)[number];
+export type RowFilters = Readonly<{ status: RowStatusFilter | ""; center: string; faultType: string; supervisor: string }>;
+export const EMPTY_ROW_FILTERS: RowFilters = { status: "", center: "", faultType: "", supervisor: "" };
+
+function matchesStatus(row: FollowUpRow, status: RowStatusFilter): boolean {
+  switch (status) {
+    case "on_road": return row.onTrip;
+    case "flagged": return row.flagged;
+    case "late": return row.late;
+    case "delayed": return row.delayed;
+    case "in_workshop": return row.cardId !== null;
+    case "no_card": return row.cardId === null;
+  }
+}
+
+export function filterRows(rows: readonly FollowUpRow[], filters: RowFilters): FollowUpRow[] {
+  return rows.filter((row) => (!filters.status || matchesStatus(row, filters.status))
+    && (!filters.center || row.centerName === filters.center)
+    && (!filters.faultType || row.faultType === filters.faultType)
+    && (!filters.supervisor || row.supervisorName === filters.supervisor));
+}
+
+/** The distinct, sorted values of one column, for a filter's options. */
+export function rowOptions(rows: readonly FollowUpRow[], pick: (row: FollowUpRow) => string | null): string[] {
+  return [...new Set(rows.map(pick).filter((value): value is string => Boolean(value)))].sort((a, b) => a.localeCompare(b));
 }
 
 /** First vehicle, then maintenance center, whose plate/description/supervisor or name matches. */

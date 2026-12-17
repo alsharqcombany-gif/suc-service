@@ -29,30 +29,53 @@ export const DAY_MS = 24 * 60 * 60_000;
 type Base = Readonly<{
   id: string; category: NotificationCategory; priority: NotificationPriority; occurredAt: string; read: boolean;
   /**
-   * Acknowledged: opened or marked read on its own (not just shown when the
-   * Notifications page opened). An urgent item keeps its alarm until then
-   * (user decision 2026-12-15). Absent counts as not acknowledged.
+   * Acknowledged: the reader pressed "Acknowledge" on a critical item's alarm (user decision
+   * 2026-12-17). Separate from read: reading, opening the item or the page, or dismissing its
+   * pop-up never acknowledges, and acknowledging never resolves the incident. Absent counts as
+   * not acknowledged.
    */
   acked?: boolean;
 }>;
 
 export type FeedItem =
-  | (Base & Readonly<{
-    source: "message"; contactId: string; senderName: string; preview: string; unreadCount: number;
-    /** Unread messages newer than the reader's Messages counter mark (what the red badge counts). */
-    unseenCount?: number;
-  }>)
+  | (Base & Readonly<{ source: "message"; contactId: string; senderName: string; preview: string; unreadCount: number }>)
   | (Base & Readonly<{
     source: "delay"; delayId: string; kind: DelayKind; type: DelayType; level: DelayLevel; paused: boolean; cardId: string | null; number: number | null;
     tripId: string | null; vehicle: string | null; branch: string | null; reason: string | null; responsible: string | null; mine: boolean;
+    /** The responsible account (a road incident's: the traveler, whose tracking page it opens). Optional for items kept from before 2026-12-17. */
+    responsibleId?: string | null;
   }>)
   | (Base & Readonly<{ source: "extension"; requestId: string; cardId: string; number: number | null; vehicle: string | null; state: ExtensionStatus; requestedDueAt: string; requester: string; mine: boolean }>)
-  | (Base & Readonly<{ source: "task"; taskId: string; branchId: string; alert: TaskAlertKind; description: string; person: string | null; dueAt: string | null; mine: boolean }>)
+  | (Base & Readonly<{
+    source: "task"; taskId: string; branchId: string; alert: TaskAlertKind; description: string; person: string | null; dueAt: string | null; mine: boolean;
+    /** A driver task set from a maintenance card (its supervisor follows it there). Optional for items kept from before 2026-12-17. */
+    cardId?: string | null;
+  }>)
   | (Base & Readonly<{ source: "support"; subject: string; idleDays: number }>)
   | (Base & Readonly<{ source: "direct"; title: string; body: string | null; /** What it is about (for example "maintenance_card"), and its id; null for general notices. */ entityType?: string | null; entityId?: string | null }>)
-  | (Base & Readonly<{ source: "ticket"; ticketId: string; number: number; subject: string; requester: string; isNew: boolean }>);
+  | (Base & Readonly<{ source: "ticket"; ticketId: string; number: number; subject: string; requester: string; isNew: boolean }>)
+  | (Base & Readonly<{
+    /** A trip that started (user decision 2026-12-17): urgent for the monitoring department. */
+    source: "trip"; tripId: string; vehicle: string | null; driver: string | null; branch: string | null; destination: string | null;
+    /** The traveling account (its tracking page), and whether the trip has ended (then its history opens on that trip). */
+    driverId?: string | null; ended?: boolean;
+    /** What makes it worth tracking: the vehicle is under maintenance or flagged "needs follow-up". */
+    vehicleState: "maintenance" | "flagged" | null;
+  }>);
 
 export type Feed = Readonly<{ items: FeedItem[]; generatedAt: string }>;
+
+/**
+ * The Notifications page (2026-12-17): every item from today, and one page of the Earlier
+ * section (null when not asked for). `todayStart`: where today began (ms), so the browser
+ * notices the day change.
+ */
+export type FeedParts = Readonly<{
+  today: FeedItem[];
+  earlier: Readonly<{ items: FeedItem[]; hasMore: boolean }> | null;
+  generatedAt: string;
+  todayStart: number;
+}>;
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
@@ -62,11 +85,12 @@ export type FeedRef =
   | Readonly<{ source: "delay" | "extension"; id: string; key: string }>
   | Readonly<{ source: "direct"; id: string }>
   | Readonly<{ source: "ticket"; id: string }>
-  | Readonly<{ source: "task"; id: string; key: string }>;
+  | Readonly<{ source: "task"; id: string; key: string }>
+  | Readonly<{ source: "trip"; id: string; key: string }>;
 
 /**
  * Feed ids: "m:<contact>", "d:<delay>:<level>", "x:<extension request>:<p|a|r>", "s:<ticket>:<last activity ms>",
- * "n:<notification>", "t:<support ticket>", "a:<assigned task>:<s|c|l>:<event ms>" (started, completed, late).
+ * "n:<notification>", "t:<support ticket>", "a:<assigned task>:<s|c|l>:<event ms>" (started, completed, late), "r:<trip>" (trip started).
  * A delay's id carries its level, so each escalation is unread again; an extension request's id carries its state
  * (pending, approved, rejected); a stalled support ticket's id carries its last activity.
  */
@@ -83,6 +107,8 @@ export function parseFeedId(value: unknown): FeedRef | null {
   if (match) return { source: "extension", id: match[1], key: lower };
   match = new RegExp(`^a:(${UUID}):[scl]:([1-9][0-9]{0,15})$`).exec(lower);
   if (match && Number.isSafeInteger(Number(match[2]))) return { source: "task", id: match[1], key: lower };
+  match = new RegExp(`^r:(${UUID})$`).exec(lower);
+  if (match) return { source: "trip", id: match[1], key: lower };
   match = new RegExp(`^t:(${UUID})$`).exec(lower);
   if (match) return { source: "ticket", id: match[1] };
   match = new RegExp(`^n:(${UUID})$`).exec(lower);
@@ -101,6 +127,10 @@ const EXTENSION_CODES: Record<ExtensionStatus, "p" | "a" | "r"> = { pending: "p"
 
 export function extensionItemId(id: string, state: ExtensionStatus): string {
   return `x:${id.toLowerCase()}:${EXTENSION_CODES[state]}`;
+}
+
+export function tripItemId(id: string): string {
+  return `r:${id.toLowerCase()}`;
 }
 
 const TASK_ALERT_CODES: Record<TaskAlertKind, "s" | "c" | "l"> = { started: "s", completed: "c", late: "l" };
@@ -134,9 +164,57 @@ export function feedPeriod(at: number, now: number): NotificationPeriod {
   return "earlier";
 }
 
+/** Start of the Saudi day containing `now` (Riyadh is UTC+3 all year: no daylight saving). */
+export function feedDayStart(now: number): number {
+  return Date.parse(`${dayKey.format(now)}T00:00:00+03:00`);
+}
+
 /** Newest first; ties keep a stable order by id. */
 export function sortFeed(items: readonly FeedItem[]): FeedItem[] {
   return [...items].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt) || a.id.localeCompare(b.id));
+}
+
+/**
+ * A place in the feed's order (`sortFeed`), for reading the Earlier section page by page
+ * (2026-12-17): the next page holds what comes after it. `id` null: everything strictly
+ * older than `at` (the first page, which starts where today starts).
+ */
+export type FeedCursor = Readonly<{ at: number; id: string | null }>;
+
+/** Earlier notifications per page. */
+export const EARLIER_PAGE_SIZE = 10;
+
+/** The cursor after this item. */
+export function cursorAfter(item: FeedItem): FeedCursor {
+  return { at: Date.parse(item.occurredAt), id: item.id };
+}
+
+/** Whether `item` comes after the cursor in `sortFeed` order. */
+export function isAfterCursor(item: FeedItem, cursor: FeedCursor): boolean {
+  const at = Date.parse(item.occurredAt);
+  return at < cursor.at || (at === cursor.at && cursor.id !== null && item.id.localeCompare(cursor.id) > 0);
+}
+
+/** A cursor sent by the browser, or null when it is not one. */
+export function parseFeedCursor(value: unknown): FeedCursor | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { at, id } = value as { at?: unknown; id?: unknown };
+  if (typeof at !== "number" || !Number.isSafeInteger(at) || at <= 0) return null;
+  if (id === null) return { at, id: null };
+  return parseFeedId(id) ? { at, id: id as string } : null;
+}
+
+/**
+ * One page of the Earlier section from the candidates after the cursor. `truncatedAt`: the
+ * stored notifications were read up to a row limit and the oldest one read is from this
+ * millisecond, so others from that millisecond or older may exist unread: the page stops
+ * before it (unless nothing else is left), and there is more to load.
+ */
+export function feedPage(candidates: readonly FeedItem[], limit: number, truncatedAt: number | null): Readonly<{ items: FeedItem[]; hasMore: boolean }> {
+  const sorted = sortFeed(candidates);
+  const safe = truncatedAt === null ? sorted : sorted.filter((item) => Date.parse(item.occurredAt) > truncatedAt);
+  const usable = safe.length > 0 ? safe : sorted;
+  return { items: usable.slice(0, limit), hasMore: usable.length > limit || truncatedAt !== null };
 }
 
 /** Unread items of a feed: all, urgent, and delays (dashboard "open alerts"). */
@@ -145,22 +223,55 @@ export function feedSummary(items: readonly FeedItem[]): Readonly<{ unread: numb
   return { unread: unread.length, urgent: unread.filter((item) => item.priority === "urgent").length, stalled: unread.filter((item) => item.source === "delay").length };
 }
 
-/** What the sidebar badge and the alert sound need: unread counts and the unread item ids (urgent ones marked). */
+/**
+ * Critical (user decision 2026-12-17): level-3 delays and road incidents, the urgent delays that
+ * need immediate action. Their alarm repeats until acknowledged; their pop-up stays until
+ * acknowledged or closed. Every other urgent item is "urgent" only.
+ */
+export function isCritical(item: FeedItem): boolean {
+  return item.priority === "urgent" && item.source === "delay" && (item.level === 3 || item.kind === "road");
+}
+
+/** How a pop-up behaves: the stored priority (normal, urgent), and critical items apart (user decision 2026-12-17). */
+export type PopupLevel = "normal" | "urgent" | "critical";
+
+/** How long a pop-up stays when left alone (its sound stops with it); null: until acknowledged or closed. */
+export const POPUP_MS: Readonly<Record<PopupLevel, number | null>> = { normal: 7_000, urgent: 15_000, critical: null };
+
+export function popupLevel(item: Pick<PulseArrival, "urgent" | "critical">): PopupLevel {
+  return item.critical ? "critical" : item.urgent ? "urgent" : "normal";
+}
+
+/**
+ * The items a view marks read because they are displayed (user decision 2026-12-17): unread
+ * notifications only, never messages or support tickets (read where they open). `skipCritical`:
+ * the header bell leaves critical items to be read on the Notifications page or by opening them.
+ */
+export function readOnView(items: readonly FeedItem[], options: Readonly<{ skipCritical?: boolean }> = {}): string[] {
+  return items
+    .filter((item) => !item.read && item.source !== "message" && item.source !== "ticket" && !(options.skipCritical && isCritical(item)))
+    .map((item) => item.id);
+}
+
+/** What the sidebar badge and the alert sound need: unread counts and the unread item ids (urgent and critical ones marked). */
 export type FeedPulse = Readonly<{
   /** Unread notifications other than messages and support tickets (the notifications badge). */
   unread: number;
   urgent: number;
-  /** Unread messages newer than the counter mark, counted per message (the communications badge). */
+  /**
+   * Conversations with unread incoming messages (the Messages badge; user decision 2026-12-17). It goes
+   * down only when a conversation is opened; opening the Notifications or Messages page changes nothing.
+   */
   messages: number;
   /** Unread items, newest first: new ids play the alert sound. */
-  items: ReadonlyArray<Readonly<{ id: string; urgent: boolean }>>;
-  /** Urgent items not yet acknowledged, read or not: the urgent tone repeats while any remain. */
+  items: ReadonlyArray<PulseArrival>;
+  /** Critical items not yet acknowledged, read or not: the alarm repeats, and their pop-ups stay, while any remain. */
   alarm: ReadonlyArray<string>;
 }>;
 
-/** An urgent item that still sounds: not yet opened or marked read on its own. */
+/** A critical item whose alarm still sounds: not yet acknowledged (reading it does not count). */
 export function isAlarming(item: FeedItem): boolean {
-  return item.priority === "urgent" && item.acked !== true && item.source !== "message" && item.source !== "ticket";
+  return isCritical(item) && item.acked !== true;
 }
 
 /** An item's id in the pulse: a message id carries its time, so a new message in the same conversation is new. */
@@ -177,10 +288,11 @@ export function feedPulse(items: readonly FeedItem[], max = 50): FeedPulse {
   return {
     unread: notifications.length,
     urgent: notifications.filter((item) => item.priority === "urgent").length,
-    messages: unread.reduce((sum, item) => sum + (item.source === "message" ? item.unseenCount ?? item.unreadCount : 0), 0),
+    messages: unread.filter((item) => item.source === "message").length,
     items: unread.slice(0, max).map((item) => ({
       id: pulseItemId(item),
       urgent: item.priority === "urgent",
+      critical: isCritical(item),
     })),
     alarm: items.filter(isAlarming).slice(0, max).map((item) => item.id),
   };
@@ -188,7 +300,7 @@ export function feedPulse(items: readonly FeedItem[], max = 50): FeedPulse {
 
 export type AlertTone = "chime" | "urgent";
 
-/** The urgent tone repeats this often while an urgent item is not acknowledged. */
+/** The alarm repeats this often while a critical item is not acknowledged. */
 export const URGENT_REPEAT_MS = 15_000;
 
 /**
@@ -201,19 +313,21 @@ export function urgentRepeatDue(alarm: number, muted: boolean, lastPlayedAt: num
   return lastPlayedAt === null || now - lastPlayedAt >= URGENT_REPEAT_MS - 500 || lastPlayedAt > now;
 }
 
-export type PulseArrival = Readonly<{ id: string; urgent: boolean }>;
+export type PulseArrival = Readonly<{ id: string; urgent: boolean; critical?: boolean }>;
 
 /**
  * Which alert a new pulse calls for, given the ids already heard in this tab
- * session (null: the session's first check), and the ids now heard. Only ids
- * not heard before alert; an urgent one wins the sound. The first check alerts
- * only for urgent items waiting, so a page change or a repeated check never
- * repeats an alert for the same item. `fresh`: the items to show as pop-ups
+ * session (null: the session's first check), and the ids now heard. Only new
+ * notifications alert (user decision 2026-12-17): the first check of a session
+ * and repeated checks are silent and show no pop-up, so refreshes and page
+ * changes never repeat a sound. Critical items waiting are not lost: their
+ * alarm loop and pop-ups follow `alarm`, not this. An urgent or critical
+ * arrival wins the sound over the chime. `fresh`: the items to show as pop-ups
  * (user request 2026-12-14), newest first.
  */
 export function pulseTone(pulse: FeedPulse, seen: ReadonlySet<string> | null): { tone: AlertTone | null; seen: Set<string>; fresh: PulseArrival[] } {
   const next = new Set(seen ?? []);
   for (const item of pulse.items) next.add(item.id);
-  const fresh = seen === null ? pulse.items.filter((item) => item.urgent) : pulse.items.filter((item) => !seen.has(item.id));
+  const fresh = seen === null ? [] : pulse.items.filter((item) => !seen.has(item.id));
   return { tone: fresh.some((item) => item.urgent) ? "urgent" : fresh.length > 0 ? "chime" : null, seen: next, fresh: [...fresh] };
 }

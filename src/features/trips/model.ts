@@ -71,16 +71,41 @@ export type TripAssignment = Readonly<{
 
 export type TripFilters = Readonly<{ query: string; status: string; branchId: string }>;
 
-export function filterTrips(trips: readonly MyTrip[], filters: TripFilters): MyTrip[] {
+export const NO_TRIP_FILTERS: TripFilters = { query: "", status: "", branchId: "" };
+
+/** Whether a trip passes the My Trips filters (text over its shown fields, status, branch). */
+export function tripMatches(trip: MyTrip, filters: TripFilters): boolean {
   const query = filters.query.trim().toLowerCase();
-  return trips.filter((trip) =>
-    (!query || [trip.plate, trip.traveler, trip.vehicleDescription, trip.origin, trip.destination, `TR-${trip.number}`, trip.cardNumber ? `MC-${trip.cardNumber}` : null]
-      .filter(Boolean).join(" ").toLowerCase().includes(query))
+  return (!query || [trip.plate, trip.traveler, trip.vehicleDescription, trip.origin, trip.destination, `TR-${trip.number}`, trip.cardNumber ? `MC-${trip.cardNumber}` : null]
+    .filter(Boolean).join(" ").toLowerCase().includes(query))
     && (!filters.status || trip.status === filters.status)
-    && (!filters.branchId || trip.branchId === filters.branchId));
+    && (!filters.branchId || trip.branchId === filters.branchId);
 }
 
+export function filterTrips(trips: readonly MyTrip[], filters: TripFilters): MyTrip[] {
+  return trips.filter((trip) => tripMatches(trip, filters));
+}
+
+/**
+ * Whether the filters need the built trip (traveler name, computed status, vehicle branch) rather
+ * than a plain SQL condition: "completed" is exactly "ended", every other status needs tracking data.
+ */
+export function needsTripScan(filters: TripFilters): boolean {
+  return filters.query.trim() !== "" || filters.branchId !== "" || (filters.status !== "" && filters.status !== "completed");
+}
+
+/** Trips per page on the trip lists (server paging, 2026-12-17). */
+export const TRIP_PAGE_SIZE = 20;
+
+/** Keyset position in a trip list: `created_at|id` of the last trip read. */
+export const TRIP_CURSOR = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2}))\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
 export type TripStats = Readonly<{ active: number; late: number; onRoad: number; completed: number }>;
+
+/** `tripStats` from the open trips alone and the number of ended trips (paged lists, 2026-12-17). */
+export function tripStatsOf(open: readonly MyTrip[], completed: number): TripStats {
+  return { ...tripStats(open.filter((trip) => trip.status !== "completed")), completed };
+}
 
 export function tripStats(trips: readonly MyTrip[]): TripStats {
   const count = (status: TripStatus) => trips.filter((trip) => trip.status === status).length;

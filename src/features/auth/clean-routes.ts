@@ -22,11 +22,11 @@ type Namespace = "admin" | "followup" | "supervisor" | "developer" | "field";
 
 /** Top-level clean segments served from each internal namespace. */
 const NAMESPACE_SEGMENTS: Readonly<Record<Namespace, ReadonlySet<string>>> = {
-  admin: new Set(["branches", "reports", "trips", "saved", "communications", "vault", "support", "registration-requests"]),
+  admin: new Set(["branches", "reports", "trips", "cards", "saved", "communications", "vault", "support", "registration-requests"]),
   followup: new Set(["vehicles", "cards", "worker-evaluation", "maintenance-centers", "notifications", "trips", "saved", "communications", "support"]),
   supervisor: new Set(["maintenance-cards", "workshops", "trips", "communications", "notifications", "support"]),
   developer: new Set(["users", "activity"]),
-  field: new Set(["work", "excellence", "car-washes", "trips", "vehicle", "notifications"]),
+  field: new Set(["work", "excellence", "car-washes", "trips", "vehicle", "communications", "notifications"]),
 };
 
 /** Namespaces a role's own pages come from, in order of preference. */

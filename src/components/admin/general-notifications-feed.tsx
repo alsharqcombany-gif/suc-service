@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { FEED_TIME_ZONE, feedPeriod, isAlarming, type FeedItem } from "@/features/notifications/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -5,8 +6,14 @@ import type { Messages } from "@/i18n/types";
 type Props = Readonly<{
   messages: Messages;
   locale: Locale;
-  /** null: the feed is not available to this account (shows the empty state). */
-  items: readonly FeedItem[] | null;
+  /** Today's items; null: the feed is not available to this account (shows the empty state). */
+  today: readonly FeedItem[] | null;
+  /** Earlier items loaded so far (yesterday and before), newest first. */
+  earlier: readonly FeedItem[];
+  /** More Earlier items can be loaded: the section shows `earlierFooter` even while nothing in it matches. */
+  earlierHasMore?: boolean;
+  /** Under the Earlier section: its "Load more" button. */
+  earlierFooter?: ReactNode;
   /** Server time of the feed; relative times are measured from it. */
   generatedAt: string;
   urgentOnly: boolean;
@@ -64,6 +71,19 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale): { 
       // A task notification stores only the task's text: say what it is, the text below.
       if (item.entityType === "assigned_task") return { title: copy.taskAssignedTitle, description: [item.title, item.body].filter(Boolean).join(" · ") };
       return { title: item.title, description: item.body ?? "" };
+    case "trip": {
+      const trip = copy.tripStarted;
+      const plate = item.vehicle ?? "—";
+      return {
+        title: (item.vehicleState ? trip.track : trip.title).replace("{plate}", plate),
+        description: [
+          item.vehicleState === "maintenance" ? trip.maintenance : item.vehicleState === "flagged" ? trip.flagged : null,
+          item.driver ? trip.driver.replace("{name}", item.driver) : null,
+          item.destination ? trip.destination.replace("{place}", item.destination) : null,
+          item.branch,
+        ].filter(Boolean).join(" · "),
+      };
+    }
     case "ticket":
       return {
         title: (item.isNew ? copy.ticketNewTitle : copy.ticketActivityTitle).replace("{number}", `#${number.format(item.number)}`),
@@ -89,6 +109,13 @@ export function timeLabel(at: number, now: number, locale: Locale): string {
   return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: FEED_TIME_ZONE }).format(at);
 }
 
+/** A card's time (2026-12-17): the clock time today, "yesterday", otherwise the date (Saudi time). */
+export function cardTimeLabel(at: number, now: number, locale: Locale): string {
+  const period = feedPeriod(at, now);
+  if (period === "today") return new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", timeZone: FEED_TIME_ZONE }).format(at);
+  return timeLabel(at, now, locale);
+}
+
 export function NotificationIcon({ category }: Readonly<{ category: keyof Messages["notificationsCenter"]["categories"] }>) {
   switch (category) {
     case "maintenance":
@@ -111,66 +138,72 @@ export function NotificationIcon({ category }: Readonly<{ category: keyof Messag
   return null;
 }
 
-export function GeneralNotificationsFeed({ messages, locale, items, generatedAt, urgentOnly, onOpen, onAcknowledge }: Props) {
+export function GeneralNotificationsFeed({ messages, locale, today, earlier, earlierHasMore = false, earlierFooter, generatedAt, urgentOnly, onOpen, onAcknowledge }: Props) {
   const copy = messages.notificationsCenter;
-  const periods = ["today", "yesterday", "earlier"] as const;
   const now = Date.parse(generatedAt);
-  const events = (items ?? []).filter((item) => !urgentOnly || item.priority === "urgent");
-  if (items === null) return <div className="empty-state centered"><strong>{messages.dashboard.noDataTitle}</strong><p>{messages.dashboard.noDataDescription}</p></div>;
-  if (events.length === 0) return <div className="empty-state centered"><strong>{copy.emptyTitle}</strong><p>{copy.emptyDescription}</p></div>;
+  if (today === null) return <div className="empty-state centered"><strong>{messages.dashboard.noDataTitle}</strong><p>{messages.dashboard.noDataDescription}</p></div>;
+  const shown = (items: readonly FeedItem[]) => items.filter((item) => !urgentOnly || item.priority === "urgent");
+  const todayEvents = shown(today);
+  const earlierEvents = shown(earlier);
+  if (todayEvents.length === 0 && earlierEvents.length === 0 && !earlierHasMore) {
+    return <div className="empty-state centered"><strong>{copy.emptyTitle}</strong><p>{copy.emptyDescription}</p></div>;
+  }
 
+  const card = (event: FeedItem) => {
+    const isRead = event.read;
+    const isUrgent = event.priority === "urgent";
+    const { title, description } = describe(event, messages, locale);
+    const time = cardTimeLabel(Date.parse(event.occurredAt), now, locale);
+    const alarming = onAcknowledge !== undefined && isAlarming(event);
+
+    const item = (
+      <button
+        className={`notification-item ${isRead ? "read" : "unread"} ${isUrgent ? "urgent" : ""}`}
+        key={event.id}
+        type="button"
+        onClick={() => onOpen(event)}
+        aria-label={`${title}. ${description}. ${time}. ${copy.stateLabels[isRead ? "read" : "unread"]}${isUrgent ? ` — ${copy.urgentLabel}` : ""}${alarming ? ` — ${copy.alarm.label}` : ""}`}
+      >
+        <span className={`icon-tile ${isUrgent ? "tone-danger" : "tone-info"}`} aria-hidden="true">
+          <svg viewBox="0 0 24 24"><NotificationIcon category={event.category} /></svg>
+        </span>
+        <span className="notification-copy">
+          <strong>{title}</strong>
+          <small>{description}</small>
+        </span>
+        <time dateTime={event.occurredAt}>{time}</time>
+        <span className={`unread-dot ${isUrgent ? "urgent" : ""}`} aria-hidden="true" />
+      </button>
+    );
+    if (!alarming) return item;
+    return (
+      <div className="notification-alarm-row" key={event.id}>
+        {item}
+        <div className="notification-alarm-bar">
+          <span className="notification-alarm-label">{copy.alarm.label}</span>
+          <button type="button" className="btn compact secondary" onClick={() => onAcknowledge(event)} aria-label={`${copy.alarm.stop}: ${title}`}>{copy.alarm.stop}</button>
+        </div>
+      </div>
+    );
+  };
+
+  // Two sections (user request 2026-12-17): all of today, then yesterday and before loaded page by page;
+  // each card carries its own time or date.
   return (
     <div className="notification-feed">
-        {periods.map((period) => {
-          const periodEvents = events.filter((event) => feedPeriod(Date.parse(event.occurredAt), now) === period);
-          if (periodEvents.length === 0) return null;
-
-          return (
-            <section className="notification-group" key={period} aria-labelledby={`notifications-${period}`}>
-              <h3 className="notification-group-title" id={`notifications-${period}`}>{copy.periods[period]}</h3>
-              <div className="notification-items">
-                {periodEvents.map((event) => {
-                  const isRead = event.read;
-                  const isUrgent = event.priority === "urgent";
-                  const { title, description } = describe(event, messages, locale);
-                  const at = Date.parse(event.occurredAt);
-                  const time = timeLabel(at, now, locale);
-                  const alarming = onAcknowledge !== undefined && isAlarming(event);
-
-                  const item = (
-                  <button
-                    className={`notification-item ${isRead ? "read" : "unread"} ${isUrgent ? "urgent" : ""}`}
-                    key={event.id}
-                    type="button"
-                    onClick={() => onOpen(event)}
-                    aria-label={`${title}. ${description}. ${time}. ${copy.stateLabels[isRead ? "read" : "unread"]}${isUrgent ? ` — ${copy.urgentLabel}` : ""}${alarming ? ` — ${copy.alarm.label}` : ""}`}
-                  >
-                    <span className={`icon-tile ${isUrgent ? "tone-danger" : "tone-info"}`} aria-hidden="true">
-                      <svg viewBox="0 0 24 24"><NotificationIcon category={event.category} /></svg>
-                    </span>
-                    <span className="notification-copy">
-                      <strong>{title}</strong>
-                      <small>{description}</small>
-                    </span>
-                    <time dateTime={event.occurredAt}>{time}</time>
-                    <span className={`unread-dot ${isUrgent ? "urgent" : ""}`} aria-hidden="true" />
-                  </button>
-                  );
-                  if (!alarming) return item;
-                  return (
-                    <div className="notification-alarm-row" key={event.id}>
-                      {item}
-                      <div className="notification-alarm-bar">
-                        <span className="notification-alarm-label">{copy.alarm.label}</span>
-                        <button type="button" className="btn compact secondary" onClick={() => onAcknowledge(event)} aria-label={`${copy.alarm.stop}: ${title}`}>{copy.alarm.stop}</button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })}
+      {todayEvents.length > 0 ? (
+        <section className="notification-group" aria-labelledby="notifications-today">
+          <h3 className="notification-group-title" id="notifications-today">{copy.periods.today}</h3>
+          <div className="notification-items">{todayEvents.map(card)}</div>
+        </section>
+      ) : null}
+      {earlierEvents.length > 0 || earlierHasMore ? (
+        <section className="notification-group" aria-labelledby="notifications-earlier">
+          <h3 className="notification-group-title" id="notifications-earlier">{copy.periods.earlier}</h3>
+          <div className="notification-items" id="notifications-earlier-items">{earlierEvents.map(card)}</div>
+          {earlierFooter}
+        </section>
+      ) : null}
     </div>
   );
 }

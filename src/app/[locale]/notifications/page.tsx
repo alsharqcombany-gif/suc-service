@@ -3,7 +3,7 @@ import { AccountRequestsPanel } from "@/components/admin/account-requests-panel"
 import { NotificationsTabs } from "@/components/admin/notifications-tabs";
 import { AppShell } from "@/components/layout/app-shell";
 import { requireUser } from "@/features/auth/session";
-import { loadFeedFor, reportNotificationError } from "@/features/notifications/server";
+import { loadNotificationsPageFor, reportNotificationError } from "@/features/notifications/server";
 import { listRegistrationRequests } from "@/features/registration/server";
 import { getMessages } from "@/i18n/dictionaries";
 import { getDirection, isLocale } from "@/i18n/config";
@@ -16,7 +16,7 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
   const [messages, pendingRequests, feed] = await Promise.all([
     getMessages(localeParam),
     listRegistrationRequests(),
-    loadFeedFor(user).catch((error: unknown) => {
+    loadNotificationsPageFor(user).catch((error: unknown) => {
       reportNotificationError("page", error);
       return null;
     }),
@@ -28,6 +28,7 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
         direction={getDirection(localeParam)}
         locale={localeParam}
         initialFeed={feed}
+        viewerId={user.id}
         initialFeedFailed={feed === null}
         tabListLabel={messages.notificationsCenter.title}
         operationalLabel={messages.notificationsCenter.operationalTitle}

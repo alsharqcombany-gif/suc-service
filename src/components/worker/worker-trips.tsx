@@ -14,6 +14,9 @@ import type { MyTripsData } from "@/features/trips/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
+import { LoadMoreButton } from "@/components/layout/load-more";
+import { useTripList } from "@/components/fleet/trip-list";
+import { TRIP_PAGE_SIZE } from "@/features/trips/model";
 
 /** Positions and statuses change during a trip; the list refreshes while visible. */
 const REFRESH_MS = 30_000;
@@ -34,7 +37,10 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
   const [pending, startTransition] = useTransition();
   const [confirm, confirmNode] = useConfirm();
   const setTripActive = access?.setTripActive;
-  const trips = data.trips.filter((trip) => trip.isMine);
+  // Own trips only (scope "own"), read page by page; the count is every trip, not the pages read.
+  const list = useTripList(data, TRIP_PAGE_SIZE);
+  const trips = list.items;
+  const total = data.ended + data.open.length;
 
   // Keeps location tracking and the live camera in step with the trip state shown here.
   useEffect(() => { setTripActive?.(data.activeTripId !== null); }, [data.activeTripId, setTripActive]);
@@ -60,27 +66,30 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
       <article className="panel">
         <header className="panel-head">
           <div className="panel-title"><h2>{copy.listTitle}</h2><p>{copy.listDescription}</p></div>
-          <span className="status sm tone-neutral">{fill(copy.count, { count: format.number(trips.length) })}</span>
+          <span className="status sm tone-neutral">{fill(copy.count, { count: format.number(total) })}</span>
         </header>
         {error ? <p className="notice tone-danger fleet-panel-note" role="alert">{error}</p> : null}
         {trips.length === 0 ? (
           <p className="empty-state">{copy.empty}</p>
         ) : (
-          <div className="row-list">
-            {trips.map((trip) => (
-              <div className="row-item" key={trip.id}>
-                <div className="row-text">
-                  <strong>{trip.plate ?? text.noVehicle} · TR-{trip.number}</strong>
-                  <small>{format.dateTime(trip.startedAt)}</small>
-                  <small>{[fill(copy.from, { place: trip.origin ?? "—" }), fill(copy.to, { place: trip.destination ?? "—" }), trip.endedAt ? fill(text.completedAt, { time: format.time(trip.endedAt) }) : null].filter(Boolean).join(" · ")}</small>
-                  {trip.id === data.activeTripId
-                    ? <div className="form-actions"><button type="button" className="btn primary compact" onClick={() => void end()} disabled={pending} aria-busy={pending || undefined}>{copy.end}</button></div>
-                    : null}
+          <>
+            <div className="row-list" id="worker-trips-list">
+              {trips.map((trip) => (
+                <div className="row-item" key={trip.id}>
+                  <div className="row-text">
+                    <strong>{trip.plate ?? text.noVehicle} · TR-{trip.number}</strong>
+                    <small>{format.dateTime(trip.startedAt)}</small>
+                    <small>{[fill(copy.from, { place: trip.origin ?? "—" }), fill(copy.to, { place: trip.destination ?? "—" }), trip.endedAt ? fill(text.completedAt, { time: format.time(trip.endedAt) }) : null].filter(Boolean).join(" · ")}</small>
+                    {trip.id === data.activeTripId
+                      ? <div className="form-actions"><button type="button" className="btn primary compact" onClick={() => void end()} disabled={pending} aria-busy={pending || undefined}>{copy.end}</button></div>
+                      : null}
+                  </div>
+                  <span className={`status sm ${TRIP_TONE[trip.status]}`}>{text.statuses[trip.status]}</span>
                 </div>
-                <span className={`status sm ${TRIP_TONE[trip.status]}`}>{text.statuses[trip.status]}</span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+            {list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} fit={list.fit} pending={list.pending} failed={list.failed} controls="worker-trips-list" shown={format.number(trips.length)} total={format.number(total)} /> : null}
+          </>
         )}
       </article>
       {confirmNode}

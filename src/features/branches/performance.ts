@@ -1,4 +1,4 @@
-import { completionIn } from "../monitor/admin-dashboard";
+import { completionIn, completionOf } from "../monitor/admin-dashboard";
 
 /**
  * Branch performance for the Admin branch directory (pure, no I/O).
@@ -37,26 +37,45 @@ export type BranchPerformance = Readonly<{
   daily: CompletionDay[];
 }>;
 
+/**
+ * Handled and completed counts behind one branch's figures: one per trend day (oldest first, the
+ * last window ends now) and the previous window. Computed here from cards (`branchPerformance`)
+ * or read as totals from the database (`branch_directory_stats`, 2026-12-17); both give the same figures.
+ */
+export type CompletionCounts = Readonly<{
+  daily: readonly Readonly<{ handled: number; completed: number }>[];
+  previous: Readonly<{ handled: number; completed: number }>;
+}>;
+
+/** The figures shown for a branch, from its counts. */
+export function performanceFromCounts(counts: CompletionCounts, now: number): BranchPerformance {
+  const daily = counts.daily.map((day, index): CompletionDay => ({
+    at: now - (counts.daily.length - 1 - index) * DAY_MS,
+    ...completionOf(day.handled, day.completed),
+  }));
+  const current = daily.at(-1) ?? { ...completionOf(0, 0), at: now };
+  const previous = completionOf(counts.previous.handled, counts.previous.completed);
+  return {
+    rate: current.rate,
+    handled: current.handled,
+    completed: current.completed,
+    previousRate: previous.rate,
+    change: current.rate !== null && previous.rate !== null ? current.rate - previous.rate : null,
+    daily,
+  };
+}
+
 export function branchPerformance(cards: readonly PerformanceCard[], branchIds: readonly string[], now: number): Map<string, BranchPerformance> {
   const byBranch = new Map<string, PerformanceCard[]>(branchIds.map((id) => [id, []]));
   for (const card of cards) byBranch.get(card.branchId)?.push(card);
   const window = COMPLETION_WINDOW_DAYS * DAY_MS;
   const result = new Map<string, BranchPerformance>();
   for (const [branchId, own] of byBranch) {
-    const current = completionIn(own, now - window, now);
-    const previous = completionIn(own, now - 2 * window, now - window - 1);
-    const daily = Array.from({ length: COMPLETION_TREND_DAYS }, (_, index): CompletionDay => {
+    const daily = Array.from({ length: COMPLETION_TREND_DAYS }, (_, index) => {
       const at = now - (COMPLETION_TREND_DAYS - 1 - index) * DAY_MS;
-      return { at, ...completionIn(own, at - window, at) };
+      return completionIn(own, at - window, at);
     });
-    result.set(branchId, {
-      rate: current.rate,
-      handled: current.handled,
-      completed: current.completed,
-      previousRate: previous.rate,
-      change: current.rate !== null && previous.rate !== null ? current.rate - previous.rate : null,
-      daily,
-    });
+    result.set(branchId, performanceFromCounts({ daily, previous: completionIn(own, now - 2 * window, now - window - 1) }, now));
   }
   return result;
 }

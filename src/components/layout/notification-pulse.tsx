@@ -6,20 +6,22 @@ import { pulseTone, urgentRepeatDue, type AlertTone as Tone, type FeedPulse, typ
 import type { Messages } from "@/i18n/types";
 
 /**
- * Sidebar notification counts and the alert sound (user decision 2026-12-12):
- * a soft chime for new notifications, a stronger repeating tone for urgent
- * ones, and a mute switch on the notifications page remembered per device.
- * The urgent tone repeats (`URGENT_REPEAT_MS`) while an urgent item is not
- * acknowledged, that is opened or marked read on its own; opening the
- * Notifications page alone does not stop it (user decision 2026-12-15).
- * One loop per browser: the last play time is shared between tabs.
+ * Sidebar notification counts and the alert sound (user decisions 2026-12-12, 2026-12-17):
+ * a soft chime for a new notification, the stronger tone once for a new urgent
+ * one, and a mute switch on the notifications page remembered per device.
+ * Only critical items (level-3 delays, road incidents) repeat their tone
+ * (`URGENT_REPEAT_MS`) until acknowledged; reading them, opening them or the
+ * Notifications page, or closing their pop-up does not stop it. One loop per
+ * browser: the last play time is shared between tabs. One sound at a time: a
+ * new tone cuts the one playing; `stopAlertSound` cuts it when its pop-up
+ * ends or is opened.
  *
  * Every page of a role with a notifications feed polls the pulse while it is
  * visible. Ids already heard are kept for the tab session, so moving between
- * pages never repeats a sound. The first check of a session plays the urgent
- * tone once when urgent alerts are waiting, so pending critical items are
- * heard on sign-in. Browsers only allow sound after the user has interacted
- * with the page; a tone due before that plays at the first click or key press.
+ * pages or refreshing never repeats a sound; only new notifications sound.
+ * Critical alarms waiting at sign-in are heard through the loop. Browsers only
+ * allow sound after the user has interacted with the page; a tone due before
+ * that plays at the first click or key press.
  */
 
 const PULSE_REFRESH_MS = 30_000;
@@ -32,6 +34,35 @@ const URGENT_CHECK_MS = 2_000;
 /** Pulse shared between this browser's tabs: one request per interval, whatever the number of open tabs. */
 const SHARED_PULSE_KEY = "suc.pulse";
 const SHARED_LOCK_MS = 10_000;
+
+// ── Conversation being viewed ─────────────────────────────────────────────────
+const CONVERSATION_ACTIVITY_EVENT = "suc:conversation-activity";
+let viewingContact: string | null = null;
+
+/**
+ * The conversation open on the Messages page (null when none). A new message in it while the page is
+ * visible is read there and then (user decision 2026-12-17): it plays no sound and shows no pop-up, and
+ * `onConversationActivity` asks the page to load it now, which marks it read and lowers the badge.
+ */
+export function setViewingConversation(contactId: string | null) {
+  viewingContact = contactId;
+}
+
+/** Calls `listener` when a new message arrives in the conversation being viewed. Returns the unsubscribe. */
+export function onConversationActivity(listener: () => void): () => void {
+  window.addEventListener(CONVERSATION_ACTIVITY_EVENT, listener);
+  return () => window.removeEventListener(CONVERSATION_ACTIVITY_EVENT, listener);
+}
+
+/** Leaves out (and reports) new messages of the conversation the reader is looking at. */
+function withoutViewedConversation(fresh: PulseArrival[]): PulseArrival[] {
+  const contact = viewingContact;
+  if (!contact || document.visibilityState !== "visible") return fresh;
+  const prefix = `m:${contact.toLowerCase()}#`;
+  const rest = fresh.filter((item) => !item.id.toLowerCase().startsWith(prefix));
+  if (rest.length !== fresh.length) window.dispatchEvent(new Event(CONVERSATION_ACTIVITY_EVENT));
+  return rest;
+}
 
 /**
  * Runs the pulse at once (sound and pop-ups included) and resolves once it has
@@ -103,7 +134,9 @@ export function AlertSoundToggle({ messages }: Readonly<{ messages: Messages }>)
 
 // ── Sound ─────────────────────────────────────────────────────────────────────
 let audio: AudioContext | null = null;
-let pending: Tone | null = null;
+let pending: Readonly<{ tone: Tone; critical: boolean }> | null = null;
+/** The notes of the sound playing now (one sound at a time), and whether it is a critical alarm. */
+let playing: { nodes: OscillatorNode[]; critical: boolean; startedAt: number } | null = null;
 
 function context(): AudioContext | null {
   if (audio) return audio;
@@ -113,7 +146,7 @@ function context(): AudioContext | null {
   return audio;
 }
 
-function note(ctx: AudioContext, frequency: number, start: number, length: number, volume: number, type: OscillatorType) {
+function note(ctx: AudioContext, frequency: number, start: number, length: number, volume: number, type: OscillatorType): OscillatorNode {
   const oscillator = ctx.createOscillator();
   const gain = ctx.createGain();
   oscillator.type = type;
@@ -124,41 +157,65 @@ function note(ctx: AudioContext, frequency: number, start: number, length: numbe
   oscillator.connect(gain).connect(ctx.destination);
   oscillator.start(start);
   oscillator.stop(start + length + 0.02);
+  return oscillator;
 }
 
-function render(ctx: AudioContext, tone: Tone) {
+function render(ctx: AudioContext, tone: Tone, critical: boolean) {
+  // Never two sounds over each other: the new one replaces what is playing.
+  stopAlertSound({ critical: true });
   const start = ctx.currentTime + 0.02;
+  const nodes: OscillatorNode[] = [];
   if (tone === "chime") {
-    note(ctx, 880, start, 0.18, 0.12, "sine");
-    note(ctx, 1318.5, start + 0.14, 0.28, 0.1, "sine");
-    return;
+    nodes.push(note(ctx, 880, start, 0.18, 0.12, "sine"), note(ctx, 1318.5, start + 0.14, 0.28, 0.1, "sine"));
+  } else {
+    // Urgent: three rising pairs, louder and harsher than the chime.
+    for (let round = 0; round < 3; round += 1) {
+      const at = start + round * 0.55;
+      nodes.push(note(ctx, 740, at, 0.16, 0.22, "square"), note(ctx, 988, at + 0.2, 0.22, 0.22, "square"));
+    }
   }
-  // Urgent: three rising pairs, louder and harsher than the chime.
-  for (let round = 0; round < 3; round += 1) {
-    const at = start + round * 0.55;
-    note(ctx, 740, at, 0.16, 0.22, "square");
-    note(ctx, 988, at + 0.2, 0.22, 0.22, "square");
-  }
+  const current = { nodes, critical, startedAt: Date.now() };
+  playing = current;
+  nodes[nodes.length - 1].onended = () => { if (playing === current) playing = null; };
 }
 
-function playTone(tone: Tone) {
+/**
+ * Stops the alert sound playing now, if any: a pop-up that ends, is opened or is closed stops its
+ * notification's sound (`startedBy`: only a sound that started by then, never a newer arrival's).
+ * A critical alarm's tone is cut only with `critical` (acknowledged).
+ */
+export function stopAlertSound(options: Readonly<{ critical?: boolean; startedBy?: number }> = {}) {
+  if (pending && (options.critical || !pending.critical) && options.startedBy === undefined) pending = null;
+  if (!playing || (playing.critical && !options.critical)) return;
+  if (options.startedBy !== undefined && playing.startedAt > options.startedBy + 1_000) return;
+  for (const node of playing.nodes) {
+    try {
+      node.stop();
+    } catch {
+      // Already stopped.
+    }
+  }
+  playing = null;
+}
+
+function playTone(tone: Tone, critical = false) {
   if (readMuted()) return;
   const ctx = context();
   if (!ctx) return;
   if (ctx.state !== "running") {
     // Not yet allowed: keep the most important tone for the first interaction.
-    pending = pending === "urgent" ? "urgent" : tone;
+    if (!pending || critical || (tone === "urgent" && !pending.critical)) pending = { tone, critical };
     void ctx.resume().then(() => { if (ctx.state === "running") flush(); }, () => undefined);
     return;
   }
-  render(ctx, tone);
+  render(ctx, tone, critical);
 }
 
 function flush() {
   if (!pending || !audio || audio.state !== "running") return;
-  const tone = pending;
+  const { tone, critical } = pending;
   pending = null;
-  if (!readMuted()) render(audio, tone);
+  if (!readMuted()) render(audio, tone, critical);
 }
 
 /** Unlocks audio at the first interaction and plays a tone that was due before it. */
@@ -181,7 +238,7 @@ function useAudioUnlock(enabled: boolean) {
 
 let lastUrgentHere: number | null = null;
 
-/** Plays the urgent tone unless any tab of this browser played it within the repeat interval. */
+/** Plays the critical alarm unless any tab of this browser played it within the repeat interval. */
 function ringUrgent(alarm: number) {
   const now = Date.now();
   let last: number | null = null;
@@ -198,7 +255,7 @@ function ringUrgent(alarm: number) {
   } catch {
     // See above.
   }
-  playTone("urgent");
+  playTone("urgent", true);
 }
 
 // ── Heard ids (per tab session and account) ─────────────────────────────────
@@ -263,10 +320,13 @@ export function useNotificationPulse(enabled: boolean, userId: string, sound: bo
       setPulse(value);
       if (!sound) return;
       alarm.current = value.alarm.length;
-      const { tone, seen, fresh } = pulseTone(value, loadSeen(userId));
-      saveSeen(userId, seen);
-      // A new urgent item joins the shared loop (at most one urgent tone per interval); a chime plays once.
-      if (tone === "urgent") ringUrgent(Math.max(1, alarm.current));
+      const heard = pulseTone(value, loadSeen(userId));
+      saveSeen(userId, heard.seen);
+      const fresh = withoutViewedConversation(heard.fresh);
+      const tone = fresh.length === heard.fresh.length ? heard.tone : fresh.some((item) => item.urgent) ? "urgent" : fresh.length > 0 ? "chime" : null;
+      // A new critical item joins the shared alarm loop (at most one alarm per interval); a new urgent
+      // item plays the urgent tone once, a regular one the chime.
+      if (fresh.some((item) => item.critical)) ringUrgent(Math.max(1, alarm.current));
       else if (tone) playTone(tone);
       if (fresh.length > 0) arrival.current?.(fresh);
     };
@@ -304,7 +364,7 @@ export function useNotificationPulse(enabled: boolean, userId: string, sound: bo
     const onNow = (event: Event) => refresh((event as CustomEvent<() => void>).detail, true);
     refresh();
     const timer = window.setInterval(onVisible, PULSE_REFRESH_MS);
-    // The urgent loop also runs in a background tab: the alarm must be heard until acknowledged.
+    // The critical alarm loop also runs in a background tab: it must be heard until acknowledged.
     const loop = sound ? window.setInterval(() => ringUrgent(alarm.current), URGENT_CHECK_MS) : undefined;
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener(PULSE_NOW_EVENT, onNow);

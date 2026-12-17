@@ -8,7 +8,8 @@ import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, PlusIcon, SaveIcon, WarningIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
 import { fill, formatters } from "@/components/fleet/format";
-import { recordVaultTransaction, reverseVaultTransaction } from "@/features/vault/actions";
+import { loadMoreVaultHistory, recordVaultTransaction, reverseVaultTransaction } from "@/features/vault/actions";
+import { LoadMoreButton, usePagedList } from "@/components/layout/load-more";
 import {
   PURPOSE_MAX,
   RECORDABLE_KINDS,
@@ -68,8 +69,18 @@ export function VaultWorkspace({ locale, messages, data, filters, today }: Props
   const [recordOpen, setRecordOpen] = useState(false);
   const [reversing, setReversing] = useState<VaultTransaction | null>(null);
   const [navigating, startNavigation] = useTransition();
-  const { summary, history } = data;
+  const { summary } = data;
   const filtering = filters.kind !== null || filters.month !== null;
+  // The history page by page (2026-12-17; it was the newest 500 rows at once). Filters live in the URL, so
+  // each filter is its own server render. Every change records a new row (append-only ledger), which moves
+  // the last recorded time: loaded pages are kept across a refresh only while it is unchanged.
+  const historyList = usePagedList<VaultTransaction>({
+    initial: data.history.items,
+    initialHasMore: data.history.hasMore,
+    version: `${summary.lastRecordedAt ?? ""}|${summary.transactions}`,
+    fetchPage: (after) => after ? loadMoreVaultHistory(filters, after.number) : Promise.resolve({ ok: false }),
+  });
+  const history = historyList.items;
 
   function applyFilters(next: Readonly<{ kind: VaultKind | null; month: string | null }>) {
     const params = new URLSearchParams();
@@ -135,74 +146,79 @@ export function VaultWorkspace({ locale, messages, data, filters, today }: Props
             </label>
             <span className="fleet-result-count" aria-live="polite">{fill(copy.history.shown, { count: n(history.length) })}</span>
           </div>
-          {data.truncated ? <p className="notice vault-truncated" role="status">{fill(copy.history.truncated, { count: n(history.length) })}</p> : null}
           {history.length === 0 ? (
             <div className="empty-state centered" role="status">
               <strong>{filtering ? copy.history.noMatches : copy.history.empty}</strong>
               {filtering ? <Link className="btn secondary" href="/vault">{copy.history.clearFilters}</Link> : null}
             </div>
           ) : (
-            <div className="table-scroll table-cards">
-              <table className="vault-history-table" style={{ ["--table-min-width" as string]: "1280px" }}>
-                <thead>
-                  <tr>
-                    <th scope="col">{copy.history.columns.number}</th>
-                    <th scope="col">{copy.history.columns.date}</th>
-                    <th scope="col">{copy.history.columns.kind}</th>
-                    <th scope="col" className="num">{copy.history.columns.amount}</th>
-                    <th scope="col">{copy.history.columns.source}</th>
-                    <th scope="col">{copy.history.columns.purpose}</th>
-                    <th scope="col">{copy.history.columns.link}</th>
-                    <th scope="col">{copy.history.columns.recordedBy}</th>
-                    <th scope="col" className="num">{copy.history.columns.balance}</th>
-                    <th scope="col">{copy.history.columns.actions}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {history.map((row) => {
-                    const signed = signedAmount(row);
-                    const reversed = row.reversedByNumber !== null;
-                    return (
-                      <tr key={row.id} className={reversed ? "vault-row-reversed" : undefined}>
-                        <td className="vehicle-name">
-                          <span className="cell-primary">
-                            <strong>{transactionCode(row.number)}</strong>
-                            {row.reference ? <small>{fill(copy.history.reference, { reference: row.reference })}</small> : null}
-                          </span>
-                        </td>
-                        <td data-label={copy.history.columns.date}>{format.date(`${row.occurredOn}T12:00:00+03:00`)}</td>
-                        <td data-label={copy.history.columns.kind}>
-                          <span className="fleet-badges">
-                            <span className={`status sm ${KIND_TONE[row.kind]}`}>{copy.kinds[row.kind]}</span>
-                            {row.kind === "reversal" && row.reversesNumber !== null ? <small>{fill(copy.history.reverses, { code: transactionCode(row.reversesNumber) })}</small> : null}
-                            {reversed ? <span className="status xs no-dot tone-info">{fill(copy.history.reversedBy, { code: transactionCode(row.reversedByNumber ?? 0) })}</span> : null}
-                          </span>
-                        </td>
-                        <td className={`num vault-amount ${signed >= 0 ? "is-in" : "is-out"}`} data-label={copy.history.columns.amount} dir="ltr">
-                          {signed >= 0 ? "+" : "−"}{money(Math.abs(signed))}
-                        </td>
-                        <td data-label={copy.history.columns.source}>{row.source}</td>
-                        <td data-label={copy.history.columns.purpose} className="vault-purpose">{row.purpose}</td>
-                        <td data-label={copy.history.columns.link}>
-                          {row.recipient ? (
-                            <span className="cell-primary"><strong>{row.recipient.name}</strong><small>{copy.recipientTypes[row.recipient.type]}</small></span>
-                          ) : row.card ? fill(copy.history.card, { number: String(row.card.number) }) : <span className="cell-muted">—</span>}
-                        </td>
-                        <td data-label={copy.history.columns.recordedBy}>
-                          <span className="cell-primary"><strong>{row.recordedBy}</strong><small>{fill(copy.history.recordedAt, { time: format.dateTime(row.createdAt) })}</small></span>
-                        </td>
-                        <td className="num" data-label={copy.history.columns.balance} dir="ltr">{money(row.balanceAfter)}</td>
-                        <td data-label={copy.history.columns.actions}>
-                          {canReverse(row) ? (
-                            <button type="button" className="btn secondary compact" onClick={() => setReversing(row)}>{copy.history.reverse}</button>
-                          ) : <span className="cell-muted">—</span>}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <div className="table-scroll table-cards" id="vault-history-table">
+                <table className="vault-history-table" style={{ ["--table-min-width" as string]: "1280px" }}>
+                  <thead>
+                    <tr>
+                      <th scope="col">{copy.history.columns.number}</th>
+                      <th scope="col">{copy.history.columns.date}</th>
+                      <th scope="col">{copy.history.columns.kind}</th>
+                      <th scope="col" className="num">{copy.history.columns.amount}</th>
+                      <th scope="col">{copy.history.columns.source}</th>
+                      <th scope="col">{copy.history.columns.purpose}</th>
+                      <th scope="col">{copy.history.columns.link}</th>
+                      <th scope="col">{copy.history.columns.recordedBy}</th>
+                      <th scope="col" className="num">{copy.history.columns.balance}</th>
+                      <th scope="col">{copy.history.columns.actions}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {history.map((row) => {
+                      const signed = signedAmount(row);
+                      const reversed = row.reversedByNumber !== null;
+                      return (
+                        <tr key={row.id} className={reversed ? "vault-row-reversed" : undefined}>
+                          <td className="vehicle-name">
+                            <span className="cell-primary">
+                              <strong>{transactionCode(row.number)}</strong>
+                              {row.reference ? <small>{fill(copy.history.reference, { reference: row.reference })}</small> : null}
+                            </span>
+                          </td>
+                          <td data-label={copy.history.columns.date}>{format.date(`${row.occurredOn}T12:00:00+03:00`)}</td>
+                          <td data-label={copy.history.columns.kind}>
+                            <span className="fleet-badges">
+                              <span className={`status sm ${KIND_TONE[row.kind]}`}>{copy.kinds[row.kind]}</span>
+                              {row.kind === "reversal" && row.reversesNumber !== null ? <small>{fill(copy.history.reverses, { code: transactionCode(row.reversesNumber) })}</small> : null}
+                              {reversed ? <span className="status xs no-dot tone-info">{fill(copy.history.reversedBy, { code: transactionCode(row.reversedByNumber ?? 0) })}</span> : null}
+                            </span>
+                          </td>
+                          <td className={`num vault-amount ${signed >= 0 ? "is-in" : "is-out"}`} data-label={copy.history.columns.amount} dir="ltr">
+                            {signed >= 0 ? "+" : "−"}{money(Math.abs(signed))}
+                          </td>
+                          <td data-label={copy.history.columns.source}>{row.source}</td>
+                          <td data-label={copy.history.columns.purpose} className="vault-purpose">{row.purpose}</td>
+                          <td data-label={copy.history.columns.link}>
+                            {row.recipient ? (
+                              <span className="cell-primary"><strong>{row.recipient.name}</strong><small>{copy.recipientTypes[row.recipient.type]}</small></span>
+                            ) : row.card ? fill(copy.history.card, { number: String(row.card.number) }) : <span className="cell-muted">—</span>}
+                          </td>
+                          <td data-label={copy.history.columns.recordedBy}>
+                            <span className="cell-primary"><strong>{row.recordedBy}</strong><small>{fill(copy.history.recordedAt, { time: format.dateTime(row.createdAt) })}</small></span>
+                          </td>
+                          <td className="num" data-label={copy.history.columns.balance} dir="ltr">{money(row.balanceAfter)}</td>
+                          <td data-label={copy.history.columns.actions}>
+                            {canReverse(row) ? (
+                              <button type="button" className="btn secondary compact" onClick={() => setReversing(row)}>{copy.history.reverse}</button>
+                            ) : <span className="cell-muted">—</span>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {historyList.hasMore ? (
+                <LoadMoreButton messages={messages} onClick={historyList.more} fit={historyList.fit} pending={historyList.pending} failed={historyList.failed}
+                  shown={n(history.length)} total={n(Math.max(data.historyTotal, history.length))} controls="vault-history-table" />
+              ) : null}
+            </>
           )}
         </article>
       </section>

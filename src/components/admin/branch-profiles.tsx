@@ -9,6 +9,7 @@ import { taskTypeName } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { BackIcon } from "@/components/fleet/modal-icons";
+import { BackLink as HistoryBackLink } from "@/components/layout/back-link";
 
 /**
  * Profile pages opened from the Admin branch page (`/branches/{branch}/team/{user}`
@@ -41,7 +42,7 @@ function Failure({ messages, reason, href }: Readonly<{ messages: Messages; reas
 }
 
 function BackLink({ messages, branchId }: Readonly<{ messages: Messages; branchId: string }>) {
-  return <Link className="back-link branch-detail-back" href={branchHref(branchId)}><BackIcon />{messages.branchProfiles.backToBranch}</Link>;
+  return <HistoryBackLink className="back-link branch-detail-back" href={branchHref(branchId)} label={messages.branchProfiles.backToBranch} backLabel={messages.common.back}><BackIcon /></HistoryBackLink>;
 }
 
 export async function BranchPersonPage({ locale, messages, branchId, userId }: Base & Readonly<{ userId: string }>) {
@@ -195,7 +196,7 @@ export async function BranchVehiclePage({ locale, messages, branchId, vehicleId,
       detail={result.value.detail}
       showMoney={result.value.showMoney}
       back={{ href: branchHref(result.value.branchId), label: copy.backToBranch }}
-      cardHref={null}
+      // Each card opens its read-only page (`/cards/{id}`, 2026-12-17).
       canSave={canSave}
       canSaveCards={false}
     />

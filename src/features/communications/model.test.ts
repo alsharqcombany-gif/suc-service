@@ -3,18 +3,19 @@ import assert from "node:assert/strict";
 import { ROLE_KEYS } from "../../lib/roles";
 import { eligibleContacts, isCommunicationContactRole, isContactId, matchesContactSearch, parseMessageBody, MESSAGE_MAX_LENGTH } from "./model";
 
-test("Admin may contact Admin, Follow-up, Maintenance Supervisor, and Developer only", () => {
+test("every role may be contacted, Worker and Driver included (2026-12-17)", () => {
   const allowed = ROLE_KEYS.filter((role) => isCommunicationContactRole(role));
-  assert.deepEqual(allowed, ["admin", "followup", "supervisor", "developer"]);
-  assert.equal(isCommunicationContactRole("worker"), false);
-  assert.equal(isCommunicationContactRole("driver"), false);
+  assert.deepEqual(allowed, [...ROLE_KEYS]);
+  assert.equal(isCommunicationContactRole("worker"), true);
+  assert.equal(isCommunicationContactRole("driver"), true);
   assert.equal(isCommunicationContactRole("Worker"), false);
+  assert.equal(isCommunicationContactRole("manager"), false);
   assert.equal(isCommunicationContactRole(null), false);
 });
 
 test("drops ineligible rows even if a source returns them", () => {
-  const rows = [{ role: "followup" }, { role: "worker" }, { role: "driver" }, { role: "supervisor" }, { role: undefined }];
-  assert.deepEqual(eligibleContacts(rows).map((row) => row.role), ["followup", "supervisor"]);
+  const rows = [{ role: "followup" }, { role: "worker" }, { role: "Driver" }, { role: "supervisor" }, { role: undefined }, { role: "owner" }];
+  assert.deepEqual(eligibleContacts(rows).map((row) => row.role), ["followup", "worker", "supervisor"]);
 });
 
 test("validates contact ids", () => {

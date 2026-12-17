@@ -5,25 +5,42 @@ import type { FeedItem } from "../../features/notifications/model";
 
 const CARD = "0b6e3c8a-6d1f-4c1e-9a0e-2f9d4c3b2a10";
 const BRANCH = "9f006b58-b3f3-4741-83b3-5f15261109ea";
+const TASK = "4b0f1a62-7c1d-4d8e-a5b2-1c3d5e7f9a0b";
+const TRIP = "6c2e4a81-3b5d-4f7a-9c1e-2d4f6a8b0c1d";
+const DRIVER = "8e1a3c5b-7d9f-4b2a-8c4e-6f8a0b2c4d6e";
 const base = { category: "maintenance", priority: "normal", occurredAt: "2026-12-15T08:00:00.000Z", read: false } as const;
 
+// Every item opens the exact record it is about, never a general list (user request 2026-12-17).
 describe("notification destinations", () => {
-  it("opens the card of a direct card notification for the roles that have card pages", () => {
+  it("opens the exact card of a card notification, Admin included (read-only card page)", () => {
     const item: FeedItem = { ...base, id: "n:1", source: "direct", title: "طلب تحديث", body: null, entityType: "maintenance_card", entityId: CARD };
     assert.equal(feedItemHref(item, "supervisor"), `/maintenance-cards/${CARD}`);
     assert.equal(feedItemHref(item, "followup"), `/cards/${CARD}`);
-    assert.equal(feedItemHref(item, "admin"), "/");
+    assert.equal(feedItemHref(item, "admin"), `/cards/${CARD}`);
     assert.equal(feedItemHref(item, "field"), null);
+    const extension: FeedItem = { ...base, id: `x:${CARD}:p`, source: "extension", requestId: CARD, cardId: CARD, number: 1, vehicle: null, state: "pending", requestedDueAt: base.occurredAt, requester: "س", mine: false };
+    assert.equal(feedItemHref(extension, "admin"), `/cards/${CARD}`);
   });
 
-  it("sends assigned-task notifications to the dashboard and general notices nowhere", () => {
-    assert.equal(feedItemHref({ ...base, category: "tasks", id: "n:2", source: "direct", title: "مهمة", body: null, entityType: "assigned_task", entityId: CARD }, "field"), "/");
+  it("opens the exact assigned task, highlighted on the assignee's dashboard; general notices nowhere", () => {
+    assert.equal(feedItemHref({ ...base, category: "tasks", id: "n:2", source: "direct", title: "مهمة", body: null, entityType: "assigned_task", entityId: TASK }, "field"), `/?task=${TASK}`);
     assert.equal(feedItemHref({ ...base, id: "n:3", source: "direct", title: "تنبيه", body: null }, "field"), null);
   });
 
-  it("opens an Admin's task alert on the branch page that exists (no /branches/{id} route)", () => {
-    const item: FeedItem = { ...base, category: "tasks", id: "a:x", source: "task", taskId: CARD, branchId: BRANCH, alert: "started", description: "d", person: null, dueAt: null, mine: false };
-    assert.equal(feedItemHref(item, "admin"), `/branches?branch=${BRANCH}`);
-    assert.equal(feedItemHref({ ...item, mine: true }, "field"), "/");
+  it("opens a task alert on the branch page for the Admin who assigned it, on the card for a supervisor's driver task", () => {
+    const item: FeedItem = { ...base, category: "tasks", id: "a:x", source: "task", taskId: TASK, branchId: BRANCH, alert: "started", description: "d", person: null, dueAt: null, mine: false };
+    assert.equal(feedItemHref(item, "admin"), `/branches?branch=${BRANCH}&task=${TASK}`);
+    assert.equal(feedItemHref({ ...item, cardId: CARD }, "supervisor"), `/maintenance-cards/${CARD}?task=${TASK}`);
+    assert.equal(feedItemHref({ ...item, mine: true }, "field"), `/?task=${TASK}`);
+  });
+
+  it("opens a trip on the traveler's tracking page: live while under way, the trip in their history once ended", () => {
+    const trip: FeedItem = { ...base, category: "trips", id: `r:${TRIP}`, source: "trip", tripId: TRIP, vehicle: null, driver: null, branch: null, destination: null, vehicleState: null, driverId: DRIVER, ended: false };
+    assert.equal(feedItemHref(trip, "followup"), `/trips/${DRIVER}`);
+    assert.equal(feedItemHref({ ...trip, ended: true }, "admin"), `/trips/${DRIVER}/history?trip=${TRIP}`);
+    const road: FeedItem = { ...base, category: "trips", id: `d:${TRIP}:1`, source: "delay", delayId: TRIP, kind: "road", type: "overspeed", level: 1, paused: false, cardId: null, number: null, tripId: TRIP, vehicle: null, branch: null, reason: null, responsible: null, mine: false, responsibleId: DRIVER };
+    assert.equal(feedItemHref(road, "followup"), `/trips/${DRIVER}`);
+    // The traveler's own incident: their own Trips page, where the trip under way is.
+    assert.equal(feedItemHref({ ...road, mine: true }, "supervisor"), "/trips");
   });
 });

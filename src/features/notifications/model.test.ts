@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DAY_MS, STALE_TICKET_DAYS, URGENT_REPEAT_MS, feedPeriod, feedPulse, idleDays, isAlarming, urgentRepeatDue, pulseTone, messagePreview, parseFeedId, sortFeed, staleItemId, taskItemId, type FeedItem, delayItemId, extensionItemId } from "./model";
+import { DAY_MS, POPUP_MS, STALE_TICKET_DAYS, URGENT_REPEAT_MS, cursorAfter, isCritical, popupLevel, readOnView, feedDayStart, feedPage, feedPeriod, isAfterCursor, parseFeedCursor, feedPulse, idleDays, isAlarming, urgentRepeatDue, pulseTone, messagePreview, parseFeedId, sortFeed, staleItemId, taskItemId, tripItemId, type FeedItem, delayItemId, extensionItemId } from "./model";
 
 const HOUR = 60 * 60_000;
 const ID = "4f6c1e1a-1c2b-4c3d-8e9f-0a1b2c3d4e5f";
@@ -42,6 +42,9 @@ test("feed ids", () => {
   assert.deepEqual(parseFeedId(`s:${ID.toUpperCase()}:5`), { source: "support", id: ID, key: `s:${ID}:5` });
   assert.deepEqual(parseFeedId(`n:${ID}`), { source: "direct", id: ID });
   assert.deepEqual(parseFeedId(`t:${ID.toUpperCase()}`), { source: "ticket", id: ID });
+  assert.deepEqual(parseFeedId(`r:${ID.toUpperCase()}`), { source: "trip", id: ID, key: `r:${ID}` });
+  assert.equal(tripItemId(ID.toUpperCase()), `r:${ID}`);
+  assert.equal(parseFeedId(`r:${ID}:1`), null);
   for (const bad of ["t:42", `c:${ID}:1765000000000`, `d:${ID}:4`, `d:${ID}`, `x:${ID}:q`, `s:${ID}:99999999999999999`, "m:not-a-uuid", `x:${ID}`, 42, null]) {
     assert.equal(parseFeedId(bad), null, String(bad));
   }
@@ -68,7 +71,7 @@ test("assigned task ids carry the alert and its time", () => {
   for (const bad of [`a:${ID}:x:5`, `a:${ID}:s`, `a:${ID}:s:0`, "a:42:s:5"]) assert.equal(parseFeedId(bad), null, bad);
 });
 
-test("the pulse counts unread notifications apart from messages, and a new message is a new id", () => {
+test("the pulse counts unread notifications apart from messages (conversations), and a new message is a new id", () => {
   const base = { category: "messages" as const, priority: "normal" as const, read: false, contactId: ID, senderName: "Ali", preview: "hi" };
   const items: FeedItem[] = [
     { ...base, id: `m:${ID}`, source: "message", occurredAt: "2026-12-12T10:00:00.000Z", unreadCount: 3 },
@@ -78,49 +81,76 @@ test("the pulse counts unread notifications apart from messages, and a new messa
   const pulse = feedPulse(items);
   assert.equal(pulse.unread, 1);
   assert.equal(pulse.urgent, 1);
-  assert.equal(pulse.messages, 3);
-  assert.deepEqual(pulse.items, [{ id: `m:${ID}#2026-12-12T10:00:00.000Z`, urgent: false }, { id: `n:${ID}`, urgent: true }]);
+  assert.equal(pulse.messages, 1, "one unread conversation, however many messages it holds");
+  assert.deepEqual(pulse.items, [{ id: `m:${ID}#2026-12-12T10:00:00.000Z`, urgent: false, critical: false }, { id: `n:${ID}`, urgent: true, critical: false }]);
 });
 
-test("alert sounds: once per item, urgent wins, nothing on repeated checks", () => {
+test("alert sounds: only new notifications, urgent wins, silent on the first and repeated checks", () => {
   const pulse = (items: { id: string; urgent: boolean }[]) => ({ unread: items.length, urgent: items.filter((i) => i.urgent).length, messages: 0, items, alarm: [] });
   const first = pulseTone(pulse([{ id: "a", urgent: false }]), null);
-  assert.equal(first.tone, null, "first check with nothing urgent is silent");
-  assert.equal(pulseTone(pulse([{ id: "a", urgent: true }]), null).tone, "urgent", "first check with urgent items waiting plays once");
-  assert.equal(pulseTone(pulse([{ id: "a", urgent: false }]), first.seen).tone, null, "same item again: silent");
+  assert.equal(first.tone, null, "first check is silent");
+  assert.equal(pulseTone(pulse([{ id: "a", urgent: true }]), null).tone, null, "urgent items waiting at sign-in are not new: silent (critical ones ring through the alarm loop)");
+  assert.equal(pulseTone(pulse([{ id: "a", urgent: false }]), first.seen).tone, null, "same item again (automatic refresh): silent");
   const chime = pulseTone(pulse([{ id: "b", urgent: false }, { id: "a", urgent: false }]), first.seen);
   assert.equal(chime.tone, "chime");
-  assert.equal(pulseTone(pulse([{ id: "c", urgent: true }, { id: "d", urgent: false }]), chime.seen).tone, "urgent");
+  assert.equal(pulseTone(pulse([{ id: "c", urgent: true }, { id: "d", urgent: false }]), chime.seen).tone, "urgent", "several at once: one sound, the stronger");
   assert.equal(pulseTone(pulse([]), chime.seen).tone, null, "everything read: silent");
   assert.ok(chime.seen.has("a") && chime.seen.has("b"));
 });
 
-test("pop-ups: the new items only; on the first check, the urgent ones waiting", () => {
-  const pulse = (items: { id: string; urgent: boolean }[]) => ({ unread: items.length, urgent: items.filter((i) => i.urgent).length, messages: 0, items, alarm: [] });
+test("pop-ups: the new items only, never on the first check", () => {
+  const pulse = (items: { id: string; urgent: boolean; critical?: boolean }[]) => ({ unread: items.length, urgent: items.filter((i) => i.urgent).length, messages: 0, items, alarm: [] });
   const first = pulseTone(pulse([{ id: "a", urgent: false }, { id: "u", urgent: true }]), null);
-  assert.deepEqual(first.fresh, [{ id: "u", urgent: true }], "first check: urgent waiting items only");
+  assert.deepEqual(first.fresh, [], "first check: nothing (critical pop-ups follow the alarm list)");
   assert.deepEqual(pulseTone(pulse([{ id: "a", urgent: false }, { id: "u", urgent: true }]), first.seen).fresh, [], "nothing new: no pop-up");
-  const next = pulseTone(pulse([{ id: "b", urgent: false }, { id: "c", urgent: true }, { id: "a", urgent: false }]), first.seen);
-  assert.deepEqual(next.fresh, [{ id: "b", urgent: false }, { id: "c", urgent: true }], "new items, regular and urgent, newest first");
+  const next = pulseTone(pulse([{ id: "b", urgent: false }, { id: "c", urgent: true, critical: true }, { id: "a", urgent: false }]), first.seen);
+  assert.deepEqual(next.fresh, [{ id: "b", urgent: false }, { id: "c", urgent: true, critical: true }], "new items, newest first");
 });
 
-test("urgent alarm: unacknowledged urgent items, read or not; messages badge counts only after the mark", () => {
-  const direct = (id: string, priority: "urgent" | "normal", read: boolean, acked?: boolean): FeedItem =>
-    ({ id, source: "direct", category: "tasks", priority, occurredAt: "2026-12-12T09:00:00.000Z", read, title: "t", body: null, ...(acked === undefined ? {} : { acked }) });
-  const a = `n:${ID}`;
-  const b = `n:${ID.replace(/^./, "b")}`;
+const delay = (level: 1 | 2 | 3, kind: "maintenance" | "road", extra: Partial<{ read: boolean; acked: boolean }> = {}): FeedItem => ({
+  id: delayItemId(ID, level), source: "delay", category: kind === "road" ? "trips" : "maintenance", priority: level === 3 || kind === "road" ? "urgent" : "normal",
+  occurredAt: "2026-12-12T09:00:00.000Z", read: false, delayId: ID, kind, type: "stalled", level, paused: false, cardId: null, number: 1,
+  tripId: null, vehicle: null, branch: null, reason: null, responsible: null, mine: false, ...extra,
+});
+
+test("critical: level-3 delays and road incidents only; other urgent items are urgent", () => {
+  assert.equal(isCritical(delay(3, "maintenance")), true);
+  assert.equal(isCritical(delay(2, "road")), true);
+  assert.equal(isCritical(delay(2, "maintenance")), false);
+  const lateTask: FeedItem = { id: `n:${ID}`, source: "direct", category: "tasks", priority: "urgent", occurredAt: "2026-12-12T09:00:00.000Z", read: false, title: "t", body: null };
+  assert.equal(isCritical(lateTask), false);
+  assert.equal(popupLevel({ urgent: true, critical: true }), "critical");
+  assert.equal(popupLevel({ urgent: true }), "urgent");
+  assert.equal(popupLevel({ urgent: false }), "normal");
+  assert.deepEqual(POPUP_MS, { normal: 7_000, urgent: 15_000, critical: null });
+});
+
+test("alarm: critical items until acknowledged; reading never stops it, urgent items never alarm", () => {
   const items: FeedItem[] = [
-    { id: `m:${ID}`, source: "message", category: "messages", priority: "normal", occurredAt: "2026-12-12T10:00:00.000Z", read: false, contactId: ID, senderName: "علي", preview: "مرحبا", unreadCount: 3, unseenCount: 1 },
-    direct(a, "urgent", true, false),
-    direct(b, "urgent", false, true),
-    direct("n:c", "normal", false, false),
+    { id: `m:${ID}`, source: "message", category: "messages", priority: "normal", occurredAt: "2026-12-12T10:00:00.000Z", read: false, contactId: ID, senderName: "علي", preview: "مرحبا", unreadCount: 3 },
+    { id: `m:${ID.replace(/^./, "c")}`, source: "message", category: "messages", priority: "normal", occurredAt: "2026-12-12T08:00:00.000Z", read: true, contactId: ID, senderName: "x", preview: "p", unreadCount: 0 },
+    delay(3, "maintenance", { read: true, acked: false }),
+    { ...delay(1, "road", { acked: true }), id: delayItemId(ID.replace(/^./, "b"), 2) },
+    { id: "n:c", source: "direct", category: "tasks", priority: "urgent", occurredAt: "2026-12-12T09:00:00.000Z", read: false, title: "t", body: null },
   ];
   const pulse = feedPulse(items);
-  assert.deepEqual(pulse.alarm, [a], "read by opening the page but not acknowledged: still alarms; acknowledged: silent");
-  assert.equal(pulse.unread, 2, "the read urgent item no longer counts on the badge");
-  assert.equal(pulse.messages, 1, "messages badge counts only unseen messages");
-  assert.equal(isAlarming(direct("n:x", "urgent", false)), true, "no acknowledgement recorded: alarms");
-  assert.equal(isAlarming(direct("n:x", "normal", false)), false);
+  assert.deepEqual(pulse.alarm, [delayItemId(ID, 3)], "read (page opened) but not acknowledged: alarms; acknowledged: silent; urgent task: no alarm");
+  assert.equal(pulse.unread, 2, "the read critical item no longer counts on the badge");
+  assert.equal(pulse.messages, 1, "messages badge: unread conversations only (an opened one no longer counts)");
+  assert.equal(isAlarming(delay(3, "maintenance", { read: true })), true, "read, no acknowledgement: alarms");
+  assert.equal(isAlarming(delay(3, "maintenance", { acked: true })), false);
+});
+
+test("read on view: unread notifications displayed, never messages or tickets; the bell skips critical ones", () => {
+  const items: FeedItem[] = [
+    { id: `m:${ID}`, source: "message", category: "messages", priority: "normal", occurredAt: "2026-12-12T10:00:00.000Z", read: false, contactId: ID, senderName: "x", preview: "p", unreadCount: 1 },
+    { id: `t:${ID}`, source: "ticket", category: "support", priority: "normal", occurredAt: "2026-12-12T10:00:00.000Z", read: false, ticketId: ID, number: 1, subject: "s", requester: "r", isNew: true },
+    delay(3, "maintenance"),
+    { id: "n:a", source: "direct", category: "tasks", priority: "normal", occurredAt: "2026-12-12T09:00:00.000Z", read: false, title: "t", body: null },
+    { id: "n:b", source: "direct", category: "tasks", priority: "normal", occurredAt: "2026-12-12T09:00:00.000Z", read: true, title: "t", body: null },
+  ];
+  assert.deepEqual(readOnView(items), [delayItemId(ID, 3), "n:a"], "Notifications page: critical items are read too (their alarm goes on)");
+  assert.deepEqual(readOnView(items, { skipCritical: true }), ["n:a"], "header bell");
 });
 
 test("urgent repeat: one loop, never while muted or with nothing alarming", () => {
@@ -131,4 +161,70 @@ test("urgent repeat: one loop, never while muted or with nothing alarming", () =
   assert.equal(urgentRepeatDue(1, false, now - 1000, now), false, "played a second ago (any tab)");
   assert.equal(urgentRepeatDue(1, false, now - URGENT_REPEAT_MS, now), true);
   assert.equal(urgentRepeatDue(1, false, now + 60_000, now), true, "a clock change never blocks the loop");
+});
+
+const at = (id: string, time: number): FeedItem => ({ id, source: "direct", category: "messages", priority: "normal", occurredAt: new Date(time).toISOString(), read: false, title: id, body: null });
+const n = (digit: string) => `n:${digit.repeat(8)}-1c2b-4c3d-8e9f-0a1b2c3d4e5f`;
+
+test("the feed day starts at midnight in Riyadh", () => {
+  // 2026-12-06 00:30 Riyadh = 2026-12-05 21:30 UTC; the day began 2026-12-05 21:00 UTC.
+  assert.equal(feedDayStart(Date.UTC(2026, 11, 5, 21, 30)), Date.UTC(2026, 11, 5, 21, 0));
+  assert.equal(feedDayStart(Date.UTC(2026, 11, 5, 20, 59)), Date.UTC(2026, 11, 4, 21, 0));
+  const start = feedDayStart(Date.UTC(2026, 11, 5, 21, 30));
+  assert.equal(feedPeriod(start, Date.UTC(2026, 11, 5, 21, 30)), "today");
+  assert.equal(feedPeriod(start - 1, Date.UTC(2026, 11, 5, 21, 30)), "yesterday");
+});
+
+test("cursor: pages follow sortFeed order without gaps or repeats, ties included", () => {
+  const base = Date.UTC(2026, 11, 1);
+  const all = sortFeed([at(n("a"), base), at(n("b"), base), at(n("c"), base), at(n("1"), base + 5), at(n("2"), base - 5), at("d:" + ID + ":1", base)]);
+  const pages: string[] = [];
+  let cursor = { at: base + 10, id: null } as ReturnType<typeof cursorAfter>;
+  for (let guard = 0; guard < 10; guard += 1) {
+    const page = feedPage(all.filter((item) => isAfterCursor(item, cursor)), 2, null);
+    pages.push(...page.items.map((item) => item.id));
+    if (!page.hasMore) break;
+    cursor = cursorAfter(page.items[page.items.length - 1]);
+  }
+  assert.deepEqual(pages, all.map((item) => item.id));
+});
+
+test("cursor: id null is strictly older than its time (today stays out of Earlier)", () => {
+  const start = Date.UTC(2026, 11, 1);
+  assert.equal(isAfterCursor(at(n("a"), start), { at: start, id: null }), false);
+  assert.equal(isAfterCursor(at(n("a"), start - 1), { at: start, id: null }), true);
+});
+
+test("page: stops before the millisecond where stored rows were cut off, and has more", () => {
+  const base = Date.UTC(2026, 11, 1);
+  const page = feedPage([at(n("a"), base + 2), at(n("b"), base + 1), at(n("c"), base)], 10, base);
+  assert.deepEqual(page.items.map((item) => item.id), [n("a"), n("b")]);
+  assert.equal(page.hasMore, true);
+  const full = feedPage([at(n("a"), base + 2), at(n("b"), base + 1)], 1, null);
+  assert.deepEqual([full.items.length, full.hasMore], [1, true]);
+  assert.equal(feedPage([at(n("a"), base)], 1, null).hasMore, false);
+  // Everything in the cut-off millisecond: still progresses.
+  assert.equal(feedPage([at(n("a"), base)], 10, base).items.length, 1);
+});
+
+test("cursor from the browser: only a positive time and a feed id or null", () => {
+  assert.deepEqual(parseFeedCursor({ at: 5, id: null }), { at: 5, id: null });
+  assert.deepEqual(parseFeedCursor({ at: 5, id: n("a") }), { at: 5, id: n("a") });
+  for (const bad of [null, "x", { at: 0, id: null }, { at: 1.5, id: null }, { at: "5", id: null }, { at: 5, id: "x" }, { at: 5 }]) assert.equal(parseFeedCursor(bad), null);
+});
+
+test("trip start: urgent with a tone and a 15-second pop-up, never critical", () => {
+  const trip: FeedItem = {
+    id: tripItemId("5b2c0e0e-1111-4c1c-9d1d-000000000001"), source: "trip", category: "trips", priority: "urgent", occurredAt: "2026-12-17T08:00:00.000Z",
+    read: false, tripId: "5b2c0e0e-1111-4c1c-9d1d-000000000001", vehicle: "ABC 123", driver: "سالم", branch: "الرياض", destination: null, vehicleState: "maintenance",
+  };
+  assert.equal(isCritical(trip), false);
+  assert.equal(isAlarming(trip), false);
+  const pulse = feedPulse([trip]);
+  assert.equal(pulse.urgent, 1);
+  assert.deepEqual(pulse.alarm, []);
+  const arrival = pulse.items.find((item) => item.id === trip.id);
+  assert.ok(arrival);
+  assert.equal(popupLevel(arrival), "urgent");
+  assert.equal(POPUP_MS[popupLevel(arrival)], 15_000);
 });

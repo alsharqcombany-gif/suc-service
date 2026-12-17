@@ -8,7 +8,7 @@ import { SupportPage } from "@/components/support/support-page";
 import { AppShell } from "@/components/layout/app-shell";
 import { hasPermission } from "@/features/auth/permissions";
 import { requireUser } from "@/features/auth/session";
-import { loadFeedFor, reportNotificationError } from "@/features/notifications/server";
+import { loadNotificationsPageFor, reportNotificationError } from "@/features/notifications/server";
 import { getMessages } from "@/i18n/dictionaries";
 import { getDirection, isFollowupPageKey, isLocale } from "@/i18n/config";
 
@@ -30,12 +30,13 @@ export default async function FollowupSectionPage({ params, searchParams }: { pa
   switch (section) {
     case "notifications": {
       const canRead = hasPermission(user.role, "notifications:operational");
-      const feed = canRead ? await loadFeedFor(user).catch((error: unknown) => { reportNotificationError("followupPage", error); return null; }) : null;
+      const feed = canRead ? await loadNotificationsPageFor(user).catch((error: unknown) => { reportNotificationError("followupPage", error); return null; }) : null;
       content = (
         <NotificationsTabs
           direction={getDirection(localeParam)}
           locale={localeParam}
           initialFeed={feed}
+          viewerId={user.id}
           initialFeedFailed={canRead && feed === null}
           tabListLabel={title}
           operationalLabel={messages.notificationsCenter.operationalTitle}

@@ -18,6 +18,7 @@ import { WorkshopFormDialog } from "./workshop-form-dialog";
 import { fleetPaths, SUPERVISOR_VIEW, type FleetView } from "./view";
 import { faultTypeLabel } from "@/features/maintenance/fault-types";
 import { useViewOnly } from "@/components/layout/view-only";
+import { BackLink } from "@/components/layout/back-link";
 
 function workshopEditable(canEdit: boolean, view: FleetView): boolean {
   return canEdit && !view.readOnly;
@@ -99,7 +100,7 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
     <>
       <section className="page-heading fleet-detail-head" aria-labelledby="fleet-workshop-title">
         <div>
-          <Link className="back-link" href={paths.workshops}><BackIcon />{text.back}</Link>
+          <BackLink href={paths.workshops} label={text.back} backLabel={messages.common.back}><BackIcon /></BackLink>
           <h1 id="fleet-workshop-title">{workshop.name}</h1>
           <p>{[workshop.address, workshop.branchName].filter(Boolean).join(" · ") || copy.workshopKinds[workshop.kind]}</p>
         </div>

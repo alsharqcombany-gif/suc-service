@@ -7,8 +7,9 @@ import { WorkshopsWorkspace } from "@/components/fleet/workshops-workspace";
 import type { FleetView } from "@/components/fleet/view";
 import { hasPermission, type Permission } from "@/features/auth/permissions";
 import type { CurrentUser } from "@/features/auth/session";
-import { loadFollowupDashboard, loadFollowupQueue, loadMonitorCard, loadMonitorWorkshop, loadMonitorWorkshops, loadVehicleDetail, loadVehiclesWorkspace, reportMonitorError, type Viewer } from "@/features/monitor/server";
-import { parsePeriod } from "@/features/monitor/dashboard";
+import { loadActivityPage, loadFollowupDashboard, loadFollowupQueue, loadMonitorCard, loadMonitorWorkshop, loadMonitorWorkshops, loadVehicleDetail, loadVehiclesWorkspace, reportMonitorError, type Viewer } from "@/features/monitor/server";
+import { ACTIVITY_PAGE_SIZE, parsePeriod } from "@/features/monitor/dashboard";
+import { isUuid } from "@/features/maintenance/model";
 import { loadFeedFor, reportNotificationError } from "@/features/notifications/server";
 import { feedSummary } from "@/features/notifications/model";
 import { FollowupDashboard, type FeedSummary } from "./followup-dashboard";
@@ -95,7 +96,9 @@ export async function FollowupDashboardPage({ locale, messages, user, branch, pe
   if (!allowed(user, "fleet:view")) return <Forbidden messages={messages} />;
   const role = user.role;
   const canNotify = role !== null && allowed(user, "notifications:operational");
-  const [result, feed] = await Promise.all([
+  // The activity card's first page only (2026-12-17); "Load more" and other filters read the rest on demand.
+  const activityFilter = { branchId: isUuid(branch) ? branch.toLowerCase() : "", period: parsePeriod(period) };
+  const [result, feed, activity] = await Promise.all([
     attempt((error) => reportMonitorError("dashboard", error), () => loadFollowupDashboard(viewerOf(user))),
     canNotify && role !== null
       ? loadFeedFor({ id: user.id, role }).then(
@@ -103,6 +106,7 @@ export async function FollowupDashboardPage({ locale, messages, user, branch, pe
         (error: unknown) => { reportNotificationError("dashboard", error); return null; },
       )
       : Promise.resolve(null),
+    loadActivityPage(activityFilter, ACTIVITY_PAGE_SIZE).catch((error: unknown) => { reportMonitorError("events", error); return null; }),
   ]);
   if (!result) return <LoadError messages={messages} href={"/"} />;
   // "Support requests": the late cards Follow-up must act on; fails on its own (the card shows an error).
@@ -113,6 +117,8 @@ export async function FollowupDashboardPage({ locale, messages, user, branch, pe
       messages={messages}
       data={result.value}
       queue={queue}
+      activity={activity}
+      activityFilter={activityFilter}
       decisions={{ viewerId: user.id, canDecide: allowed(user, "maintenance:extension-decide") }}
       feed={feed}
       initialBranch={branch ?? ""}
@@ -121,6 +127,7 @@ export async function FollowupDashboardPage({ locale, messages, user, branch, pe
         vehicles: `/vehicles`,
         cards: `/vehicles?view=cards`,
         centers: `/maintenance-centers`,
+        trips: allowed(user, "tracking:manage") ? `/trips` : undefined,
         notifications: canNotify ? `/notifications` : undefined,
       }}
     />
@@ -145,8 +152,13 @@ export async function VehicleDetailPage({ locale, messages, user, vehicleId }: B
   return <VehicleDetailView locale={locale} messages={messages} detail={result.value} showMoney={viewerOf(user).showMoney} />;
 }
 
+/**
+ * One maintenance card, read-only. Follow-up (`fleet:view`); since 2026-12-17 also the Admin (`branches:manage`),
+ * who already reads every card on the branch vehicle pages, so notifications and dashboard items open the exact card.
+ */
 export async function MonitorCardPage({ locale, messages, user, cardId }: Base & Readonly<{ cardId: string }>) {
-  if (!allowed(user, "fleet:view")) return <Forbidden messages={messages} />;
+  const fleet = allowed(user, "fleet:view");
+  if (!fleet && !allowed(user, "branches:manage")) return <Forbidden messages={messages} />;
   const result = await attempt((error) => reportMonitorError("card", error), () => loadMonitorCard(viewerOf(user), cardId));
   if (!result) return <LoadError messages={messages} href={`/cards/${cardId}`} />;
   if (!result.value) {
@@ -154,7 +166,7 @@ export async function MonitorCardPage({ locale, messages, user, cardId }: Base &
       <Message
         title={messages.fleet.detail.notFoundTitle}
         description={messages.fleet.detail.notFoundDescription}
-        action={<Link className="btn" href={`/vehicles?view=cards`}><BackIcon />{messages.fleet.detail.back}</Link>}
+        action={<Link className="btn" href={fleet ? `/vehicles?view=cards` : `/`}><BackIcon />{messages.fleet.detail.back}</Link>}
       />
     );
   }
@@ -170,12 +182,13 @@ export async function MonitorCardPage({ locale, messages, user, cardId }: Base &
       centers={centers}
       generatedAt={generatedAt}
       canUploadPhotos={false}
-      view={fleetViewOf(user)}
+      view={fleet ? fleetViewOf(user) : { ...fleetViewOf(user), section: "admin" }}
       actions={allowed(user, "saved:use") ? <SaveToggle key="saved" kind="maintenance_card" id={card.id} initial={saved} messages={messages} /> : null}
+      statusAction={allowed(user, "maintenance:request-update") ? <RequestUpdate locale={locale} messages={messages} cardId={card.id} stage={card.stage} /> : null}
       notice={(
         <Fragment key="notice">
-          {allowed(user, "maintenance:request-update") ? <RequestUpdate locale={locale} messages={messages} cardId={card.id} stage={card.stage} /> : null}
           <CardDelayPanel
+            separateExtensions
             locale={locale}
             messages={messages}
             cardId={card.id}

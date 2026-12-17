@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useMemo, useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FleetModal, ModalActions, ModalTabPanel, ModalTabs } from "@/components/fleet/modal";
@@ -14,6 +14,8 @@ import { taskTypeName, type TaskTypeOption } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { DASHBOARD_PAGE_SIZE, LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
+import { useFocusTarget } from "@/components/layout/focus-target";
+import { refreshNavBadges } from "@/components/layout/nav-badges";
 
 export const STATUS_TONE: Record<AssignmentStatus, string> = { new: "tone-info", in_progress: "tone-warning", completed: "tone-success" };
 
@@ -294,14 +296,17 @@ export function BranchAssignmentsList({ tasks, locale, messages }: Readonly<{ ta
   const copy = messages.assignments;
   const format = formatters(locale);
   const [now] = useState(() => Date.now());
-  const list = useLoadMore(sortAssignments(tasks), DASHBOARD_PAGE_SIZE);
+  const sorted = useMemo(() => sortAssignments(tasks), [tasks]);
+  // A direct link (`?task=`, from a notification or alert) shows that task, scrolled to and highlighted.
+  const focusId = useFocusTarget("task", sorted);
+  const list = useLoadMore(sorted, DASHBOARD_PAGE_SIZE, null, focusId ? sorted.findIndex((task) => task.id === focusId) : -1);
   if (tasks.length === 0) return <div className="empty-state centered branch-detail-empty"><strong>{copy.branch.empty}</strong></div>;
   return (
     <>
       <div className="assignment-summary"><StatusCounts tasks={tasks} messages={messages} /></div>
       <ul className="branch-detail-list assignment-list" id="branch-assignments-list">
         {list.visible.map((task) => (
-          <li key={task.id}>
+          <li key={task.id} data-focus={`task:${task.id}`} className={task.id === focusId ? "is-focused" : undefined}>
             <span className={`icon-tile ${STATUS_TONE[task.status]}`} aria-hidden="true"><ClipboardIcon /></span>
             <div>
               <strong className="assignment-description" dir="auto">{task.description}</strong>
@@ -315,7 +320,7 @@ export function BranchAssignmentsList({ tasks, locale, messages }: Readonly<{ ta
           </li>
         ))}
       </ul>
-      {list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} shown={format.number(list.visible.length)} total={format.number(list.total)} controls="branch-assignments-list" /> : null}
+      {list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} fit={list.fit} shown={format.number(list.visible.length)} total={format.number(list.total)} controls="branch-assignments-list" /> : null}
     </>
   );
 }
@@ -346,7 +351,10 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
   const [pending, startTransition] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<AssignmentError | null>(null);
-  const list = useLoadMore(tasks ? sortAssignments(tasks) : [], DASHBOARD_PAGE_SIZE);
+  const sorted = useMemo(() => (tasks ? sortAssignments(tasks) : []), [tasks]);
+  // A direct link (`?task=`, from a notification or alert) shows that task, scrolled to and highlighted.
+  const focusId = useFocusTarget("task", sorted);
+  const list = useLoadMore(sorted, DASHBOARD_PAGE_SIZE, null, focusId ? sorted.findIndex((task) => task.id === focusId) : -1);
 
   function advance(task: AssignedTask) {
     setBusyId(task.id);
@@ -354,6 +362,8 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
     startTransition(async () => {
       const result = await advanceMyTask(task.id, task.status).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) setError(result.error);
+      // Starting a task lowers the sidebar's "new tasks" badge.
+      else refreshNavBadges();
       router.refresh();
       setBusyId(null);
     });
@@ -381,7 +391,7 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
             const asBackup = task.assigneeId !== userId;
             const tripTask = Boolean(tripStartPath && task.vehicleId);
             return (
-              <li key={task.id}>
+              <li key={task.id} data-focus={`task:${task.id}`} className={task.id === focusId ? "is-focused" : undefined}>
                 <span className={`icon-tile ${STATUS_TONE[task.status]}`} aria-hidden="true"><ClipboardIcon /></span>
                 <div>
                   <strong className="assignment-description" dir="auto">{task.description}</strong>
@@ -409,7 +419,7 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
             );
           })}
         </ul>
-        {list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} shown={format.number(list.visible.length)} total={format.number(list.total)} controls="my-assignments-list" /> : null}
+        {list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} fit={list.fit} shown={format.number(list.visible.length)} total={format.number(list.total)} controls="my-assignments-list" /> : null}
         </>
       )}
     </section>

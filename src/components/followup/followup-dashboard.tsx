@@ -7,19 +7,24 @@ import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { fill, formatters } from "@/components/fleet/format";
 import { faultTone, STAGE_TONE } from "@/components/fleet/tones";
 import { useToast } from "@/components/fleet/toast";
-import { cardCode } from "@/features/maintenance/model";
 import {
   DASHBOARD_PERIODS,
   DEFAULT_PERIOD,
   dashboardMetrics,
+  EMPTY_ROW_FILTERS,
+  filterRows,
   findSearchTarget,
   followUpRows,
-  recentEvents,
+  ROW_STATUS_FILTERS,
+  rowOptions,
   searchRows,
   type DashboardPeriod,
   type FollowUpRow,
+  type RowFilters,
+  type RowStatusFilter,
 } from "@/features/monitor/dashboard";
-import type { DelayQueue, FollowupDashboardData } from "@/features/monitor/server";
+import type { ActivityFilter, ActivityPage, DelayQueue, FollowupDashboardData } from "@/features/monitor/server";
+import { ActivityFeed } from "@/components/dashboard/activity-feed";
 import { DelayList, ExtensionDecisions } from "@/components/delays/delay-list";
 import { ActivityTabsPanel } from "@/components/dashboard/activity-tabs";
 import type { Locale } from "@/i18n/config";
@@ -39,16 +44,19 @@ type Props = Readonly<{
   data: FollowupDashboardData;
   /** Delays that reached Follow-up (level 2+) and pending extension requests ("Support requests"); null when they could not be loaded. */
   queue: DelayQueue | null;
+  /** The first page of card events for `activityFilter` (the URL's branch and period); null when it could not be read. */
+  activity: ActivityPage | null;
+  activityFilter: ActivityFilter;
   /** Who reads the dashboard, for extension decisions (the server checks each decision again). */
   decisions: Readonly<{ viewerId: string; canDecide: boolean }>;
   feed: FeedSummary | null;
   initialBranch: string;
   initialPeriod: DashboardPeriod;
   /** Links the viewer may open; omitted when their permissions do not allow the page. */
-  links: Readonly<{ vehicles?: string; cards?: string; notifications?: string; centers?: string }>;
+  links: Readonly<{ vehicles?: string; cards?: string; notifications?: string; centers?: string; trips?: string }>;
 }>;
 
-/** First batch and each "Load more" (2026-12-16) of the vehicles table, the activity and the support queue. */
+/** First batch and each "Load more" (2026-12-16) of the vehicles table and the support queue (the activity: ACTIVITY_PAGE_SIZE, from the server). */
 const TABLE_PAGE = 8;
 const ACTIVITY_PAGE = 6;
 const AUTO_REFRESH_MS = 120_000;
@@ -61,7 +69,7 @@ function Dots() {
 type Metric = Readonly<{ key: string; label: string; value: ReactNode; notes: [string, string][]; href?: string; title?: string }>;
 
 /** Follow-up dashboard (design: prime-branch-design/new dash, #dashboard-view). Every figure comes from `data`; no costs are received. */
-export function FollowupDashboard({ locale, messages, data, queue, decisions, feed, initialBranch, initialPeriod, links }: Props) {
+export function FollowupDashboard({ locale, messages, data, queue, activity, activityFilter, decisions, feed, initialBranch, initialPeriod, links }: Props) {
   const copy = messages.monitor.dashboard;
   const fleet = messages.fleet;
   const router = useRouter();
@@ -71,6 +79,7 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
   const [branchId, setBranchId] = useState(data.branches.some((branch) => branch.id === initialBranch) ? initialBranch : "");
   const [period, setPeriod] = useState<DashboardPeriod>(initialPeriod);
   const [query, setQuery] = useState("");
+  const [rowFilters, setRowFilters] = useState<RowFilters>(EMPTY_ROW_FILTERS);
   const [tick, setTick] = useState(generatedAt);
   // Never earlier than the data itself (after a refresh the data is newer than the last tick).
   const clock = Math.max(tick, generatedAt);
@@ -96,13 +105,26 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
   const scopedCards = useMemo(() => data.cards.filter((card) => !branchId || card.branchId === branchId), [data.cards, branchId]);
   const metrics = useMemo(() => dashboardMetrics(data.vehicles, data.cards, data.centers, { branchId, period }, generatedAt), [data, branchId, period, generatedAt]);
   const allRows = useMemo(() => followUpRows(scopedVehicles, scopedCards, generatedAt), [scopedVehicles, scopedCards, generatedAt]);
-  const rows = useMemo(() => searchRows(allRows, query), [allRows, query]);
-  const events = useMemo(() => recentEvents(data.events, { branchId, period }, generatedAt), [data.events, branchId, period, generatedAt]);
-  // A new branch, period or search starts each list again from its first batch.
-  const tablePage = useLoadMore(rows, TABLE_PAGE, `${branchId}|${period}|${query}`);
-  const eventsPage = useLoadMore(events, ACTIVITY_PAGE, `${branchId}|${period}`);
+  const rows = useMemo(() => filterRows(searchRows(allRows, query), rowFilters), [allRows, query, rowFilters]);
+  const filtering = Object.values(rowFilters).some(Boolean);
+  // Options come from the rows of the chosen branch, so every choice matches at least one vehicle.
+  const filterOptions = useMemo(() => ({
+    centers: rowOptions(allRows, (row) => row.centerName),
+    supervisors: rowOptions(allRows, (row) => row.supervisorName),
+    faultTypes: [...new Map(allRows.filter((row) => row.faultType).map((row) => [row.faultType!, faultTypeLabel(row.faultType!, row.faultTypeNames, locale, fleet.faultTypes)])).entries()]
+      .sort((a, b) => a[1].localeCompare(b[1])),
+  }), [allRows, locale, fleet.faultTypes]);
+  const statusLabel: Record<RowStatusFilter, string> = {
+    on_road: copy.table.onRoad, flagged: copy.table.flagged, late: copy.table.late,
+    delayed: copy.table.delayed, in_workshop: copy.table.inWorkshop, no_card: copy.table.noCard,
+  };
+  const setRowFilter = (key: keyof RowFilters) => (event: { currentTarget: HTMLSelectElement }) => {
+    const value = event.currentTarget.value;
+    setRowFilters((current) => ({ ...current, [key]: value }));
+  };
+  // A new branch, period, search or filter starts each list again from its first batch.
+  const tablePage = useLoadMore(rows, TABLE_PAGE, `${branchId}|${period}|${query}|${JSON.stringify(rowFilters)}`);
   const visibleRows = tablePage.visible;
-  const visibleEvents = eventsPage.visible;
   // The queue follows the branch filter (the period does not apply: delays are about now).
   const visibleQueue = useMemo(() => (queue?.delays ?? []).filter((item) => !branchId || item.branchId === branchId), [queue, branchId]);
   const queuePage = useLoadMore(visibleQueue, ACTIVITY_PAGE, branchId);
@@ -148,7 +170,7 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
       {/* is-filtered: a non-default choice, marked by a dot where the filter is shown as an icon (phones). */}
       <label className={`intro-filter-select${branchId ? " is-filtered" : ""}`}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h1M14 10h1M9 14h1M14 14h1M10 21v-4h4v4" /></svg>
-        <select aria-label={copy.branch} value={branchId} onChange={(event) => { const value = event.currentTarget.value; setBranchId(value); updateUrl(value, period); }}>
+        <select aria-label={copy.branch} value={branchId} onChange={(event) => { const value = event.currentTarget.value; setBranchId(value); setRowFilters(EMPTY_ROW_FILTERS); updateUrl(value, period); }}>
           <option value="">{copy.allBranches}</option>
           {data.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
         </select>
@@ -191,9 +213,20 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
     </div>
   );
 
+  /** A vehicle on the road opens its traveler's tracking page (user request 2026-12-17), when the viewer may track. */
+  const trackingHref = (row: FollowUpRow) => (row.onTrip && row.tripDriverId && links.trips ? `${links.trips}/${row.tripDriverId}` : null);
+
   function statusBadge(row: FollowUpRow) {
+    // A vehicle on the road shows "On the road" whatever else is true (user request 2026-12-17): it matches its red row.
+    if (row.onTrip) {
+      const tracking = trackingHref(row);
+      return tracking
+        ? <Link className="status sm tone-danger" href={tracking} onClick={(event) => event.stopPropagation()} aria-label={fill(copy.table.openTracking, { plate: row.plate })}>{copy.table.onRoad}</Link>
+        : <span className="status sm tone-danger">{copy.table.onRoad}</span>;
+    }
     if (row.flagged) return <span className="status critical">{copy.table.flagged}</span>;
     if (row.late) return <span className="status sm tone-danger">{copy.table.late}</span>;
+    if (row.delayed) return <span className="status sm tone-danger">{copy.table.delayed}</span>;
     if (row.stage) return <span className={`status sm ${STAGE_TONE[row.stage]}`}>{fleet.stages[row.stage]}</span>;
     return <span className="cell-muted">{copy.table.noCard}</span>;
   }
@@ -220,20 +253,45 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
       </section>
 
       <section className="content-grid">
-        <article className="panel span-all dashboard-capped" id="followup-vehicles" aria-busy={refreshing}>
+        <article className="panel span-all dashboard-capped followup-vehicles-panel" id="followup-vehicles" aria-busy={refreshing}>
           <div className="panel-head">
             <div className="panel-title">
               <h2>{copy.table.title}</h2>
               <p>{copy.table.description}{allRows.length ? ` · ${fill(copy.table.shown, { count: n(rows.length) })}` : ""}</p>
             </div>
-            {links.vehicles ? <Link className="text-link" href={links.vehicles}>{copy.table.viewRegister} <span aria-hidden="true">{locale === "ar" || locale === "ur" ? "←" : "→"}</span></Link> : null}
+            {/* Table filters (user request 2026-12-17), at the head's end: the left side in Arabic and Urdu. */}
+            <div className="followup-table-tools">
+              {allRows.length > 0 ? (
+                <div className="followup-table-filters" role="group" aria-label={copy.table.filters.label}>
+                  <select className={`select${rowFilters.status ? " is-filtered" : ""}`} aria-label={copy.table.filters.status} value={rowFilters.status} onChange={setRowFilter("status")} aria-controls="followup-vehicles-body">
+                    <option value="">{copy.table.filters.allStatuses}</option>
+                    {ROW_STATUS_FILTERS.map((value) => <option key={value} value={value}>{statusLabel[value]}</option>)}
+                  </select>
+                  <select className={`select${rowFilters.center ? " is-filtered" : ""}`} aria-label={copy.table.filters.center} value={rowFilters.center} onChange={setRowFilter("center")} aria-controls="followup-vehicles-body">
+                    <option value="">{copy.table.filters.allCenters}</option>
+                    {filterOptions.centers.map((value) => <option key={value} value={value}>{value}</option>)}
+                  </select>
+                  <select className={`select${rowFilters.faultType ? " is-filtered" : ""}`} aria-label={copy.table.filters.faultType} value={rowFilters.faultType} onChange={setRowFilter("faultType")} aria-controls="followup-vehicles-body">
+                    <option value="">{copy.table.filters.allFaultTypes}</option>
+                    {filterOptions.faultTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                  <select className={`select${rowFilters.supervisor ? " is-filtered" : ""}`} aria-label={copy.table.filters.supervisor} value={rowFilters.supervisor} onChange={setRowFilter("supervisor")} aria-controls="followup-vehicles-body">
+                    <option value="">{copy.table.filters.allSupervisors}</option>
+                    {filterOptions.supervisors.map((value) => <option key={value} value={value}>{value}</option>)}
+                  </select>
+                  {filtering ? <button type="button" className="btn compact secondary" onClick={() => setRowFilters(EMPTY_ROW_FILTERS)}>{copy.table.filters.clear}</button> : null}
+                </div>
+              ) : null}
+              {links.vehicles ? <Link className="text-link" href={links.vehicles}>{copy.table.viewRegister} <span aria-hidden="true">{locale === "ar" || locale === "ur" ? "←" : "→"}</span></Link> : null}
+            </div>
           </div>
           {allRows.length === 0 ? (
             <div className="empty-state centered" role="status"><strong>{copy.table.empty}</strong></div>
           ) : rows.length === 0 ? (
             <div className="empty-state centered" role="status">
               <strong>{copy.table.noMatches}</strong>
-              <button type="button" className="btn secondary" onClick={() => setQuery("")}>{copy.table.clearSearch}</button>
+              {query ? <button type="button" className="btn secondary" onClick={() => setQuery("")}>{copy.table.clearSearch}</button> : null}
+              {filtering ? <button type="button" className="btn secondary" onClick={() => setRowFilters(EMPTY_ROW_FILTERS)}>{copy.table.filters.clear}</button> : null}
             </div>
           ) : (
             <>
@@ -256,11 +314,13 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
                   <tbody id="followup-vehicles-body">
                     {visibleRows.map((row) => {
                       const href = links.vehicles ? `${links.vehicles}/${row.vehicleId}` : null;
+                      // On the road: the row opens the tracking page; the plate still opens the vehicle record.
+                      const rowHref = trackingHref(row) ?? href;
                       return (
                         <tr
                           key={row.vehicleId}
-                          className={[href && "is-clickable", row.flagged && "vehicle-needs-tracking is-alerting"].filter(Boolean).join(" ") || undefined}
-                          onClick={href ? () => router.push(href) : undefined}
+                          className={[rowHref && "is-clickable", row.alerting && "vehicle-needs-tracking is-alerting"].filter(Boolean).join(" ") || undefined}
+                          onClick={rowHref ? () => router.push(rowHref) : undefined}
                         >
                           <td className="vehicle-name">
                             <span className="cell-primary">
@@ -285,7 +345,7 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
                   </tbody>
                 </table>
               </div>
-              {tablePage.hasMore ? <LoadMoreButton messages={messages} onClick={tablePage.more} shown={n(visibleRows.length)} total={n(rows.length)} controls="followup-vehicles-body" /> : null}
+              {tablePage.hasMore ? <LoadMoreButton messages={messages} onClick={tablePage.more} fit={tablePage.fit} shown={n(visibleRows.length)} total={n(rows.length)} controls="followup-vehicles-body" /> : null}
             </>
           )}
         </article>
@@ -295,6 +355,7 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
         {/* Two tabs (user request 2026-12-15): Activities and Extension requests; the requests left the Support card. */}
         <ActivityTabsPanel
           id="followup-activity"
+          sizeKey={`${branchId}|${period}`}
           title={copy.activity.title}
           description={<>{copy.activity.description}{branchId ? ` · ${branchName.get(branchId) ?? ""}` : ""} · {periodLabel[period]}</>}
           label={messages.adminDashboardActivity.tabsLabel}
@@ -302,32 +363,10 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
             {
               key: "activities",
               label: messages.adminDashboardActivity.activitiesTab,
-              content: events.length === 0 ? (
-                <div className="empty-state centered" role="status"><strong>{copy.activity.empty}</strong></div>
-              ) : (
-                <div className="timeline" id="followup-activity-list">
-                  {visibleEvents.map((event) => {
-                    const code = cardCode(event.cardNumber);
-                    const text = event.kind === "stage_changed" && event.fromStage && event.toStage
-                      ? fill(fleet.detail.events.stage_changed, { from: fleet.stages[event.fromStage], to: fleet.stages[event.toStage] })
-                      : fleet.detail.events[event.kind as keyof typeof fleet.detail.events] ?? event.kind;
-                    return (
-                      <div className="event" key={event.id}>
-                        <div>
-                          <strong>
-                            {links.cards
-                              ? <Link href={`/cards/${event.cardId}`} aria-label={fill(copy.activity.openCard, { code })}>{code}</Link>
-                              : code}
-                            {" · "}{event.plate} — {text}
-                          </strong>
-                          <small>{event.actor} · {event.branchName} · {format.dateTime(event.createdAt)}</small>
-                        </div>
-                        <span className="event-time">{format.ago(event.createdAt, clock)}</span>
-                      </div>
-                    );
-                  })}
-                  {eventsPage.hasMore ? <LoadMoreButton messages={messages} onClick={eventsPage.more} shown={n(visibleEvents.length)} total={n(events.length)} controls="followup-activity-list" /> : null}
-                </div>
+              // Page by page from the server (2026-12-17); another branch or period reads its own first page.
+              content: (
+                <ActivityFeed locale={locale} messages={messages} id="followup-activity-list" initial={activity} initialFilter={activityFilter}
+                  filter={{ branchId, period }} now={clock} cardLinks={Boolean(links.cards)} emptyText={copy.activity.empty} />
               ),
             },
             {
@@ -376,7 +415,7 @@ export function FollowupDashboard({ locale, messages, data, queue, decisions, fe
                   id="followup-support-list"
                 />
               ) : null}
-              {queuePage.hasMore ? <LoadMoreButton messages={messages} onClick={queuePage.more} shown={n(queuePage.visible.length)} total={n(visibleQueue.length)} controls="followup-support-list" /> : null}
+              {queuePage.hasMore ? <LoadMoreButton messages={messages} onClick={queuePage.more} fit={queuePage.fit} shown={n(queuePage.visible.length)} total={n(visibleQueue.length)} controls="followup-support-list" /> : null}
             </>
           )}
         </article>

@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState, useRef } from "react";
+import { useActionState, useEffect, useRef } from "react";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { BanIcon } from "@/components/fleet/modal-icons";
 import { REQUESTABLE_ROLES, type RequestableRole } from "@/features/auth/accounts";
 import { reviewRegistrationRequest } from "@/features/registration/actions";
+import { refreshNavBadges } from "@/components/layout/nav-badges";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
@@ -26,6 +27,9 @@ export function AccountReviewControls({ locale, requestId, requestedRole, messag
   const [confirm, confirmNode] = useConfirm();
   // Set once the reject confirmation was accepted, so the re-submitted form goes through.
   const rejectConfirmed = useRef(false);
+  // A decided request leaves the sidebar's Notifications count at once.
+  const done = state?.done;
+  useEffect(() => { if (done) refreshNavBadges(); }, [done]);
 
   if (state?.done) {
     return <p className="notice tone-success" role="status">{state.done === "approved" ? copy.approved : copy.rejected}</p>;

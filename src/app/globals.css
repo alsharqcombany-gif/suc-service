@@ -1380,14 +1380,28 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .fleet-stage-progress { margin-bottom: 18px; }
 .suc-ds .fleet-detail-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); align-items: start; gap: 18px; }
 .suc-ds .fleet-detail-main, .suc-ds .fleet-detail-side { display: grid; gap: 18px; min-width: 0; }
-/* Vehicle record (user request 2026-12-14): its four cards form an even 2×2 grid — details and events on the first row,
-   maintenance and trips on the second; equal columns, and both cards of a row share its height. One column ≤ 1100px,
+/* Vehicle record (user request 2026-12-14): its four cards form an even 2×2 grid — details and maintenance on the first row,
+   events and trips on the second (2026-12-17); equal columns, and both cards of a row share its height. One column ≤ 1100px,
    in the order details, maintenance, events, trips. */
 @media (min-width: 1101px) {
   .suc-ds .fleet-detail-layout.fleet-detail-layout--quad { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto; grid-auto-flow: column; align-items: stretch; }
   .suc-ds .fleet-detail-layout--quad > :is(.fleet-detail-main, .fleet-detail-side) { display: contents; }
 }
+/* Vehicle events (user request 2026-12-17): batches with "Load more", and the card never grows past the trips card
+   beside it (height 0 + min-height 100%: the row takes the trips card's height, the events scroll inside). */
+.suc-ds .panel.fleet-vehicle-events { display: flex; flex-direction: column; max-height: var(--suc-panel-max, 640px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.suc-ds .panel.fleet-vehicle-events > .panel-head { position: sticky; top: 0; z-index: 2; background: var(--suc-color-surface); }
+@media (min-width: 1101px) {
+  .suc-ds .fleet-detail-layout--quad .panel.fleet-vehicle-events { height: 0; min-height: 100%; max-height: none; }
+  /* Maintenance beside the details, events beside the trips (user request 2026-12-17); one column keeps the page order. */
+  .suc-ds .fleet-detail-layout--quad > .fleet-detail-main > .fleet-vehicle-maintenance { grid-area: 1 / 2; }
+  .suc-ds .fleet-detail-layout--quad > .fleet-detail-side > .fleet-vehicle-events { grid-area: 2 / 1; }
+}
 .suc-ds .fleet-panel-body { padding: 0 17px 17px; }
+/* A card body right under the card's header keeps space below its divider, so the first row never touches it (user report 2026-12-17). */
+.suc-ds .panel-head + .fleet-panel-body { padding-top: 14px; }
+/* A card's header and "Load more" bar keep their full height in a flex card, so text never spills over the divider. */
+.suc-ds .panel > :is(.panel-head, .load-more) { flex-shrink: 0; }
 .suc-ds .fleet-panel-body > .task-photos-field { margin-bottom: var(--suc-layout-grid-gap); }
 /* Card page (user request 2026-12-13): the whole page is one set of tabs (dialog tab style). The first tab holds the
    card data in four columns, then description | notes | costs; the status tab puts the status form beside delay monitoring. */
@@ -1405,6 +1419,51 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .fleet-cost-box .fleet-cost-list { padding: 4px 0 0; }
 .suc-ds .fleet-cost-box .fleet-cost-list > div { padding: 8px 0; }
 .suc-ds .fleet-status-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--suc-layout-grid-gap); align-items: start; }
+/* Card Status tab, read-only (user request 2026-12-17): a narrow Status panel (stage, progress, last update, and the
+   "Request update" action under a divider) beside a wide delay panel laid out in padded sections. */
+/* Two halves (user request 2026-12-17): the vehicle's status, its "Request update" action, and the delay on the
+   start side (right in Arabic); the extension requests in their own panel on the other side, full height. */
+.suc-ds .fleet-status-grid.is-readonly { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row dense; }
+.suc-ds .fleet-status-grid.is-readonly > :not(.card-extensions-panel) { grid-column: 1; }
+.suc-ds .fleet-status-grid.is-readonly > .card-extensions-panel { grid-column: 2; grid-row: 1 / span 2; }
+.suc-ds .card-extensions-panel h2 { display: inline-flex; align-items: center; gap: 8px; }
+.suc-ds .card-extensions-feedback { margin: 14px 17px 0; }
+@media (max-width: 1100px) {
+  .suc-ds .fleet-status-grid.is-readonly { grid-template-columns: minmax(0, 1fr); }
+  .suc-ds .fleet-status-grid.is-readonly > :is(*, .card-extensions-panel) { grid-column: 1; grid-row: auto; }
+}
+.suc-ds .fleet-status-current { display: grid; justify-items: start; gap: 10px; }
+.suc-ds .fleet-status-current .progress { width: 100%; }
+.suc-ds .fleet-status-current small { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-caption); }
+.suc-ds .fleet-status-action { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--suc-color-border-faint); }
+.suc-ds .fleet-status-action .request-update { margin: 0; }
+.suc-ds .fleet-status-action .request-update > .btn { justify-self: stretch; }
+.suc-ds .fleet-status-action .request-update-form { max-width: none; }
+.suc-ds .fleet-status-action .request-update-form textarea { width: 100%; }
+.suc-ds .card-delay-body { display: grid; gap: 14px; padding: 16px 17px 17px; }
+.suc-ds .card-delay-due { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; color: var(--suc-color-text-secondary); font-size: var(--suc-text-body); }
+.suc-ds .card-delay-due span + span { color: var(--suc-color-text-tertiary); }
+.suc-ds .card-delay-alert { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--suc-tone-warning-border); border-inline-start-width: 4px; border-radius: var(--suc-radius-tile); background: var(--suc-tone-warning-bg); color: var(--suc-tone-warning-text); }
+.suc-ds .card-delay-alert.tone-danger { border-color: var(--suc-tone-danger-border); background: var(--suc-tone-danger-bg); color: var(--suc-tone-danger-text); }
+.suc-ds .card-delay-alert-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.suc-ds .card-delay-alert-head strong { font-size: var(--suc-text-body); }
+.suc-ds .card-delay-facts { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; color: var(--suc-color-text); font-size: var(--suc-text-body); }
+.suc-ds .card-delay-note { margin: 0; padding-top: 8px; border-top: 1px dashed currentColor; font-size: var(--suc-text-caption); opacity: .9; }
+.suc-ds .card-delay-hint { margin: 0; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-caption); }
+.suc-ds .card-delay-body .request-update-form { max-width: 560px; }
+.suc-ds .card-delay-section { border-top: 1px solid var(--suc-color-border-faint); }
+.suc-ds .card-delay-section > h3 { margin: 0; padding: 14px 17px 4px; color: var(--suc-color-text); font-size: var(--suc-text-body); font-weight: var(--suc-weight-bold); }
+.suc-ds .card-delay-extensions li { padding-inline: 17px; }
+.suc-ds .card-delay-extensions .request-update-form { max-width: 560px; margin-top: 8px; }
+.suc-ds .card-delay-extensions .request-update-form textarea { width: 100%; min-height: 64px; }
+.suc-ds .card-delay-history { border-top: 1px solid var(--suc-color-border-faint); }
+.suc-ds .card-delay-history > summary { display: flex; align-items: center; gap: 8px; padding: 14px 17px; color: var(--suc-color-text-secondary); font-size: var(--suc-text-body); font-weight: var(--suc-weight-bold); cursor: pointer; list-style: none; }
+.suc-ds .card-delay-history > summary::-webkit-details-marker { display: none; }
+.suc-ds .card-delay-history > summary::before { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .15s; }
+.suc-ds .card-delay-history > summary:dir(rtl)::before { transform: rotate(135deg); }
+.suc-ds .card-delay-history[open] > summary::before { transform: rotate(45deg); }
+.suc-ds .card-delay-history > summary:hover { color: var(--suc-color-text); }
+.suc-ds .card-delay-history > .admin-escalation-list li { padding-inline: 17px; }
 .suc-ds .fleet-tab-intro { margin: 0; color: var(--suc-color-text-tertiary); font-size: 13px; }
 .suc-ds .fleet-tab-intro-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 @media (max-width: 1100px) {
@@ -1690,8 +1749,43 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .panel.dashboard-capped:not(:has(> :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])) { max-height: var(--suc-panel-max, 640px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; min-height: 0; }
 .suc-ds :is(.content-grid, .branch-detail-grid) > .panel:not(:has(.admin-report-chart, .field-operations-grid, .trip-detail-map, form, > :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])) > .panel-head,
 .suc-ds .panel.dashboard-capped:not(:has(> :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])) > .panel-head { position: sticky; top: 0; z-index: 2; background: var(--suc-color-surface); }
-/* Load more (2026-12-16): at the end of a card's list, inside its scroll area, so new rows are reached by scrolling. */
-.suc-ds .load-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 12px 16px; border-top: 1px solid var(--suc-color-border-faint); }
+/* Sticky table headers (user request 2026-12-17, system-wide): in a capped card that holds a table, the table's own box
+   scrolls instead of the card, so its column headers stay in view under the card title. (A sticky header cannot pin
+   inside the card's scroll while the table box, which scrolls sideways, sits between them.) Desktop only: touch layouts
+   show rows as cards without a header row. */
+@media (min-width: 1024px) {
+  .suc-ds :is(.content-grid, .branch-detail-grid) > .panel:not(:has(.admin-report-chart, .field-operations-grid, .trip-detail-map, form, > :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])):has(> .table-scroll),
+  .suc-ds .panel.dashboard-capped:not(:has(> :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])):has(> .table-scroll) { display: flex; flex-direction: column; overflow: hidden; }
+  .suc-ds :is(.content-grid, .branch-detail-grid) > .panel:not(:has(.admin-report-chart, .field-operations-grid, .trip-detail-map, form, > :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])):has(> .table-scroll) > *,
+  .suc-ds .panel.dashboard-capped:not(:has(> :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])):has(> .table-scroll) > * { flex-shrink: 0; }
+  .suc-ds :is(.content-grid, .branch-detail-grid) > .panel:not(:has(.admin-report-chart, .field-operations-grid, .trip-detail-map, form, > :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])):has(> .table-scroll) > .table-scroll,
+  .suc-ds .panel.dashboard-capped:not(:has(> :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])):has(> .table-scroll) > .table-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  .suc-ds :is(.content-grid, .branch-detail-grid) > .panel:not(:has(.admin-report-chart, .field-operations-grid, .trip-detail-map, form, > :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])):has(> .table-scroll) > .table-scroll > table > thead th,
+  .suc-ds .panel.dashboard-capped:not(:has(> :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])):has(> .table-scroll) > .table-scroll > table > thead th { position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px 0 var(--suc-color-border); }
+}
+
+/* Follow-up vehicles table filters (user request 2026-12-17): at the end of the card head (the left in Arabic and Urdu). */
+.suc-ds .followup-vehicles-panel > .panel-head { flex-wrap: wrap; align-items: center; }
+.suc-ds .followup-table-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 14px; min-width: 0; margin-inline-start: auto; }
+.suc-ds .followup-table-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.suc-ds .followup-table-filters .select { width: auto; min-width: 128px; max-width: 210px; height: var(--suc-control-height-compact); padding-block: 0; font-size: var(--suc-text-control); }
+.suc-ds .followup-table-filters .select.is-filtered { border-color: var(--suc-color-accent); background-color: var(--suc-color-accent-wash); color: var(--suc-color-text); }
+@media (max-width: 760px) {
+  .suc-ds .followup-table-tools, .suc-ds .followup-table-filters { width: 100%; }
+  .suc-ds .followup-table-filters .select { flex: 1 1 140px; max-width: none; }
+}
+/* Load more (2026-12-16): at the end of a card's list, inside its scroll area, so new rows are reached by scrolling.
+   System-wide (user request 2026-12-17): the bar stays pinned to the card's bottom edge, so it is visible without scrolling
+   the card, with room below it; in a card taller than its list it sits at the bottom too, so every card's bar lines up. */
+.suc-ds .load-more { position: sticky; bottom: 0; z-index: 1; margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 12px 16px 16px; border-top: 1px solid var(--suc-color-border-faint); background: var(--suc-color-surface);
+  /* Paints over the card's last pixels too, so no row ever shows below the bar (user report 2026-12-17). */
+  box-shadow: 0 24px 0 var(--suc-color-surface); }
+/* A tabbed card's panel fills the card, so its bar can sit at the bottom like an untabbed card's. */
+.suc-ds .admin-dashboard-activity-panel > [role="tabpanel"]:not([hidden]) { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 0; }
+/* Small spinner while a page is read (2026-12-17); the rest of the page stays usable. */
+.suc-ds .load-more-spinner { display: inline-block; width: 12px; height: 12px; margin-inline-end: 6px; vertical-align: -2px; border: 2px solid var(--suc-color-border); border-top-color: var(--suc-color-accent); border-radius: 50%; animation: followup-spin .8s linear infinite; }
+.suc-ds .empty-state .load-more-spinner { width: 18px; height: 18px; margin: 0 auto 8px; display: block; }
+@media (prefers-reduced-motion: reduce) { .suc-ds .load-more-spinner { animation-duration: 2.4s; } }
 .suc-ds .load-more-count { color: var(--suc-color-text-secondary); font-size: 12px; }
 .suc-ds .load-more-error { color: var(--suc-color-danger); font-size: 12px; flex-basis: 100%; text-align: center; }
 /* Panels side by side share one height: the row takes the taller (capped) panel and the other stretches to it. */
@@ -1746,3 +1840,14 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .activity-tabs-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-inline-start: auto; }
 .suc-ds .activity-tabs button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .suc-ds .activity-tab-count { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--suc-tone-danger-bg); color: var(--suc-tone-danger-text); font-size: var(--suc-text-caption); line-height: 1.6; text-align: center; }
+
+/* Direct links to one record (user request 2026-12-17): the row a notification, alert, or activity points to is
+   scrolled into view and highlighted once (`useFocusTarget`, `data-focus`); the highlight fades out by itself. */
+@keyframes suc-focus-flash {
+  0%, 60% { background-color: var(--suc-color-accent-wash); box-shadow: inset 0 0 0 2px var(--suc-color-accent); }
+  100% { background-color: transparent; box-shadow: inset 0 0 0 2px transparent; }
+}
+.suc-ds [data-focus].is-focused { animation: suc-focus-flash 4s ease-out forwards; border-radius: var(--suc-radius-sm); scroll-margin-block: 80px; }
+@media (prefers-reduced-motion: reduce) {
+  .suc-ds [data-focus].is-focused { animation: none; background-color: var(--suc-color-accent-wash); box-shadow: inset 0 0 0 2px var(--suc-color-accent); }
+}

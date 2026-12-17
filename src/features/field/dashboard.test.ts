@@ -13,13 +13,14 @@ test("field roles: exactly Worker and Driver", () => {
 
 test("field navigation: Worker and Driver get their own sidebar pages", () => {
   // Car Washes: Workers only (v3 brief §3, user decision 2026-12-15).
-  assert.deepEqual(fieldNavigation("worker", "worker"), ["dashboard", "work", "excellence", "car-washes", "trips", "notifications", "support"]);
-  assert.deepEqual(fieldNavigation("driver", "driver"), ["dashboard", "trips", "notifications", "support"]);
+  // Communications for Worker and Driver: user request 2026-12-17.
+  assert.deepEqual(fieldNavigation("worker", "worker"), ["dashboard", "work", "excellence", "car-washes", "trips", "communications", "notifications", "support"]);
+  assert.deepEqual(fieldNavigation("driver", "driver"), ["dashboard", "trips", "communications", "notifications", "support"]);
 });
 
 test("field navigation: no role sees another field dashboard or pages it lacks permission for", () => {
-  assert.deepEqual(fieldNavigation("driver", "worker"), ["support"]);
-  assert.deepEqual(fieldNavigation("worker", "driver"), ["support"]);
+  assert.deepEqual(fieldNavigation("driver", "worker"), ["communications", "support"]);
+  assert.deepEqual(fieldNavigation("worker", "driver"), ["communications", "support"]);
   assert.deepEqual(fieldNavigation("worker", null), []);
   // Nobody but the Worker gets Car Washes, the Developer included.
   for (const viewer of ["admin", "followup", "supervisor", "driver", "developer"] as const) {
@@ -45,6 +46,7 @@ test("field routes: role pages resolve to the field tree while support stays sha
     assert.equal(toInternalPath("/support", "ar", role), "/ar/support");
     assert.equal(toInternalPath("/trips", "ar", role), "/ar/field/trips");
     assert.equal(toInternalPath("/notifications", "ar", role), "/ar/field/notifications");
+    assert.equal(toInternalPath("/communications", "ar", role), "/ar/field/communications");
     assert.equal(toInternalPath("/account/profile", "en", role), "/en/account/profile");
     // Other roles' sections still go to their owner, whose server check sends field roles home.
     assert.equal(toInternalPath("/worker-evaluation", "ar", role), "/ar/followup/worker-evaluation");

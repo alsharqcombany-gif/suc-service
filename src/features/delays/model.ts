@@ -20,6 +20,13 @@ export type DelayType = MaintenanceDelayType | RoadDelayType;
 export type DelayKind = "maintenance" | "road";
 export type DelayStatus = "detected" | "acknowledged" | "resolved";
 export type DelayLevel = 1 | 2 | 3;
+
+/** Admin dashboard escalations (level 3) per batch: the first page and each "Load more" (2026-12-17). */
+export const ESCALATIONS_PAGE_SIZE = 5;
+/** The last escalation shown: the next page starts after it (longest at level 3 first, then by id). */
+export type DelayCursor = Readonly<{ levelAt: string; id: string }>;
+/** A page of delays; `total`: every match, when it was counted (first page only). */
+export type DelayPage = Readonly<{ items: Delay[]; hasMore: boolean; total: number | null }>;
 export type DelayResolution = "progress" | "closed" | "extension" | "cleared" | "manual" | "superseded";
 export const DELAY_EVENT_KINDS = ["detected", "escalated", "paused", "resumed", "reason", "acknowledged", "note", "resolved"] as const;
 export type DelayEventKind = (typeof DELAY_EVENT_KINDS)[number];

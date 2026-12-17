@@ -5,10 +5,11 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { eligibleContacts, type CommunicationContact, type CommunicationMessage } from "./model";
 
 /**
- * Admin Communications data access. Queries run with the signed-in user's
- * session (never the secret key) through the SECURITY DEFINER functions in
- * supabase/migrations/20261206090000_admin_communications.sql, which reject
- * any caller other than Admin/Developer and any Worker or Driver contact.
+ * Communications data access. Queries run with the signed-in user's session
+ * (never the secret key) through the SECURITY DEFINER functions in
+ * supabase/migrations/20261206090000_admin_communications.sql (callers and
+ * reach widened by 20261206150000, 20261215090000 and 20261217130000), which
+ * check the caller's role and that the contact is in the caller's reach.
  */
 
 export type CommunicationLoadFailure = "forbidden" | "notConfigured" | "unavailable" | "viewOnly";

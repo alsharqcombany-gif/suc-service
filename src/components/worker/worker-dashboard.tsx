@@ -48,7 +48,8 @@ function Dots() {
  * ones in its note.
  */
 const NO_TASKS: WorkReport[] = [];
-const nextOwnTasks = (after: WorkReport) => loadMoreOwnTasks({ createdAt: after.createdAt, id: after.id });
+// The first page comes with the dashboard; the hook asks only for the pages after it.
+const nextOwnTasks = (after: WorkReport | null) => (after ? loadMoreOwnTasks({ createdAt: after.createdAt, id: after.id }) : Promise.resolve({ ok: false } as const));
 
 export function WorkerDashboard({ locale, messages, vehicles, participants, branches, taskTypes, data, tasks, userId, assignments, due }: Props) {
   const copy = messages.monitor.workerDashboard;
@@ -59,7 +60,7 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
   const n = (value: number) => format.number(value);
   const unavailable = <span aria-label={messages.common.unavailable}>—</span>;
   const assignedCounts = assignments ? countByStatus(assignments) : null;
-  const ownTasks = usePagedList(tasks?.reports ?? NO_TASKS, tasks?.hasMore ?? false, nextOwnTasks);
+  const ownTasks = usePagedList({ initial: tasks?.reports ?? NO_TASKS, initialHasMore: tasks?.hasMore ?? false, fetchPage: nextOwnTasks });
 
   const metrics: { key: string; label: string; value: ReactNode; note: string }[] = [
     {
@@ -114,7 +115,7 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
                   <WorkTaskRow key={report.id} report={report} locale={locale} messages={messages} actions={taskActions.actions(report)} />
                 ))}
               </div>
-              {ownTasks.hasMore ? <LoadMoreButton messages={messages} onClick={ownTasks.more} pending={ownTasks.pending} failed={ownTasks.failed} controls="worker-tasks-list" /> : null}
+              {ownTasks.hasMore ? <LoadMoreButton messages={messages} onClick={ownTasks.more} fit={ownTasks.fit} pending={ownTasks.pending} failed={ownTasks.failed} controls="worker-tasks-list" /> : null}
             </>
           )}
         </article>

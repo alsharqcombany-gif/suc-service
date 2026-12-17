@@ -18,6 +18,9 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { useViewOnly } from "@/components/layout/view-only";
+import { LoadMoreButton } from "@/components/layout/load-more";
+import { useTripList } from "@/components/fleet/trip-list";
+import { TRIP_PAGE_SIZE } from "@/features/trips/model";
 
 /** Positions and statuses change during a trip; the page refreshes while visible. */
 const REFRESH_MS = 30_000;
@@ -42,8 +45,11 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
   // Set after ending a trip that serves an assigned task: the task stays open and must be completed separately.
   const [endedTask, setEndedTask] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const trips = data.trips.filter((trip) => trip.isMine);
-  const active = trips.find((trip) => trip.id === data.activeTripId) ?? null;
+  // Own trips only (scope "driver"), read page by page; the count is every trip, not the pages read.
+  const list = useTripList(data, TRIP_PAGE_SIZE);
+  const trips = list.items;
+  const total = data.ended + data.open.length;
+  const active = data.open.find((trip) => trip.id === data.activeTripId) ?? null;
   const setTripActive = access?.setTripActive;
 
   // Keeps location tracking and the live camera in step with the trip state shown here.
@@ -101,23 +107,26 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
       <article className="panel" aria-labelledby="driver-log-title">
         <header className="panel-head">
           <div className="panel-title"><h2 id="driver-log-title">{copy.listTitle}</h2><p>{copy.listDescription}</p></div>
-          <span className="status sm tone-neutral">{fill(copy.count, { count: format.number(trips.length) })}</span>
+          <span className="status sm tone-neutral">{fill(copy.count, { count: format.number(total) })}</span>
         </header>
         {trips.length === 0 ? (
           <p className="empty-state">{copy.empty}</p>
         ) : (
-          <div className="row-list">
-            {trips.map((trip) => (
-              <div className="row-item" key={trip.id}>
-                <div className="row-text">
-                  <strong>{trip.plate ?? copy.noVehicle} · TR-{trip.number}</strong>
-                  <small>{format.dateTime(trip.startedAt)}{trip.endedAt ? ` · ${fill(fleet.completedAt, { time: format.time(trip.endedAt) })}` : ""}</small>
-                  <TripLines trip={trip} messages={messages} format={format} task={null} compact />
+          <>
+            <div className="row-list" id="driver-log-list">
+              {trips.map((trip) => (
+                <div className="row-item" key={trip.id}>
+                  <div className="row-text">
+                    <strong>{trip.plate ?? copy.noVehicle} · TR-{trip.number}</strong>
+                    <small>{format.dateTime(trip.startedAt)}{trip.endedAt ? ` · ${fill(fleet.completedAt, { time: format.time(trip.endedAt) })}` : ""}</small>
+                    <TripLines trip={trip} messages={messages} format={format} task={null} compact />
+                  </div>
+                  <span className={`status sm ${TRIP_TONE[trip.status]}`}>{fleet.statuses[trip.status]}</span>
                 </div>
-                <span className={`status sm ${TRIP_TONE[trip.status]}`}>{fleet.statuses[trip.status]}</span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+            {list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} fit={list.fit} pending={list.pending} failed={list.failed} controls="driver-log-list" shown={format.number(trips.length)} total={format.number(total)} /> : null}
+          </>
         )}
       </article>
 

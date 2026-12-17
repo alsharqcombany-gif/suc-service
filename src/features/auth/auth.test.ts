@@ -49,9 +49,9 @@ describe("roles and permissions", () => {
     }
   });
 
-  it("grants Communications to Admin, Follow-up, Maintenance Supervisor, and Developer only", () => {
+  it("grants Communications to every role, Worker and Driver included (2026-12-17)", () => {
     for (const role of ROLE_KEYS) {
-      assert.equal(hasPermission(role, "communications:manage"), ["admin", "followup", "supervisor", "developer"].includes(role), role);
+      assert.equal(hasPermission(role, "communications:manage"), true, role);
     }
   });
 
@@ -87,6 +87,8 @@ describe("roles and permissions", () => {
       // Admin bookmarks vehicles from the branch page (user decision 2026-12-13).
       assert.equal(hasPermission(role, "saved:use"), followup || role === "admin", role);
       assert.equal(hasPermission(role, "work:review"), followup, role);
+      // Trip-start alerts (2026-12-17): the monitoring department (and the Developer, who holds every permission).
+      assert.equal(hasPermission(role, "trips:start-alerts"), followup, role);
       assert.equal(hasPermission(role, "work:submit"), role === "worker" || role === "developer", role);
       assert.equal(hasPermission(role, "notifications:operational"), ["admin", "followup", "developer"].includes(role), role);
       assert.equal(hasPermission(role, "notifications:own"), ["supervisor", "worker", "driver", "developer"].includes(role), role);

@@ -2,6 +2,7 @@
 
 import { getImageProps } from "next/image";
 import Link from "next/link";
+import { NavigationTracker } from "./back-link";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import sucLogo from "../../../vendor/prime-branch-design/assets/suc-logo.png";
@@ -41,9 +42,8 @@ import { VIEW_AS_EXIT_PATH } from "@/features/view-as/model";
 import { fieldNavigation, type FieldPageKey } from "@/features/field/dashboard";
 import { fieldPageTitle } from "@/components/layout/field-page-title";
 import { getRoleHomePath, getSupportPath } from "@/features/auth/routes";
-import { fetchSupportUnreadCount } from "@/features/support/actions";
-import { SUPPORT_SEEN_EVENT } from "@/features/support/model";
-import { fetchSupervisorNavCounts, type SupervisorNavCounts } from "@/features/maintenance/nav-actions";
+import { badgeText, type NavBadgeKey } from "@/features/navigation/model";
+import { useNavBadges } from "@/components/layout/nav-badges";
 import type { CurrentUser } from "@/features/auth/session";
 import { AuthSessionListener } from "@/components/auth/auth-session-listener";
 import { ProfileMenu } from "@/components/layout/profile-menu";
@@ -134,11 +134,10 @@ function FieldNavigationIcon({ page }: Readonly<{ page: FieldPageKey }>) {
   if (page === "trips") return <><path d="M4 19 20 5M5 5h5v5M19 19h-5v-5" /><circle cx="5" cy="19" r="2" /><circle cx="19" cy="5" r="2" /></>;
   if (page === "vehicle") return <><path d="M3 13h18l-2-6H5l-2 6Z" /><path d="M5 13v5h2m10 0h2v-5M7 18h10" /><circle cx="7" cy="15" r="1" /><circle cx="17" cy="15" r="1" /></>;
   if (page === "notifications") return <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>;
+  if (page === "communications") return <AdminNavigationIcon page="communications" />;
   if (page === "support") return <><path d="M4 13v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="12" width="4" height="7" rx="2" /><rect x="17" y="12" width="4" height="7" rx="2" /><path d="M17 19a5 3 0 0 1-5 3h-2" /></>;
   return <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>;
 }
-
-const SUPPORT_BADGE_REFRESH_MS = 60_000;
 
 /**
  * Below this width the sidebar is an off-canvas drawer opened from the mobile
@@ -146,86 +145,70 @@ const SUPPORT_BADGE_REFRESH_MS = 60_000;
  */
 const DRAWER_QUERY = "(max-width: 1023px)";
 
-/** Tickets with activity the user has not seen yet, for the Support link (refreshed while the page is visible). */
-function useSupportUnreadCount(enabled: boolean): number {
-  const [count, setCount] = useState(0);
-  useEffect(() => {
-    if (!enabled) return;
-    let active = true;
-    const refresh = () => {
-      if (document.visibilityState !== "visible") return;
-      void fetchSupportUnreadCount().then((value) => { if (active && value !== null) setCount(value); }, () => undefined);
-    };
-    refresh();
-    const timer = window.setInterval(refresh, SUPPORT_BADGE_REFRESH_MS);
-    document.addEventListener("visibilitychange", refresh);
-    window.addEventListener(SUPPORT_SEEN_EVENT, refresh);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-      window.removeEventListener(SUPPORT_SEEN_EVENT, refresh);
-    };
-  }, [enabled]);
-  return count;
-}
-
-/** Maintenance Supervisor sidebar counters (refreshed while the page is visible); null until loaded. */
-function useSupervisorNavCounts(enabled: boolean): SupervisorNavCounts | null {
-  const [counts, setCounts] = useState<SupervisorNavCounts | null>(null);
-  useEffect(() => {
-    if (!enabled) return;
-    let active = true;
-    const refresh = () => {
-      if (document.visibilityState !== "visible") return;
-      void fetchSupervisorNavCounts().then((value) => { if (active && value) setCounts(value); }, () => undefined);
-    };
-    refresh();
-    const timer = window.setInterval(refresh, SUPPORT_BADGE_REFRESH_MS);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [enabled]);
-  return counts;
-}
-
-/** A sidebar counter; nothing when there is nothing to count. */
-function NavCount({ value, label, alert = false }: Readonly<{ value: number | null | undefined; label: string; alert?: boolean }>) {
-  if (!value) return null;
-  return <span className={`nav-badge${alert ? " alert" : ""}`} aria-label={label.replace("{count}", String(value))}>{value > 99 ? "99+" : value}</span>;
+/** A sidebar counter, red on every item (user request 2026-12-17); nothing when there is nothing to count. */
+function NavCount({ value, label }: Readonly<{ value: number | null | undefined; label: string }>) {
+  const text = badgeText(value);
+  if (!text) return null;
+  return <span className="nav-badge alert" aria-label={label.replace("{count}", String(value))}>{text}</span>;
 }
 
 export function AppShell({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeFieldPage, user }: AppShellProps) {
   const currentRole = activeRole ?? user.role ?? "followup";
-  const supportUnread = useSupportUnreadCount(user.permissions.includes("support:use"));
-  const supervisorCounts = useSupervisorNavCounts(user.role === "supervisor");
+  // Every other sidebar badge (2026-12-17): one request for the role's counts, checked on the server.
+  const badges = useNavBadges(user.role !== null, user.id);
+  const supportUnread = badges?.support ?? 0;
   // Unread notifications and messages for every role with a notifications feed, with the alert sound (not while viewing another account).
   const feedEnabled = user.permissions.includes("notifications:operational") || user.permissions.includes("notifications:own");
   // New items also pop up (2026-12-14): urgent ones as a red banner that stays longer.
   const [arrival, setArrival] = useState<PulseArrival[] | null>(null);
   const pulse = useNotificationPulse(feedEnabled, user.id, !user.viewedBy, setArrival);
-  const notificationsBadge = <NavCount value={pulse?.unread} label={messages.notificationsCenter.unreadBadge} alert />;
+  // Readers who review accounts also count the open account requests (the page's Accounts tab), as the header bell does.
+  const accountRequests = badges?.accountRequests ?? 0;
+  const notificationsBadge = (
+    <NavCount
+      value={(pulse?.unread ?? 0) + accountRequests}
+      label={accountRequests > 0
+        ? [pulse?.unread ? messages.notificationsCenter.unreadBadge.replace("{count}", String(pulse.unread)) : null, messages.navigation.badges.accountRequests.replace("{count}", String(accountRequests))].filter(Boolean).join(locale === "ar" || locale === "ur" ? "، " : ", ")
+        : messages.notificationsCenter.unreadBadge}
+    />
+  );
   // Red like the notifications badge (user requirement 2026-12-15): unread messages must stand out.
-  const messagesBadge = <NavCount value={pulse?.messages} label={messages.notificationsCenter.unreadMessagesBadge} alert />;
+  const messagesBadge = <NavCount value={pulse?.messages} label={messages.notificationsCenter.unreadMessagesBadge} />;
   const sharedNavCount = (page: string) => (page === "notifications" ? notificationsBadge : page === "communications" ? messagesBadge : page === "support" ? supportBadge : null);
-  const supervisorNavCount = (page: SupervisorPageKey | "dashboard") => {
-    const labels = messages.supervisor.nav;
+  /** A page's own badge (rules in `features/navigation/model.ts`), else the shared ones. */
+  const badge = (key: NavBadgeKey, label: string) => <NavCount value={badges?.[key]} label={label} />;
+  const badgeLabels = messages.navigation.badges;
+  const adminNavCount = (page: AdminPageKey) => {
     switch (page) {
-      case "maintenance-cards": return <NavCount value={supervisorCounts?.openCards} label={labels.openCards} />;
-      case "workshops": return <NavCount value={supervisorCounts?.lateWorkshops} label={labels.lateWorkshops} />;
+      case "branches": return badge("delayedVehicles", badgeLabels.delayedVehicles);
+      case "trips": return badge("onTheRoad", badgeLabels.onTheRoad);
       default: return sharedNavCount(page);
     }
   };
+  const followupNavCount = (page: FollowupPageKey | "dashboard") => {
+    switch (page) {
+      case "vehicles": return badge("vehiclesNeedingAction", badgeLabels.vehiclesNeedingAction);
+      case "worker-evaluation": return badge("pendingReviews", badgeLabels.pendingReviews);
+      case "maintenance-centers": return badge("lateWorkshops", badgeLabels.lateWorkshops);
+      case "trips": return badge("onTheRoad", badgeLabels.onTheRoad);
+      default: return sharedNavCount(page);
+    }
+  };
+  const supervisorNavCount = (page: SupervisorPageKey | "dashboard") => {
+    const labels = messages.supervisor.nav;
+    switch (page) {
+      case "dashboard": return badge("newTasks", badgeLabels.newTasks);
+      case "maintenance-cards": return badge("openCards", labels.openCards);
+      case "workshops": return badge("lateWorkshops", labels.lateWorkshops);
+      default: return sharedNavCount(page);
+    }
+  };
+  const fieldNavCount = (page: FieldPageKey) => (page === "dashboard" ? badge("newTasks", badgeLabels.newTasks) : sharedNavCount(page));
   const profileBranch = user.profile?.branch?.trim() || null;
   const profileName = user.name ?? messages.navigation.roles[user.role ?? currentRole];
   const profileDetail = user.role ? [messages.navigation.roles[user.role], profileBranch].filter(Boolean).join(" · ") : null;
   const fieldRole = isFieldRole(user.role) ? user.role : null;
-  const supportBadge = supportUnread > 0 ? (
-    <span className="nav-badge alert" aria-label={messages.supportPage.unreadCount.replace("{count}", String(supportUnread))}>{supportUnread}</span>
-  ) : null;
+  const supportBadge = <NavCount value={supportUnread} label={messages.supportPage.unreadCount} />;
   // Worker and Driver share the field navigation; Developer has its own console navigation.
   const onSupportPage = activeFieldPage === "support"
     || (activeRole === "admin" && activeAdminPage === "support")
@@ -299,6 +282,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
 
   return (
     <div className={shellClassName}>
+      <NavigationTracker />
       {/* Header bell and chat icon (2026-12-13): the same pulse as the sidebar badges, for roles with a notifications feed.
           Around the whole shell so the mobile top bar (2026-12-14) and the page headers share it. */}
       <HeaderInboxProvider value={feedEnabled ? { locale, pulse, linkSection: feedLinkSection(currentRole), canChat: user.permissions.includes("communications:manage") } : null}>
@@ -387,7 +371,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page={page} /></svg>
               {messages.navigation.adminPages[page]}
-              {sharedNavCount(page)}
+              {adminNavCount(page)}
             </Link>
           )) : user.role === "followup" ? (["dashboard", ...FOLLOWUP_PAGE_KEYS] as const).map((page) => {
             const isActive = activeFollowupPage === page;
@@ -396,7 +380,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
               <Link className={isActive ? "active" : ""} href={href} aria-current={isActive ? "page" : undefined} key={page} onClick={() => setMobileOpen(false)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><FollowupNavigationIcon page={page} /></svg>
                 {page === "dashboard" ? messages.navigation.adminPages.dashboard : messages.navigation.followupPages[page]}
-                {sharedNavCount(page)}
+                {followupNavCount(page)}
               </Link>
             );
           }) : user.role === "supervisor" ? (["dashboard", ...SUPERVISOR_PAGE_KEYS] as const).map((page) => {
@@ -416,7 +400,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
               <Link className={isActive ? "active" : ""} href={href} aria-current={isActive ? "page" : undefined} key={page} onClick={() => setMobileOpen(false)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><FieldNavigationIcon page={page} /></svg>
                 {fieldPageTitle(messages, page, fieldRole)}
-                {sharedNavCount(page)}
+                {fieldNavCount(page)}
               </Link>
             );
           }) : null}
@@ -482,7 +466,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
           </ViewOnlyProvider>
         </main>
       </div>
-      {feedEnabled && !user.viewedBy ? <NotificationPopups arrival={arrival} locale={locale} messages={messages} linkSection={feedLinkSection(currentRole)} /> : null}
+      {feedEnabled && !user.viewedBy ? <NotificationPopups arrival={arrival} alarm={pulse?.alarm ?? null} userId={user.id} locale={locale} messages={messages} linkSection={feedLinkSection(currentRole)} /> : null}
       </HeaderInboxProvider>
     </div>
   );

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dashboardMetrics, findSearchTarget, followUpRows, parsePeriod, recentEvents, searchRows, type DashboardCard, type DashboardEvent, type DashboardVehicle } from "./dashboard";
+import { dashboardMetrics, EMPTY_ROW_FILTERS, filterRows, findSearchTarget, followUpRows, rowOptions, parsePeriod, recentEvents, searchRows, type DashboardCard, type DashboardEvent, type DashboardVehicle } from "./dashboard";
 
 const NOW = Date.parse("2026-12-07T09:00:00Z");
 const DAY = 24 * 3_600_000;
@@ -37,6 +37,52 @@ test("follow-up rows: open card or flagged vehicle only, flagged then late first
   assert.equal(rows[0].cardId, null);
   assert.equal(rows[1].late, true);
   assert.equal(rows[2].cardCount, 1);
+});
+
+test("follow-up rows: only vehicles on the road flash red, and come first (2026-12-17)", () => {
+  const vehicles = [
+    vehicle("quiet"),
+    vehicle("card"),
+    vehicle("road", { onTrip: true }),
+    vehicle("delay", { delayed: true }),
+    vehicle("flag", { status: "needs_follow_up" }),
+  ];
+  const rows = followUpRows(vehicles, [card("1", "card")], NOW);
+  // A vehicle with no card, flag, delay, or trip is not listed.
+  assert.deepEqual(rows.map((row) => row.vehicleId), ["road", "flag", "delay", "card"]);
+  assert.deepEqual(rows.map((row) => row.alerting), [true, false, false, false]);
+  assert.equal(rows[0].onTrip, true);
+  assert.equal(rows[0].cardId, null);
+  assert.equal(rows[2].delayed, true);
+  // A late card alone does not flash; on the road it does, whatever else is true.
+  const late = followUpRows([vehicle("a")], [card("1", "a", { dueAt: iso(NOW - DAY) })], NOW);
+  assert.equal(late[0].alerting, false);
+  // On the road, the row carries the traveler (their tracking page); off the road, none.
+  const traveling = followUpRows([vehicle("t", { onTrip: true, tripDriverId: "u1" }), vehicle("f", { status: "needs_follow_up", tripDriverId: "u2" })], [], NOW);
+  assert.deepEqual(traveling.map((row) => row.tripDriverId), ["u1", null]);
+  const lateOnRoad = followUpRows([vehicle("a", { onTrip: true, delayed: true })], [card("1", "a", { dueAt: iso(NOW - DAY) })], NOW);
+  assert.equal(lateOnRoad[0].alerting, true);
+});
+
+test("row filters: status, center, fault type, supervisor; options are distinct and sorted", () => {
+  const vehicles = [
+    vehicle("a", { onTrip: true, supervisorName: "خالد" }),
+    vehicle("b", { status: "needs_follow_up" }),
+    vehicle("c"),
+  ];
+  const rows = followUpRows(vehicles, [card("1", "c", { centerName: "ورشة ب", faultType: "mechanical", dueAt: iso(NOW - DAY) })], NOW);
+  const ids = (filters: Partial<typeof EMPTY_ROW_FILTERS>) => filterRows(rows, { ...EMPTY_ROW_FILTERS, ...filters }).map((row) => row.vehicleId).sort();
+  assert.deepEqual(ids({}), ["a", "b", "c"]);
+  assert.deepEqual(ids({ status: "on_road" }), ["a"]);
+  assert.deepEqual(ids({ status: "flagged" }), ["b"]);
+  assert.deepEqual(ids({ status: "late" }), ["c"]);
+  assert.deepEqual(ids({ status: "in_workshop" }), ["c"]);
+  assert.deepEqual(ids({ status: "no_card" }), ["a", "b"]);
+  assert.deepEqual(ids({ center: "ورشة ب", faultType: "mechanical" }), ["c"]);
+  assert.deepEqual(ids({ supervisor: "خالد" }), ["a"]);
+  assert.deepEqual(ids({ supervisor: "خالد", status: "late" }), []);
+  assert.deepEqual(rowOptions(rows, (row) => row.supervisorName), ["أحمد", "خالد"].sort((x, y) => x.localeCompare(y)));
+  assert.deepEqual(rowOptions(rows, (row) => row.centerName), ["ورشة ب"]);
 });
 
 test("search: rows by plate, supervisor, or center; target prefers an exact plate, then a center", () => {

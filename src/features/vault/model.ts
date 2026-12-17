@@ -23,8 +23,8 @@ export const PURPOSE_MIN = 2;
 export const PURPOSE_MAX = 1000;
 export const REFERENCE_MAX = 100;
 export const EARLIEST_DATE = "2000-01-01";
-/** History rows read per page view (newest first). */
-export const HISTORY_LIMIT = 500;
+/** History rows per page (newest first; "Load more" reads the next page, 2026-12-17). */
+export const HISTORY_PAGE_SIZE = 25;
 
 export type VaultError =
   | "invalidKind" | "invalidAmount" | "invalidDate" | "futureDate" | "invalidSource" | "invalidPurpose" | "invalidReference"

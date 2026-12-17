@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { describe, NotificationIcon, timeLabel } from "@/components/admin/general-notifications-feed";
 import { feedItemHref, marksReadOnOpen, type FeedLinkSection } from "@/components/admin/feed-item-href";
-import { fetchOperationalFeed, markNotificationRead } from "@/features/notifications/actions";
-import { isAlarming, sortFeed, type Feed, type FeedItem, type FeedPulse } from "@/features/notifications/model";
+import { fetchOperationalFeed, markNotificationRead, markNotificationsRead } from "@/features/notifications/actions";
+import { readOnView, sortFeed, type Feed, type FeedItem, type FeedPulse } from "@/features/notifications/model";
 import { pulseNow } from "./notification-pulse";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -17,10 +17,19 @@ import type { Messages } from "@/i18n/types";
  *
  * The counts come from the app shell's notification pulse (the same poll as the
  * sidebar badges), shared through this context, so the header adds no polling.
- * A pop-up loads the reader's feed when it opens.
+ * A pop-up loads the reader's feed when it opens. Opening the bell's pop-up
+ * reads the notifications it displays (user decision 2026-12-17), except
+ * critical ones, which are read on the Notifications page or by opening them;
+ * nothing here acknowledges a critical alarm. The chat pop-up reads nothing:
+ * a conversation is read only when opened.
  */
 
 const POPUP_ITEMS = 6;
+
+/** What a pop-up displays: the newest notifications, or the newest conversations. */
+function panelItems(feed: Feed, panel: Panel): FeedItem[] {
+  return sortFeed(feed.items.filter((item) => (item.source === "message") === (panel === "messages"))).slice(0, POPUP_ITEMS);
+}
 
 export type HeaderInboxValue = Readonly<{
   locale: Locale;
@@ -80,6 +89,14 @@ export function HeaderInbox({ messages, accountRequests = 0, fallbackHref }: Rea
     return () => { active = false; };
   }, [open]);
 
+  // The bell's pop-up displayed its notifications: mark them read (not critical ones), then refresh the badges.
+  useEffect(() => {
+    if (open !== "notifications" || state.status !== "ready") return;
+    const ids = readOnView(panelItems(state.feed, "notifications"), { skipCritical: true });
+    if (ids.length === 0) return;
+    void markNotificationsRead(ids).then((result) => { if (result.ok && result.marked > 0) void pulseNow(); }, () => undefined);
+  }, [open, state]);
+
   // Close on a click outside or Escape (focus back to the icon).
   useEffect(() => {
     if (!open) return;
@@ -121,8 +138,8 @@ export function HeaderInbox({ messages, accountRequests = 0, fallbackHref }: Rea
   }
 
   function openItem(item: FeedItem) {
-    // Opening an item acknowledges it: an urgent one already read stops its alarm too.
-    if ((!item.read || isAlarming(item)) && marksReadOnOpen(item)) void markNotificationRead(item.id).then(() => pulseNow(), () => undefined);
+    // Opening an item reads it; it never acknowledges a critical alarm.
+    if (!item.read && marksReadOnOpen(item)) void markNotificationRead(item.id).then(() => pulseNow(), () => undefined);
     setOpen(null);
     const href = feedItemHref(item, context!.linkSection);
     router.push(href ?? "/notifications");
@@ -182,9 +199,7 @@ function InboxPanel({ ref, id, panel, state, locale, messages, accountRequests, 
   const copy = messages.notificationsCenter;
   const isMessages = panel === "messages";
   const title = isMessages ? controls.recentMessages : controls.recentNotifications;
-  const items = state.status === "ready"
-    ? sortFeed(state.feed.items.filter((item) => (item.source === "message") === isMessages)).slice(0, POPUP_ITEMS)
-    : [];
+  const items = state.status === "ready" ? panelItems(state.feed, panel) : [];
   const now = state.status === "ready" ? Date.parse(state.feed.generatedAt) : 0;
 
   return (

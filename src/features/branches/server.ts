@@ -13,7 +13,7 @@ import type {
   MaintenanceCenterOption,
 } from "@/data/branch-directory";
 import { isBranchRegion, isBranchStatus } from "./model";
-import { branchPerformance, countWorkersByBranch, shownSupervisors, COMPLETION_LOOKBACK_DAYS, type BranchPerformance, type PerformanceCard } from "./performance";
+import { branchPerformance, countWorkersByBranch, performanceFromCounts, shownSupervisors, COMPLETION_LOOKBACK_DAYS, COMPLETION_TREND_DAYS, COMPLETION_WINDOW_DAYS, type BranchPerformance, type PerformanceCard } from "./performance";
 import { loadAccounts } from "@/features/auth/account-directory";
 import { readAll } from "@/lib/supabase/read-all";
 
@@ -147,8 +147,57 @@ async function performanceOf(branchIds: readonly string[], now: number): Promise
   return branchPerformance(cards, branchIds, now);
 }
 
+/** Per-branch staff, supervisors, delays and completion, read together (see `branch_directory_stats`). */
+type DirectoryStats = Readonly<{
+  staff: StaffByBranch;
+  performance: Map<string, BranchPerformance>;
+  delayed: Map<string, number>;
+  vehicleSupervisors: { branch_id: string; supervisor_id: string }[];
+}>;
+
+type DirectoryStatsRow = {
+  branch_id: string; workers: number; supervisor_accounts: string[]; vehicle_supervisors: string[]; delayed_vehicles: number;
+  daily_handled: number[] | null; daily_completed: number[] | null; previous_handled: number | null; previous_completed: number | null;
+};
+
+/**
+ * The directory's per-branch figures as database totals (2026-12-17, migration 20261217100000):
+ * one request and one row per branch instead of every Worker/Supervisor account, the cards of the
+ * last 60 days, every supervised vehicle and every open delay. Same figures as the per-part reads
+ * below (verified against them); null when the function cannot be used, and the caller reads the
+ * parts as before. Caller authorized `branches:manage`.
+ */
+async function directoryStats(now: number): Promise<DirectoryStats | null> {
+  const { data, error } = await createSupabaseAdminClient().rpc("branch_directory_stats", {
+    p_now: new Date(now).toISOString(), p_window_days: COMPLETION_WINDOW_DAYS, p_trend_days: COMPLETION_TREND_DAYS,
+  });
+  if (error) {
+    // A missing function (not applied yet) is expected during a deploy; anything else is reported.
+    if (!MISSING_SCHEMA_CODES.has(error.code ?? "")) reportDirectoryError("stats", new BranchStoreError("stats", error.code));
+    return null;
+  }
+  const rows = (data ?? []) as DirectoryStatsRow[];
+  const workers = new Map<string, number>();
+  const supervisors = new Map<string, string[]>();
+  const performance = new Map<string, BranchPerformance>();
+  const delayed = new Map<string, number>();
+  const vehicleSupervisors: { branch_id: string; supervisor_id: string }[] = [];
+  for (const row of rows) {
+    if (row.workers > 0) workers.set(row.branch_id, row.workers);
+    if (row.supervisor_accounts.length > 0) supervisors.set(row.branch_id, row.supervisor_accounts);
+    if (row.delayed_vehicles > 0) delayed.set(row.branch_id, row.delayed_vehicles);
+    for (const id of row.vehicle_supervisors) vehicleSupervisors.push({ branch_id: row.branch_id, supervisor_id: id });
+    const handled = row.daily_handled ?? [];
+    performance.set(row.branch_id, performanceFromCounts({
+      daily: handled.map((count, index) => ({ handled: count, completed: row.daily_completed?.[index] ?? 0 })),
+      previous: { handled: row.previous_handled ?? 0, completed: row.previous_completed ?? 0 },
+    }, now));
+  }
+  return { staff: { workers, supervisors }, performance, delayed, vehicleSupervisors };
+}
+
 async function fetchDirectory(client: SupabaseClient, now: number = Date.now()): Promise<BranchDirectoryData> {
-  const [branches, summary, supervisors, centers, vehicleSupervisors] = await Promise.all([
+  const [branches, summary, supervisors, centers, stats] = await Promise.all([
     client
       .from("branches")
       .select("id,name,region,status,supervisor_id,maintenance_center_id,updated_at,maintenance_center:maintenance_centers!branches_maintenance_center_id_fkey(name)")
@@ -161,19 +210,23 @@ async function fetchDirectory(client: SupabaseClient, now: number = Date.now()):
       .limit(1000),
     fetchSupervisorOptions(client),
     fetchMaintenanceCenters(client),
-    readAll((from, to) => client.from("vehicles").select("branch_id,supervisor_id").not("supervisor_id", "is", null).order("id").range(from, to)),
+    directoryStats(now).catch((error: unknown) => { reportDirectoryError("stats", error); return null; }),
   ]);
   if (branches.error) throw new BranchStoreError("list", branches.error.code);
   if (summary.error) throw new BranchStoreError("summary", summary.error.code);
 
   const summaryById = new Map(((summary.data ?? []) as SummaryRow[]).map((row) => [row.branch_id, row]));
   const branchRows = (branches.data ?? []) as unknown as BranchRow[];
-  // Staff, completion and delays fail on their own: the directory still shows, with dashes for them.
-  const [staff, performance, delayed] = await Promise.all([
-    staffByBranch(now).catch((error: unknown) => { reportDirectoryError("workers", error); return null; }),
-    performanceOf(branchRows.map((row) => row.id), now).catch((error: unknown) => { reportDirectoryError("performance", error); return null; }),
-    delayedVehicleCounts().catch((error: unknown) => { reportDirectoryError("delays", error); return null; }),
-  ]);
+  // Without the database totals, each part is read as before: staff, completion and delays fail on
+  // their own, and the directory still shows with dashes for them.
+  const [staff, performance, delayed, vehicleSupervisors] = stats
+    ? [stats.staff, stats.performance, stats.delayed, { data: stats.vehicleSupervisors, error: null }]
+    : await Promise.all([
+      staffByBranch(now).catch((error: unknown) => { reportDirectoryError("workers", error); return null; }),
+      performanceOf(branchRows.map((row) => row.id), now).catch((error: unknown) => { reportDirectoryError("performance", error); return null; }),
+      delayedVehicleCounts().catch((error: unknown) => { reportDirectoryError("delays", error); return null; }),
+      readAll((from, to) => client.from("vehicles").select("branch_id,supervisor_id").not("supervisor_id", "is", null).order("id").range(from, to)),
+    ]);
   const supervisorById = new Map(supervisors.map((option) => [option.id, option.label]));
   const workers = staff?.workers ?? null;
   // Without an assigned supervisor, the list shows those the branch page's team shows (vehicles, then accounts).

@@ -22,8 +22,10 @@ type AuthUser = { id: string; email?: string | null; phone?: string | null; app_
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HISTORY_LIMIT = 50;
-/** Safety bound on the rated tasks read to average a team's ratings. */
+/** Safety bound on the rated tasks read to average a team's ratings (fallback only). */
 const MAX_RATED_TASKS = 20_000;
+/** PostgREST / Postgres codes for a function that does not exist (yet). */
+const MISSING_FUNCTION = new Set(["PGRST202", "42883"]);
 
 /** Average of the ratings a Worker received on approved tasks (1–5). */
 export type PersonRating = Readonly<{ average: number; count: number }>;
@@ -32,6 +34,17 @@ export type PersonRating = Readonly<{ average: number; count: number }>;
 export async function loadRatings(client: Client, ids: readonly string[]): Promise<Map<string, PersonRating>> {
   const result = new Map<string, PersonRating>();
   if (ids.length === 0) return result;
+  // Sum and count per person from the database (2026-12-17, migration 20261217100000): one row per
+  // person instead of every rated task. The average is divided here, as before.
+  const totals = await client.rpc("worker_rating_totals", { p_worker_ids: [...ids] });
+  if (!totals.error) {
+    for (const row of (totals.data ?? []) as { worker_id: string; rating_sum: number | string; rated: number }[]) {
+      result.set(row.worker_id, { average: Number(row.rating_sum) / row.rated, count: row.rated });
+    }
+    return result;
+  }
+  if (!MISSING_FUNCTION.has(totals.error.code ?? "")) throw new Error(`ratings failed (${totals.error.code})`);
+  // Until the function is applied: every rated task, averaged here.
   const { data, error } = await client.from("worker_work_reports").select("worker_id,rating")
     .in("worker_id", [...ids]).not("rating", "is", null).limit(MAX_RATED_TASKS);
   if (error) throw new Error(`ratings failed (${error.code})`);

@@ -217,7 +217,8 @@ export async function loadCardsWorkspace(actor: Actor): Promise<CardsWorkspace> 
 
 export type CardTask = Readonly<{ id: string; title: string; completedAt: string | null; completedBy: string | null; createdAt: string }>;
 export type CardEvent = Readonly<{ id: number; kind: string; fromStage: Stage | null; toStage: Stage | null; holdReason: HoldReason | null; note: string | null; actor: string; createdAt: string }>;
-export type CardTrip = Readonly<{ id: string; number: number; traveler: string; destination: string | null; startedAt: string | null; endedAt: string | null }>;
+/** `travelerId`: the traveling account (its tracking page opens the trip, 2026-12-17). */
+export type CardTrip = Readonly<{ id: string; number: number; traveler: string; travelerId: string | null; destination: string | null; startedAt: string | null; endedAt: string | null }>;
 
 export type CardDetail = CardSummary & Readonly<{
   description: string | null;
@@ -313,7 +314,7 @@ export async function loadCardDetail(actor: Actor, cardId: string): Promise<Card
     inspectionApproved: row.final_inspection_approved_at !== null,
     tasks: taskRows.map((task) => ({ id: task.id, title: task.title, completedAt: task.completed_at, completedBy: task.completed_by ? name(task.completed_by) : null, createdAt: task.created_at })),
     events: eventRows.map((event) => ({ id: event.id, kind: event.kind, fromStage: event.from_stage, toStage: event.to_stage, holdReason: event.hold_reason, note: event.note, actor: name(event.actor_id), createdAt: event.created_at })),
-    trips: tripRows.map((trip) => ({ id: trip.id, number: Number(trip.trip_number), traveler: name(trip.driver_id), destination: trip.destination, startedAt: trip.started_at, endedAt: trip.ended_at })),
+    trips: tripRows.map((trip) => ({ id: trip.id, number: Number(trip.trip_number), traveler: name(trip.driver_id), travelerId: trip.driver_id, destination: trip.destination, startedAt: trip.started_at, endedAt: trip.ended_at })),
     photos,
   };
 }

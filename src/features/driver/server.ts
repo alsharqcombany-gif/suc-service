@@ -2,8 +2,8 @@ import "server-only";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { Actor } from "@/features/maintenance/server";
 import { displayNames } from "@/features/tracking/server";
-import { loadMyTrips, TripsStoreError, type MyTripsData } from "@/features/trips/server";
-import { currentVehicle, driverSummary, type DriverSummary, type VehicleSource } from "./model";
+import { latestOwnVehicleTrip, loadDriverSummaryTrips, loadMyTrips, TripsStoreError, type MyTripsData } from "@/features/trips/server";
+import { currentVehicle, DASHBOARD_TRIPS, driverSummary, HISTORY_SIZE, riyadhToday, type DriverSummary, type VehicleSource } from "./model";
 
 /**
  * Driver dashboard and "Vehicle" page (2026-12-10). Both read only the
@@ -13,9 +13,17 @@ import { currentVehicle, driverSummary, type DriverSummary, type VehicleSource }
 
 export type DriverOverview = Readonly<{ summary: DriverSummary; data: MyTripsData }>;
 
+/**
+ * The trip card lists the ongoing trip, then ended trips page by page (2026-12-17); the summary
+ * reads only the trips it counts (open, ended today, the latest ended), not the whole log.
+ */
 export async function loadDriverOverview(actor: Actor, branchId: string | null, now: number = Date.now()): Promise<DriverOverview> {
-  const data = await loadMyTrips(actor, now, "driver", branchId);
-  return { summary: driverSummary(data.trips, data.start.assignments, now), data };
+  const today = riyadhToday(now);
+  const [data, ended] = await Promise.all([
+    loadMyTrips(actor, now, "driver", branchId, { query: "", status: "completed", branchId: "" }, DASHBOARD_TRIPS, true),
+    loadDriverSummaryTrips(actor, now, today.start, today.end, HISTORY_SIZE),
+  ]);
+  return { summary: driverSummary([...data.open, ...ended], data.start.assignments, now), data };
 }
 
 export type DriverVehicle = Readonly<{
@@ -41,14 +49,18 @@ type ReadingRow = { start_odometer_km: number | string | null; end_odometer_km: 
  * Only a vehicle linked to the Driver's own trip or open task is ever read.
  */
 export async function loadDriverVehicle(actor: Actor, branchId: string | null, now: number = Date.now()): Promise<DriverVehicle | null> {
-  const data = await loadMyTrips(actor, now, "driver", branchId);
-  const chosen = currentVehicle(data.trips, data.start.assignments);
+  const data = await loadMyTrips(actor, now, "driver", branchId, undefined, 0);
+  // The ongoing trip's vehicle, else the oldest open task's (`currentVehicle`), else the latest trip's.
+  const fromOpen = currentVehicle(data.open, data.start.assignments);
+  const latest = fromOpen ? null : await latestOwnVehicleTrip(actor, null);
+  const chosen = fromOpen ?? (latest ? { vehicleId: latest.vehicleId, source: "last" as const, taskId: null } : null);
   if (!chosen) return null;
   const client = createSupabaseAdminClient();
-  const [vehicle, readings] = await Promise.all([
+  const [vehicle, readings, lastTrip] = await Promise.all([
     client.from("vehicles").select("plate_number,description,status,supervisor_id,branch:branches(name)").eq("id", chosen.vehicleId).maybeSingle(),
     client.from("trips").select("start_odometer_km,end_odometer_km").eq("vehicle_id", chosen.vehicleId)
       .or("start_odometer_km.not.is.null,end_odometer_km.not.is.null").order("created_at", { ascending: false }).limit(50),
+    latest && latest.vehicleId === chosen.vehicleId ? Promise.resolve(latest) : latestOwnVehicleTrip(actor, chosen.vehicleId),
   ]);
   if (vehicle.error) throw new TripsStoreError("driverVehicle", vehicle.error.code);
   if (readings.error) throw new TripsStoreError("driverReadings", readings.error.code);
@@ -59,8 +71,6 @@ export async function loadDriverVehicle(actor: Actor, branchId: string | null, n
     .filter((value): value is number | string => value !== null)
     .map(Number);
   const supervisor = row.supervisor_id ? (await displayNames(client, [row.supervisor_id])).get(row.supervisor_id)?.name ?? null : null;
-  const lastTrip = data.trips.filter((trip) => trip.isMine && trip.vehicleId === chosen.vehicleId)
-    .map((trip) => trip.startedAt).filter((value): value is string => value !== null).sort().at(-1) ?? null;
   return {
     source: chosen.source,
     taskId: chosen.taskId,
@@ -70,6 +80,6 @@ export async function loadDriverVehicle(actor: Actor, branchId: string | null, n
     branch: row.branch?.name ?? null,
     supervisor,
     lastOdometerKm: values.length ? Math.max(...values) : null,
-    lastTripAt: lastTrip,
+    lastTripAt: lastTrip?.startedAt ?? null,
   };
 }

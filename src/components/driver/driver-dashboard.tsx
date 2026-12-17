@@ -15,16 +15,13 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { DriverAddTripButton } from "./driver-start-trip";
 import { TripLines } from "./driver-trips";
-import { DASHBOARD_PAGE_SIZE, LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
-import type { MyTrip } from "@/features/trips/model";
+import { LoadMoreButton } from "@/components/layout/load-more";
+import { useTripList } from "@/components/fleet/trip-list";
+import { DASHBOARD_TRIPS } from "@/features/driver/model";
+import type { MyTrip, TripFilters } from "@/features/trips/model";
 
-const NO_TRIPS: MyTrip[] = [];
-
-/** The Driver's own trips, newest first, with the ongoing trip on top. */
-function ownTrips(trips: readonly MyTrip[], activeTripId: string | null): MyTrip[] {
-  const mine = trips.filter((trip) => trip.isMine);
-  return [...mine.filter((trip) => trip.id === activeTripId), ...mine.filter((trip) => trip.id !== activeTripId)];
-}
+/** The card lists the ongoing trip, then the ended ones (read page by page). */
+const ENDED: TripFilters = { query: "", status: "completed", branchId: "" };
 
 function Dots() {
   return <span className="dots" aria-hidden="true">{Array.from({ length: 10 }, (_, index) => <i key={index} />)}</span>;
@@ -51,8 +48,11 @@ export function DriverDashboard({ locale, messages, summary, tripsData, assigned
   const toast = useToast();
   const setTripActive = useFieldAccess()?.setTripActive;
   const activeTripId = tripsData?.activeTripId ?? null;
-  const myTrips = ownTrips(tripsData?.trips ?? NO_TRIPS, activeTripId);
-  const tripList = useLoadMore(myTrips, DASHBOARD_PAGE_SIZE);
+  // The ongoing trip on top, then ended trips newest first (the first page leaves room for the ongoing one).
+  const tripList = useTripList(tripsData, DASHBOARD_TRIPS, ENDED, ENDED);
+  const active = tripsData?.open.find((trip) => trip.id === activeTripId);
+  const myTrips: MyTrip[] = active ? [active, ...tripList.items] : [...tripList.items];
+  const tripTotal = tripsData ? tripsData.ended + (active ? 1 : 0) : 0;
 
   // Keeps location tracking in step with the trip state, as on "My trips".
   useEffect(() => { if (tripsData) setTripActive?.(activeTripId !== null); }, [tripsData, activeTripId, setTripActive]);
@@ -114,7 +114,7 @@ export function DriverDashboard({ locale, messages, summary, tripsData, assigned
           ) : (
             <>
               <div className="row-list" id="driver-trips-list">
-                {tripList.visible.map((trip) => (
+                {myTrips.map((trip) => (
                   <div className="row-item" key={trip.id}>
                     <div className="row-text">
                       <strong>{trip.plate ?? trips.noVehicle} · TR-{trip.number}</strong>
@@ -127,7 +127,7 @@ export function DriverDashboard({ locale, messages, summary, tripsData, assigned
                   </div>
                 ))}
               </div>
-              {tripList.hasMore ? <LoadMoreButton messages={messages} onClick={tripList.more} shown={format.number(tripList.visible.length)} total={format.number(tripList.total)} controls="driver-trips-list" /> : null}
+              {tripList.hasMore ? <LoadMoreButton messages={messages} onClick={tripList.more} fit={tripList.fit} pending={tripList.pending} failed={tripList.failed} shown={format.number(myTrips.length)} total={format.number(tripTotal)} controls="driver-trips-list" /> : null}
             </>
           )}
         </article>

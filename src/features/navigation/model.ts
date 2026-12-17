@@ -1,0 +1,113 @@
+import { hasPermission, type Permission } from "../auth/permissions";
+import type { SystemRoleKey } from "../../lib/roles";
+
+/**
+ * Sidebar badges (user request 2026-12-17): one number beside a navigation item
+ * when that page holds new items, pending actions or a live status the reader
+ * must know about. Unread notifications and messages come from the
+ * notifications pulse (`FeedPulse`), not from here.
+ *
+ * Counting rules (each item is counted once, in one badge):
+ * - `support`: tickets with activity the reader has not seen (unchanged rule).
+ * - `accountRequests`: registration requests still open (pending or being
+ *   approved) for a requestable role — the Accounts tab of Notifications.
+ * - `delayedVehicles`: vehicles with an unresolved delay, per branch — the
+ *   sum of the Branches page's "delayed vehicles" column.
+ * - `onTheRoad`: accounts with an open trip (one open trip per account) — the
+ *   people the Trips map shows as travelling now.
+ * - `vehiclesNeedingAction`: vehicles whose open card is past due or that are
+ *   flagged for follow-up — the Vehicles page's "needs action" figure.
+ * - `lateWorkshops`: active workshops holding a past-due open card in the
+ *   reader's scope — the workshops pages' "late" state.
+ * - `openCards`: the Supervisor's open maintenance cards (unchanged rule).
+ * - `pendingReviews`: finished worker tasks awaiting review (status pending).
+ * - `newTasks`: tasks assigned to the reader (responsible or backup) not yet
+ *   started — the dashboard's "Tasks assigned to me".
+ */
+export const NAV_BADGE_KEYS = [
+  "support",
+  "accountRequests",
+  "delayedVehicles",
+  "onTheRoad",
+  "vehiclesNeedingAction",
+  "lateWorkshops",
+  "openCards",
+  "pendingReviews",
+  "newTasks",
+] as const;
+export type NavBadgeKey = (typeof NAV_BADGE_KEYS)[number];
+
+/** Counts for the reader's sidebar; a key is absent when the role does not show it, null when it could not be loaded. */
+export type NavBadges = Partial<Readonly<Record<NavBadgeKey, number | null>>>;
+
+/** The permission each badge needs (any one of a list), checked on the server with the session's role. */
+const BADGE_PERMISSION: Readonly<Record<NavBadgeKey, Permission | readonly Permission[]>> = {
+  support: "support:use",
+  accountRequests: "accounts:review",
+  delayedVehicles: "branches:manage",
+  onTheRoad: "tracking:manage",
+  vehiclesNeedingAction: "fleet:view",
+  // Follow-up sees every branch's workshops; the Supervisor those of its own cards.
+  lateWorkshops: ["fleet:view", "maintenance:manage"],
+  openCards: "maintenance:manage",
+  pendingReviews: "work:review",
+  newTasks: "tasks:assigned",
+};
+
+/**
+ * The badges each role's sidebar shows. Only these are counted, so a role
+ * never pays for a badge it has no navigation item for (the Developer holds
+ * every permission but its sidebar has only Notifications and Support).
+ */
+const ROLE_BADGES: Readonly<Record<SystemRoleKey, readonly NavBadgeKey[]>> = {
+  admin: ["support", "accountRequests", "delayedVehicles", "onTheRoad"],
+  developer: ["support", "accountRequests"],
+  followup: ["support", "onTheRoad", "vehiclesNeedingAction", "lateWorkshops", "pendingReviews"],
+  supervisor: ["support", "openCards", "lateWorkshops", "newTasks"],
+  worker: ["support", "newTasks"],
+  driver: ["support", "newTasks"],
+};
+
+/** Badges to count for a role: shown in its sidebar and allowed by its permissions. */
+export function navBadgeKeys(role: SystemRoleKey | null): NavBadgeKey[] {
+  if (!role) return [];
+  return ROLE_BADGES[role].filter((key) => {
+    const needed = BADGE_PERMISSION[key];
+    return typeof needed === "string" ? hasPermission(role, needed) : needed.some((permission) => hasPermission(role, permission));
+  });
+}
+
+/** The text of a badge: nothing at zero, "99+" above 99. */
+export function badgeText(value: number | null | undefined): string | null {
+  if (!value || value < 0) return null;
+  return value > 99 ? "99+" : String(value);
+}
+
+export type LateCard = Readonly<{ vehicleId: string | null; centerId: string | null }>;
+
+/**
+ * From the open cards already past due: vehicles needing action (a past-due
+ * open card, or flagged `needs_follow_up`) and late workshops (active ones
+ * holding a past-due open card). Each vehicle and workshop counts once.
+ */
+export function lateFleetCounts(
+  pastDueOpenCards: readonly LateCard[],
+  flaggedVehicleIds: readonly string[],
+  activeCenterIds: ReadonlySet<string>,
+): Readonly<{ vehiclesNeedingAction: number; lateWorkshops: number }> {
+  const vehicles = new Set(flaggedVehicleIds);
+  const workshops = new Set<string>();
+  for (const card of pastDueOpenCards) {
+    if (card.vehicleId) vehicles.add(card.vehicleId);
+    if (card.centerId && activeCenterIds.has(card.centerId)) workshops.add(card.centerId);
+  }
+  return { vehiclesNeedingAction: vehicles.size, lateWorkshops: workshops.size };
+}
+
+/** Sum of a per-branch count map (the Branches page column), or null when it could not be loaded. */
+export function sumCounts(counts: ReadonlyMap<string, number> | null): number | null {
+  if (!counts) return null;
+  let total = 0;
+  for (const value of counts.values()) total += value;
+  return total;
+}

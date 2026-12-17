@@ -1,5 +1,7 @@
 import { fieldPageTitle } from "@/components/layout/field-page-title";
 import { notFound, redirect } from "next/navigation";
+import { Suspense } from "react";
+import { CommunicationsLoading, CommunicationsPage } from "@/components/admin/communications-page";
 import { AppShell } from "@/components/layout/app-shell";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { MyTripsPage } from "@/components/fleet/pages";
@@ -10,7 +12,7 @@ import { WorkerWorkContent } from "@/components/worker/worker-work-content";
 import { ExcellencePage } from "@/components/excellence/excellence-page";
 import { CarWashesPage } from "@/components/worker/car-washes-page";
 import { NotificationsTabs } from "@/components/admin/notifications-tabs";
-import { canReadFeed, loadFeedFor, reportNotificationError } from "@/features/notifications/server";
+import { canReadFeed, loadNotificationsPageFor, reportNotificationError } from "@/features/notifications/server";
 import { hasPermission } from "@/features/auth/permissions";
 import { fieldNavigation, FIELD_PAGE_KEYS, type FieldPageKey } from "@/features/field/dashboard";
 import { getRoleHomePath } from "@/features/auth/routes";
@@ -24,6 +26,8 @@ export default async function FieldSectionPage({ params, searchParams }: { param
   const query = await searchParams;
   // Driver: /trips?task={id} pre-selects an assigned task to start its trip (the server re-checks the task).
   const taskId = typeof query.task === "string" && /^[0-9a-f-]{36}$/i.test(query.task) ? query.task.toLowerCase() : undefined;
+  // Communications: /communications?contact={id} opens that conversation (the server and database re-check the contact).
+  const contactId = typeof query.contact === "string" ? query.contact : undefined;
   if (!isLocale(localeValue) || !FIELD_PAGE_KEYS.includes(section as FieldPageKey)) notFound();
   const page = section as FieldPageKey;
   if (page === "dashboard" || page === "support") notFound();
@@ -42,12 +46,17 @@ export default async function FieldSectionPage({ params, searchParams }: { param
     ? await loadDriverVehicle({ id: user.id, unrestricted: false }, user.branchId).catch((error: unknown) => { reportTripsError("driverVehicle", error); return undefined; })
     : undefined;
   const feed = canReadNotifications && user.role
-    ? await loadFeedFor({ id: user.id, role: user.role }).catch((error: unknown) => { reportNotificationError("fieldPage", error); return null; })
+    ? await loadNotificationsPageFor({ id: user.id, role: user.role }).catch((error: unknown) => { reportNotificationError("fieldPage", error); return null; })
     : null;
 
   return (
     <AppShell locale={localeValue} messages={messages} activeRole={user.role} activeFieldPage={page} user={user}>
-      {page === "work" ? (
+      {page === "communications" ? (
+        // Communications (user request 2026-12-17): the shared workspace; reach is limited to the caller's branch by the database.
+        <Suspense fallback={<CommunicationsLoading locale={localeValue} messages={messages} />}>
+          <CommunicationsPage locale={localeValue} messages={messages} initialContactId={contactId} retryHref="/communications" />
+        </Suspense>
+      ) : page === "work" ? (
         // My work: renders its own header with the add-task button.
         <WorkerWorkContent locale={localeValue} messages={messages} userId={user.id} branchId={user.branchId} />
       ) : page === "car-washes" ? (
@@ -65,6 +74,7 @@ export default async function FieldSectionPage({ params, searchParams }: { param
           direction={getDirection(localeValue)}
           locale={localeValue}
           initialFeed={feed}
+          viewerId={user.id}
           initialFeedFailed={feed === null}
           tabListLabel={title}
           operationalLabel={messages.notificationsCenter.operationalTitle}

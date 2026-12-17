@@ -7,7 +7,7 @@ import { distanceM, isInServiceRegion, type LatLng } from "@/features/tracking/g
 import { findOrRegisterVehicle } from "@/features/vehicles/register";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
 import { advanceAssignment } from "@/features/assignments/server";
-import { estimateArrival, tripStatus, type MyTrip, type TripAssignment, type TripPurpose, type TripScopeKind } from "./model";
+import { estimateArrival, needsTripScan, NO_TRIP_FILTERS, TRIP_CURSOR, TRIP_PAGE_SIZE, tripMatches, tripStatsOf, tripStatus, type MyTrip, type TripAssignment, type TripFilters, type TripPurpose, type TripScopeKind, type TripStats } from "./model";
 import { readAll } from "@/lib/supabase/read-all";
 
 /**
@@ -60,6 +60,7 @@ async function supervisedVehicleIds(client: Client, actor: Actor): Promise<strin
 
 type TripRow = {
   id: string;
+  created_at: string;
   trip_number: number | string;
   driver_id: string;
   vehicle_id: string | null;
@@ -81,7 +82,7 @@ type TripRow = {
   card: { card_number: number | string } | null;
 };
 
-const TRIP_COLUMNS = "id,trip_number,driver_id,vehicle_id,maintenance_card_id,origin,destination,branch_id,started_at,ended_at,expected_arrival_at,start_odometer_km,end_odometer_km,assigned_task_id,purpose,purpose_note,destination_latitude,destination_longitude,vehicle:vehicles(plate_number,description,status,branch_id),card:maintenance_cards(card_number)";
+const TRIP_COLUMNS = "id,created_at,trip_number,driver_id,vehicle_id,maintenance_card_id,origin,destination,branch_id,started_at,ended_at,expected_arrival_at,start_odometer_km,end_odometer_km,assigned_task_id,purpose,purpose_note,destination_latitude,destination_longitude,vehicle:vehicles(plate_number,description,status,branch_id),card:maintenance_cards(card_number)";
 
 export type { TripAssignment };
 
@@ -95,8 +96,24 @@ export type StartOptions = Readonly<{
   lastOdometerKm: Record<string, number>;
 }>;
 
+export type TripCursor = Readonly<{ createdAt: string; id: string }>;
+
+/**
+ * One page of a trip list (server paging, 2026-12-17): `cursor` is where the next page starts
+ * (`created_at|id` of the last trip read, which may be past the last one shown when filters
+ * skipped some), null when nothing follows.
+ */
+export type TripPage = Readonly<{ items: MyTrip[]; hasMore: boolean; cursor: string | null }>;
+
 export type MyTripsData = Readonly<{
-  trips: MyTrip[];
+  /** First page of the page's trip list, newest first (`TRIP_PAGE_SIZE`). */
+  page: TripPage;
+  /** Every open trip in scope (few: one per traveler), read fresh on every render. */
+  open: MyTrip[];
+  /** Ended trips in scope (exact; 0 when the page has no list). Also the list version: it changes only when a trip ends. */
+  ended: number;
+  /** Supervised scope: summary counts over every trip in scope; null otherwise. */
+  stats: TripStats | null;
   branches: { id: string; name: string }[];
   activeTripId: string | null;
   start: StartOptions;
@@ -133,38 +150,56 @@ async function openVehicleAssignments(client: Client, userId: string): Promise<T
   }));
 }
 
-/**
- * `branchId` is the caller's server-held branch; it is used only by the
- * "driver" scope, whose own-choice vehicles are the vehicles of that branch.
- */
-export async function loadMyTrips(actor: Actor, now: number = Date.now(), scope: TripScope = "supervised", branchId: string | null = null): Promise<MyTripsData> {
-  const client = createSupabaseAdminClient();
+/** What a trip list reads in: the account, its scope, and caches shared by the reads of one request. */
+type TripContext = {
+  client: Client;
+  actor: Actor;
+  /** Vehicles whose trips are listed besides the account's own; null = every trip (Developer). */
+  vehicleIds: string[] | null;
+  now: number;
+  /** Branch names, read alongside the trips (awaited only when trips are built). */
+  branchNames: Promise<Map<string, string>>;
+  /** Tracking state and speed of open travelers already read in this request. */
+  live: Map<string, { state: StateRow | undefined; speedMps: number | null }>;
+};
+
+type StateRow = { user_id: string; last_latitude: number | string | null; last_longitude: number | string | null; stop_started_at: string | null };
+
+async function tripContext(client: Client, actor: Actor, scope: TripScope, now: number): Promise<TripContext> {
+  const branchNames = Promise.resolve(client.from("branches").select("id,name").order("name").limit(1000)).then((branches) => {
+    if (branches.error) throw new TripsStoreError("branches", branches.error.code);
+    return new Map(((branches.data ?? []) as { id: string; name: string }[]).map((row) => [row.id, row.name]));
+  });
+  // Handled where it is awaited; this only keeps a failure from being reported as unhandled meanwhile.
+  branchNames.catch(() => undefined);
   // "own" and "driver": no supervised vehicles, so only the account's own trips are listed.
   const vehicleIds = scope === "supervised" ? await supervisedVehicleIds(client, actor) : [];
+  return { client, actor, vehicleIds, now, branchNames, live: new Map() };
+}
 
-  let query = client.from("trips").select(TRIP_COLUMNS).order("created_at", { ascending: false }).limit(500);
-  if (vehicleIds !== null) {
-    query = vehicleIds.length > 0 ? query.or(`driver_id.eq.${actor.id},vehicle_id.in.(${vehicleIds.join(",")})`) : query.eq("driver_id", actor.id);
+/** Trips in the context's scope: the account's own, plus its supervised vehicles' (all for the Developer). */
+function scopedTrips(ctx: TripContext) {
+  const query = ctx.client.from("trips").select(TRIP_COLUMNS);
+  if (ctx.vehicleIds === null) return query;
+  return ctx.vehicleIds.length > 0 ? query.or(`driver_id.eq.${ctx.actor.id},vehicle_id.in.(${ctx.vehicleIds.join(",")})`) : query.eq("driver_id", ctx.actor.id);
+}
+
+/** How many ended trips are in scope. */
+async function countTrips(ctx: TripContext): Promise<number> {
+  let query = ctx.client.from("trips").select("id", { count: "exact", head: true });
+  if (ctx.vehicleIds !== null) {
+    query = ctx.vehicleIds.length > 0 ? query.or(`driver_id.eq.${ctx.actor.id},vehicle_id.in.(${ctx.vehicleIds.join(",")})`) : query.eq("driver_id", ctx.actor.id);
   }
-  let vehicleQuery = client.from("vehicles").select("id,plate_number,description,status").order("plate_number").limit(1000);
-  if (vehicleIds !== null && scope === "supervised") vehicleQuery = vehicleIds.length > 0 ? vehicleQuery.in("id", vehicleIds) : vehicleQuery.eq("id", NO_ID);
-  if (scope === "driver") vehicleQuery = vehicleQuery.eq("branch_id", branchId ?? NO_ID);
-  // A Worker's trips may link only vehicles of their own server-held branch (branch isolation, 2026-12-15).
-  if (scope === "own" && !actor.unrestricted) vehicleQuery = vehicleQuery.eq("branch_id", (await serverBranchOf(client, actor.id)) ?? NO_ID);
-  const [trips, branches, zones, vehicles, assignments] = await Promise.all([
-    query,
-    client.from("branches").select("id,name").order("name").limit(1000),
-    fetchZoneRecords(client),
-    vehicleQuery,
-    scope === "driver" ? openVehicleAssignments(client, actor.id) : Promise.resolve([]),
-  ]);
-  if (trips.error) throw new TripsStoreError("list", trips.error.code);
-  if (branches.error) throw new TripsStoreError("branches", branches.error.code);
-  if (vehicles.error) throw new TripsStoreError("vehicles", vehicles.error.code);
-  const rows = (trips.data ?? []) as unknown as TripRow[];
+  const { count, error } = await query.not("ended_at", "is", null);
+  if (error) throw new TripsStoreError("count", error.code);
+  return count ?? 0;
+}
 
-  const openTravelers = [...new Set(rows.filter((row) => row.ended_at === null).map((row) => row.driver_id))];
-  const [states, speeds, names] = await Promise.all([
+/** Trip rows as shown: names, branch, and for open trips status, remaining distance, speed and ETA. */
+async function buildTrips(ctx: TripContext, rows: readonly TripRow[]): Promise<MyTrip[]> {
+  const { client, now } = ctx;
+  const openTravelers = [...new Set(rows.filter((row) => row.ended_at === null).map((row) => row.driver_id))].filter((id) => !ctx.live.has(id));
+  const [states, speeds, names, branchNames] = await Promise.all([
     openTravelers.length
       ? client.from("tracking_state").select("user_id,last_latitude,last_longitude,stop_started_at").in("user_id", openTravelers)
       : Promise.resolve({ data: [], error: null }),
@@ -172,24 +207,25 @@ export async function loadMyTrips(actor: Actor, now: number = Date.now(), scope:
       ? client.rpc("latest_location_speeds", { p_since: new Date(now - 10 * 60_000).toISOString(), p_user_ids: openTravelers })
       : Promise.resolve({ data: [], error: null }),
     displayNames(client, [...new Set(rows.map((row) => row.driver_id))]),
+    ctx.branchNames,
   ]);
   if (states.error) throw new TripsStoreError("states", states.error.code);
   if (speeds.error) reportTripsError("speeds", new TripsStoreError("speeds", speeds.error.code));
-  type StateRow = { user_id: string; last_latitude: number | string | null; last_longitude: number | string | null; stop_started_at: string | null };
   const stateByUser = new Map(((states.data ?? []) as StateRow[]).map((row) => [row.user_id, row]));
   const speedByUser = new Map<string, number | null>();
   for (const row of (speeds.error ? [] : speeds.data ?? []) as { user_id: string; speed_mps: number | string | null }[]) {
     if (!speedByUser.has(row.user_id)) speedByUser.set(row.user_id, num(row.speed_mps));
   }
-  const branchNames = new Map(((branches.data ?? []) as { id: string; name: string }[]).map((row) => [row.id, row.name]));
+  for (const id of openTravelers) ctx.live.set(id, { state: stateByUser.get(id), speedMps: speedByUser.get(id) ?? null });
 
-  const list: MyTrip[] = rows.map((row) => {
+  return rows.map((row) => {
     const open = row.ended_at === null;
-    const state = open ? stateByUser.get(row.driver_id) : undefined;
+    const live = open ? ctx.live.get(row.driver_id) : undefined;
+    const state = live?.state;
     const position = state && state.last_latitude !== null && state.last_longitude !== null ? { lat: Number(state.last_latitude), lng: Number(state.last_longitude) } : null;
     const target = row.destination_latitude !== null && row.destination_longitude !== null ? { lat: Number(row.destination_latitude), lng: Number(row.destination_longitude) } : null;
     const remainingM = open && position && target ? Math.round(distanceM(position, target)) : open ? null : 0;
-    const speedMps = open ? speedByUser.get(row.driver_id) ?? null : null;
+    const speedMps = open ? live?.speedMps ?? null : null;
     // A stop counts only once it has lasted the configured stop time.
     const stopped = open && state?.stop_started_at !== null && state?.stop_started_at !== undefined
       && now - Date.parse(state.stop_started_at) >= TRACKING_CONFIG.stopMinDurationMs;
@@ -199,7 +235,7 @@ export async function loadMyTrips(actor: Actor, now: number = Date.now(), scope:
       number: Number(row.trip_number),
       travelerId: row.driver_id,
       traveler: names.get(row.driver_id)?.name ?? "—",
-      isMine: row.driver_id === actor.id,
+      isMine: row.driver_id === ctx.actor.id,
       vehicleId: row.vehicle_id,
       plate: row.vehicle?.plate_number ?? null,
       vehicleDescription: row.vehicle?.description ?? null,
@@ -224,26 +260,148 @@ export async function loadMyTrips(actor: Actor, now: number = Date.now(), scope:
       estimatedArrivalAt: open ? estimateArrival(remainingM, speedMps, now) : null,
     };
   });
+}
 
+/** Every open trip in scope, newest first (one per traveler at most, by a unique index). */
+async function openTripRows(ctx: TripContext): Promise<TripRow[]> {
+  const { data, error } = await scopedTrips(ctx).is("ended_at", null)
+    .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1000);
+  if (error) throw new TripsStoreError("open", error.code);
+  return (data ?? []) as unknown as TripRow[];
+}
+
+/** Up to `limit` trip rows in scope after `after`, newest first, with the filters a SQL condition gives exactly (status). */
+async function listRows(ctx: TripContext, filters: TripFilters, after: TripCursor | null, limit: number): Promise<TripRow[]> {
+  let query = scopedTrips(ctx);
+  if (filters.status === "completed") query = query.not("ended_at", "is", null);
+  else if (filters.status !== "") query = query.is("ended_at", null);
+  if (after) query = query.or(`created_at.lt."${after.createdAt}",and(created_at.eq."${after.createdAt}",id.lt.${after.id})`);
+  const { data, error } = await query.order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit);
+  if (error) throw new TripsStoreError("list", error.code);
+  return (data ?? []) as unknown as TripRow[];
+}
+
+/** A page from rows read one past it: the first `limit` rows, and where the next page starts. */
+function pageOf(rows: readonly TripRow[], limit: number, built: ReadonlyMap<string, MyTrip>): TripPage {
+  const shown = rows.slice(0, limit);
+  const last = shown.at(-1);
+  const hasMore = rows.length > limit && last !== undefined;
+  return { items: shown.map((row) => built.get(row.id) as MyTrip), hasMore, cursor: hasMore ? tripCursorOf(last) : null };
+}
+
+/** Rows read per query when filters are applied to built trips. */
+const SCAN_BATCH = 200;
+/** Rows read in one request before a page with at least one match is returned (the rest on "Load more"). */
+const SCAN_BUDGET = 1000;
+
+export function tripCursorOf(row: { created_at: string; id: string }): string {
+  return `${row.created_at}|${row.id}`;
+}
+
+export function parseTripCursor(value: unknown): TripCursor | null {
+  const match = typeof value === "string" ? TRIP_CURSOR.exec(value) : null;
+  return match ? { createdAt: match[1], id: match[2].toLowerCase() } : null;
+}
+
+/**
+ * A page of the trip list in scope, newest first (`created_at`, then `id`, so equal times keep one
+ * order and pages never skip or repeat a trip), after `after`. Filters that a plain SQL condition
+ * gives exactly run in SQL; the others (text, branch, open statuses) run on the built trips with
+ * the same `tripMatches` the page used, reading further rows until the page is full.
+ */
+async function tripPage(ctx: TripContext, filters: TripFilters, after: TripCursor | null, limit: number): Promise<TripPage> {
+  const scan = needsTripScan(filters);
+  const items: MyTrip[] = [];
+  let cursor = after;
+  let read = 0;
+  for (;;) {
+    const batch = scan ? SCAN_BATCH : limit + 1;
+    const rows = await listRows(ctx, filters, cursor, batch);
+    if (!scan) {
+      const shown = rows.slice(0, limit);
+      const built = await buildTrips(ctx, shown);
+      return pageOf(rows, limit, new Map(built.map((trip) => [trip.id, trip])));
+    }
+    const built = await buildTrips(ctx, rows);
+    for (let index = 0; index < rows.length; index += 1) {
+      if (!tripMatches(built[index], filters)) continue;
+      items.push(built[index]);
+      if (items.length === limit) {
+        const more = index < rows.length - 1 || rows.length === batch;
+        return { items, hasMore: more, cursor: more ? tripCursorOf(rows[index]) : null };
+      }
+    }
+    read += rows.length;
+    if (rows.length < batch) return { items, hasMore: false, cursor: null };
+    cursor = parseTripCursor(tripCursorOf(rows[rows.length - 1]));
+    if (items.length > 0 && read >= SCAN_BUDGET) return { items, hasMore: true, cursor: tripCursorOf(rows[rows.length - 1]) };
+  }
+}
+
+/** The next page of a trip list (server action "Load more"); `after` is the page's cursor. */
+export async function loadTripPage(actor: Actor, scope: TripScope, filters: TripFilters, after: TripCursor | null, limit: number = TRIP_PAGE_SIZE, now: number = Date.now()): Promise<TripPage> {
+  const ctx = await tripContext(createSupabaseAdminClient(), actor, scope, now);
+  return tripPage(ctx, filters, after, limit);
+}
+
+/**
+ * `branchId` is the caller's server-held branch; it is used only by the
+ * "driver" scope, whose own-choice vehicles are the vehicles of that branch.
+ * `list`: the filters of the first page (the Driver dashboard lists ended trips under the ongoing one).
+ */
+export async function loadMyTrips(actor: Actor, now: number = Date.now(), scope: TripScope = "supervised", branchId: string | null = null, list: TripFilters = NO_TRIP_FILTERS, pageSize: number = TRIP_PAGE_SIZE, roomForOwnOpen = false): Promise<MyTripsData> {
+  const client = createSupabaseAdminClient();
+  const ctx = await tripContext(client, actor, scope, now);
+  const { vehicleIds } = ctx;
+
+  let vehicleQuery = client.from("vehicles").select("id,plate_number,description,status,branch_id").order("plate_number").limit(1000);
+  if (vehicleIds !== null && scope === "supervised") vehicleQuery = vehicleIds.length > 0 ? vehicleQuery.in("id", vehicleIds) : vehicleQuery.eq("id", NO_ID);
+  if (scope === "driver") vehicleQuery = vehicleQuery.eq("branch_id", branchId ?? NO_ID);
+  // A Worker's trips may link only vehicles of their own server-held branch (branch isolation, 2026-12-15).
+  if (scope === "own" && !actor.unrestricted) vehicleQuery = vehicleQuery.eq("branch_id", (await serverBranchOf(client, actor.id)) ?? NO_ID);
   // Open cards of supervised vehicles, to link a trip to the card it serves.
   let cardQuery = client.from("maintenance_cards").select("id,card_number,vehicle_id,maintenance_center_id").eq("status", "open").order("card_number", { ascending: false }).limit(1000);
   if (vehicleIds !== null) cardQuery = vehicleIds.length > 0 ? cardQuery.in("vehicle_id", vehicleIds) : cardQuery.eq("vehicle_id", NO_ID);
-  const cards = scope !== "supervised" ? { data: [], error: null } : await cardQuery;
+  // The open trips and the list's first page are read together (pageSize 0: no list, the Driver's vehicle page);
+  // a first page with text or branch filters is read after, through `tripPage`.
+  const sqlPage = pageSize > 0 && !needsTripScan(list);
+  const [openRows, pageRows, ended, zones, vehicles, assignments, cards] = await Promise.all([
+    openTripRows(ctx),
+    sqlPage ? listRows(ctx, list, null, pageSize + 1) : Promise.resolve([] as TripRow[]),
+    pageSize > 0 ? countTrips(ctx) : Promise.resolve(0),
+    fetchZoneRecords(client),
+    vehicleQuery,
+    scope === "driver" ? openVehicleAssignments(client, actor.id) : Promise.resolve([]),
+    scope !== "supervised" ? Promise.resolve({ data: [], error: null }) : cardQuery,
+  ]);
+  if (vehicles.error) throw new TripsStoreError("vehicles", vehicles.error.code);
   if (cards.error) throw new TripsStoreError("cards", cards.error.code);
+  const vehicleRows = (vehicles.data ?? []) as { id: string; plate_number: string; description: string | null; branch_id: string | null }[];
+  const unique = new Map([...openRows, ...pageRows].map((row) => [row.id, row]));
+  const built = new Map((await buildTrips(ctx, [...unique.values()])).map((trip) => [trip.id, trip]));
+  const open = openRows.map((row) => built.get(row.id) as MyTrip);
+  // The Driver dashboard shows the ongoing trip above the list, in the same first batch.
+  const size = roomForOwnOpen && open.some((trip) => trip.isMine) ? pageSize - 1 : pageSize;
+  const page: TripPage = pageSize === 0 ? { items: [], hasMore: false, cursor: null }
+    : sqlPage ? pageOf(pageRows, size, built) : await tripPage(ctx, list, null, size);
 
   const offeredVehicles = scope === "driver"
-    ? [...new Set([...((vehicles.data ?? []) as { id: string }[]).map((row) => row.id), ...assignments.map((task) => task.vehicleId)])]
+    ? [...new Set([...vehicleRows.map((row) => row.id), ...assignments.map((task) => task.vehicleId)])]
     : [];
   const lastOdometerKm = await lastOdometers(client, offeredVehicles);
 
-  const usedBranches = new Set(list.map((trip) => trip.branchId).filter(Boolean));
+  // Branch filter: the branches of the vehicles in scope and of the trips read (the list is paged).
+  const usedBranches = new Set<string | null>([...vehicleRows.map((row) => row.branch_id), ...open.map((trip) => trip.branchId), ...page.items.map((trip) => trip.branchId)]);
   return {
-    trips: list,
-    branches: ((branches.data ?? []) as { id: string; name: string }[]).filter((branch) => usedBranches.has(branch.id)),
-    activeTripId: list.find((trip) => trip.isMine && trip.endedAt === null)?.id ?? null,
+    page,
+    open,
+    ended,
+    stats: scope === "supervised" ? tripStatsOf(open, ended) : null,
+    branches: [...(await ctx.branchNames)].filter(([id]) => usedBranches.has(id)).map(([id, name]) => ({ id, name })),
+    activeTripId: open.find((trip) => trip.isMine)?.id ?? null,
     start: {
       destinations: activeZones(zones).map(({ type, id, name, lat, lng }) => ({ type, id, name, lat, lng })),
-      vehicles: ((vehicles.data ?? []) as { id: string; plate_number: string; description: string | null }[]).map((row) => ({ id: row.id, plate: row.plate_number, description: row.description })),
+      vehicles: vehicleRows.map((row) => ({ id: row.id, plate: row.plate_number, description: row.description })),
       cards: ((cards.data ?? []) as { id: string; card_number: number | string; vehicle_id: string; maintenance_center_id: string | null }[])
         .map((row) => ({ id: row.id, number: Number(row.card_number), vehicleId: row.vehicle_id, centerId: row.maintenance_center_id })),
       assignments,
@@ -252,6 +410,35 @@ export async function loadMyTrips(actor: Actor, now: number = Date.now(), scope:
     branchSet: branchId !== null,
     generatedAt: new Date(now).toISOString(),
   };
+}
+
+/**
+ * The Driver dashboard's own trips besides the open one (2026-12-17, instead of reading the whole
+ * log): every trip ended in [dayStart, dayEnd) and the `latest` most recently ended. `driverSummary`
+ * gives the same figures from these as from the whole log.
+ */
+export async function loadDriverSummaryTrips(actor: Actor, now: number, dayStart: string, dayEnd: string, latest: number): Promise<MyTrip[]> {
+  const client = createSupabaseAdminClient();
+  const ctx = await tripContext(client, actor, "driver", now);
+  const [today, recent] = await Promise.all([
+    scopedTrips(ctx).gte("ended_at", dayStart).lt("ended_at", dayEnd).order("ended_at", { ascending: false }).order("id", { ascending: false }).limit(1000),
+    scopedTrips(ctx).not("ended_at", "is", null).order("ended_at", { ascending: false }).order("id", { ascending: false }).limit(latest),
+  ]);
+  if (today.error) throw new TripsStoreError("driverToday", today.error.code);
+  if (recent.error) throw new TripsStoreError("driverRecent", recent.error.code);
+  const rows = new Map<string, TripRow>();
+  for (const row of [...(today.data ?? []), ...(recent.data ?? [])] as unknown as TripRow[]) rows.set(row.id, row);
+  return buildTrips(ctx, [...rows.values()]);
+}
+
+/** Start time of the account's latest trip with a vehicle (one vehicle, or any); null when none. */
+export async function latestOwnVehicleTrip(actor: Actor, vehicleId: string | null): Promise<{ vehicleId: string; startedAt: string | null } | null> {
+  let query = createSupabaseAdminClient().from("trips").select("vehicle_id,started_at").eq("driver_id", actor.id);
+  query = vehicleId ? query.eq("vehicle_id", vehicleId) : query.not("vehicle_id", "is", null);
+  const { data, error } = await query.order("started_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (error) throw new TripsStoreError("latestVehicleTrip", error.code);
+  const row = data as { vehicle_id: string; started_at: string | null } | null;
+  return row ? { vehicleId: row.vehicle_id, startedAt: row.started_at } : null;
 }
 
 export type StartTripError = TripError | "vehicle" | "card" | "odometer" | "odometerBelowLast" | "task" | "destination" | "plate" | "vehicleBranch" | "plateOtherBranch" | "purpose";
@@ -278,6 +465,14 @@ export async function lastVehicleOdometer(client: Client, vehicleId: string): Pr
 /** Latest recorded reading per vehicle, for the start form's hint (the server re-checks exactly at start). */
 async function lastOdometers(client: Client, vehicleIds: readonly string[]): Promise<Record<string, number>> {
   if (vehicleIds.length === 0) return {};
+  // One row per vehicle from the database (2026-12-17, migration 20261217100000) instead of every trip with a reading.
+  const latest = await client.rpc("vehicle_last_odometers", { p_vehicle_ids: [...vehicleIds] });
+  if (!latest.error) {
+    return Object.fromEntries(((latest.data ?? []) as { vehicle_id: string; odometer_km: number | null }[])
+      .filter((row) => row.odometer_km !== null).map((row) => [row.vehicle_id, Number(row.odometer_km)]));
+  }
+  if (latest.error.code !== "PGRST202" && latest.error.code !== "42883") throw new TripsStoreError("odometers", latest.error.code);
+  // Until the function is applied: the trips with a reading, highest per vehicle here.
   const { data, error } = await client.from("trips").select("vehicle_id,start_odometer_km,end_odometer_km")
     .in("vehicle_id", [...vehicleIds]).or("start_odometer_km.not.is.null,end_odometer_km.not.is.null")
     .order("created_at", { ascending: false }).limit(5000);

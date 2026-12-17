@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateArrival, filterTrips, parseExpectedArrival, parseOdometer, parseTripDestination, parseTripPurpose, requiresOdometer, tripDistanceKm, tripScopeOf, tripStats, tripStatus, type MyTrip } from "./model";
+import { estimateArrival, filterTrips, needsTripScan, TRIP_CURSOR, tripStatsOf, parseExpectedArrival, parseOdometer, parseTripDestination, parseTripPurpose, requiresOdometer, tripDistanceKm, tripScopeOf, tripStats, tripStatus, type MyTrip } from "./model";
 
 const now = Date.parse("2026-12-06T10:00:00Z");
 
@@ -37,6 +37,23 @@ test("filters and stats", () => {
   assert.deepEqual(filterTrips(trips, { query: "tr-2003", status: "", branchId: "" }).map((t) => t.id), ["3"]);
   assert.deepEqual(filterTrips(trips, { query: "", status: "", branchId: "b2" }).map((t) => t.id), ["2"]);
   assert.deepEqual(tripStats(trips), { active: 1, late: 1, onRoad: 2, completed: 1 });
+  // Paged lists: the same counts from the open trips and the number of ended ones.
+  assert.deepEqual(tripStatsOf(trips.filter((t) => t.endedAt === null && t.status !== "completed"), 1), tripStats(trips));
+});
+
+test("needsTripScan: only filters a SQL condition cannot give exactly", () => {
+  assert.equal(needsTripScan({ query: "", status: "", branchId: "" }), false);
+  assert.equal(needsTripScan({ query: "  ", status: "completed", branchId: "" }), false);
+  assert.equal(needsTripScan({ query: "", status: "late", branchId: "" }), true);
+  assert.equal(needsTripScan({ query: "", status: "", branchId: "b1" }), true);
+  assert.equal(needsTripScan({ query: "abc", status: "", branchId: "" }), true);
+});
+
+test("trip cursor: created_at|id, any offset and precision", () => {
+  assert.ok(TRIP_CURSOR.test("2026-12-13T05:03:00+00:00|6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b"));
+  assert.ok(TRIP_CURSOR.test("2026-12-13T05:03:00.123456Z|6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b"));
+  assert.ok(!TRIP_CURSOR.test("2026-12-13|6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b"));
+  assert.ok(!TRIP_CURSOR.test("2026-12-13T05:03:00Z|1,id.gt.0"));
 });
 
 test("tripScopeOf: card managers see supervised trips; others only their own", () => {

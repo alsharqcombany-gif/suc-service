@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, useTransition, type FormEvent } from "rea
 import { useRouter } from "next/navigation";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import { endOwnTrip, startOwnTrip } from "@/features/trips/actions";
-import { filterTrips, TRIP_STATUSES, tripStats, type MyTrip } from "@/features/trips/model";
+import { TRIP_PAGE_SIZE, TRIP_STATUSES, tripStatsOf, type MyTrip } from "@/features/trips/model";
 import type { MyTripsData } from "@/features/trips/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -17,11 +17,15 @@ import { useToast } from "./toast";
 import { TRIP_TONE } from "./tones";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { useViewOnly } from "@/components/layout/view-only";
+import { LoadMoreButton } from "@/components/layout/load-more";
+import { useTripList } from "./trip-list";
 
 type Props = Readonly<{ locale: Locale; messages: Messages; data: MyTripsData; canStart: boolean }>;
 
 /** The list refreshes every 30 s while the page is visible (positions and speeds change). */
 const REFRESH_MS = 30_000;
+/** The search is sent to the server once typing pauses (the list is read page by page). */
+const SEARCH_DELAY_MS = 300;
 
 export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
   // Viewing another account: no trip start or end (the server refuses writes there anyway).
@@ -34,6 +38,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
   const format = formatters(locale);
   const now = Date.parse(data.generatedAt);
   const [query, setQuery] = useState("");
+  const [searched, setSearched] = useState("");
   const [status, setStatus] = useState("");
   const [branchId, setBranchId] = useState("");
   const [vehicleId, setVehicleId] = useState("");
@@ -42,9 +47,20 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
   const [pending, startTransition] = useTransition();
   const [confirm, confirmNode] = useConfirm();
 
-  const trips = useMemo(() => filterTrips(data.trips, { query, status, branchId }), [data.trips, query, status, branchId]);
-  const stats = tripStats(data.trips);
-  const activeTrip = data.trips.find((trip) => trip.id === data.activeTripId) ?? null;
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearched(query), SEARCH_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  const filters = useMemo(() => ({ query: searched, status, branchId }), [searched, status, branchId]);
+  const list = useTripList(data, TRIP_PAGE_SIZE, filters);
+  const trips = list.items;
+  // Counts over every trip in scope (open trips and the number of ended ones), not only the pages read.
+  const stats = data.stats ?? tripStatsOf(data.open, data.ended);
+  const scopeTotal = data.ended + data.open.length;
+  // The list's full size where the counts give it exactly (text and branch filters: unknown until read).
+  const listTotal = searched.trim() || branchId ? undefined
+    : status === "" ? scopeTotal : status === "completed" ? data.ended : data.open.filter((trip) => trip.status === status).length;
+  const activeTrip = data.open.find((trip) => trip.id === data.activeTripId) ?? null;
   const setTripActive = access?.setTripActive;
   const cards = data.start.cards.filter((card) => !vehicleId || card.vehicleId === vehicleId);
 
@@ -210,45 +226,62 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
           </label>
           <span className="fleet-result-count" aria-live="polite">{fill(text.shown, { count: format.number(trips.length) })}</span>
         </div>
-        {data.trips.length === 0 ? (
+        {scopeTotal === 0 ? (
           <div className="empty-state centered"><strong>{text.emptyTitle}</strong><p>{text.emptyDescription}</p></div>
+        ) : list.loading ? (
+          <div className="empty-state centered" role="status" aria-busy="true">
+            {list.failed && !list.pending ? (
+              <>
+                <strong role="alert">{messages.loadMore.failed}</strong>
+                <button type="button" className="btn secondary compact" onClick={list.more}>{messages.loadMore.label}</button>
+              </>
+            ) : (
+              <><span className="load-more-spinner" aria-hidden="true" /><strong>{messages.loadMore.loading}</strong></>
+            )}
+          </div>
         ) : trips.length === 0 ? (
           <div className="empty-state centered"><strong>{text.noMatches}</strong></div>
         ) : (
-          <div className="fleet-trip-list">
-            {trips.map((trip) => {
-              const eta = arrival(trip);
-              return (
-                <article className="fleet-trip-card" key={trip.id}>
-                  <div className="fleet-trip-vehicle">
-                    <span className="icon-tile tone-brand" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 10h18v9H3zM5 10l2-6h10l2 6M6 19v2m12-2v2" /></svg></span>
-                    <div>
-                      <strong>{trip.plate ?? text.noVehicle} · {trip.traveler}</strong>
-                      <small>
-                        {[trip.vehicleDescription, `TR-${trip.number}`, trip.isMine ? text.mine : null].filter(Boolean).join(" · ")}
-                      </small>
-                      <span className="fleet-badges">
-                        <span className={`status sm ${TRIP_TONE[trip.status]}`}>{text.statuses[trip.status]}</span>
-                        {trip.cardId && trip.cardNumber !== null ? (
-                          <Link className="status sm no-dot tone-neutral" href={`/maintenance-cards/${trip.cardId}`}>{fill(text.linkedCard, { code: `MC-${trip.cardNumber}` })}</Link>
-                        ) : null}
-                      </span>
+          <>
+            <div className="fleet-trip-list" id="my-trips-list">
+              {trips.map((trip) => {
+                const eta = arrival(trip);
+                return (
+                  <article className="fleet-trip-card" key={trip.id}>
+                    <div className="fleet-trip-vehicle">
+                      <span className="icon-tile tone-brand" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 10h18v9H3zM5 10l2-6h10l2 6M6 19v2m12-2v2" /></svg></span>
+                      <div>
+                        <strong>{trip.plate ?? text.noVehicle} · {trip.traveler}</strong>
+                        <small>
+                          {[trip.vehicleDescription, `TR-${trip.number}`, trip.isMine ? text.mine : null].filter(Boolean).join(" · ")}
+                        </small>
+                        <span className="fleet-badges">
+                          <span className={`status sm ${TRIP_TONE[trip.status]}`}>{text.statuses[trip.status]}</span>
+                          {trip.cardId && trip.cardNumber !== null ? (
+                            <Link className="status sm no-dot tone-neutral" href={`/maintenance-cards/${trip.cardId}`}>{fill(text.linkedCard, { code: `MC-${trip.cardNumber}` })}</Link>
+                          ) : null}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                  <div className="fleet-trip-route">
-                    <span>{trip.origin ?? text.startPoint}</span>
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7" /></svg>
-                    <span>{trip.destination ?? "—"}</span>
-                  </div>
-                  <dl className="fleet-trip-details">
-                    <div><dt>{text.remaining}</dt><dd>{trip.remainingM !== null ? fill(text.kmValue, { value: format.number(Math.round(trip.remainingM / 100) / 10) }) : "—"}</dd></div>
-                    <div><dt>{text.speed}</dt><dd>{trip.speedMps !== null ? fill(text.speedValue, { value: format.number(Math.round(trip.speedMps * 3.6)) }) : "—"}</dd></div>
-                    <div><dt>{eta.label}</dt><dd>{eta.value}</dd></div>
-                  </dl>
-                </article>
-              );
-            })}
-          </div>
+                    <div className="fleet-trip-route">
+                      <span>{trip.origin ?? text.startPoint}</span>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7" /></svg>
+                      <span>{trip.destination ?? "—"}</span>
+                    </div>
+                    <dl className="fleet-trip-details">
+                      <div><dt>{text.remaining}</dt><dd>{trip.remainingM !== null ? fill(text.kmValue, { value: format.number(Math.round(trip.remainingM / 100) / 10) }) : "—"}</dd></div>
+                      <div><dt>{text.speed}</dt><dd>{trip.speedMps !== null ? fill(text.speedValue, { value: format.number(Math.round(trip.speedMps * 3.6)) }) : "—"}</dd></div>
+                      <div><dt>{eta.label}</dt><dd>{eta.value}</dd></div>
+                    </dl>
+                  </article>
+                );
+              })}
+            </div>
+            {list.hasMore ? (
+              <LoadMoreButton messages={messages} onClick={list.more} fit={list.fit} pending={list.pending} failed={list.failed} controls="my-trips-list"
+                shown={listTotal !== undefined ? format.number(trips.length) : undefined} total={listTotal !== undefined ? format.number(listTotal) : undefined} />
+            ) : null}
+          </>
         )}
       </article>
       {confirmNode}

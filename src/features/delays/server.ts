@@ -3,7 +3,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { displayNames } from "@/features/tracking/server";
 import { readAll } from "@/lib/supabase/read-all";
 import {
-  delaySettingsOrDefault, type Delay, type DelayEvent, type DelayEventKind, type DelayKind, type DelayLevel, type DelayResolution,
+  delaySettingsOrDefault, type Delay, type DelayCursor, type DelayPage, type DelayEvent, type DelayEventKind, type DelayKind, type DelayLevel, type DelayResolution,
   type DelaySettings, type DelayStatus, type DelayType, type DelayWriteError, type ExtensionReason, type ExtensionRequest, type ExtensionStatus,
 } from "./model";
 
@@ -74,6 +74,23 @@ export async function listOpenDelays(options: Readonly<{ minLevel?: DelayLevel; 
   const { data, error } = await query.order("level", { ascending: false }).order("level_at", { ascending: true }).limit(OPEN_LIMIT);
   if (error) throw new DelayStoreError("open", error.code);
   return toDelays(client, (data ?? []) as unknown as DelayRow[]);
+}
+
+/**
+ * One page of open delays escalated to the Admin (level 3, the highest), longest at that level
+ * first (2026-12-17): the branch is filtered in the database and only `limit` rows (plus one) are
+ * read; `after` continues from the last one shown (keyset on `level_at`, `id`; index
+ * `delays_open_idx`). `withTotal` also counts every match in the same request, for "5 of 18".
+ */
+export async function listEscalationsPage(options: Readonly<{ branchId?: string; limit: number; after?: DelayCursor | null; withTotal?: boolean }>): Promise<DelayPage> {
+  const client = createSupabaseAdminClient();
+  let query = client.from("delays").select(DELAY_COLUMNS, options.withTotal ? { count: "exact" } : undefined).neq("status", "resolved").gte("level", 3);
+  if (options.branchId) query = query.eq("branch_id", options.branchId);
+  if (options.after) query = query.or(`level_at.gt."${options.after.levelAt}",and(level_at.eq."${options.after.levelAt}",id.gt.${options.after.id})`);
+  const { data, error, count } = await query.order("level_at", { ascending: true }).order("id", { ascending: true }).limit(options.limit + 1);
+  if (error) throw new DelayStoreError("escalations", error.code);
+  const rows = (data ?? []) as unknown as DelayRow[];
+  return { items: await toDelays(client, rows.slice(0, options.limit)), hasMore: rows.length > options.limit, total: options.withTotal ? count ?? null : null };
 }
 
 /** One delay (any status), or null. */

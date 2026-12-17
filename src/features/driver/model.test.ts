@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MyTrip, TripAssignment } from "../trips/model";
-import { currentVehicle, driverSummary } from "./model";
+import { currentVehicle, driverSummary, riyadhToday } from "./model";
 
 // 2026-12-10 12:00 Riyadh = 09:00 UTC.
 const NOW = Date.parse("2026-12-10T09:00:00Z");
@@ -42,4 +42,10 @@ test("currentVehicle: ongoing trip, then oldest open task, then latest trip", ()
   assert.deepEqual(currentVehicle([ended], [task("t1", "v-task"), task("t2", "v-other")]), { vehicleId: "v-task", source: "task", taskId: "t1" });
   assert.deepEqual(currentVehicle([ended], []), { vehicleId: "v-last", source: "last", taskId: null });
   assert.equal(currentVehicle([trip("x", { vehicleId: null, endedAt: "2026-12-10T06:00:00Z" })], []), null);
+});
+
+test("riyadhToday: the Riyadh calendar day as a UTC interval", () => {
+  // 02:00 Riyadh on Dec 10 is still Dec 9 in UTC.
+  assert.deepEqual(riyadhToday(Date.parse("2026-12-09T23:00:00Z")), { start: "2026-12-09T21:00:00.000Z", end: "2026-12-10T21:00:00.000Z" });
+  assert.deepEqual(riyadhToday(NOW), { start: "2026-12-09T21:00:00.000Z", end: "2026-12-10T21:00:00.000Z" });
 });

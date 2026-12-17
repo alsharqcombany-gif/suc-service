@@ -248,7 +248,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
                   </tbody>
                 </table>
               </div>
-              {tablePage.hasMore ? <LoadMoreButton messages={messages} onClick={tablePage.more} shown={n(visibleRows.length)} total={n(rows.length)} controls="supervisor-cards-body" /> : null}
+              {tablePage.hasMore ? <LoadMoreButton messages={messages} onClick={tablePage.more} fit={tablePage.fit} shown={n(visibleRows.length)} total={n(rows.length)} controls="supervisor-cards-body" /> : null}
             </>
           )}
         </article>
@@ -281,7 +281,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
               ))}
             </ul>
           )}
-          {cards !== null && alertsPage.hasMore ? <LoadMoreButton messages={messages} onClick={alertsPage.more} shown={n(visibleAlerts.length)} total={n(alerts.length)} controls="supervisor-alert-list" /> : null}
+          {cards !== null && alertsPage.hasMore ? <LoadMoreButton messages={messages} onClick={alertsPage.more} fit={alertsPage.fit} shown={n(visibleAlerts.length)} total={n(alerts.length)} controls="supervisor-alert-list" /> : null}
         </article>
 
         <article className="panel dashboard-capped" id="supervisor-workshops">
@@ -317,7 +317,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
               ))}
             </ul>
           )}
-          {workshops !== null && workshopsPage.hasMore ? <LoadMoreButton messages={messages} onClick={workshopsPage.more} shown={n(workshopsPage.visible.length)} total={n(busy.length)} controls="supervisor-workshop-list" /> : null}
+          {workshops !== null && workshopsPage.hasMore ? <LoadMoreButton messages={messages} onClick={workshopsPage.more} fit={workshopsPage.fit} shown={n(workshopsPage.visible.length)} total={n(busy.length)} controls="supervisor-workshop-list" /> : null}
         </article>
       </section>
     </>

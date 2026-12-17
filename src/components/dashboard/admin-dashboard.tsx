@@ -6,6 +6,7 @@ import { AccountSwitch } from "@/components/view-as/account-switch";
 import type { ViewAsOptions } from "@/features/view-as/server";
 import type { FeedSummary } from "@/components/followup/followup-dashboard";
 import type { AdminDashboardData } from "@/features/monitor/server";
+import { DEFAULT_PERIOD } from "@/features/monitor/dashboard";
 import type { Locale } from "@/i18n/config";
 import type { AdminDashboardMetricId, Messages } from "@/i18n/types";
 
@@ -154,6 +155,7 @@ export function AdminDashboard({ locale, messages, data, feed, notificationsHref
         messages={messages}
         summary={data?.summary ?? null}
         events={data?.events ?? null}
+        filter={data?.filter ?? { branchId: "", period: DEFAULT_PERIOD }}
         generatedAt={data ? Date.parse(data.generatedAt) : 0}
         escalations={data?.escalations ?? null}
         extensions={data?.extensions ?? null}

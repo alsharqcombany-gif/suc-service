@@ -8,7 +8,7 @@ import { loadTicketFeed } from "@/features/support/server";
 import type { NotificationCategory, NotificationPriority } from "@/i18n/types";
 import { delayAudienceLevel, type Delay } from "@/features/delays/model";
 import { listDecidedExtensions, listOpenDelays, listPendingExtensions, loadDelaySettings } from "@/features/delays/server";
-import { DAY_MS, STALE_TICKET_DAYS, delayItemId, extensionItemId, idleDays, messagePreview, sortFeed, staleItemId, taskItemId, type Feed, type FeedItem } from "./model";
+import { DAY_MS, EARLIER_PAGE_SIZE, STALE_TICKET_DAYS, delayItemId, extensionItemId, feedDayStart, feedPage, idleDays, isAfterCursor, messagePreview, sortFeed, staleItemId, taskItemId, tripItemId, type Feed, type FeedCursor, type FeedItem, type FeedParts } from "./model";
 import { taskAlertsFor } from "./alerts";
 
 /**
@@ -45,57 +45,83 @@ const LIMIT = 200;
 type ParticipantRow = { conversation_id: string; user_id: string; last_read_at: string | null };
 type MessageRow = { conversation_id: string; sender_id: string; body: string; created_at: string };
 
-/** One item per direct conversation with messages from the other person in the window. */
+/** Unread conversations are looked up this many at a time (one indexed query each). */
+const UNREAD_LOOKUP_BATCH = 20;
+
+/**
+ * One item per direct conversation: every conversation with unread incoming messages, whatever
+ * their age (user decision 2026-12-17: the Messages badge counts them until the conversation is
+ * opened), and read conversations with messages from the other person in the window.
+ *
+ * Unread is found without reading history: `conversations.last_message_at` (kept by trigger)
+ * newer than the reader's `last_read_at` marks a candidate; each candidate then needs one query on
+ * `messages_sender_idx (conversation_id, sender_id, created_at DESC)` for the contact's messages
+ * after the last read: the newest one (preview) and their exact count.
+ */
 async function messageItems(client: Client, readerId: string, now: number): Promise<FeedItem[]> {
-  const [mine, mark] = await Promise.all([
-    client.from("conversation_participants").select("conversation_id,user_id,last_read_at").eq("user_id", readerId).limit(1000),
-    client.from("notification_counter_marks").select("cleared_at").eq("user_id", readerId).eq("counter", "messages").maybeSingle(),
-  ]);
-  // A missing counter mark only means the badge counts every unread message.
-  if (mark.error) reportNotificationError("counterMark", new NotificationStoreError("counterMark", mark.error.code));
-  const clearedAt = mark.data ? Date.parse((mark.data as { cleared_at: string }).cleared_at) : null;
+  const mine = await client.from("conversation_participants").select("conversation_id,user_id,last_read_at").eq("user_id", readerId).limit(1000);
   if (mine.error) throw new NotificationStoreError("participants", mine.error.code);
   const own = (mine.data ?? []) as ParticipantRow[];
   if (own.length === 0) return [];
   const ids = own.map((row) => row.conversation_id);
   const since = new Date(now - MESSAGE_WINDOW_DAYS * DAY_MS).toISOString();
-  const [others, incoming] = await Promise.all([
+  const [others, recent, activity] = await Promise.all([
     client.from("conversation_participants").select("conversation_id,user_id,last_read_at").in("conversation_id", ids).neq("user_id", readerId).limit(2000),
     client.from("messages").select("conversation_id,sender_id,body,created_at").in("conversation_id", ids).neq("sender_id", readerId)
       .gte("created_at", since).order("created_at", { ascending: false }).limit(1000),
+    client.from("conversations").select("id,last_message_at").in("id", ids).not("last_message_at", "is", null).limit(1000),
   ]);
   if (others.error) throw new NotificationStoreError("otherParticipants", others.error.code);
-  if (incoming.error) throw new NotificationStoreError("messages", incoming.error.code);
+  if (recent.error) throw new NotificationStoreError("messages", recent.error.code);
+  if (activity.error) throw new NotificationStoreError("conversations", activity.error.code);
 
   // Direct conversations only: exactly one other participant.
   const contactOf = new Map<string, string | null>();
   for (const row of (others.data ?? []) as ParticipantRow[]) contactOf.set(row.conversation_id, contactOf.has(row.conversation_id) ? null : row.user_id);
-  const lastReadOf = new Map(own.map((row) => [row.conversation_id, row.last_read_at === null ? null : Date.parse(row.last_read_at)]));
+  const lastReadOf = new Map(own.map((row) => [row.conversation_id, row.last_read_at]));
 
-  const byConversation = new Map<string, MessageRow[]>();
-  for (const row of (incoming.data ?? []) as MessageRow[]) {
-    if (!contactOf.get(row.conversation_id)) continue;
-    byConversation.set(row.conversation_id, [...(byConversation.get(row.conversation_id) ?? []), row]);
+  // Candidates: something was written after the reader's last read (their own messages included, so checked below).
+  const candidates = ((activity.data ?? []) as { id: string; last_message_at: string }[]).filter((row) => {
+    const lastRead = lastReadOf.get(row.id) ?? null;
+    return contactOf.get(row.id) && (lastRead === null || Date.parse(row.last_message_at) >= Date.parse(lastRead));
+  }).map((row) => row.id);
+  const unread = new Map<string, { latest: MessageRow; count: number }>();
+  for (let index = 0; index < candidates.length; index += UNREAD_LOOKUP_BATCH) {
+    await Promise.all(candidates.slice(index, index + UNREAD_LOOKUP_BATCH).map(async (conversationId) => {
+      const lastRead = lastReadOf.get(conversationId) ?? null;
+      let query = client.from("messages").select("conversation_id,sender_id,body,created_at", { count: "exact" })
+        .eq("conversation_id", conversationId).eq("sender_id", contactOf.get(conversationId)!);
+      if (lastRead !== null) query = query.gt("created_at", lastRead);
+      const { data, count, error } = await query.order("created_at", { ascending: false }).limit(1);
+      if (error) throw new NotificationStoreError("unreadMessages", error.code);
+      const latest = (data ?? [])[0] as MessageRow | undefined;
+      if (latest) unread.set(conversationId, { latest, count: count ?? 1 });
+    }));
   }
-  const names = await displayNames(client, [...new Set([...byConversation.keys()].map((id) => contactOf.get(id)!))]);
 
-  return [...byConversation].map(([conversationId, rows]): FeedItem => {
+  // Read conversations with recent messages from the other person: shown, not counted.
+  const recentLatest = new Map<string, MessageRow>();
+  for (const row of (recent.data ?? []) as MessageRow[]) {
+    if (contactOf.get(row.conversation_id) && !recentLatest.has(row.conversation_id)) recentLatest.set(row.conversation_id, row); // newest first
+  }
+  const conversations = new Set([...unread.keys(), ...recentLatest.keys()]);
+  const names = await displayNames(client, [...conversations].map((id) => contactOf.get(id)!));
+
+  return [...conversations].map((conversationId): FeedItem => {
     const contactId = contactOf.get(conversationId)!;
-    const lastRead = lastReadOf.get(conversationId) ?? null;
-    const unread = rows.filter((row) => lastRead === null || Date.parse(row.created_at) > lastRead);
-    const latest = unread[0] ?? rows[0]; // newest first
+    const pending = unread.get(conversationId);
+    const latest = pending?.latest ?? recentLatest.get(conversationId)!;
     return {
       id: `m:${contactId}`,
       source: "message",
       category: "messages",
       priority: "normal",
       occurredAt: new Date(latest.created_at).toISOString(),
-      read: unread.length === 0,
+      read: pending === undefined,
       contactId,
       senderName: names.get(contactId)?.name ?? "—",
       preview: messagePreview(latest.body),
-      unreadCount: unread.length,
-      unseenCount: clearedAt === null ? unread.length : unread.filter((row) => Date.parse(row.created_at) > clearedAt).length,
+      unreadCount: pending?.count ?? 0,
     };
   });
 }
@@ -127,6 +153,7 @@ async function delayItems(readerId: string, minLevel: 2 | 3 | null): Promise<Fee
     branch: delay.branchName,
     reason: delay.reason,
     responsible: delay.responsible,
+    responsibleId: delay.responsibleId,
     mine: delay.responsibleId === readerId,
   }));
 }
@@ -196,8 +223,9 @@ type AlertTaskRow = {
   id: string; branch_id: string; description: string; status: "new" | "in_progress" | "completed";
   created_by: string; assignee_id: string; backup_id: string | null;
   started_at: string | null; started_by: string | null; completed_at: string | null; completed_by: string | null; due_at: string | null;
+  maintenance_card_id: string | null;
 };
-const TASK_ALERT_COLUMNS = "id,branch_id,description,status,created_by,assignee_id,backup_id,started_at,started_by,completed_at,completed_by,due_at";
+const TASK_ALERT_COLUMNS = "id,branch_id,description,status,created_by,assignee_id,backup_id,started_at,started_by,completed_at,completed_by,due_at,maintenance_card_id";
 
 /**
  * Assigned tasks (`taskAlertsFor`): for the person who assigned them, tasks
@@ -235,6 +263,7 @@ async function taskItems(client: Client, readerId: string, now: number): Promise
     read: false,
     taskId: row.id,
     branchId: row.branch_id,
+    cardId: row.maintenance_card_id,
     alert: alert.kind,
     description: messagePreview(row.description),
     person: name(alert.kind === "started" ? row.started_by : alert.kind === "completed" ? row.completed_by : row.assignee_id),
@@ -245,12 +274,20 @@ async function taskItems(client: Client, readerId: string, now: number): Promise
 
 type DirectRow = { id: string; category: NotificationCategory; priority: NotificationPriority; title: string; body: string | null; entity_type: string | null; entity_id: string | null; read_at: string | null; created_at: string };
 
-async function directItems(client: Client, readerId: string, now: number): Promise<FeedItem[]> {
-  const { data, error } = await client.from("notifications").select("id,category,priority,title,body,entity_type,entity_id,read_at,created_at")
-    .eq("recipient_id", readerId).gte("created_at", new Date(now - MESSAGE_WINDOW_DAYS * DAY_MS).toISOString())
-    .order("created_at", { ascending: false }).limit(LIMIT);
+/**
+ * Stored notifications addressed to the reader, newest first: from `from`, and with `before`
+ * only those after that cursor (keyset: the database reads one page, never the whole history).
+ * `truncatedAt`: the row limit was reached; the time of the oldest row read (see `feedPage`).
+ */
+async function directItems(client: Client, readerId: string, query: Readonly<{ from: number; before?: FeedCursor; limit: number }>): Promise<{ items: FeedItem[]; truncatedAt: number | null }> {
+  let request = client.from("notifications").select("id,category,priority,title,body,entity_type,entity_id,read_at,created_at")
+    .eq("recipient_id", readerId).gte("created_at", new Date(query.from).toISOString());
+  // Feed times are whole milliseconds: rows within the cursor's millisecond are read again and sorted out below.
+  if (query.before) request = request.lt("created_at", new Date(query.before.id === null ? query.before.at : query.before.at + 1).toISOString());
+  const { data, error } = await request.order("created_at", { ascending: false }).limit(query.limit);
   if (error) throw new NotificationStoreError("direct", error.code);
-  return ((data ?? []) as DirectRow[]).map((row): FeedItem => ({
+  const rows = (data ?? []) as DirectRow[];
+  const items = rows.map((row): FeedItem => ({
     id: `n:${row.id}`,
     source: "direct",
     category: row.category,
@@ -262,6 +299,11 @@ async function directItems(client: Client, readerId: string, now: number): Promi
     entityType: row.entity_type,
     entityId: row.entity_id,
   }));
+  const before = query.before;
+  return {
+    items: before ? items.filter((item) => isAfterCursor(item, before)) : items,
+    truncatedAt: rows.length === query.limit ? Date.parse(rows[rows.length - 1].created_at) : null,
+  };
 }
 
 /** Support tickets with activity by others in the window; unread until the reader opens the ticket. */
@@ -293,6 +335,93 @@ async function itemKeys(client: Client, table: "notification_item_reads" | "noti
   return found;
 }
 
+/** Trips started this long ago or less raise a trip-start alert. */
+const TRIP_ALERT_WINDOW_MS = 24 * 3_600_000;
+
+type TripAlertRow = {
+  id: string; driver_id: string | null; destination: string | null; started_at: string; ended_at: string | null;
+  vehicle: { plate_number: string; status: string; branch: { name: string } | null } | null;
+  branch: { name: string } | null;
+};
+
+/**
+ * Trip starts (user decision 2026-12-17): every trip that started in the last
+ * TRIP_ALERT_WINDOW_MS, whatever the vehicle, is an urgent item (tone and
+ * 15-second pop-up) for readers with `trips:start-alerts`. A vehicle under
+ * maintenance or flagged "needs follow-up" is named as one to track.
+ */
+async function tripStartItems(client: Client, now: number): Promise<FeedItem[]> {
+  const { data, error } = await client.from("trips")
+    .select("id,driver_id,destination,started_at,ended_at,vehicle:vehicles!vehicle_id(plate_number,status,branch:branches(name)),branch:branches!branch_id(name)")
+    .gte("started_at", new Date(now - TRIP_ALERT_WINDOW_MS).toISOString()).lte("started_at", new Date(now).toISOString())
+    .order("started_at", { ascending: false }).limit(LIMIT);
+  if (error) throw new NotificationStoreError("trips", error.code);
+  const rows = (data ?? []) as unknown as TripAlertRow[];
+  if (rows.length === 0) return [];
+  const names = await displayNames(client, [...new Set(rows.map((row) => row.driver_id).filter((id): id is string => typeof id === "string"))]);
+  return rows.map((row): FeedItem => ({
+    id: tripItemId(row.id),
+    source: "trip",
+    category: "trips",
+    priority: "urgent",
+    occurredAt: new Date(Date.parse(row.started_at)).toISOString(),
+    read: false,
+    tripId: row.id,
+    vehicle: row.vehicle?.plate_number ?? null,
+    driver: row.driver_id ? names.get(row.driver_id)?.name ?? null : null,
+    driverId: row.driver_id,
+    ended: row.ended_at !== null,
+    branch: row.branch?.name ?? row.vehicle?.branch?.name ?? null,
+    destination: row.destination,
+    vehicleState: row.vehicle?.status === "in_maintenance" ? "maintenance" : row.vehicle?.status === "needs_follow_up" ? "flagged" : null,
+  }));
+}
+
+type FeedOptions = Readonly<{
+  support?: { manage: boolean };
+  delays?: Readonly<{ minLevel: 2 | 3 | null }>;
+  extensions?: "followup" | "admin" | null;
+  tasks?: boolean;
+  /** Every trip start (monitoring department). */
+  tripStarts?: boolean;
+  now?: number;
+}>;
+
+const DERIVED_SOURCES: ReadonlySet<FeedItem["source"]> = new Set(["delay", "extension", "support", "task", "trip"]);
+
+/** Every source but the stored notifications, before read marks: live sets, each already bounded. */
+async function collectSources(client: Client, readerId: string, withMessages: boolean, options: FeedOptions, now: number): Promise<FeedItem[]> {
+  const support = options.support;
+  const parts = await Promise.all([
+    withMessages ? messageItems(client, readerId, now) : Promise.resolve([]),
+    // Delays and extension requests fail on their own (logged): the rest of the feed still loads.
+    options.delays ? delayItems(readerId, options.delays.minLevel).catch((error: unknown) => { reportNotificationError("delays", error); return [] as FeedItem[]; }) : Promise.resolve([]),
+    extensionItems(readerId, options.extensions ?? null, now).catch((error: unknown) => { reportNotificationError("extensions", error); return [] as FeedItem[]; }),
+    support?.manage ? stalledSupportItems(client, now) : Promise.resolve([]),
+    options.tasks ? taskItems(client, readerId, now) : Promise.resolve([]),
+    support ? supportItems({ id: readerId, manage: support.manage }, now) : Promise.resolve([]),
+    options.tripStarts ? tripStartItems(client, now).catch((error: unknown) => { reportNotificationError("trips", error); return [] as FeedItem[]; }) : Promise.resolve([]),
+  ]);
+  return parts.flat();
+}
+
+/**
+ * Read marks of derived items (their ids carry the stage or event time) and acknowledgements of urgent
+ * items (their alarm repeats until acknowledged): independent lookups, read together, for `items` only.
+ */
+async function markItems(client: Client, readerId: string, items: readonly FeedItem[]): Promise<FeedItem[]> {
+  const derived = items.filter((item) => DERIVED_SOURCES.has(item.source)).map((item) => item.id);
+  const urgent = items.filter((item) => item.priority === "urgent" && item.source !== "message" && item.source !== "ticket").map((item) => item.id);
+  const [readKeys, ackKeys] = await Promise.all([
+    itemKeys(client, "notification_item_reads", readerId, derived),
+    itemKeys(client, "notification_item_acks", readerId, urgent),
+  ]);
+  return items.map((item) => {
+    const marked = DERIVED_SOURCES.has(item.source) ? { ...item, read: readKeys.has(item.id) } : item;
+    return marked.priority === "urgent" ? { ...marked, acked: ackKeys.has(item.id) } : marked;
+  });
+}
+
 /**
  * The reader's feed. `withMessages`: the reader may use Communications.
  * `support`: the reader may use Technical Support (`manage`: the support desk).
@@ -300,39 +429,50 @@ async function itemKeys(client: Client, table: "notification_item_reads" | "noti
  * `extensions`: who decides extension requests (pending ones are shown), or null.
  * `tasks`: the reader takes part in assigned tasks (assigns them or carries them out).
  */
-export async function loadFeed(readerId: string, withMessages: boolean, options: {
-  support?: { manage: boolean };
-  delays?: Readonly<{ minLevel: 2 | 3 | null }>;
-  extensions?: "followup" | "admin" | null;
-  tasks?: boolean;
-  now?: number;
-} = {}): Promise<Feed> {
+export async function loadFeed(readerId: string, withMessages: boolean, options: FeedOptions = {}): Promise<Feed> {
   const now = options.now ?? Date.now();
-  const support = options.support;
   const client = createSupabaseAdminClient();
-  const [messages, delays, extensions, stalledSupport, tasks, direct, tickets] = await Promise.all([
-    withMessages ? messageItems(client, readerId, now) : Promise.resolve([]),
-    // Delays and extension requests fail on their own (logged): the rest of the feed still loads.
-    options.delays ? delayItems(readerId, options.delays.minLevel).catch((error: unknown) => { reportNotificationError("delays", error); return [] as FeedItem[]; }) : Promise.resolve([]),
-    extensionItems(readerId, options.extensions ?? null, now).catch((error: unknown) => { reportNotificationError("extensions", error); return [] as FeedItem[]; }),
-    support?.manage ? stalledSupportItems(client, now) : Promise.resolve([]),
-    options.tasks ? taskItems(client, readerId, now) : Promise.resolve([]),
-    directItems(client, readerId, now),
-    support ? supportItems({ id: readerId, manage: support.manage }, now) : Promise.resolve([]),
+  const [sources, direct] = await Promise.all([
+    collectSources(client, readerId, withMessages, options, now),
+    directItems(client, readerId, { from: now - MESSAGE_WINDOW_DAYS * DAY_MS, limit: LIMIT }),
   ]);
-
-  // Read marks of derived items (their ids carry the stage or event time) and acknowledgements of urgent
-  // items (their alarm repeats until acknowledged): independent lookups, read together.
-  const derived = [...delays, ...extensions, ...stalledSupport, ...tasks];
-  const urgent = [...messages, ...derived, ...direct, ...tickets]
-    .filter((item) => item.priority === "urgent" && item.source !== "message" && item.source !== "ticket").map((item) => item.id);
-  const [readKeys, ackKeys] = await Promise.all([
-    itemKeys(client, "notification_item_reads", readerId, derived.map((item) => item.id)),
-    itemKeys(client, "notification_item_acks", readerId, urgent),
-  ]);
-  const marked = [...messages, ...derived.map((item) => ({ ...item, read: readKeys.has(item.id) })), ...direct, ...tickets];
-  const items = marked.map((item) => (item.priority === "urgent" ? { ...item, acked: ackKeys.has(item.id) } : item));
+  const items = await markItems(client, readerId, [...sources, ...direct.items]);
   return { items: sortFeed(items).slice(0, LIMIT), generatedAt: new Date(now).toISOString() };
+}
+
+/** Stored notifications read per Earlier page beyond the page itself (rows of the cursor's millisecond read again). */
+const EARLIER_DIRECT_SLACK = 40;
+
+/**
+ * The Notifications page in two parts (user request 2026-12-17): `today` (Saudi day), every item; and
+ * `earlier`, one page of `EARLIER_PAGE_SIZE` items after `earlier.after` (null: the first page, which
+ * starts where today starts). Live sources are bounded sets; stored notifications are read one page
+ * at a time from the database. Read marks are looked up only for the items returned.
+ */
+export async function loadFeedParts(readerId: string, withMessages: boolean, parts: Readonly<{ today: boolean; earlier?: Readonly<{ after: FeedCursor | null }> }>, options: FeedOptions = {}): Promise<FeedParts> {
+  const now = options.now ?? Date.now();
+  const todayStart = feedDayStart(now);
+  const windowStart = now - MESSAGE_WINDOW_DAYS * DAY_MS;
+  // The Earlier section never reaches into today, whatever cursor the browser sends.
+  const requested = parts.earlier?.after ?? null;
+  const cursor: FeedCursor | null = !parts.earlier ? null : requested === null || requested.at >= todayStart ? { at: todayStart, id: null } : requested;
+  const client = createSupabaseAdminClient();
+  const [sources, todayDirect, earlierDirect] = await Promise.all([
+    collectSources(client, readerId, withMessages, options, now),
+    parts.today ? directItems(client, readerId, { from: todayStart, limit: LIMIT }) : Promise.resolve(null),
+    cursor ? directItems(client, readerId, { from: windowStart, before: cursor, limit: EARLIER_PAGE_SIZE + EARLIER_DIRECT_SLACK }) : Promise.resolve(null),
+  ]);
+  const today = todayDirect ? sortFeed([...sources.filter((item) => Date.parse(item.occurredAt) >= todayStart), ...todayDirect.items]).slice(0, LIMIT) : [];
+  const page = cursor && earlierDirect
+    ? feedPage([...sources.filter((item) => isAfterCursor(item, cursor)), ...earlierDirect.items], EARLIER_PAGE_SIZE, earlierDirect.truncatedAt)
+    : null;
+  const marked = await markItems(client, readerId, [...today, ...(page?.items ?? [])]);
+  return {
+    today: marked.slice(0, today.length),
+    earlier: page ? { items: marked.slice(today.length), hasMore: page.hasMore } : null,
+    generatedAt: new Date(now).toISOString(),
+    todayStart,
+  };
 }
 
 /** The reader may open a notifications feed (operational or own). */
@@ -341,19 +481,38 @@ export function canReadFeed(role: SystemRoleKey | null): boolean {
 }
 
 /**
- * The feed for a signed-in reader, with the sources their permissions allow.
- * Caller authorizes with `canReadFeed`. Delays follow the reader's role
- * (`delayAudienceLevel`) plus their own; extension requests go to whoever
- * decides them.
+ * The sources a signed-in reader's permissions allow. Delays follow the reader's role
+ * (`delayAudienceLevel`) plus their own; extension requests go to whoever decides them.
  */
-export function loadFeedFor(reader: { id: string; role: SystemRoleKey }): Promise<Feed> {
+function feedOptionsFor(reader: { id: string; role: SystemRoleKey }): { withMessages: boolean; options: FeedOptions } {
   const overrides = hasPermission(reader.role, "maintenance:extension-override");
-  return loadFeed(reader.id, hasPermission(reader.role, "communications:manage"), {
-    support: hasPermission(reader.role, "support:use") ? { manage: hasPermission(reader.role, "support:manage") } : undefined,
-    delays: { minLevel: delayAudienceLevel(reader.role) },
-    extensions: overrides ? "admin" : hasPermission(reader.role, "maintenance:extension-decide") ? "followup" : null,
-    tasks: hasPermission(reader.role, "tasks:assign") || hasPermission(reader.role, "tasks:assigned") || hasPermission(reader.role, "tasks:assign-transport"),
-  });
+  return {
+    withMessages: hasPermission(reader.role, "communications:manage"),
+    options: {
+      support: hasPermission(reader.role, "support:use") ? { manage: hasPermission(reader.role, "support:manage") } : undefined,
+      delays: { minLevel: delayAudienceLevel(reader.role) },
+      extensions: overrides ? "admin" : hasPermission(reader.role, "maintenance:extension-decide") ? "followup" : null,
+      tasks: hasPermission(reader.role, "tasks:assign") || hasPermission(reader.role, "tasks:assigned") || hasPermission(reader.role, "tasks:assign-transport"),
+      tripStarts: hasPermission(reader.role, "trips:start-alerts"),
+    },
+  };
+}
+
+/** The whole feed for a signed-in reader (badges, sound, header inbox, dashboards). Caller authorizes with `canReadFeed`. */
+export function loadFeedFor(reader: { id: string; role: SystemRoleKey }): Promise<Feed> {
+  const { withMessages, options } = feedOptionsFor(reader);
+  return loadFeed(reader.id, withMessages, options);
+}
+
+/** The Notifications page parts for a signed-in reader (see `loadFeedParts`). Caller authorizes with `canReadFeed`. */
+export function loadFeedPartsFor(reader: { id: string; role: SystemRoleKey }, parts: Parameters<typeof loadFeedParts>[2]): Promise<FeedParts> {
+  const { withMessages, options } = feedOptionsFor(reader);
+  return loadFeedParts(reader.id, withMessages, parts, options);
+}
+
+/** What a Notifications page shows when it opens: today, and the first Earlier page. */
+export function loadNotificationsPageFor(reader: { id: string; role: SystemRoleKey }): Promise<FeedParts> {
+  return loadFeedPartsFor(reader, { today: true, earlier: { after: null } });
 }
 
 /**
@@ -362,11 +521,12 @@ export function loadFeedFor(reader: { id: string; role: SystemRoleKey }): Promis
  * the record is unknown, or the task is not one of the reader's. The caller
  * checks the reader may see a delay or request.
  */
-export async function markStalledRead(readerId: string, source: "delay" | "extension" | "support" | "task", id: string, key: string): Promise<boolean> {
+export async function markStalledRead(readerId: string, source: "delay" | "extension" | "support" | "task" | "trip", id: string, key: string): Promise<boolean> {
   const client = createSupabaseAdminClient();
   const found = source === "task"
     ? await client.from("assigned_tasks").select("id").eq("id", id).or(`created_by.eq.${readerId},assignee_id.eq.${readerId},backup_id.eq.${readerId}`).maybeSingle()
     : source === "delay" ? await client.from("delays").select("id").eq("id", id).maybeSingle()
+    : source === "trip" ? await client.from("trips").select("id").eq("id", id).maybeSingle()
     : source === "extension" ? await client.from("card_extension_requests").select("id").eq("id", id).maybeSingle()
     : await client.from("support_tickets").select("id").eq("id", id).in("status", [...ACTIVE_SUPPORT_STATUSES]).maybeSingle();
   if (found.error) throw new NotificationStoreError("markTicket", found.error.code);
@@ -393,23 +553,4 @@ export async function acknowledgeItem(readerId: string, key: string): Promise<vo
   const client = createSupabaseAdminClient();
   const { error } = await client.from("notification_item_acks").upsert({ user_id: readerId, item_key: key }, { onConflict: "user_id,item_key", ignoreDuplicates: true });
   if (error) throw new NotificationStoreError("ack", error.code);
-}
-
-/**
- * Clears the reader's Messages counter through `through` (never later than
- * now): unread messages up to then stop counting on the badge, while every
- * conversation keeps its own unread state until it is opened. Never moves
- * the mark back.
- */
-export async function clearMessagesCounter(readerId: string, through: number): Promise<void> {
-  const client = createSupabaseAdminClient();
-  const at = new Date(Math.min(through, Date.now())).toISOString();
-  const current = await client.from("notification_counter_marks").select("cleared_at").eq("user_id", readerId).eq("counter", "messages").maybeSingle();
-  if (current.error) throw new NotificationStoreError("counterRead", current.error.code);
-  const existing = current.data as { cleared_at: string } | null;
-  if (existing && Date.parse(existing.cleared_at) >= Date.parse(at)) return;
-  const write = existing
-    ? await client.from("notification_counter_marks").update({ cleared_at: at, updated_at: new Date().toISOString() }).eq("user_id", readerId).eq("counter", "messages").lt("cleared_at", at)
-    : await client.from("notification_counter_marks").upsert({ user_id: readerId, counter: "messages", cleared_at: at }, { onConflict: "user_id,counter", ignoreDuplicates: true });
-  if (write.error) throw new NotificationStoreError("counterWrite", write.error.code);
 }

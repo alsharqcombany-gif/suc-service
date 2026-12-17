@@ -5,8 +5,8 @@ import { hasPermission } from "@/features/auth/permissions";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { hearsDelay } from "@/features/delays/model";
 import { getDelay, getExtension } from "@/features/delays/server";
-import { feedPulse, parseFeedId, type Feed, type FeedPulse } from "./model";
-import { acknowledgeItem, canReadFeed, clearMessagesCounter, loadFeedFor, markDirectRead, markStalledRead, reportNotificationError } from "./server";
+import { delayItemId, feedPulse, parseFeedCursor, parseFeedId, type Feed, type FeedItem, type FeedParts, type FeedPulse } from "./model";
+import { acknowledgeItem, canReadFeed, loadFeedFor, loadFeedPartsFor, markDirectRead, markStalledRead, reportNotificationError } from "./server";
 
 /** Signed in with an operational (Admin, Follow-up) or own (Supervisor) notifications feed. */
 async function authorizeFeed(readOnly = false) {
@@ -26,6 +26,33 @@ export async function fetchOperationalFeed(): Promise<{ ok: true; data: Feed } |
   }
 }
 
+/** Today's part of the Notifications page (polled by that page): every item since the Saudi day began. */
+export async function fetchTodayFeed(): Promise<{ ok: true; data: FeedParts } | { ok: false; error: "forbidden" | "failed" }> {
+  const auth = await authorizeFeed(true);
+  if (!auth) return { ok: false, error: "forbidden" };
+  try {
+    return { ok: true, data: await loadFeedPartsFor(auth.user, { today: true }) };
+  } catch (error) {
+    reportNotificationError("today", error);
+    return { ok: false, error: "failed" };
+  }
+}
+
+/** The next Earlier page of the Notifications page, after `cursor` (keyset; see `loadFeedParts`). */
+export async function fetchEarlierFeed(cursor: unknown): Promise<{ ok: true; items: FeedItem[]; hasMore: boolean } | { ok: false; error: "invalid" | "forbidden" | "failed" }> {
+  const after = parseFeedCursor(cursor);
+  if (!after) return { ok: false, error: "invalid" };
+  const auth = await authorizeFeed(true);
+  if (!auth) return { ok: false, error: "forbidden" };
+  try {
+    const { earlier } = await loadFeedPartsFor(auth.user, { today: false, earlier: { after } });
+    return earlier ? { ok: true, items: earlier.items, hasMore: earlier.hasMore } : { ok: true, items: [], hasMore: false };
+  } catch (error) {
+    reportNotificationError("earlier", error);
+    return { ok: false, error: "failed" };
+  }
+}
+
 /** Unread counts and ids for the sidebar badge and the alert sound (polled on every page); null when not allowed or failed. */
 export async function fetchNotificationPulse(): Promise<FeedPulse | null> {
   const auth = await authorizeFeed(true);
@@ -39,15 +66,38 @@ export async function fetchNotificationPulse(): Promise<FeedPulse | null> {
 }
 
 /**
- * Marks one item read because the reader opened it or marked it read on its
- * own: this also acknowledges it, which stops an urgent item's repeating alarm
- * (user decision 2026-12-15).
+ * Marks one item read because the reader opened it. Reading never acknowledges a critical
+ * alarm (user decision 2026-12-17): see `acknowledgeAlarm`.
  */
 export async function markNotificationRead(feedId: unknown): Promise<{ ok: true } | { ok: false; error: "invalid" | "forbidden" | "failed" }> {
-  return markOne(feedId, true);
+  return markOne(feedId);
 }
 
-async function markOne(feedId: unknown, acknowledge: boolean): Promise<{ ok: true } | { ok: false; error: "invalid" | "forbidden" | "failed" }> {
+/**
+ * Acknowledges a critical item's alarm (level-3 delay or road incident) the reader is shown:
+ * its alarm stops and its pop-up goes, in every tab and device. Separate from read (user decision
+ * 2026-12-17): it does not mark the item read, and never resolves or closes the delay itself.
+ * Idempotent. Refused while viewing another account.
+ */
+export async function acknowledgeAlarm(feedId: unknown): Promise<{ ok: true } | { ok: false; error: "invalid" | "forbidden" | "failed" }> {
+  const ref = parseFeedId(feedId);
+  if (!ref || ref.source !== "delay") return { ok: false, error: "invalid" };
+  const auth = await authorizeFeed();
+  if (!auth) return { ok: false, error: "forbidden" };
+  try {
+    const delay = await getDelay(ref.id);
+    if (!delay || !(delay.responsibleId === auth.user.id || hearsDelay(auth.user.id, auth.user.role, delay))) return { ok: false, error: "invalid" };
+    // Only the critical stage the reader is alarmed about: a level-3 delay or a road incident, at its current level.
+    if (ref.key !== delayItemId(delay.id, delay.level) || !(delay.level === 3 || delay.kind === "road")) return { ok: false, error: "invalid" };
+    await acknowledgeItem(auth.user.id, ref.key);
+    return { ok: true };
+  } catch (error) {
+    reportNotificationError("acknowledge", error);
+    return { ok: false, error: "failed" };
+  }
+}
+
+async function markOne(feedId: unknown): Promise<{ ok: true } | { ok: false; error: "invalid" | "forbidden" | "failed" }> {
   const ref = parseFeedId(feedId);
   // A support ticket is marked read by opening it (Technical Support page).
   if (!ref || ref.source === "ticket") return { ok: false, error: "invalid" };
@@ -55,6 +105,8 @@ async function markOne(feedId: unknown, acknowledge: boolean): Promise<{ ok: tru
   if (!auth || !auth.ok) return { ok: false, error: "forbidden" };
   // Stalled tickets of other people are shown to the support desk only.
   if (ref.source === "support" && !hasPermission(auth.user.role, "support:manage")) return { ok: false, error: "forbidden" };
+  // Trip starts are shown to the monitoring department only.
+  if (ref.source === "trip" && !hasPermission(auth.user.role, "trips:start-alerts")) return { ok: false, error: "forbidden" };
   try {
     if (ref.source === "message") {
       // Same check as opening the conversation: the database verifies caller and contact.
@@ -74,9 +126,7 @@ async function markOne(feedId: unknown, acknowledge: boolean): Promise<{ ok: tru
       if (!request || !(request.requestedBy === auth.user.id || decides)) return { ok: false, error: "invalid" };
     }
     const found = ref.source === "direct" ? await markDirectRead(auth.user.id, ref.id) : await markStalledRead(auth.user.id, ref.source, ref.id, ref.key);
-    if (!found) return { ok: false, error: "invalid" };
-    if (acknowledge) await acknowledgeItem(auth.user.id, ref.source === "direct" ? `n:${ref.id}` : ref.key);
-    return { ok: true };
+    return found ? { ok: true } : { ok: false, error: "invalid" };
   } catch (error) {
     reportNotificationError("markRead", error);
     return { ok: false, error: "failed" };
@@ -91,10 +141,10 @@ const MARK_MANY_LIMIT = 100;
  * (user requirement 2026-12-15). Each item goes through the same checks as
  * opening it one by one, so nothing the reader may not see can be marked.
  * Messages and support tickets are skipped: they are read where they open,
- * so the red Support badge keeps counting them (the Messages badge is cleared by
- * `clearMessagesBadge`). Marking read here does not acknowledge: an urgent item
- * keeps its alarm until opened or marked read on its own (user decision
- * 2026-12-15). Refused while viewing another account (writes are refused there).
+ * so the red Support and Messages badges keep counting them. Used by the Notifications page and the header bell for
+ * what they display. Marking read never acknowledges: a critical item keeps its
+ * alarm until acknowledged (user decision 2026-12-17). Refused while viewing
+ * another account (writes are refused there).
  */
 export async function markNotificationsRead(feedIds: unknown): Promise<{ ok: true; marked: number } | { ok: false; error: "invalid" | "forbidden" }> {
   if (!Array.isArray(feedIds) || feedIds.length > MARK_MANY_LIMIT) return { ok: false, error: "invalid" };
@@ -104,28 +154,8 @@ export async function markNotificationsRead(feedIds: unknown): Promise<{ ok: tru
     const ref = parseFeedId(feedId);
     // Messages and tickets are marked read where they open, not here.
     if (!ref || ref.source === "ticket" || ref.source === "message") continue;
-    const result = await markOne(feedId, false);
+    const result = await markOne(feedId);
     if (result.ok) marked += 1;
   }
   return { ok: true, marked };
-}
-
-/**
- * Clears the red Messages badge through the time the opened page was loaded
- * (`through`, ISO; never later than now). Opening the Notifications or the
- * Communications page calls it (v3 brief §6). It marks no message read: each
- * conversation stays unread until opened. Refused while viewing another account.
- */
-export async function clearMessagesBadge(through: unknown): Promise<{ ok: true } | { ok: false; error: "invalid" | "forbidden" | "failed" }> {
-  const at = typeof through === "string" && through.length <= 40 ? Date.parse(through) : NaN;
-  if (!Number.isFinite(at)) return { ok: false, error: "invalid" };
-  const auth = await authorize("communications:manage");
-  if (!auth.ok) return { ok: false, error: "forbidden" };
-  try {
-    await clearMessagesCounter(auth.user.id, at);
-    return { ok: true };
-  } catch (error) {
-    reportNotificationError("clearMessages", error);
-    return { ok: false, error: "failed" };
-  }
 }

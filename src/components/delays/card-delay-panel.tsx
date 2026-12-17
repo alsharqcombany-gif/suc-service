@@ -28,6 +28,11 @@ type Props = Readonly<{
   viewerId: string;
   /** What this reader may do; the server checks each action again. */
   can: Readonly<{ requestExtension: boolean; decide: boolean; override: boolean; acknowledge: boolean; note: boolean }>;
+  /**
+   * Extension requests in a panel of their own, after the delay panel (user request 2026-12-17: read-only card
+   * pages show the requests on one side, the status and delay on the other). Otherwise they close the delay panel.
+   */
+  separateExtensions?: boolean;
 }>;
 
 export const LEVEL_TONE: Record<DelayLevel, string> = { 1: "tone-warning", 2: "tone-warning", 3: "tone-danger" };
@@ -40,18 +45,21 @@ type Feedback = Readonly<{ tone: "success" | "danger"; text: string }> | null;
  * decisions; and the delay history. Progress itself is a status change on the
  * card (stage, inspection, task), never an action here.
  */
-export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data, viewerId, can }: Props) {
+export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data, viewerId, can, separateExtensions = false }: Props) {
   const copy = messages.delays;
   const format = formatters(locale);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [feedback, setFeedback] = useState<Feedback>(null);
+  // Where the last result is shown: beside the delay, or in the extension requests (their own panel when separate).
+  const [feedbackIn, setFeedbackIn] = useState<"delay" | "extensions">("delay");
   const [form, setForm] = useState<"reason" | "note" | "extension" | null>(null);
   const [text, setText] = useState("");
   const textId = useId();
 
-  function run(action: () => Promise<DelayActionResult>, success: string) {
+  function run(action: () => Promise<DelayActionResult>, success: string, place: "delay" | "extensions" = "delay") {
     setFeedback(null);
+    setFeedbackIn(place);
     startTransition(async () => {
       const result = await action().catch((): DelayActionResult => ({ ok: false, error: "failed" }));
       if (result.ok) {
@@ -80,9 +88,29 @@ export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data
   const latest = data.extensions[0] ?? null;
   const history = data.delays.filter((entry) => entry.delay.id !== open?.id);
   const openEvents = data.delays.find((entry) => entry.delay.id === open?.id)?.events ?? [];
+  const pendingCount = data.extensions.filter((request) => request.status === "pending").length;
+  const extensionList = (
+    <ul className="admin-escalation-list card-delay-extensions">
+      {data.extensions.map((request) => (
+        <ExtensionRow
+          key={request.id}
+          locale={locale}
+          messages={messages}
+          request={request}
+          pending={pending}
+          showCard={false}
+          canDecide={can.decide && request.status === "pending" && request.requestedById !== viewerId}
+          canReverse={can.override && request.status !== "pending" && request.id === latest?.id && cardOpen}
+          onDecide={(approve, note, override) => run(() => decideCardExtension(request.id, approve, note, override), copy.extension.decided, "extensions")}
+        />
+      ))}
+    </ul>
+  );
 
-  return (
-    <section className="panel" aria-labelledby={`${textId}-title`}>
+  const delayPanel = (
+    // Laid out in sections (user request 2026-12-17): the due date, the open delay as one structured alert,
+    // the actions, then extension requests and the history, each under its own heading.
+    <section className="panel card-delay-panel" aria-labelledby={`${textId}-title`}>
       <header className="panel-head compact">
         <div className="panel-title">
           <h2 id={`${textId}-title`}>{copy.panel.title}</h2>
@@ -90,31 +118,31 @@ export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data
         </div>
       </header>
 
-      <div className="request-update">
-        <p className="fleet-panel-meta">
-          {dueAt ? fill(copy.panel.currentDue, { date: format.dateTime(dueAt) }) : copy.panel.noDue}
-          {data.originalDueAt && dueAt && Date.parse(data.originalDueAt) !== Date.parse(dueAt) ? ` · ${fill(copy.panel.originalDue, { date: format.dateTime(data.originalDueAt) })}` : ""}
+      <div className="card-delay-body">
+        <p className="card-delay-due">
+          <span>{dueAt ? fill(copy.panel.currentDue, { date: format.dateTime(dueAt) }) : copy.panel.noDue}</span>
+          {data.originalDueAt && dueAt && Date.parse(data.originalDueAt) !== Date.parse(dueAt) ? <span>{fill(copy.panel.originalDue, { date: format.dateTime(data.originalDueAt) })}</span> : null}
         </p>
 
         {open ? (
-          <div className={`request-update-status ${open.level === 3 ? "tone-danger" : "tone-warning"}`} role="status">
-            <strong>{copy.types[open.type]}</strong>
-            {" · "}
-            {fill(copy.levelLabel, { level: format.number(open.level), who: copy.levels[open.level] })}
-            {" · "}
-            {fill(copy.panel.since, { time: format.dateTime(open.clockFrom) })}
-            <br />
-            {open.responsible ? fill(copy.panel.responsible, { name: open.responsible }) : copy.panel.noResponsible}
-            {" · "}
-            {copy.panel.reason}: {open.reason ?? copy.panel.noReason}
-            {open.paused ? <><br />{copy.panel.pausedNote}</> : null}
-            {open.type === "on_hold" ? <><br />{copy.panel.holdNote}</> : null}
+          <div className={`card-delay-alert ${open.level === 3 ? "tone-danger" : "tone-warning"}`} role="status">
+            <div className="card-delay-alert-head">
+              <strong>{copy.types[open.type]}</strong>
+              <span className={`status sm ${LEVEL_TONE[open.level]}`}>{fill(copy.levelLabel, { level: format.number(open.level), who: copy.levels[open.level] })}</span>
+            </div>
+            <ul className="card-delay-facts">
+              <li>{fill(copy.panel.since, { time: format.dateTime(open.clockFrom) })}</li>
+              <li>{open.responsible ? fill(copy.panel.responsible, { name: open.responsible }) : copy.panel.noResponsible}</li>
+              <li>{copy.panel.reason}: <span className={open.reason ? undefined : "cell-muted"}>{open.reason ?? copy.panel.noReason}</span></li>
+            </ul>
+            {open.paused ? <p className="card-delay-note">{copy.panel.pausedNote}</p> : null}
+            {open.type === "on_hold" ? <p className="card-delay-note">{copy.panel.holdNote}</p> : null}
           </div>
         ) : (
           <p className="request-update-status tone-success" role="status">{copy.panel.onTrack}</p>
         )}
 
-        {feedback ? <p className={`request-update-status tone-${feedback.tone}`} role={feedback.tone === "danger" ? "alert" : "status"}>{feedback.text}</p> : null}
+        {feedback && !(separateExtensions && feedbackIn === "extensions") ? <p className={`request-update-status tone-${feedback.tone}`} role={feedback.tone === "danger" ? "alert" : "status"}>{feedback.text}</p> : null}
 
         {form === null ? (
           <div className="request-update-actions">
@@ -128,7 +156,7 @@ export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data
             ) : null}
           </div>
         ) : null}
-        {cardOpen && can.requestExtension && !dueAt ? <p className="fleet-panel-meta">{copy.extension.needsDue}</p> : null}
+        {cardOpen && can.requestExtension && !dueAt ? <p className="card-delay-hint">{copy.extension.needsDue}</p> : null}
 
         {open && (form === "reason" || form === "note") ? (
           <form
@@ -156,29 +184,35 @@ export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data
         ) : null}
       </div>
 
-      {data.extensions.length > 0 ? (
-        <>
-          <h3 className="fleet-panel-meta">{copy.extension.listTitle}</h3>
-          <ul className="admin-escalation-list">
-            {data.extensions.map((request) => (
-              <ExtensionRow
-                key={request.id}
-                locale={locale}
-                messages={messages}
-                request={request}
-                pending={pending}
-                canDecide={can.decide && request.status === "pending" && request.requestedById !== viewerId}
-                canReverse={can.override && request.status !== "pending" && request.id === latest?.id && cardOpen}
-                onDecide={(approve, note, override) => run(() => decideCardExtension(request.id, approve, note, override), copy.extension.decided)}
-              />
-            ))}
-          </ul>
-        </>
+      {!separateExtensions && data.extensions.length > 0 ? (
+        <div className="card-delay-section">
+          <h3>{copy.extension.listTitle}</h3>
+          {extensionList}
+        </div>
       ) : null}
 
       {open && openEvents.length > 0 ? <DelayHistory locale={locale} messages={messages} title={copy.panel.history} entries={[{ delay: open, events: openEvents }]} /> : null}
       {history.length > 0 ? <DelayHistory locale={locale} messages={messages} title={copy.panel.earlier} entries={history} /> : null}
     </section>
+  );
+  if (!separateExtensions) return delayPanel;
+  return (
+    <>
+      {delayPanel}
+      <section className="panel card-extensions-panel" aria-labelledby={`${textId}-extensions`}>
+        <header className="panel-head compact">
+          <div className="panel-title">
+            <h2 id={`${textId}-extensions`}>
+              {copy.extension.listTitle}
+              {pendingCount > 0 ? <b className="activity-tab-count">{format.number(pendingCount)}</b> : null}
+            </h2>
+            <p>{copy.extension.listDescription}</p>
+          </div>
+        </header>
+        {feedback && feedbackIn === "extensions" ? <p className={`request-update-status card-extensions-feedback tone-${feedback.tone}`} role={feedback.tone === "danger" ? "alert" : "status"}>{feedback.text}</p> : null}
+        {data.extensions.length > 0 ? extensionList : <div className="empty-state centered" role="status"><strong>{copy.extension.listEmpty}</strong></div>}
+      </section>
+    </>
   );
 }
 
@@ -213,9 +247,11 @@ function ExtensionForm({ messages, dueAt, pending, onCancel, onSubmit }: Readonl
 const STATUS_TONE = { pending: "tone-warning", approved: "tone-success", rejected: "tone-danger" } as const;
 
 /** One extension request, with approve / reject (pending) or reverse (the latest decision, Admin). */
-export function ExtensionRow({ locale, messages, request, pending, canDecide, canReverse, onDecide, href }: Readonly<{
+export function ExtensionRow({ locale, messages, request, pending, canDecide, canReverse, onDecide, href, showCard = true }: Readonly<{
   locale: Locale; messages: Messages; request: ExtensionRequest; pending: boolean; canDecide: boolean; canReverse: boolean;
   onDecide: (approve: boolean, note: string, override: boolean) => void;
+  /** The card's code, vehicle, and branch line; left out on the card's own page. */
+  showCard?: boolean;
   /** Dashboards: the card's code and vehicle, linked when given. */
   href?: string | null;
 }>) {
@@ -223,7 +259,7 @@ export function ExtensionRow({ locale, messages, request, pending, canDecide, ca
   const format = formatters(locale);
   const [note, setNote] = useState("");
   const noteId = useId();
-  const head = request.cardNumber !== null || request.plate ? [request.cardNumber !== null ? `MC-${request.cardNumber}` : null, request.plate, request.branchName].filter(Boolean).join(" · ") : null;
+  const head = showCard && (request.cardNumber !== null || request.plate) ? [request.cardNumber !== null ? `MC-${request.cardNumber}` : null, request.plate, request.branchName].filter(Boolean).join(" · ") : null;
   const body = (
     <>
       {head ? <strong><bdi>{head}</bdi></strong> : null}
@@ -265,7 +301,7 @@ function DelayHistory({ locale, messages, title, entries }: Readonly<{
   const copy = messages.delays;
   const format = formatters(locale);
   return (
-    <details className="request-update">
+    <details className="card-delay-history">
       <summary>{title}</summary>
       <ul className="admin-escalation-list">
         {entries.map(({ delay, events }) => (
@@ -277,7 +313,8 @@ function DelayHistory({ locale, messages, title, entries }: Readonly<{
                 <small key={event.id}>
                   {format.dateTime(event.createdAt)} — {event.kind === "escalated" ? fill(copy.events.escalated, { level: format.number(event.level ?? delay.level) }) : copy.events[event.kind]}
                   {event.actor ? ` · ${event.actor}` : ""}
-                  {event.note ? `: ${event.note}` : ""}
+                  {/* A system note is a code (e.g. "extension_requested" on the automatic pause): shown in words. */}
+                  {event.note ? `: ${(messages.fleet.detail.events as Readonly<Record<string, string>>)[event.note] ?? event.note}` : ""}
                 </small>
               ))}
             </div>

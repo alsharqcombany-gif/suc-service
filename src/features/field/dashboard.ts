@@ -21,7 +21,7 @@ type Gate = Readonly<{
   dashboards?: readonly FieldRoleKey[];
 }>;
 
-export const FIELD_PAGE_KEYS = ["dashboard", "work", "excellence", "car-washes", "trips", "vehicle", "notifications", "support"] as const;
+export const FIELD_PAGE_KEYS = ["dashboard", "work", "excellence", "car-washes", "trips", "vehicle", "communications", "notifications", "support"] as const;
 export type FieldPageKey = (typeof FIELD_PAGE_KEYS)[number];
 
 const FIELD_PAGES: Readonly<Record<FieldPageKey, Gate>> = {
@@ -33,6 +33,8 @@ const FIELD_PAGES: Readonly<Record<FieldPageKey, Gate>> = {
   trips: { permission: "own-dashboard" },
   // Removed from the Driver sidebar at the user's request (2026-12-12); no dashboard lists it, so its route redirects home.
   vehicle: { permission: "own-dashboard", dashboards: [] },
+  // Communications (user request 2026-12-17): Worker and Driver chat too, within their branch.
+  communications: { permission: "communications:manage" },
   notifications: { permission: "own-dashboard" },
   support: { permission: "support:use" },
 };

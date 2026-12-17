@@ -139,6 +139,11 @@ export function completionIn(cards: readonly Pick<DashboardCard, "openedAt" | "c
   return { handled, completed, rate: percent(completed, handled) };
 }
 
+/** The same figure from counts read elsewhere (the branch directory's database totals), with the same rounding. */
+export function completionOf(handled: number, completed: number) {
+  return { handled, completed, rate: percent(completed, handled) };
+}
+
 export function branchCompletion(cards: readonly DashboardCard[], branches: AdminDashboardInput["branches"], period: CompletionPeriod, now: number): BranchCompletion[] {
   const since = now - PERIOD_DAYS[period] * DAY_MS;
   return branches.map((branch) => ({

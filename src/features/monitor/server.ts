@@ -6,9 +6,9 @@ import { savedIds } from "@/features/saved/server";
 import { displayNames } from "@/features/tracking/server";
 import { loadWorkshop, loadWorkshops, type WorkshopDetail, type WorkshopsWorkspace } from "@/features/workshops/server";
 import { buildVehicleRows, withoutMoney, type VehicleRecord, type VehicleRow, type VehicleStatus } from "./model";
-import { DASHBOARD_PERIODS, parsePeriod, recentEvents, type DashboardCard, type DashboardPeriod, type DashboardCenter, type DashboardEvent, type DashboardVehicle } from "./dashboard";
-import { delayedVehicleIds, listDecidedExtensions, listOpenDelays, listPendingExtensions, loadCardDelays, reportDelayError, type CardDelays } from "@/features/delays/server";
-import type { Delay, ExtensionRequest } from "@/features/delays/model";
+import { ACTIVITY_PAGE_SIZE, parsePeriod, type DashboardCard, type DashboardPeriod, type DashboardCenter, type DashboardEvent, type DashboardVehicle } from "./dashboard";
+import { delayedVehicleIds, listDecidedExtensions, listEscalationsPage, listOpenDelays, listPendingExtensions, loadCardDelays, reportDelayError, type CardDelays } from "@/features/delays/server";
+import { ESCALATIONS_PAGE_SIZE, type Delay, type DelayPage, type ExtensionRequest } from "@/features/delays/model";
 import { adminDashboardSummary, adminFinancialSummary, netCardPayments, type AdminDashboardSummary, type AdminFinancialSummary, type CardPaymentEntry, type VaultFunds } from "./admin-dashboard";
 import { authorize } from "@/features/auth/session";
 import { hasPermission } from "@/features/auth/permissions";
@@ -106,6 +106,9 @@ export type VehicleDetail = Readonly<{
   generatedAt: string;
 }>;
 
+/** Card events read for a vehicle's record; the page shows them in batches with "Load more" (user request 2026-12-17). */
+const VEHICLE_EVENTS_LIMIT = 60;
+
 export async function loadVehicleDetail(viewer: Viewer, vehicleId: string, now: number = Date.now()): Promise<VehicleDetail | null> {
   const client = createSupabaseAdminClient();
   const vehicle = await client.from("vehicles").select(VEHICLE_COLUMNS).eq("id", vehicleId).maybeSingle();
@@ -121,7 +124,7 @@ export async function loadVehicleDetail(viewer: Viewer, vehicleId: string, now: 
   const cardIds = cards.map((card) => card.id);
   const [events, trips] = await Promise.all([
     cardIds.length
-      ? client.from("maintenance_card_events").select("id,card_id,kind,from_stage,to_stage,hold_reason,actor_id,created_at").in("card_id", cardIds).order("created_at", { ascending: false }).limit(15)
+      ? client.from("maintenance_card_events").select("id,card_id,kind,from_stage,to_stage,hold_reason,actor_id,created_at").in("card_id", cardIds).order("created_at", { ascending: false }).limit(VEHICLE_EVENTS_LIMIT)
       : Promise.resolve({ data: [], error: null }),
     client.from("trips").select("id,trip_number,driver_id,destination,started_at,ended_at")
       .or(cardIds.length ? `vehicle_id.eq.${vehicleId},maintenance_card_id.in.(${cardIds.join(",")})` : `vehicle_id.eq.${vehicleId}`)
@@ -193,63 +196,122 @@ export async function loadMonitorWorkshop(viewer: Viewer, id: string): Promise<W
 export type FollowupDashboardData = Readonly<{
   vehicles: DashboardVehicle[];
   cards: DashboardCard[];
-  events: DashboardEvent[];
   centers: DashboardCenter[];
   branches: BranchOption[];
   generatedAt: string;
 }>;
 
-/** Longest period the dashboard offers; older events are not loaded. */
-const EVENT_WINDOW_MS = Math.max(...DASHBOARD_PERIODS) * 24 * 60 * 60_000;
-
 /**
  * The Follow-up dashboard: every branch's vehicles, cards (without costs),
- * recent card events, active maintenance centers, and branches. Read-only;
+ * active maintenance centers, and branches. Read-only; card events are read
+ * page by page with `loadActivityPage` (2026-12-17);
  * the caller authorizes `fleet:view`. Costs are never included, so the
  * client receives no financial data whatever the viewer's permissions.
  */
+/**
+ * Vehicles on a trip under way (`trips_active_idx`), each with the traveling account (its tracking page,
+ * 2026-12-17), and vehicles with an open delay.
+ */
+async function activeVehicles(client: ReturnType<typeof createSupabaseAdminClient>): Promise<{ onTrip: Map<string, string | null>; delayed: Set<string> }> {
+  const [trips, delays] = await Promise.all([
+    client.from("trips").select("vehicle_id, driver_id").not("started_at", "is", null).is("ended_at", null).not("vehicle_id", "is", null).limit(5000),
+    client.from("delays").select("vehicle_id").neq("status", "resolved").not("vehicle_id", "is", null).limit(5000),
+  ]);
+  if (trips.error) throw new MonitorStoreError("active-trips", trips.error.code);
+  if (delays.error) throw new MonitorStoreError("open-delays", delays.error.code);
+  const ids = (rows: { vehicle_id: string | null }[] | null) => new Set((rows ?? []).map((row) => row.vehicle_id).filter((id): id is string => typeof id === "string"));
+  const onTrip = new Map<string, string | null>();
+  for (const row of (trips.data ?? []) as { vehicle_id: string | null; driver_id: string | null }[]) {
+    if (typeof row.vehicle_id === "string") onTrip.set(row.vehicle_id, onTrip.get(row.vehicle_id) ?? row.driver_id ?? null);
+  }
+  return { onTrip, delayed: ids(delays.data) };
+}
+
 export async function loadFollowupDashboard(viewer: Viewer, now: number = Date.now()): Promise<FollowupDashboardData> {
   const client = createSupabaseAdminClient();
-  const [vehicles, cards, branches, centers, events] = await Promise.all([
+  const [vehicles, cards, branches, centers, active] = await Promise.all([
     readAll((from, to) => client.from("vehicles").select(VEHICLE_COLUMNS).order("plate_number").order("id").range(from, to)),
     // A summary: test/demo cards are left out (2026-12-13).
     listCards(client, actorOf(viewer), { limit: 5000, excludeTest: true }),
     listBranchOptions(client),
     listCenterOptions(client),
-    client.from("maintenance_card_events").select("id,card_id,kind,from_stage,to_stage,actor_id,created_at")
-      .gte("created_at", new Date(now - EVENT_WINDOW_MS).toISOString()).order("created_at", { ascending: false }).limit(500),
+    // Flashing rows (2026-12-17) fail on their own (logged): the list still shows.
+    activeVehicles(client).catch((error: unknown) => { reportMonitorError("active-vehicles", error); return { onTrip: new Map<string, string | null>(), delayed: new Set<string>() }; }),
   ]);
   if (vehicles.error) throw new MonitorStoreError("vehicles", vehicles.error.code);
-  if (events.error) throw new MonitorStoreError("events", events.error.code);
   const records = await toRecords((vehicles.data ?? []) as unknown as VehicleDbRow[]);
 
-  type EventRow = { id: number; card_id: string; kind: string; from_stage: Stage | null; to_stage: Stage | null; actor_id: string | null; created_at: string };
-  const cardById = new Map(cards.map((card) => [card.id, card]));
-  const eventRows = ((events.data ?? []) as EventRow[]).filter((row) => cardById.has(row.card_id));
-  const names = await displayNames(client, [...new Set(eventRows.map((row) => row.actor_id).filter((id): id is string => id !== null))]);
-
   return {
-    vehicles: records.map(({ id, plate, description, status, branchId, branchName, supervisorName, updatedAt }) => ({ id, plate, description, status, branchId, branchName, supervisorName, updatedAt })),
+    vehicles: records.map(({ id, plate, description, status, branchId, branchName, supervisorName, updatedAt }) => ({
+      id, plate, description, status, branchId, branchName, supervisorName, updatedAt, onTrip: active.onTrip.has(id), tripDriverId: active.onTrip.get(id) ?? null, delayed: active.delayed.has(id),
+    })),
     cards: cards.map((card) => ({
       id: card.id, number: card.number, vehicleId: card.vehicleId, branchId: card.branchId, stage: card.stage, holdReason: card.holdReason,
       priority: card.priority, faultType: card.faultType, faultTypeNames: card.faultTypeNames, centerName: card.centerName, dueAt: card.dueAt, workshopEntryAt: card.workshopEntryAt,
       followUpAfterHours: card.followUpAfterHours, openedAt: card.openedAt, stageChangedAt: card.stageChangedAt, updatedAt: card.updatedAt, closedAt: card.closedAt,
     })),
-    events: eventRows.map((row) => {
-      const card = cardById.get(row.card_id)!;
-      return {
-        id: row.id, cardId: row.card_id, cardNumber: card.number, plate: card.plate, branchId: card.branchId, branchName: card.branchName,
-        kind: row.kind, fromStage: row.from_stage, toStage: row.to_stage,
-        actor: row.actor_id ? names.get(row.actor_id)?.name ?? "—" : "—", createdAt: row.created_at,
-      };
-    }),
     centers: centers.map(({ id, name, branchId }) => ({ id, name, branchId })),
     branches,
     generatedAt: new Date(now).toISOString(),
   };
 }
 
-export type AdminDashboardFilter = Readonly<{ branchId: string; period: DashboardPeriod }>;
+/** Which card events a "Latest activity" card shows: one branch ("" = all) within the period. */
+export type ActivityFilter = Readonly<{ branchId: string; period: DashboardPeriod }>;
+/** The last event shown: the next page starts after it (newest first, then by id). */
+export type ActivityCursor = Readonly<{ createdAt: string; id: number }>;
+/** `total`: every event of the filter, counted with the first page only (null on later pages or when the count failed). */
+export type ActivityPage = Readonly<{ items: DashboardEvent[]; hasMore: boolean; total: number | null }>;
+
+const ACTIVITY_COLUMNS = "id,card_id,kind,from_stage,to_stage,actor_id,created_at,card:maintenance_cards!inner(card_number,branch_id,vehicle:vehicles(plate_number),branch:branches(name))";
+type ActivityRow = {
+  id: number; card_id: string; kind: string; from_stage: Stage | null; to_stage: Stage | null; actor_id: string | null; created_at: string;
+  card: { card_number: number | string; branch_id: string; vehicle: { plate_number: string } | null; branch: { name: string } | null };
+};
+
+/**
+ * One page of card events for the Admin and Follow-up "Latest activity" cards (2026-12-17): the
+ * branch and period are filtered in the database and only `limit` rows (plus one, to know whether
+ * more exist) are read, newest first; `after` continues from the last event shown (keyset, index
+ * `maintenance_card_events_recent_idx`). Test/demo cards are left out, as in every summary.
+ * The caller authorizes `fleet:view` or `reports:view`.
+ */
+export async function loadActivityPage(filter: ActivityFilter, limit: number, after: ActivityCursor | null = null, now: number = Date.now()): Promise<ActivityPage> {
+  const client = createSupabaseAdminClient();
+  const since = new Date(now - filter.period * 86_400_000).toISOString();
+  let query = client.from("maintenance_card_events").select(ACTIVITY_COLUMNS)
+    .eq("card.is_test", false)
+    .gte("created_at", since);
+  if (filter.branchId) query = query.eq("card.branch_id", filter.branchId);
+  if (after) query = query.or(`created_at.lt."${after.createdAt}",and(created_at.eq."${after.createdAt}",id.lt.${after.id})`);
+  // "Showing 6 of 20" (2026-12-17): the first page also counts the filter's events (head only, no rows).
+  let count = after ? null : client.from("maintenance_card_events").select("id,card:maintenance_cards!inner(branch_id)", { count: "exact", head: true })
+    .eq("card.is_test", false)
+    .gte("created_at", since);
+  if (count && filter.branchId) count = count.eq("card.branch_id", filter.branchId);
+  const [{ data, error }, counted] = await Promise.all([
+    query.order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit + 1),
+    count ?? Promise.resolve(null),
+  ]);
+  if (error) throw new MonitorStoreError("events", error.code);
+  // A failed count only hides the total; the page still shows.
+  if (counted?.error) reportMonitorError("events-count", new MonitorStoreError("events-count", counted.error.code));
+  const total = counted && !counted.error ? counted.count ?? null : null;
+  const rows = ((data ?? []) as unknown as ActivityRow[]).slice(0, limit);
+  const names = await displayNames(client, [...new Set(rows.map((row) => row.actor_id).filter((id): id is string => id !== null))]);
+  return {
+    items: rows.map((row) => ({
+      id: row.id, cardId: row.card_id, cardNumber: Number(row.card.card_number), plate: row.card.vehicle?.plate_number ?? "—",
+      branchId: row.card.branch_id, branchName: row.card.branch?.name ?? "—",
+      kind: row.kind, fromStage: row.from_stage, toStage: row.to_stage,
+      actor: row.actor_id ? names.get(row.actor_id)?.name ?? "—" : "—", createdAt: row.created_at,
+    })),
+    hasMore: (data ?? []).length > limit,
+    total,
+  };
+}
+
+export type AdminDashboardFilter = ActivityFilter;
 
 export type AdminDashboardData = Readonly<{
   /** The applied filter: an unknown branch falls back to all branches. */
@@ -259,10 +321,10 @@ export type AdminDashboardData = Readonly<{
   summary: AdminDashboardSummary;
   /** Null when the viewer lacks `reports:financial`: no money is loaded at all. */
   financial: AdminFinancialSummary | null;
-  /** Card events of the filter's branch and period, newest first (at most ADMIN_ACTIVITY_LIMIT). */
-  events: DashboardEvent[];
-  /** Open delays of the filter's branch escalated to the Admin (level 3), longest at that level first; null when they could not be read. */
-  escalations: Delay[] | null;
+  /** The first page of card events of the filter's branch and period, newest first; null when they could not be read. */
+  events: ActivityPage | null;
+  /** The first page of open delays of the filter's branch escalated to the Admin (level 3), longest at that level first; null when they could not be read. */
+  escalations: DelayPage | null;
   /** Pending extension requests and decisions of the last week (the Admin can reverse the latest); null when they could not be read. */
   extensions: ExtensionRequest[] | null;
   /** Who reads the dashboard, for the extension decisions (the server checks each decision again). */
@@ -270,8 +332,6 @@ export type AdminDashboardData = Readonly<{
   generatedAt: string;
 }>;
 
-/** Latest activity events sent to the Admin dashboard; the card shows 8 and "Load more" adds 8 at a time (2026-12-16). */
-const ADMIN_ACTIVITY_LIMIT = 64;
 /** Decided extension requests shown on the Admin dashboard: the last week. */
 const DECIDED_EXTENSION_DAYS = 7;
 
@@ -384,8 +444,9 @@ export async function loadAdminDashboard(request: Readonly<{ branch?: string; pe
   }
   // Delays and extension requests fail on their own: the rest of the dashboard still shows.
   const since = new Date(now - DECIDED_EXTENSION_DAYS * 86_400_000).toISOString();
-  const [escalations, delayed, pendingExtensions, decidedExtensions] = await Promise.all([
-    listOpenDelays({ minLevel: 3 }).catch((error: unknown) => { reportMonitorError("escalations", error); return null; }),
+  const [events, escalations, delayed, pendingExtensions, decidedExtensions] = await Promise.all([
+    loadActivityPage(filter, ACTIVITY_PAGE_SIZE, null, now).catch((error: unknown) => { reportMonitorError("events", error); return null; }),
+    listEscalationsPage({ branchId, limit: ESCALATIONS_PAGE_SIZE, withTotal: true }).catch((error: unknown) => { reportMonitorError("escalations", error); return null; }),
     delayedVehicleIds().catch((error: unknown) => { reportMonitorError("delayed-vehicles", error); return undefined; }),
     listPendingExtensions().catch((error: unknown) => { reportMonitorError("extensions", error); return null; }),
     listDecidedExtensions({ since, limit: 50 }).catch((error: unknown) => { reportMonitorError("extensions", error); return null; }),
@@ -396,7 +457,7 @@ export async function loadAdminDashboard(request: Readonly<{ branch?: string; pe
   return {
     filter,
     branches: data.branches,
-    escalations: escalations ? escalations.filter((item) => !branchId || item.branchId === branchId) : null,
+    escalations,
     extensions,
     decisions: {
       viewerId: auth.user.id,
@@ -408,7 +469,7 @@ export async function loadAdminDashboard(request: Readonly<{ branch?: string; pe
       supervisorLateVehicleIds: delayed, branchId, period: filter.period,
     }),
     financial,
-    events: recentEvents(data.events, filter, now).slice(0, ADMIN_ACTIVITY_LIMIT),
+    events,
     generatedAt: data.generatedAt,
   };
 }

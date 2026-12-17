@@ -6,7 +6,7 @@ import { SupportPage } from "@/components/support/support-page";
 import { AppShell } from "@/components/layout/app-shell";
 import { CardsPage, FleetLoading, MyTripsPage, WorkshopsPage } from "@/components/fleet/pages";
 import { requireUser } from "@/features/auth/session";
-import { canReadFeed, loadFeedFor, reportNotificationError } from "@/features/notifications/server";
+import { canReadFeed, loadNotificationsPageFor, reportNotificationError } from "@/features/notifications/server";
 import { getMessages } from "@/i18n/dictionaries";
 import { getDirection, isLocale, isSupervisorPageKey } from "@/i18n/config";
 
@@ -23,7 +23,7 @@ export default async function SupervisorSectionPage({ params, searchParams }: { 
   const title = messages.navigation.supervisorPages[section];
   const canReadNotifications = section === "notifications" && user.role !== null && canReadFeed(user.role);
   const feed = canReadNotifications && user.role
-    ? await loadFeedFor({ id: user.id, role: user.role }).catch((error: unknown) => { reportNotificationError("supervisorPage", error); return null; })
+    ? await loadNotificationsPageFor({ id: user.id, role: user.role }).catch((error: unknown) => { reportNotificationError("supervisorPage", error); return null; })
     : null;
 
   return (
@@ -51,6 +51,7 @@ export default async function SupervisorSectionPage({ params, searchParams }: { 
           direction={getDirection(localeParam)}
           locale={localeParam}
           initialFeed={feed}
+          viewerId={user.id}
           initialFeedFailed={canReadNotifications && feed === null}
           tabListLabel={title}
           operationalLabel={messages.notificationsCenter.operationalTitle}

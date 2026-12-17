@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { branchPerformance, countWorkersByBranch, shownSupervisors, COMPLETION_TREND_DAYS, type PerformanceCard } from "./performance";
+import { branchPerformance, countWorkersByBranch, performanceFromCounts, shownSupervisors, COMPLETION_TREND_DAYS, type PerformanceCard } from "./performance";
 
 const NOW = Date.parse("2026-12-13T09:00:00Z");
 const DAY = 24 * 3_600_000;
@@ -68,4 +68,24 @@ test("counts only Worker accounts with a server-held branch", () => {
   ]);
   assert.equal(counts.get("b1"), 2);
   assert.equal(counts.get("b2"), undefined);
+});
+
+test("figures from database counts equal figures from cards (branch_directory_stats, 2026-12-17)", () => {
+  const cards = [card("b1", 70, 45), card("b1", 40, 10), card("b1", 20, null), card("b1", 5, 1), card("b1", 1, null), card("b1", 35, 31)];
+  const fromCards = branchPerformance(cards, ["b1"], NOW).get("b1")!;
+  const fromCounts = performanceFromCounts({
+    daily: fromCards.daily.map(({ handled, completed }) => ({ handled, completed })),
+    previous: { handled: 3, completed: 2 },
+  }, NOW);
+  // The previous window (60 to 30 days ago): opened 70, 40 and 35 days ago were handled; those closed 45 and 31 days ago closed in it.
+  assert.equal(fromCards.previousRate, Math.round((2 / 3) * 100));
+  assert.deepEqual(fromCounts, fromCards);
+});
+
+test("figures from counts: no cards gives no rate and no change", () => {
+  const empty = performanceFromCounts({ daily: Array.from({ length: COMPLETION_TREND_DAYS }, () => ({ handled: 0, completed: 0 })), previous: { handled: 0, completed: 0 } }, NOW);
+  assert.equal(empty.rate, null);
+  assert.equal(empty.change, null);
+  assert.equal(empty.daily.length, COMPLETION_TREND_DAYS);
+  assert.equal(empty.daily.at(-1)?.at, NOW);
 });

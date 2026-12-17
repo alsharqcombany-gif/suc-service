@@ -3,8 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { loadCommunicationThread, sendCommunicationMessage } from "@/features/communications/actions";
-import { clearMessagesBadge } from "@/features/notifications/actions";
-import { pulseNow } from "@/components/layout/notification-pulse";
+import { onConversationActivity, pulseNow, setViewingConversation } from "@/components/layout/notification-pulse";
 import { matchesContactSearch, MESSAGE_MAX_LENGTH, type CommunicationContact, type CommunicationError, type CommunicationMessage } from "@/features/communications/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -15,7 +14,7 @@ export type CommunicationsState =
   | { kind: "ready"; currentUserId: string; contacts: CommunicationContact[] };
 
 /** `initialContactId`: open this contact's conversation on load (e.g. from Admin Trips), if it is an eligible contact. */
-type Props = Readonly<{ messages: Messages; locale: Locale; state: CommunicationsState; retryHref?: string; initialContactId?: string; /** When the server loaded this page (clears the Messages badge through it). */ loadedAt?: string }>;
+type Props = Readonly<{ messages: Messages; locale: Locale; state: CommunicationsState; retryHref?: string; initialContactId?: string; }>;
 
 /** How often the open conversation is re-read while the page is visible, so replies appear without reopening it. */
 const THREAD_REFRESH_MS = 10_000;
@@ -25,7 +24,7 @@ type Thread =
   | { status: "error" }
   | { status: "ready"; messages: CommunicationMessage[] };
 
-export function CommunicationsWorkspace({ messages, locale, state, retryHref, initialContactId, loadedAt }: Props) {
+export function CommunicationsWorkspace({ messages, locale, state, retryHref, initialContactId }: Props) {
   const copy = messages.communicationsPage;
   const ready = state.kind === "ready";
   const [contacts, setContacts] = useState<CommunicationContact[]>(ready ? state.contacts : []);
@@ -48,14 +47,12 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   const selected = contacts.find((contact) => contact.id === selectedId) ?? null;
   const timeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }), [locale]);
 
-  // Opening Communications clears the red Messages badge (v3 brief §6); each conversation stays
-  // unread until opened. Refused (silently) while viewing another account.
-  useEffect(() => {
-    if (!ready || !loadedAt) return;
-    void clearMessagesBadge(loadedAt).then((result) => { if (result.ok) void pulseNow(); }, () => undefined);
-  }, [ready, loadedAt]);
+  // Opening Communications reads nothing (user decision 2026-12-17): a conversation is read, and the
+  // Messages badge goes down, only when that conversation is opened.
 
   const selectedIdRef = useRef(selectedId);
+  /** The newest message time already reported to the badges for the open conversation. */
+  const lastSeenRef = useRef<string | null>(null);
   useEffect(() => {
     selectedIdRef.current = selectedId;
   }, [selectedId]);
@@ -75,6 +72,9 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
       (result) => {
         if (request !== requestRef.current) return;
         setThread(result.ok ? { status: "ready", messages: result.messages } : { status: "error" });
+        // Opening the conversation read its messages (on the server): the badges update now, not at the next pulse.
+        if (result.ok) lastSeenRef.current = result.messages[result.messages.length - 1]?.createdAt ?? null;
+        if (result.ok && result.messages.some((message) => message.senderId !== currentUserId)) void pulseNow();
       },
       () => {
         if (request === requestRef.current) setThread({ status: "error" });
@@ -127,6 +127,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
         (result) => {
           inFlight = false;
           if (!result.ok || request !== requestRef.current || contactId !== selectedIdRef.current) return;
+          const latest = result.messages[result.messages.length - 1];
           setThread((current) => {
             if (current?.status !== "ready") return current;
             const last = (list: CommunicationMessage[]) => list[list.length - 1]?.id;
@@ -134,7 +135,11 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
               ? current
               : { status: "ready", messages: result.messages };
           });
-          const latest = result.messages[result.messages.length - 1];
+          // A new message from the contact, read because the conversation is open and visible: update the badges.
+          if (latest && latest.senderId !== currentUserId && latest.createdAt !== lastSeenRef.current) {
+            lastSeenRef.current = latest.createdAt;
+            void pulseNow();
+          }
           if (latest) {
             setContacts((current) => current.map((contact) => contact.id === contactId && contact.lastMessageAt !== latest.createdAt
               ? { ...contact, lastMessage: latest.body.slice(0, 200), lastMessageAt: latest.createdAt, lastMessageMine: latest.senderId === currentUserId }
@@ -146,9 +151,14 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
     };
     const timer = window.setInterval(refresh, THREAD_REFRESH_MS);
     document.addEventListener("visibilitychange", refresh);
+    // A new message here, seen by the notification pulse first: load it now (read at once, badge lowered).
+    setViewingConversation(contactId);
+    const stopListening = onConversationActivity(refresh);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
+      setViewingConversation(null);
+      stopListening();
     };
   }, [selectedId, threadReady, currentUserId]);
 

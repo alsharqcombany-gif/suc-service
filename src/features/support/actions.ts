@@ -5,7 +5,6 @@ import { isSupportStatus, isTicketId, type SupportError, type SupportTicketDetai
 import {
   loadSupportWorkspace,
   loadTicketDetail,
-  loadUnreadTickets,
   markTicketsSeen,
   reportSupportError,
   supportActorOf,
@@ -64,18 +63,6 @@ export async function changeSupportTicket(ticketId: unknown, change: unknown): P
   } catch (error) {
     reportSupportError("update", error);
     return { ok: false, error: supportErrorFrom(error) };
-  }
-}
-
-/** Number of tickets with activity the caller has not seen (sidebar badge). Never throws. */
-export async function fetchSupportUnreadCount(): Promise<number | null> {
-  const auth = await authorize("support:use", { readOnly: true });
-  if (!auth.ok) return null;
-  try {
-    return (await loadUnreadTickets(supportActorOf(auth.user))).length;
-  } catch (error) {
-    reportSupportError("unread", error);
-    return null;
   }
 }
 

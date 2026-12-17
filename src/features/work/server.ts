@@ -3,6 +3,7 @@ import { inChunks } from "@/lib/supabase/in-chunks";
 import { randomUUID } from "node:crypto";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
+import { ROLE_BY_KEY } from "@/lib/roles";
 import { serverBranchId } from "@/features/auth/session";
 import { detectPhotoType, PHOTO_MAX_BYTES } from "@/features/photos/model";
 import { displayNames } from "@/features/tracking/server";
@@ -424,22 +425,42 @@ function personOf(user: AuthUser): { name: string; branch: string | null } {
 /** Every Worker account, plus anyone else with finished tasks, with pending and total counts (finished tasks only). */
 export async function listWorkers(): Promise<WorkerSummary[]> {
   const client = createSupabaseAdminClient();
-  const [users, reports] = await Promise.all([
-    loadAccounts(client).then((list) => ({ data: { users: list }, error: null }), (error: { code?: string }) => ({ data: { users: [] }, error })),
-    client.from("worker_work_reports").select("worker_id,status").in("status", SUBMITTED_STATUSES).limit(20000),
+  // Counts per worker from the database and only the accounts listed (2026-12-17): Worker accounts,
+  // then anyone else with finished tasks; before, every account and every finished task were read.
+  const [workerAccounts, counts] = await Promise.all([
+    loadAccounts(client, { roles: ["worker", ROLE_BY_KEY.worker] }).catch((error: { code?: string }) => { throw new WorkStoreError("users", error.code); }),
+    reportCounts(client),
   ]);
-  if (users.error) throw new WorkStoreError("users", users.error.code);
-  if (reports.error) throw new WorkStoreError("counts", reports.error.code);
+  const listed = new Set(workerAccounts.map((user) => user.id));
+  const others = [...counts.keys()].filter((id) => !listed.has(id));
+  const otherAccounts = others.length > 0
+    ? await loadAccounts(client, { ids: others }).catch((error: { code?: string }) => { throw new WorkStoreError("users", error.code); })
+    : [];
+  // The account directory's order (by id), as when every account was read.
+  return ([...workerAccounts, ...otherAccounts] as AuthUser[])
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .filter((user) => resolveRoleFromAppMetadata(user.app_metadata) === "worker" || counts.has(user.id))
+    .map((user) => ({ id: user.id, ...personOf(user), pending: counts.get(user.id)?.pending ?? 0, total: counts.get(user.id)?.total ?? 0 }));
+}
+
+/** Finished tasks per worker (pending and all); the database counts them (migration 20261217100000), else they are counted here. */
+async function reportCounts(client: ReturnType<typeof createSupabaseAdminClient>): Promise<Map<string, { pending: number; total: number }>> {
   const counts = new Map<string, { pending: number; total: number }>();
+  const totals = await client.rpc("worker_report_counts", { p_statuses: [...SUBMITTED_STATUSES] });
+  if (!totals.error) {
+    for (const row of (totals.data ?? []) as { worker_id: string; pending: number; total: number }[]) counts.set(row.worker_id, { pending: row.pending, total: row.total });
+    return counts;
+  }
+  if (totals.error.code !== "PGRST202" && totals.error.code !== "42883") throw new WorkStoreError("counts", totals.error.code);
+  const reports = await client.from("worker_work_reports").select("worker_id,status").in("status", SUBMITTED_STATUSES).limit(20000);
+  if (reports.error) throw new WorkStoreError("counts", reports.error.code);
   for (const row of (reports.data ?? []) as { worker_id: string; status: WorkStatus }[]) {
     const entry = counts.get(row.worker_id) ?? { pending: 0, total: 0 };
     entry.total += 1;
     if (row.status === "pending") entry.pending += 1;
     counts.set(row.worker_id, entry);
   }
-  return (users.data.users as AuthUser[])
-    .filter((user) => resolveRoleFromAppMetadata(user.app_metadata) === "worker" || counts.has(user.id))
-    .map((user) => ({ id: user.id, ...personOf(user), pending: counts.get(user.id)?.pending ?? 0, total: counts.get(user.id)?.total ?? 0 }));
+  return counts;
 }
 
 export type WorkerReports = Readonly<{ worker: WorkerSummary; reports: WorkReport[] }>;

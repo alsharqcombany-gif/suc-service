@@ -30,10 +30,11 @@ export const PERMISSIONS = [
   /** Read the branch directory and create, edit, activate, or deactivate branches. */
   "branches:manage",
   /**
-   * Communications: list eligible users (Admin, Follow-up Department,
-   * Maintenance Supervisor, Developer — never Worker or Driver), read the
-   * caller's own direct conversations with them, and send messages. Held by
-   * Admin, Follow-up Department, and Maintenance Supervisor (and Developer).
+   * Communications: list the accounts in reach, read the caller's own direct
+   * conversations with them, and send messages. Every role holds it since
+   * 2026-12-17 (Worker and Driver joined). Reach follows branch isolation:
+   * two field-staff accounts (Maintenance Supervisor, Worker, Driver) must
+   * share a branch; Admin, Follow-up Department, and Developer reach everyone.
    */
   "communications:manage",
   /** Send this account's own GPS points and tracking status (Maintenance Supervisor and, since 2026-12-09, Worker field tracking). */
@@ -165,6 +166,11 @@ export const PERMISSIONS = [
    * 2026-12-15; see `DEVELOPER_EXCLUDED_PERMISSIONS`).
    */
   "carwashes:manage",
+  /**
+   * Trip-start alerts (user decision 2026-12-17): every trip that starts, for any vehicle, is an
+   * urgent notification (sound and pop-up) for the monitoring department (Follow-up Department).
+   */
+  "trips:start-alerts",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -187,11 +193,11 @@ export const DEVELOPER_EXCLUDED_PERMISSIONS: readonly Permission[] = ["carwashes
 
 export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permission[]>> = {
   admin: ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage"],
-  followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "fleet:view", "maintenance:request-update", "maintenance:extension-decide", "saved:use", "notifications:operational", "work:review"],
+  followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "fleet:view", "maintenance:request-update", "maintenance:extension-decide", "saved:use", "notifications:operational", "work:review", "trips:start-alerts"],
   supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own", "notifications:own", "tasks:assigned", "tasks:assign-transport"],
-  worker: ["dashboard:worker", "support:use", "work:submit", "trips:own", "tracking:report", "excellence:view", "notifications:own", "tasks:assigned", "carwashes:manage"],
+  worker: ["dashboard:worker", "support:use", "work:submit", "trips:own", "tracking:report", "excellence:view", "notifications:own", "tasks:assigned", "carwashes:manage", "communications:manage"],
   // Driver trips (user decision 2026-12-10): same concept as Worker, plus required odometer readings and a vehicle.
-  driver: ["dashboard:driver", "support:use", "trips:own", "tracking:report", "notifications:own", "tasks:assigned"],
+  driver: ["dashboard:driver", "support:use", "trips:own", "tracking:report", "notifications:own", "tasks:assigned", "communications:manage"],
   developer: PERMISSIONS.filter((permission) => !DEVELOPER_EXCLUDED_PERMISSIONS.includes(permission)),
 };
 

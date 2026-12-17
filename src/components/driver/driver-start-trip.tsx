@@ -13,6 +13,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { DestinationMap, type DestinationZone } from "./destination-map";
 import { useViewOnly } from "@/components/layout/view-only";
+import { refreshNavBadges } from "@/components/layout/nav-badges";
 
 type Source = "task" | "plate";
 
@@ -94,6 +95,8 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
       setPurpose("");
       form.reset();
       access?.setTripActive(true);
+      // A trip started for a new assigned task starts the task: the "new tasks" badge goes down.
+      if (source === "task") refreshNavBadges();
       onStarted();
     });
   }

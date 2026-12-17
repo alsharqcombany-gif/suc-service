@@ -1,25 +1,43 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
-import { clearMessagesBadge, fetchOperationalFeed, markNotificationRead, markNotificationsRead } from "@/features/notifications/actions";
-import { isAlarming, type Feed, type FeedItem } from "@/features/notifications/model";
+import { LoadMoreButton, usePagedList, type PageResult } from "@/components/layout/load-more";
+import { acknowledgeAlarm, fetchEarlierFeed, fetchTodayFeed, markNotificationRead, markNotificationsRead } from "@/features/notifications/actions";
+import { cursorAfter, readOnView, type FeedItem, type FeedParts } from "@/features/notifications/model";
 import { feedItemHref, marksReadOnOpen } from "./feed-item-href";
 import type { Direction, Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { GeneralNotificationsFeed } from "./general-notifications-feed";
-import { AlertSoundToggle, pulseNow } from "@/components/layout/notification-pulse";
+import { AlertSoundToggle, pulseNow, stopAlertSound } from "@/components/layout/notification-pulse";
 
 type TabKey = "urgent" | "operational" | "accounts";
 
 const REFRESH_MS = 30_000;
+const NO_ITEMS: readonly FeedItem[] = [];
+
+/**
+ * Items this browser tab marked read or acknowledged on an earlier visit. Earlier pages restored from
+ * the tab's page cache were kept as they were first loaded; this keeps them shown as they are now.
+ * Memory only, for the tab.
+ */
+const readInTab = new Map<string, Readonly<{ read?: true; acked?: true }>>();
+const remember = (id: string, change: Readonly<{ read?: true; acked?: true }>) => readInTab.set(id, { ...readInTab.get(id), ...change });
+
+async function fetchEarlierPage(after: FeedItem | null, key: string): Promise<PageResult<FeedItem>> {
+  // The first page starts where today started (the list's key); the next ones after the last item shown.
+  const result = await fetchEarlierFeed(after ? cursorAfter(after) : { at: Number(key), id: null });
+  return result.ok ? { ok: true, items: result.items, hasMore: result.hasMore } : { ok: false };
+}
 
 type Props = Readonly<{
   direction: Direction;
   locale: Locale;
-  /** Live operational feed; null when this page has no feed source (shows the empty state, no polling). */
-  initialFeed: Feed | null;
+  /** Today and the first Earlier page; null when this page has no feed source (shows the empty state, no polling). */
+  initialFeed: FeedParts | null;
+  /** The signed-in account: Earlier pages are kept for the tab under it (no cache without it). */
+  viewerId?: string;
   /** The first load failed: show the notice and keep retrying. */
   initialFeedFailed?: boolean;
   tabListLabel: string;
@@ -50,10 +68,13 @@ export function NotificationsTabs({
   title,
   description,
   linkSection = "admin",
+  viewerId,
 }: Props) {
   const [activeTab, setActiveTab] = useState<TabKey>("operational");
   const router = useRouter();
-  const [feed, setFeed] = useState<Feed | null>(initialFeed);
+  // Today's part, polled; the Earlier section is read page by page (`usePagedList`, keyed by the start of
+  // today so a new day starts it again) and never polled: new items always arrive in Today.
+  const [feed, setFeed] = useState<FeedParts | null>(initialFeed);
   const [feedFailed, setFeedFailed] = useState(initialFeedFailed);
   const feedEnabled = initialFeed !== null || initialFeedFailed;
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -69,7 +90,7 @@ export function NotificationsTabs({
     let cancelled = false;
     const refresh = async () => {
       if (document.visibilityState !== "visible") return;
-      const result = await fetchOperationalFeed().catch(() => null);
+      const result = await fetchTodayFeed().catch(() => null);
       if (cancelled) return;
       if (result?.ok) {
         setFeed(result.data);
@@ -87,61 +108,99 @@ export function NotificationsTabs({
     };
   }, [feedEnabled]);
 
-  // Opening this page marks every unread item it shows as read (user requirement 2026-12-15), including
+  const earlierPages = usePagedList<FeedItem>({
+    initial: initialFeed?.earlier?.items ?? NO_ITEMS,
+    initialHasMore: initialFeed?.earlier?.hasMore ?? false,
+    fetchPage: fetchEarlierPage,
+    filterKey: String(feed?.todayStart ?? 0),
+    initialKey: String(initialFeed?.todayStart ?? 0),
+    cacheKey: viewerId ? `notifications:${viewerId}` : undefined,
+  });
+
+  // Read and acknowledged states changed here (optimistic), over both sections; and what earlier visits marked.
+  const [overrides, setOverrides] = useState<ReadonlyMap<string, Readonly<{ read: boolean; acked?: boolean }>>>(() => new Map());
+  const [markedBefore] = useState(() => new Map(readInTab));
+  const withState = useCallback((item: FeedItem): FeedItem => {
+    const before = markedBefore.get(item.id);
+    const override = overrides.get(item.id);
+    let shown = before === undefined ? item : { ...item, ...(before.read ? { read: true } : {}), ...(before.acked ? { acked: true } : {}) };
+    if (override) shown = { ...shown, read: override.read, ...(override.acked === undefined ? {} : { acked: override.acked }) };
+    return shown;
+  }, [markedBefore, overrides]);
+  const todayItems = useMemo(() => (feed?.today ?? NO_ITEMS).map(withState), [feed, withState]);
+  // An item whose time moved to today (a new message in a conversation, new ticket activity) shows in Today only.
+  const earlierItems = useMemo(() => {
+    const inToday = new Set(todayItems.map((item) => item.id));
+    return earlierPages.items.filter((item) => !inToday.has(item.id)).map(withState);
+  }, [earlierPages.items, todayItems, withState]);
+  const shownItems = useMemo(() => [...todayItems, ...earlierItems], [todayItems, earlierItems]);
+
+  // Opening this page marks every unread item it shows as read (user requirements 2026-12-15, 2026-12-17), including
   // items that arrive while it stays open. They keep their "new" look for this visit; the sidebar badge,
-  // the header bell and the sound stop counting them on the next pulse. Items that arrive while the page
+  // the header bell and the sound stop counting them on the next pulse. Reading never acknowledges a critical alarm. Items that arrive while the page
   // is open are marked only after the pulse has run, so their sound and pop-up still play. Messages and
   // support tickets are read where they open (Communications / Technical Support), so their red badges
-  // keep counting them.
+  // keep counting them: opening this page never changes the Messages badge (user decision 2026-12-17).
   const sentRead = useRef<Set<string>>(new Set());
   const openedFeed = useRef(false);
-  // Opening this page also clears the red Messages badge through the feed it shows (v3 brief §6),
-  // without marking any conversation read. Refused while viewing another account or without Communications.
-  const clearedMessages = useRef(false);
-  useEffect(() => {
-    if (!feed || clearedMessages.current || document.visibilityState !== "visible") return;
-    clearedMessages.current = true;
-    if (!feed.items.some((item) => item.source === "message" && !item.read)) return;
-    void clearMessagesBadge(feed.generatedAt).then((result) => { if (result.ok) void pulseNow(); }, () => undefined);
-  }, [feed]);
   useEffect(() => {
     if (!feed || document.visibilityState !== "visible") return;
     const arrivedWhileOpen = openedFeed.current;
     openedFeed.current = true;
-    const ids = feed.items.filter((item) => !item.read && marksReadOnOpen(item) && !sentRead.current.has(item.id)).map((item) => item.id).slice(0, 100);
+    // Only what the open tab displays (2026-12-17): nothing behind the account-requests tab, only urgent items on the urgent tab.
+    const displayed = activeTab === "accounts" ? [] : activeTab === "urgent" ? shownItems.filter((item) => item.priority === "urgent") : shownItems;
+    const ids = readOnView(displayed).filter((id) => !sentRead.current.has(id)).slice(0, 100);
     if (ids.length === 0) return;
     ids.forEach((id) => sentRead.current.add(id));
     const release = () => ids.forEach((id) => sentRead.current.delete(id));
     void (arrivedWhileOpen ? pulseNow() : Promise.resolve())
       .then(() => markNotificationsRead(ids))
-      .then((result) => { if (!result.ok) release(); })
+      .then((result) => {
+        if (!result.ok) release();
+        else ids.forEach((id) => remember(id, { read: true }));
+      })
       .catch(release);
-  }, [feed]);
+  }, [feed, shownItems, activeTab]);
 
-  const setRead = (id: string, read: boolean, acked?: boolean) => setFeed((current) => current && {
-    ...current,
-    items: current.items.map((item) => (item.id === id ? { ...item, read, ...(acked === undefined ? {} : { acked }) } : item)),
-  });
+  const setState = (id: string, state: Readonly<{ read: boolean; acked?: boolean }>) => setOverrides((current) => new Map(current).set(id, { ...current.get(id), ...state }));
 
-  /**
-   * Optimistic: shown as read (and acknowledged) at once, stored on the server, undone if that fails.
-   * The pulse then runs, so an urgent alarm stops at once.
-   */
+  /** Optimistic: shown as read at once, stored on the server, undone if that fails. Never acknowledges (2026-12-17). */
   function markAsRead(item: FeedItem) {
-    const { id, read, acked } = item;
-    setRead(id, true, true);
+    const { id, read } = item;
+    setState(id, { read: true });
     void markNotificationRead(id)
-      .then((result) => { if (result.ok) void pulseNow(); else setRead(id, read, acked); })
-      .catch(() => setRead(id, read, acked));
+      .then((result) => {
+        if (!result.ok) return setState(id, { read });
+        remember(id, { read: true });
+        void pulseNow();
+      })
+      .catch(() => setState(id, { read }));
   }
 
   /**
-   * A message or a ticket is marked read where it opens (shown read here at once); anything else is marked
-   * read and acknowledged here, including an urgent item already read when the page opened (stops its alarm).
+   * "Acknowledge" on a critical item's alarm: stops its alarm (every tab, after the pulse) and its pop-up.
+   * Its read state and the delay itself are left as they are (four separate actions, 2026-12-17).
+   */
+  function acknowledge(item: FeedItem) {
+    const { id, read, acked } = item;
+    setState(id, { read, acked: true });
+    void acknowledgeAlarm(id)
+      .then((result) => {
+        if (!result.ok) return setState(id, { read, acked: acked ?? false });
+        remember(id, { acked: true });
+        stopAlertSound({ critical: true });
+        void pulseNow();
+      })
+      .catch(() => setState(id, { read, acked: acked ?? false }));
+  }
+
+  /**
+   * Opening an item reads it (a message or a ticket is marked read where it opens; shown read here at once).
+   * It never acknowledges a critical alarm.
    */
   function openItem(item: FeedItem) {
-    if (!marksReadOnOpen(item)) setRead(item.id, true);
-    else if (!item.read || isAlarming(item)) markAsRead(item);
+    if (!marksReadOnOpen(item)) setState(item.id, { read: true });
+    else if (!item.read) markAsRead(item);
     const href = feedItemHref(item, linkSection);
     if (href) router.push(href);
   }
@@ -209,11 +268,22 @@ export function NotificationsTabs({
           <GeneralNotificationsFeed
             messages={notificationsMessages}
             locale={locale}
-            items={feed?.items ?? (feedEnabled ? [] : null)}
+            today={feedEnabled ? todayItems : null}
+            earlier={earlierItems}
+            earlierHasMore={earlierPages.hasMore || earlierPages.loading || earlierPages.failed}
+            earlierFooter={earlierPages.hasMore || earlierPages.loading || earlierPages.failed ? (
+              <LoadMoreButton
+                messages={notificationsMessages}
+                onClick={earlierPages.more} fit={earlierPages.fit}
+                pending={earlierPages.pending || earlierPages.loading}
+                failed={earlierPages.failed}
+                controls="notifications-earlier-items"
+              />
+            ) : null}
             generatedAt={feed?.generatedAt ?? new Date(0).toISOString()}
             urgentOnly={activeTab === "urgent"}
             onOpen={openItem}
-            onAcknowledge={markAsRead}
+            onAcknowledge={acknowledge}
           />
         </section>
         {showAccounts && <section

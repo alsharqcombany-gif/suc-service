@@ -1,15 +1,20 @@
 import { isSystemRoleKey, type SystemRoleKey } from "../../lib/roles";
 
 /**
- * Admin Communications rules shared by the server code and the page.
+ * Communications rules shared by the server code and the page.
  *
  * The database enforces the same rules in
- * supabase/migrations/20261206090000_admin_communications.sql; this layer
+ * supabase/migrations/20261206090000_admin_communications.sql (and the later
+ * communication migrations); this layer
  * repeats them so the app never shows or accepts an ineligible contact.
  */
 
-/** Roles Admin may communicate with. Worker and Driver are deliberately excluded. */
-export const COMMUNICATION_CONTACT_ROLES = ["admin", "followup", "supervisor", "developer"] as const satisfies readonly SystemRoleKey[];
+/**
+ * Roles that may be contacted: every role since 2026-12-17 (Worker and Driver
+ * joined). Which of them a caller actually reaches (same branch for field
+ * staff) is decided by the database, see 20261217130000_field_communications.sql.
+ */
+export const COMMUNICATION_CONTACT_ROLES = ["admin", "followup", "supervisor", "worker", "driver", "developer"] as const satisfies readonly SystemRoleKey[];
 
 export type CommunicationContactRole = (typeof COMMUNICATION_CONTACT_ROLES)[number];
 

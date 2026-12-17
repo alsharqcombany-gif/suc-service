@@ -4,14 +4,17 @@ import { parseFeedId, type FeedItem } from "../../features/notifications/model";
 export type FeedLinkSection = "admin" | "followup" | "supervisor" | "field";
 
 /**
- * Where a feed item opens, shared by the notifications page and the header
- * pop-ups; null when it has no page of its own.
- * - A message opens its conversation; a support ticket the Technical Support page.
- * - An assigned task (direct notification) opens the assignee's dashboard, where its Start / Complete buttons are.
- * - A direct notification about a maintenance card (new, held, closed, update requested) opens that card like a delay does.
- * - A maintenance delay or an extension request opens its card: Follow-up read-only, the Supervisor their own card;
- *   the Admin opens the dashboard, whose delay and extension panels list them. A road incident opens Trips.
- * - The Admin who assigned a task sees it on the branch page; anyone else on their dashboard.
+ * Where a feed item opens, shared by the notifications page, the header inbox, and the pop-ups; null when it
+ * has no page of its own. Every item opens the exact record it is about, never a general list (user request
+ * 2026-12-17, system-wide):
+ * - A message opens its conversation; a support ticket that ticket.
+ * - A maintenance card (delay, extension request, direct notification) opens that card: Follow-up and the Admin
+ *   read-only (`/cards/{id}`), the Supervisor their own card.
+ * - A trip (trip start, road incident) opens the traveler's tracking page for those who track (Admin, Follow-up):
+ *   live while under way, the trip in their movement history once ended. The traveler opens their own Trips page,
+ *   where their trip under way is.
+ * - An assigned task opens that task, highlighted where it is listed (`?task=`): the assignee's dashboard; for the
+ *   Admin who assigned it, the branch page; a driver task set from a card, that card for its supervisor.
  */
 export function feedItemHref(item: FeedItem, linkSection: FeedLinkSection): string | null {
   switch (item.source) {
@@ -20,27 +23,45 @@ export function feedItemHref(item: FeedItem, linkSection: FeedLinkSection): stri
     case "ticket":
       return `/support?ticket=${encodeURIComponent(item.ticketId)}`;
     case "direct":
-      if (item.category === "tasks" || item.entityType === "assigned_task") return "/";
+      if (item.entityType === "assigned_task" && item.entityId) return taskHref(item.entityId);
+      if (item.category === "tasks") return "/";
       return item.entityType === "maintenance_card" && item.entityId ? cardHref(item.entityId, linkSection) : null;
     case "support": {
       const ref = parseFeedId(item.id);
       return ref && ref.source === "support" ? `/support?ticket=${encodeURIComponent(ref.id)}` : null;
     }
     case "delay":
-      if (item.kind === "road") return "/trips";
+      if (item.kind === "road") return tracks(linkSection) && item.responsibleId ? tripHref(item.responsibleId, null, false) : "/trips";
       return item.cardId ? cardHref(item.cardId, linkSection) : null;
+    case "trip":
+      return tracks(linkSection) && item.driverId ? tripHref(item.driverId, item.tripId, item.ended === true) : "/trips";
     case "extension":
       return cardHref(item.cardId, linkSection);
     case "task":
-      // The branch page lives at `/branches?branch=` (there is no `/branches/{id}` route).
-      return !item.mine && linkSection === "admin" ? `/branches?branch=${encodeURIComponent(item.branchId)}` : "/";
+      if (item.mine) return taskHref(item.taskId);
+      if (linkSection === "admin") return `/branches?branch=${encodeURIComponent(item.branchId)}&task=${encodeURIComponent(item.taskId)}`;
+      if (item.cardId && linkSection === "supervisor") return `${cardHref(item.cardId, linkSection)}?task=${encodeURIComponent(item.taskId)}`;
+      return taskHref(item.taskId);
   }
   return null;
 }
 
+/** Admin and Follow-up open a traveler's tracking page (`tracking:manage`). */
+const tracks = (linkSection: FeedLinkSection) => linkSection === "admin" || linkSection === "followup";
+
+/** One traveler's tracking: live, or one ended trip in their movement history. */
+export function tripHref(userId: string, tripId: string | null, ended: boolean): string {
+  const base = `/trips/${encodeURIComponent(userId)}`;
+  return ended && tripId ? `${base}/history?trip=${encodeURIComponent(tripId)}` : base;
+}
+
+/** An assigned task on its assignee's dashboard, scrolled to and highlighted. */
+export function taskHref(taskId: string): string {
+  return `/?task=${encodeURIComponent(taskId)}`;
+}
+
 function cardHref(cardId: string, linkSection: FeedLinkSection): string | null {
-  if (linkSection === "admin") return "/";
-  if (linkSection === "followup") return `/cards/${encodeURIComponent(cardId)}`;
+  if (linkSection === "admin" || linkSection === "followup") return `/cards/${encodeURIComponent(cardId)}`;
   if (linkSection === "supervisor") return `/maintenance-cards/${encodeURIComponent(cardId)}`;
   return null;
 }

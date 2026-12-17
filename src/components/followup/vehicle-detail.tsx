@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useRef } from "react";
+import { BackLink } from "@/components/layout/back-link";
 import { fill, formatters } from "@/components/fleet/format";
 import { faultTone, PRIORITY_TONE, STAGE_TONE } from "@/components/fleet/tones";
 import { useToast } from "@/components/fleet/toast";
@@ -12,6 +14,7 @@ import type { Messages } from "@/i18n/types";
 import { SaveToggle } from "./save-toggle";
 import { BackIcon, RouteIcon, WrenchIcon } from "@/components/fleet/modal-icons";
 import { faultTypeLabel } from "@/features/maintenance/fault-types";
+import { LoadMoreButton, useFittedLoadMore } from "@/components/layout/load-more";
 
 type Props = Readonly<{
   locale: Locale;
@@ -46,6 +49,8 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
   const statusTone = vehicle.late ? "tone-danger" : STATUS_TONE[vehicle.status];
   const columns = Object.entries(copy.maintenanceColumns).filter(([key]) => showMoney || key !== "estimate").map(([, label]) => label);
   const backLink = back ?? { href: "/vehicles", label: copy.back };
+  const eventsPanel = useRef<HTMLElement>(null);
+  const eventPage = useFittedLoadMore(events, eventsPanel);
 
   const info: [string, string][] = [
     [copy.info.plate, vehicle.plate],
@@ -61,7 +66,7 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
     <>
       <section className="page-heading fleet-detail-head" aria-labelledby="monitor-vehicle-title">
         <div>
-          <Link className="back-link" href={backLink.href}><BackIcon />{backLink.label}</Link>
+          <BackLink href={backLink.href} label={backLink.label} backLabel={messages.common.back}><BackIcon /></BackLink>
           <h1 id="monitor-vehicle-title">{vehicle.plate} <span className={`status sm ${statusTone}`}>{statusLabel}</span></h1>
           <p>{[vehicle.description, vehicle.branchName].filter(Boolean).join(" · ")}</p>
         </div>
@@ -83,7 +88,7 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
             </dl>
           </section>
 
-          <section className="panel">
+          <section className="panel fleet-vehicle-maintenance">
             <header className="panel-head compact">
               <div className="panel-title"><h2>{copy.maintenanceTitle}</h2><p>{fill(copy.maintenanceCount, { count: format.number(cards.length) })}</p></div>
             </header>
@@ -116,15 +121,16 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
         </div>
 
         <aside className="fleet-detail-side">
-          <section className="panel">
+          <section className="panel fleet-vehicle-events" ref={eventsPanel}>
             <header className="panel-head compact"><div className="panel-title"><h2>{copy.eventsTitle}</h2><p>{copy.eventsDescription}</p></div></header>
             {events.length === 0 ? <p className="empty-state">{copy.noEvents}</p> : (
-              <div className="timeline">
-                {events.map((event) => (
+              <div className="timeline" id="monitor-vehicle-events">
+                {eventPage.visible.map((event) => (
                   <div className="event" key={event.id}>
                     <div>
                       <strong>
-                        {cardCode(event.cardNumber)} · {event.kind === "stage_changed" && event.fromStage && event.toStage
+                        {/* Each event opens its exact card (user request 2026-12-17). */}
+                        {cardHref ? <Link href={cardHref(event.cardId)}>{cardCode(event.cardNumber)}</Link> : cardCode(event.cardNumber)} · {event.kind === "stage_changed" && event.fromStage && event.toStage
                           ? fill(fleet.detail.events.stage_changed, { from: fleet.stages[event.fromStage], to: fleet.stages[event.toStage] })
                           : fleet.detail.events[event.kind as keyof typeof fleet.detail.events] ?? event.kind}
                       </strong>
@@ -135,6 +141,9 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
                 ))}
               </div>
             )}
+            {eventPage.hasMore ? (
+              <LoadMoreButton messages={messages} onClick={eventPage.more} shown={format.number(eventPage.visible.length)} total={format.number(eventPage.total)} controls="monitor-vehicle-events" />
+            ) : null}
           </section>
 
           <section className="panel" id="monitor-vehicle-trips">

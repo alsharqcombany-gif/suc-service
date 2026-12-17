@@ -27,6 +27,15 @@ export type DriverSummary = Readonly<{
 
 export const HISTORY_SIZE = 5;
 
+/** Trips per batch in the dashboard's trip card (the ongoing trip counts in the first batch). */
+export const DASHBOARD_TRIPS = 5;
+
+/** Riyadh calendar day of `now` as an ISO interval [start, end), for "ended today". */
+export function riyadhToday(now: number): { start: string; end: string } {
+  const start = Date.parse(`${riyadhDateKey(now)}T00:00:00+03:00`);
+  return { start: new Date(start).toISOString(), end: new Date(start + 86_400_000).toISOString() };
+}
+
 export function driverSummary(trips: readonly MyTrip[], assignments: readonly TripAssignment[], now: number): DriverSummary {
   const own = trips.filter((trip) => trip.isMine);
   const today = riyadhDateKey(now);

@@ -14,6 +14,8 @@ import type { WorkerReports } from "@/features/work/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { useViewOnly } from "@/components/layout/view-only";
+import { refreshNavBadges } from "@/components/layout/nav-badges";
+import { BackLink } from "@/components/layout/back-link";
 
 const STATUS_TONE: Readonly<Record<WorkStatus, string>> = { in_progress: "tone-info", pending: "tone-warning", approved: "tone-success", rejected: "tone-danger", cancelled: "tone-neutral" };
 
@@ -87,11 +89,13 @@ export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ l
       setConfirm(null);
       if (!result.ok) {
         setErrors((current) => ({ ...current, [report.id]: copy.errors[result.error] }));
-        if (result.error === "alreadyReviewed") router.refresh();
+        if (result.error === "alreadyReviewed") { refreshNavBadges(); router.refresh(); }
         return;
       }
       setErrors((current) => ({ ...current, [report.id]: "" }));
       toast.show(fill(copy.decided, { decision: copy.statuses[decision] }));
+      // The sidebar's "awaiting review" badge goes down at once.
+      refreshNavBadges();
       router.refresh();
     });
   }
@@ -100,7 +104,7 @@ export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ l
     <>
       <section className="page-heading fleet-detail-head" aria-labelledby="worker-jobs-title">
         <div>
-          <Link className="back-link" href={`/worker-evaluation`}>{copy.back}</Link>
+          <BackLink href="/worker-evaluation" label={copy.back} backLabel={messages.common.back} />
           <h1 id="worker-jobs-title">{fill(copy.jobsTitle, { name: data.worker.name })}</h1>
           <p>{[data.worker.branch, fill(copy.pendingCount, { count: format.number(data.worker.pending) })].filter(Boolean).join(" · ")}</p>
         </div>
