@@ -2,19 +2,36 @@
 
 import { authorize } from "@/features/auth/session";
 import { isUuid } from "@/features/maintenance/model";
-import { parseDecision, parseReviewNote, type ReviewError, type WorkError } from "./model";
+import { loadFollowupInputs } from "@/features/excellence/evaluation-server";
+import { parseDecision, parseReviewNote, parseReviewRating, parseReviewStars, type ReviewError, type WorkError } from "./model";
 import { OWN_TASKS_PAGE, type WorkReport } from "./model";
-import { cancelTask, decideReport, finishTask, listOwnReports, reportWorkError } from "./server";
+import { cancelTask, creditedWorkerIds, decideReport, finishTask, listOwnReports, reportWorkError } from "./server";
 
-/** Follow-up's final decision on a Worker's report (`work:review`). */
-export async function reviewWorkReport(reportId: unknown, decision: unknown, note: unknown): Promise<{ ok: true } | { ok: false; error: ReviewError }> {
+/**
+ * Follow-up's final decision on a Worker's report (`work:review`). An
+ * approval requires Follow-up's 0–10 points and/or 1–10 stars when an active
+ * evaluation covering the task's Workers uses them (checked here, never
+ * trusted from the page); values no evaluation needs are not stored.
+ */
+export async function reviewWorkReport(reportId: unknown, decision: unknown, note: unknown, rating?: unknown, stars?: unknown): Promise<{ ok: true } | { ok: false; error: ReviewError }> {
   const parsedDecision = parseDecision(decision);
   const parsedNote = parseReviewNote(note);
-  if (!isUuid(reportId) || !parsedDecision || !parsedNote.ok) return { ok: false, error: "invalid" };
+  const parsedRating = parseReviewRating(rating);
+  const parsedStars = parseReviewStars(stars);
+  if (!isUuid(reportId) || !parsedDecision || !parsedNote.ok || !parsedRating.ok || !parsedStars.ok) return { ok: false, error: "invalid" };
   const auth = await authorize("work:review");
   if (!auth.ok) return { ok: false, error: "forbidden" };
   try {
-    return await decideReport(auth.user.id, reportId, parsedDecision, parsedNote.value);
+    let points: number | null = null;
+    let given: number | null = null;
+    if (parsedDecision === "approved") {
+      const inputs = (await loadFollowupInputs(await creditedWorkerIds([reportId]))).get(reportId) ?? { points: false, stars: false };
+      if (inputs.points && parsedRating.value === null) return { ok: false, error: "pointsRequired" };
+      if (inputs.stars && parsedStars.value === null) return { ok: false, error: "starsRequired" };
+      points = inputs.points ? parsedRating.value : null;
+      given = inputs.stars ? parsedStars.value : null;
+    }
+    return await decideReport(auth.user.id, reportId, parsedDecision, parsedNote.value, points, given);
   } catch (error) {
     reportWorkError("review", error);
     return { ok: false, error: "failed" };

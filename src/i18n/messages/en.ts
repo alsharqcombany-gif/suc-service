@@ -3,7 +3,6 @@ import { fleet } from "@/i18n/messages/fleet/en";
 import { monitor } from "@/i18n/messages/monitor/en";
 import { supervisor } from "@/i18n/messages/supervisor/en";
 import { excellence } from "@/i18n/messages/excellence/en";
-import { carWashes } from "@/i18n/messages/car-washes/en";
 import { assignments } from "@/i18n/messages/assignments/en";
 import { viewAs } from "@/i18n/messages/view-as/en";
 import { vault } from "@/i18n/messages/vault/en";
@@ -17,7 +16,6 @@ export const messages: Messages = {
   monitor,
   supervisor,
   excellence,
-  carWashes,
   assignments,
   viewAs,
   vault,
@@ -121,13 +119,14 @@ export const messages: Messages = {
       support: "Technical support",
     },
     developerPages: { overview: "Overview", users: "System accounts", activity: "Sign-in & activity" },
-    fieldPages: { dashboard: "Home", work: "My work", excellence: "Excellence & evaluation", "car-washes": "Car washes", trips: "My trips", vehicle: "My vehicle", communications: "Communication", notifications: "Notifications", support: "Technical support" },
+    fieldPages: { dashboard: "Home", work: "My work", excellence: "Excellence & evaluation", trips: "My trips", vehicle: "My vehicle", communications: "Communication", notifications: "Notifications", support: "Technical support" },
     roles: {
       admin: "Admin",
       followup: "Follow-up Department",
       supervisor: "Maintenance Supervisor",
       worker: "Worker",
       driver: "Driver",
+      carwash: "Car Wash",
       developer: "Developer",
     },
     badges: {
@@ -164,6 +163,8 @@ export const messages: Messages = {
       monitorValue: "Last run {minutes} min ago · {failures} failed of {runs} in 24 h",
       gpsValue: "Last purge {hours} h ago · points kept {days} days",
       gpsNever: "Not run yet · points kept {days} days",
+      imagesValue: "Last purge {hours} h ago · images kept {days} days",
+      imagesNever: "Not run yet · images kept {days} days",
       backupValue: "Last verified backup {hours} h ago ({time})",
       backupNone: "No verified backup recorded",
       staleValue: "{count} open trips started more than 12 h ago",
@@ -192,7 +193,7 @@ export const messages: Messages = {
       apiLatencyUnavailable: "Not collected: the app stores no per-request timings. Use Vercel Speed Insights or a log drain.",
       notMeasured: "Not measured",
       statuses: { healthy: "Healthy", warning: "Warning", critical: "Critical", disconnected: "Disconnected", unknown: "Unknown" },
-      checks: { database: "Database connection", databaseSize: "Database size", storageSize: "Storage size", connections: "Database connections", cronJobs: "Scheduled jobs", delayMonitor: "Delay monitor", gpsRetention: "GPS retention", backups: "Backups", staleTrips: "Open trips not ended" },
+      checks: { database: "Database connection", databaseSize: "Database size", storageSize: "Storage size", connections: "Database connections", cronJobs: "Scheduled jobs", delayMonitor: "Delay monitor", gpsRetention: "GPS retention", imageRetention: "Image retention", backups: "Backups", staleTrips: "Open trips not ended" },
     },
     overviewTitle: "Developer Console", overviewDescription: "A single view of system configuration, accounts, and recorded activity.",
     statusTitle: "System status", versionLabel: "Application version", runtimeLabel: "Runtime", localesLabel: "Languages", rolesLabel: "System roles", permissionsLabel: "Permissions", authLabel: "Supabase connection", auditLabel: "Audit log", connected: "Connected", unavailable: "Unavailable", retentionLabel: "Log retention", retentionDays: "90 days", memoryOnly: "Temporary memory; cleared when the server restarts",
@@ -326,6 +327,17 @@ export const messages: Messages = {
         { title: "History", description: "Recorded trips and outcomes." },
       ],
       responsibility: "The specification does not define driver permissions or screen details. This is a preliminary view with no actions or real data.",
+    },
+    carwash: {
+      description: "Record wash tasks for the Sakaka branches' vehicles, with the branch workers who take part.",
+      summaryLabel: "Wash tasks summary",
+      metrics: ["Tasks in progress", "Awaiting review", "Approved tasks"],
+      panels: [
+        { title: "Wash tasks", description: "Wash type, vehicle, participating workers, and before/after photos." },
+        { title: "Review", description: "Follow-up reviews each task and approves or rejects it." },
+        { title: "History", description: "Past wash tasks and their status." },
+      ],
+      responsibility: "The Admin creates the Car Wash account for one of the Sakaka branches; its wash tasks count for the workers who take part.",
     },
   },
   dashboard: {
@@ -462,6 +474,7 @@ export const messages: Messages = {
     profileEditTitle: "Edit profile",
     profileEditDescription: "Update your details, then save your changes.",
     profileBranchLocked: "Your branch cannot be changed once set. Contact the administration to move to another branch.",
+    profileBranchAllSakaka: "A Car Wash account serves every Sakaka branch, so there is no branch to choose.",
     profileBranchReselect: "Your saved branch “{branch}” is no longer listed. Choose your current branch.",
     profileSave: "Save changes",
     profileCancel: "Cancel",
@@ -1076,6 +1089,13 @@ export const messages: Messages = {
     sendFailed: "The message could not be sent. Try again.",
     invalidMessage: "Write a message of up to 4,000 characters.",
     attachImage: "Attach an image",
+    photoFromDevice: "Choose from device",
+    photoFromCamera: "Take a photo",
+    cameraPreview: "Camera preview",
+    capture: "Capture",
+    cancelCamera: "Cancel",
+    cameraUnavailable: "The camera could not be opened. Choose a photo from your device instead.",
+    cameraDenied: "Camera permission is denied; you can choose a photo from your device instead.",
     recordVoice: "Record a voice message",
     stopRecording: "Stop recording",
     deleteRecording: "Delete recording",

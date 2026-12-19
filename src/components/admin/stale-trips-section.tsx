@@ -6,6 +6,7 @@ import { TRACKING_CONFIG } from "@/features/tracking/config";
 import { loadStaleTrips, reportTrackingError } from "@/features/tracking/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { Card } from "@/components/layout/card";
 
 /**
  * Trips still open long after they started (Admin, Follow-up: `tracking:manage`).
@@ -27,14 +28,7 @@ export async function StaleTripsSection({ locale, messages, tripsPath }: Readonl
   const copy = messages.gpsTracking.staleTrips;
   const format = formatters(locale);
   return (
-    <section className="panel span-all" aria-labelledby="stale-trips-title">
-      <header className="panel-head compact">
-        <div className="panel-title">
-          <h2 id="stale-trips-title">{copy.title} <span className="status tone-warning no-dot">{loaded.total}</span></h2>
-          <p>{fill(copy.description, { hours: TRACKING_CONFIG.staleTripHours })}</p>
-        </div>
-      </header>
-      <ul className="admin-escalation-list">
+    <Card span compact titleId="stale-trips-title" title={<>{copy.title}<span className="status tone-warning no-dot">{loaded.total}</span></>} description={fill(copy.description, { hours: TRACKING_CONFIG.staleTripHours })} aria-labelledby="stale-trips-title"><ul className="admin-escalation-list">
         {loaded.trips.map((trip) => (
           <li key={trip.id}>
             <div>
@@ -49,8 +43,6 @@ export async function StaleTripsSection({ locale, messages, tripsPath }: Readonl
             </a>
           </li>
         ))}
-      </ul>
-      {loaded.total > loaded.trips.length ? <p className="hint">{fill(copy.more, { shown: loaded.trips.length, total: loaded.total })}</p> : null}
-    </section>
+      </ul>{loaded.total > loaded.trips.length ? <p className="hint">{fill(copy.more, { shown: loaded.trips.length, total: loaded.total })}</p> : null}</Card>
   );
 }

@@ -130,7 +130,6 @@ function DeveloperNavigationIcon({ page }: Readonly<{ page: DeveloperPageKey }>)
 function FieldNavigationIcon({ page }: Readonly<{ page: FieldPageKey }>) {
   if (page === "work") return <><path d="M8 6h13M8 12h13M8 18h13" /><path d="m3 6 1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2" /></>;
   if (page === "excellence") return <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z" />;
-  if (page === "car-washes") return <><path d="M4 16h16l-1.6-5H5.6L4 16Z" /><path d="M5 16v3h2v-1.5h10V19h2v-3" /><path d="M8 7c0-1.2 1-2 1-3M12 7c0-1.2 1-2 1-3M16 7c0-1.2 1-2 1-3" /></>;
   if (page === "trips") return <><path d="M4 19 20 5M5 5h5v5M19 19h-5v-5" /><circle cx="5" cy="19" r="2" /><circle cx="19" cy="5" r="2" /></>;
   if (page === "vehicle") return <><path d="M3 13h18l-2-6H5l-2 6Z" /><path d="M5 13v5h2m10 0h2v-5M7 18h10" /><circle cx="7" cy="15" r="1" /><circle cx="17" cy="15" r="1" /></>;
   if (page === "notifications") return <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>;
@@ -392,7 +391,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
                 {supervisorNavCount(page)}
               </Link>
             );
-          }) : fieldRole ? fieldNavigation(fieldRole, fieldRole).filter((page) => !(page === "car-washes" && user.viewedBy)).map((page) => {
+          }) : fieldRole ? fieldNavigation(fieldRole, fieldRole).map((page) => {
             const isActive = !activeProfile && activeFieldPage === page;
             const href = page === "dashboard" ? getRoleHomePath(locale, fieldRole) : page === "support" ? getSupportPath(locale, fieldRole) : `/${page === "vehicle" ? "vehicle" : page}`;
             return (
@@ -474,6 +473,6 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
 /** The pages feed items open for the role being shown (Developer works from Admin's pages). */
 function feedLinkSection(role: string): FeedLinkSection {
   if (role === "followup" || role === "supervisor") return role;
-  if (role === "worker" || role === "driver") return "field";
+  if (role === "worker" || role === "driver" || role === "carwash") return "field";
   return "admin";
 }

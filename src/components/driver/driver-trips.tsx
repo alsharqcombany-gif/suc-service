@@ -21,6 +21,7 @@ import { useViewOnly } from "@/components/layout/view-only";
 import { LoadMoreButton } from "@/components/layout/load-more";
 import { useTripList } from "@/components/fleet/trip-list";
 import { TRIP_PAGE_SIZE } from "@/features/trips/model";
+import { Card } from "@/components/layout/card";
 
 /** Positions and statuses change during a trip; the page refreshes while visible. */
 const REFRESH_MS = 30_000;
@@ -87,29 +88,16 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
           }} />} />
 
       {active ? (
-        <article className="panel" aria-labelledby="driver-active-title">
-          <header className="panel-head">
-            <div className="panel-title"><h2 id="driver-active-title">{copy.activeTitle}</h2><p>{format.dateTime(active.startedAt)}</p></div>
-            <span className={`status sm ${TRIP_TONE[active.status]}`}>{fleet.statuses[active.status]}</span>
-          </header>
-          <TripLines trip={active} messages={messages} format={format} task={activeTask} />
-          {activeTask ? <p className="notice fleet-panel-note" role="note">{fill(copy.taskNotCompletedNote, { task: activeTask })}</p> : null}
-          <div className="form-actions fleet-panel-note">
+        <Card as="article" titleId="driver-active-title" title={copy.activeTitle} description={format.dateTime(active.startedAt)} actions={<span className={`status sm ${TRIP_TONE[active.status]}`}>{fleet.statuses[active.status]}</span>} aria-labelledby="driver-active-title"><TripLines trip={active} messages={messages} format={format} task={activeTask} />{activeTask ? <p className="notice fleet-panel-note" role="note">{fill(copy.taskNotCompletedNote, { task: activeTask })}</p> : null}<div className="form-actions fleet-panel-note">
             {viewOnly ? null : <button type="button" className="btn primary" onClick={() => { setEndError(null); setEnding(true); }} disabled={pending}>{copy.end}</button>}
-          </div>
-        </article>
+          </div></Card>
       ) : endedTask ? (
         <p className="notice tone-info" role="status">
           {copy.endedTaskOpen} <Link href="/">{copy.goToTasks}</Link>
         </p>
       ) : null}
 
-      <article className="panel" aria-labelledby="driver-log-title">
-        <header className="panel-head">
-          <div className="panel-title"><h2 id="driver-log-title">{copy.listTitle}</h2><p>{copy.listDescription}</p></div>
-          <span className="status sm tone-neutral">{fill(copy.count, { count: format.number(total) })}</span>
-        </header>
-        {trips.length === 0 ? (
+      <Card as="article" kind="page" titleId="driver-log-title" title={copy.listTitle} description={copy.listDescription} actions={<span className="status sm tone-neutral">{fill(copy.count, { count: format.number(total) })}</span>} aria-labelledby="driver-log-title">{trips.length === 0 ? (
           <p className="empty-state">{copy.empty}</p>
         ) : (
           <>
@@ -127,8 +115,7 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
             </div>
             {list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} fit={list.fit} pending={list.pending} failed={list.failed} controls="driver-log-list" shown={format.number(trips.length)} total={format.number(total)} /> : null}
           </>
-        )}
-      </article>
+        )}</Card>
 
       {active ? (
         <FleetModal open={ending} onClose={() => { if (!pending) setEnding(false); }} titleId="driver-end-title" title={copy.endTitle}

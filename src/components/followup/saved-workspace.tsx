@@ -9,10 +9,12 @@ import { STAGE_TONE } from "@/components/fleet/tones";
 import { useToast } from "@/components/fleet/toast";
 import { cardCode, STAGES, type Stage } from "@/features/maintenance/model";
 import { VEHICLE_STATUSES, type VehicleStatus } from "@/features/monitor/model";
-import { filterSaved, SAVED_KINDS, type SavedEntry, type SavedKind } from "@/features/saved/model";
+import { filterSaved, SAVED_KINDS, type SavedEntry } from "@/features/saved/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { SaveToggle } from "./save-toggle";
+import { Card } from "@/components/layout/card";
+import { TabbedCard } from "@/components/layout/tabs";
 
 /** `admin`: vehicles only, opened on the Admin branch vehicle profile (2026-12-13); Admin has no card pages. */
 export type SavedVariant = "followup" | "admin";
@@ -37,48 +39,23 @@ export function SavedWorkspace({ locale, messages, entries: initial, generatedAt
   const now = Date.parse(generatedAt);
   const admin = variant === "admin";
   const [entries, setEntries] = useState(() => (admin ? initial.filter((entry) => entry.kind === "vehicle") : initial));
-  const [kind, setKind] = useState<SavedKind | "all">("all");
-  const shown = filterSaved(entries, kind);
 
   function removed(entry: SavedEntry) {
     setEntries((current) => current.filter((item) => !(item.kind === entry.kind && item.id === entry.id)));
     toast.show(copy.removed);
   }
 
-  return (
-    <>
-      <DashboardHeader
-        title={copy.title}
-        description={admin ? copy.adminDescription : copy.description}
-        messages={messages}
-        showControls={false}
-        showHeaderImage={false}
-        action={admin
-          ? <Link className="btn" href={`/branches`}><BranchIcon />{messages.navigation.adminPages.branches}</Link>
-          : <Link className="btn" href={`/vehicles`}><CarIcon />{copy.vehiclesLink}</Link>}
-      />
-      <article className="panel span-all">
-        <header className="panel-head">
-          <div className="panel-title">
-            <h2>{copy.title}</h2>
-            <p aria-live="polite">{entries.length ? fill(copy.summary, { count: format.number(entries.length) }) : copy.empty}</p>
-          </div>
-          {admin ? null : <div className="notification-tabs" role="tablist" aria-label={copy.title}>
-            {(["all", ...SAVED_KINDS] as const).map((key) => (
-              <button key={key} type="button" role="tab" aria-selected={kind === key} className={`btn compact ${kind === key ? "primary" : "secondary"}`} onClick={() => setKind(key)}>
-                {copy.tabs[key]}
-              </button>
-            ))}
-          </div>}
-        </header>
-        {shown.length === 0 ? (
+  const summary = entries.length ? fill(copy.summary, { count: format.number(entries.length) }) : copy.empty;
+
+  function savedList(list: readonly SavedEntry[]) {
+    return list.length === 0 ? (
           <div className="empty-state centered">
             <strong>{copy.empty}</strong>
             <p>{admin ? copy.adminEmptyHint : copy.emptyHint}</p>
           </div>
         ) : (
           <div className="row-list">
-            {shown.map((entry) => {
+            {list.map((entry) => {
               const href = entryHref(entry, variant);
               const name = <strong>{entry.kind === "vehicle" ? entry.plate : `${cardCode(entry.number)} · ${entry.plate ?? "—"}`}</strong>;
               return (
@@ -103,8 +80,27 @@ export function SavedWorkspace({ locale, messages, entries: initial, generatedAt
               );
             })}
           </div>
-        )}
-      </article>
+        );
+  }
+
+  return (
+    <>
+      <DashboardHeader
+        title={copy.title}
+        description={admin ? copy.adminDescription : copy.description}
+        messages={messages}
+        showControls={false}
+        showHeaderImage={false}
+        action={admin
+          ? <Link className="btn" href={`/branches`}><BranchIcon />{messages.navigation.adminPages.branches}</Link>
+          : <Link className="btn" href={`/vehicles`}><CarIcon />{copy.vehiclesLink}</Link>}
+      />
+      {admin ? (
+        <Card as="article" span title={copy.title} description={summary} descriptionLive>{savedList(entries)}</Card>
+      ) : (
+        <TabbedCard as="article" span id="saved" title={copy.title} description={summary} descriptionLive tabsLabel={copy.title}
+          tabs={(["all", ...SAVED_KINDS] as const).map((key) => ({ key, label: copy.tabs[key], content: savedList(filterSaved(entries, key)) }))} />
+      )}
       {toast.node}
     </>
   );

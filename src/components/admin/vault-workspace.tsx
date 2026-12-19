@@ -30,6 +30,7 @@ import type { VaultPageData } from "@/features/vault/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { SystemRoleKey } from "@/lib/roles";
+import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{
   locale: Locale;
@@ -125,14 +126,7 @@ export function VaultWorkspace({ locale, messages, data, filters, today }: Props
       </p>
 
       <section className="content-grid">
-        <article className="panel span-all" id="vault-history" aria-busy={navigating || undefined}>
-          <header className="panel-head">
-            <div className="panel-title">
-              <h2>{copy.history.title}</h2>
-              <p>{copy.history.description}</p>
-            </div>
-          </header>
-          <div className="fleet-filters">
+        <Card as="article" span title={copy.history.title} description={copy.history.description} id="vault-history" aria-busy={navigating || undefined}><div className="fleet-filters">
             <label className="field compact">
               {copy.history.filterKind}
               <select className="select" value={filters.kind ?? ""} onChange={(event) => applyFilters({ ...filters, kind: (event.currentTarget.value || null) as VaultKind | null })}>
@@ -145,8 +139,7 @@ export function VaultWorkspace({ locale, messages, data, filters, today }: Props
               <input className="input" type="month" min="2000-01" max={today.slice(0, 7)} value={filters.month ?? ""} onChange={(event) => applyFilters({ ...filters, month: event.currentTarget.value || null })} />
             </label>
             <span className="fleet-result-count" aria-live="polite">{fill(copy.history.shown, { count: n(history.length) })}</span>
-          </div>
-          {history.length === 0 ? (
+          </div>{history.length === 0 ? (
             <div className="empty-state centered" role="status">
               <strong>{filtering ? copy.history.noMatches : copy.history.empty}</strong>
               {filtering ? <Link className="btn secondary" href="/vault">{copy.history.clearFilters}</Link> : null}
@@ -219,8 +212,7 @@ export function VaultWorkspace({ locale, messages, data, filters, today }: Props
                   shown={n(history.length)} total={n(Math.max(data.historyTotal, history.length))} controls="vault-history-table" />
               ) : null}
             </>
-          )}
-        </article>
+          )}</Card>
       </section>
 
       <RecordDialog

@@ -4,33 +4,33 @@ import { fieldNavigation, fieldPanels } from "./dashboard";
 import { toInternalPath } from "../auth/clean-routes";
 import { FIELD_ROLE_KEYS, isFieldRole, ROLE_KEYS } from "../../lib/roles";
 
-test("field roles: exactly Worker and Driver", () => {
-  assert.deepEqual([...FIELD_ROLE_KEYS], ["worker", "driver"]);
-  for (const role of ROLE_KEYS) assert.equal(isFieldRole(role), role === "worker" || role === "driver", role);
+test("field roles: exactly Worker, Driver and Car Wash (2026-12-19)", () => {
+  assert.deepEqual([...FIELD_ROLE_KEYS], ["worker", "driver", "carwash"]);
+  for (const role of ROLE_KEYS) assert.equal(isFieldRole(role), role === "worker" || role === "driver" || role === "carwash", role);
   assert.equal(isFieldRole(null), false);
   assert.equal(isFieldRole(undefined), false);
 });
 
 test("field navigation: Worker and Driver get their own sidebar pages", () => {
-  // Car Washes: Workers only (v3 brief §3, user decision 2026-12-15).
-  // Communications for Worker and Driver: user request 2026-12-17.
-  assert.deepEqual(fieldNavigation("worker", "worker"), ["dashboard", "work", "excellence", "car-washes", "trips", "communications", "notifications", "support"]);
+  // Communications for Worker and Driver: user request 2026-12-17. The car wash directory was removed (2026-12-19).
+  assert.deepEqual(fieldNavigation("worker", "worker"), ["dashboard", "work", "excellence", "trips", "communications", "notifications", "support"]);
   assert.deepEqual(fieldNavigation("driver", "driver"), ["dashboard", "trips", "communications", "notifications", "support"]);
+  // Car Wash (2026-12-19): like the Worker without trips or the excellence board.
+  assert.deepEqual(fieldNavigation("carwash", "carwash"), ["dashboard", "work", "communications", "notifications", "support"]);
 });
 
 test("field navigation: no role sees another field dashboard or pages it lacks permission for", () => {
   assert.deepEqual(fieldNavigation("driver", "worker"), ["communications", "support"]);
   assert.deepEqual(fieldNavigation("worker", "driver"), ["communications", "support"]);
   assert.deepEqual(fieldNavigation("worker", null), []);
-  // Nobody but the Worker gets Car Washes, the Developer included.
-  for (const viewer of ["admin", "followup", "supervisor", "driver", "developer"] as const) {
-    assert.ok(!fieldNavigation("worker", viewer).includes("car-washes"), viewer);
-  }
+  assert.deepEqual(fieldNavigation("worker", "carwash"), ["work", "communications", "support"]);
+  assert.deepEqual(fieldNavigation("carwash", "worker"), ["work", "communications", "support"]);
 });
 
 test("field panels: work reports belong to the Worker dashboard, driver trips to the Driver dashboard", () => {
   assert.deepEqual(fieldPanels("worker", "worker"), ["work-reports"]);
   assert.deepEqual(fieldPanels("driver", "driver"), ["driver-trips"]);
+  assert.deepEqual(fieldPanels("carwash", "carwash"), ["work-reports"]);
   // Developer sees each dashboard's own panels, never the other role's.
   assert.deepEqual(fieldPanels("worker", "developer"), ["work-reports"]);
   assert.deepEqual(fieldPanels("driver", "developer"), ["driver-trips"]);

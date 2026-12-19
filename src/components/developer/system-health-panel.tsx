@@ -5,6 +5,8 @@ import { fetchSystemHealth } from "@/features/developer/actions";
 import { formatBytes, type HealthCheck, type HealthStatus, type SystemHealth } from "@/features/developer/health";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { Card } from "@/components/layout/card";
+import { TabbedCard } from "@/components/layout/tabs";
 
 const REFRESH_MS = 60_000;
 /** Last snapshot seen by this browser, shown (marked as such) when live data cannot be read. */
@@ -92,6 +94,7 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
       case "cronJobs": return [v.failing ? fill(copy.cronFailing, { jobs: v.failing }) : null, v.notRunYet ? fill(copy.cronNotRun, { jobs: v.notRunYet }) : null].filter(Boolean).join(" · ") || fill(copy.cronOk, { count: v.jobs });
       case "delayMonitor": return fill(copy.monitorValue, { minutes: v.minutesSinceRun, failures: v.failures24h, runs: v.runs24h });
       case "gpsRetention": return v.hoursSinceSuccess === null ? fill(copy.gpsNever, { days: v.retentionDays }) : fill(copy.gpsValue, { hours: v.hoursSinceSuccess, days: v.retentionDays });
+      case "imageRetention": return v.hoursSinceSuccess === null ? fill(copy.imagesNever, { days: v.retentionDays }) : fill(copy.imagesValue, { hours: v.hoursSinceSuccess, days: v.retentionDays });
       case "backups": return v.hoursSinceSuccess === null ? copy.backupNone : fill(copy.backupValue, { hours: v.hoursSinceSuccess, time: v.lastSuccess ? dateTime.format(new Date(String(v.lastSuccess))) : "—" });
       case "staleTrips": return fill(copy.staleValue, { count: v.count });
     }
@@ -142,22 +145,11 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
         ))}
       </section>
 
-      <section className="panel developer-health" aria-labelledby="developer-health-title">
-        <header className="panel-head">
-          <div className="panel-title">
-            <h2 id="developer-health-title">{ui.checksTitle} <span className={`status sm ${TONE[live.status]}`}>{copy.statuses[live.status]}</span></h2>
-            <p>{fill(copy.checkedAt, { time: dateTime.format(new Date(live.checkedAt)) })} · {fill(copy.plan, { plan: live.limits.plan })}</p>
-          </div>
-          <button type="button" className="btn secondary sm" onClick={refresh} disabled={pending} aria-busy={pending || undefined}>{pending ? copy.refreshing : copy.refresh}</button>
-        </header>
-
-        {!live.metrics ? (
+      <Card className="developer-health" titleId="developer-health-title" title={<>{ui.checksTitle}<span className={`status sm ${TONE[live.status]}`}>{copy.statuses[live.status]}</span></>} description={<>{fill(copy.checkedAt, { time: dateTime.format(new Date(live.checkedAt)) })}· {fill(copy.plan, { plan: live.limits.plan })}</>} actions={<button type="button" className="btn secondary sm" onClick={refresh} disabled={pending} aria-busy={pending || undefined}>{pending ? copy.refreshing : copy.refresh}</button>} aria-labelledby="developer-health-title">{!live.metrics ? (
           <p className="notice tone-danger" role="alert">
             {cached?.metrics ? fill(copy.offline, { time: dateTime.format(new Date(cached.checkedAt)) }) : copy.offlineNone}
           </p>
-        ) : null}
-
-        {checks.length > 0 ? (
+        ) : null}{checks.length > 0 ? (
           <ul className="developer-check-grid" aria-describedby="developer-checks-hint">
             {checks.map((check) => (
               <li key={check.key} className={`developer-check ${TONE[statusOf(check)]}`}>
@@ -169,32 +161,30 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
               </li>
             ))}
           </ul>
-        ) : null}
-        <p className="field-hint developer-checks-hint" id="developer-checks-hint">{ui.checksDescription}</p>
-      </section>
+        ) : null}<p className="field-hint developer-checks-hint" id="developer-checks-hint">{ui.checksDescription}</p></Card>
 
       {metrics ? (
-        <section className="panel developer-details" aria-labelledby="developer-details-title">
-          <header className="panel-head activity-tabs-head">
-            <div className="panel-title"><h2 id="developer-details-title">{ui.detailsTitle}</h2><p>{ui.detailsDescription}</p></div>
-            <div className="segmented activity-tabs" role="tablist" aria-label={ui.detailsTitle}>
-              {tabs.map((item) => (
-                <button key={item.key} type="button" role="tab" id={`developer-tab-${item.key}`} aria-selected={tab === item.key} aria-controls="developer-tab-panel" onClick={() => setTab(item.key)}>{item.label}</button>
-              ))}
-            </div>
-          </header>
-          <div role="tabpanel" id="developer-tab-panel" aria-labelledby={`developer-tab-${tab}`} className="table-scroll developer-table-wrap developer-detail-table">
-            {tab === "tables" ? (
+        <TabbedCard id="developer-details" className="developer-details" titleId="developer-details-title" title={ui.detailsTitle} description={ui.detailsDescription} aria-labelledby="developer-details-title"
+          tabsLabel={ui.detailsTitle} active={tab} onSelect={setTab}
+          tabs={[
+            { ...tabs[0], content: (
+            <div className="table-scroll developer-table-wrap developer-detail-table">
               <table className="developer-table">
                 <thead><tr><th scope="col">{copy.table}</th><th scope="col" className="num">{copy.size}</th><th scope="col" className="num">{copy.rows}</th></tr></thead>
                 <tbody>{metrics.tables.map((table) => <tr key={table.name}><th scope="row"><code>{table.name}</code></th><td className="num">{formatBytes(table.total_bytes)}</td><td className="num">{number.format(table.estimated_rows)}</td></tr>)}</tbody>
               </table>
-            ) : tab === "buckets" ? (
+            </div>
+            ) },
+            { ...tabs[1], content: (
+            <div className="table-scroll developer-table-wrap developer-detail-table">
               <table className="developer-table">
                 <thead><tr><th scope="col">{copy.bucket}</th><th scope="col" className="num">{copy.objects}</th><th scope="col" className="num">{copy.size}</th></tr></thead>
                 <tbody>{metrics.storage.map((bucket) => <tr key={bucket.bucket}><th scope="row"><code>{bucket.bucket}</code></th><td className="num">{number.format(bucket.objects)}</td><td className="num">{formatBytes(bucket.bytes)}</td></tr>)}</tbody>
               </table>
-            ) : tab === "cron" ? (
+            </div>
+            ) },
+            { ...tabs[2], content: (
+            <div className="table-scroll developer-table-wrap developer-detail-table">
               <table className="developer-table developer-cron-table">
                 <thead><tr><th scope="col">{copy.job}</th><th scope="col">{copy.schedule}</th><th scope="col">{copy.lastRun}</th><th scope="col">{copy.failures}</th></tr></thead>
                 <tbody>{metrics.cron_jobs.map((job) => (
@@ -206,7 +196,10 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
                   </tr>
                 ))}</tbody>
               </table>
-            ) : (
+            </div>
+            ) },
+            { ...tabs[3], content: (
+            <div className="table-scroll developer-table-wrap developer-detail-table">
               <>
                 <table className="developer-table">
                   <thead><tr><th scope="col">{copy.day}</th><th scope="col" className="num">{copy.database}</th><th scope="col" className="num">{copy.storage}</th></tr></thead>
@@ -214,13 +207,14 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
                 </table>
                 {metrics.growth.length < 2 ? <p className="field-hint developer-checks-hint">{copy.growthNone}</p> : null}
               </>
-            )}
-          </div>
-          <dl className="developer-unmeasured" aria-label={ui.otherTitle}>
+            </div>
+            ) },
+          ]}
+          footer={<dl className="developer-unmeasured" aria-label={ui.otherTitle}>
             <div><dt>{copy.egressTitle}</dt><dd><span className="status xs tone-neutral">{copy.notMeasured}</span> <small>{copy.egressUnavailable}</small></dd></div>
             <div><dt>{copy.apiLatencyTitle}</dt><dd><span className="status xs tone-neutral">{copy.notMeasured}</span> <small>{copy.apiLatencyUnavailable}</small></dd></div>
-          </dl>
-        </section>
+          </dl>}
+        />
       ) : null}
     </>
   );

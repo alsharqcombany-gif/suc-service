@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildExcellenceBoard, dailyLevel, parseNewTaskType, parsePhotoMinimums, parseTaskRating, parseTaskTypeNames, parseTaskTypeSettings, typeAvailableInBranch, riyadhDayWindow, sortTaskTypeCards, riyadhMonthWindow, type RankingTask } from "./model";
+import { buildExcellenceBoard, dailyLevel, parseNewTaskType, parsePhotoMinimums, parseTaskEvaluation, parseTaskTypeNames, parseTaskTypeSettings, typeAvailableInBranch, riyadhDayWindow, sortTaskTypeCards, riyadhMonthWindow, type RankingTask } from "./model";
 
 // 2026-12-09 10:00 Riyadh (07:00 UTC).
 const NOW = Date.parse("2026-12-09T07:00:00Z");
@@ -13,22 +13,21 @@ const workers = [
 ];
 const task = (workerId: string, status: RankingTask["status"], completedAt: string | null, rating: number | null = null): RankingTask => ({ workerId, status, completedAt, rating });
 
-test("ratings: one whole number from 1 to 5 for a known task type", () => {
-  assert.deepEqual(parseTaskRating({ taskType: "deep_wash", rating: "4" }), { ok: true, value: { taskType: "deep_wash", rating: 4 } });
-  assert.deepEqual(parseTaskRating({ taskType: "deep_wash", rating: 5 }), { ok: true, value: { taskType: "deep_wash", rating: 5 } });
-  for (const rating of ["0", "6", "4.5", "", "x", "10", undefined]) assert.deepEqual(parseTaskRating({ taskType: "deep_wash", rating }), { ok: false, error: "invalidRating" }, rating);
-  assert.deepEqual(parseTaskRating({ taskType: "painting", rating: "3" }), { ok: false, error: "invalidTaskType" });
-  assert.deepEqual(parseTaskRating({ taskType: "deep_wash", rating: null }), { ok: true, value: { taskType: "deep_wash", rating: null } }, "null clears a rating");
+test("task type evaluation: «بتقييم» or «بدون تقييم» for a known task type", () => {
+  assert.deepEqual(parseTaskEvaluation({ taskType: "deep_wash", evaluated: "rated" }), { ok: true, value: { taskType: "deep_wash", evaluated: true } });
+  assert.deepEqual(parseTaskEvaluation({ taskType: "deep_wash", evaluated: "unrated" }), { ok: true, value: { taskType: "deep_wash", evaluated: false } });
+  for (const evaluated of ["4", "", "x", null, undefined]) assert.deepEqual(parseTaskEvaluation({ taskType: "deep_wash", evaluated }), { ok: false, error: "invalidRating" }, String(evaluated));
+  assert.deepEqual(parseTaskEvaluation({ taskType: "painting", evaluated: "rated" }), { ok: false, error: "invalidTaskType" });
   const custom = "custom_0123456789abcdef0123456789abcdef";
-  assert.deepEqual(parseTaskRating({ taskType: custom, rating: "2" }), { ok: true, value: { taskType: custom, rating: 2 } });
+  assert.deepEqual(parseTaskEvaluation({ taskType: custom, evaluated: "unrated" }), { ok: true, value: { taskType: custom, evaluated: false } }, "added types may be without evaluation");
 });
 
-test("new task types: four names (trimmed, single-spaced, 2–60 characters) and a rating", () => {
+test("new task types: four names (trimmed, single-spaced, 2–60 characters) and «بتقييم» or not", () => {
   const names = { ar: "  تلميع   السيارة ", en: "Polishing", hi: "पॉलिशिंग", ur: "پالش" };
   const settings = { allottedMinutes: "", branchId: "" };
-  assert.deepEqual(parseNewTaskType({ names, rating: "4", photos: { before: "3", after: 0 }, settings }), { ok: true, value: { names: { ar: "تلميع السيارة", en: "Polishing", hi: "पॉलिशिंग", ur: "پالش" }, rating: 4, photos: { before: 3, after: 0 }, settings: { allottedMinutes: null, branchId: null } } });
-  assert.deepEqual(parseNewTaskType({ names, rating: "", photos: { before: 0, after: 0 }, settings }), { ok: false, error: "invalidRating" }, "a new type needs a rating");
-  assert.deepEqual(parseNewTaskType({ names, rating: "4", photos: { before: 0, after: 0 }, settings: { allottedMinutes: "0", branchId: "" } }), { ok: false, error: "invalidTime" });
+  assert.deepEqual(parseNewTaskType({ names, evaluated: "rated", photos: { before: "3", after: 0 }, settings }), { ok: true, value: { names: { ar: "تلميع السيارة", en: "Polishing", hi: "पॉलिशिंग", ur: "پالش" }, evaluated: true, photos: { before: 3, after: 0 }, settings: { allottedMinutes: null, branchId: null } } });
+  assert.deepEqual(parseNewTaskType({ names, evaluated: "", photos: { before: 0, after: 0 }, settings }), { ok: false, error: "invalidRating" }, "a new type needs the choice");
+  assert.deepEqual(parseNewTaskType({ names, evaluated: "rated", photos: { before: 0, after: 0 }, settings: { allottedMinutes: "0", branchId: "" } }), { ok: false, error: "invalidTime" });
   for (const locale of ["ar", "en", "hi", "ur"]) {
     assert.deepEqual(parseTaskTypeNames({ ...names, [locale]: "" }), { ok: false, error: "invalidNames" }, locale);
     assert.deepEqual(parseTaskTypeNames({ ...names, [locale]: "x" }), { ok: false, error: "invalidNames" }, locale);

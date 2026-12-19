@@ -8,6 +8,7 @@ import type { Delay } from "@/features/delays/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { LEVEL_TONE } from "./card-delay-panel";
+import { Card } from "@/components/layout/card";
 
 type Action = "reason" | "note" | "resolve";
 
@@ -51,15 +52,7 @@ export function RoadIncidents({ locale, messages, delays, viewerId, canReview, n
   }
 
   return (
-    <section className="panel span-all" aria-labelledby={`${textId}-title`}>
-      <header className="panel-head compact">
-        <div className="panel-title">
-          <h2 id={`${textId}-title`}>{copy.dashboard.roadTitle}</h2>
-          <p>{canReview ? copy.dashboard.roadDescription : copy.dashboard.roadMineDescription}</p>
-        </div>
-      </header>
-      {feedback ? <p className={`request-update-status tone-${feedback.tone}`} role={feedback.tone === "danger" ? "alert" : "status"}>{feedback.text}</p> : null}
-      <ul className="admin-escalation-list">
+    <Card span compact titleId={`${textId}-title`} title={copy.dashboard.roadTitle} description={canReview ? copy.dashboard.roadDescription : copy.dashboard.roadMineDescription} aria-labelledby={`${textId}-title`}>{feedback ? <p className={`request-update-status tone-${feedback.tone}`} role={feedback.tone === "danger" ? "alert" : "status"}>{feedback.text}</p> : null}<ul className="admin-escalation-list">
         {delays.map((delay) => {
           const mine = delay.responsibleId === viewerId;
           const review = canReview && !mine;
@@ -98,7 +91,6 @@ export function RoadIncidents({ locale, messages, delays, viewerId, canReview, n
             </li>
           );
         })}
-      </ul>
-    </section>
+      </ul></Card>
   );
 }

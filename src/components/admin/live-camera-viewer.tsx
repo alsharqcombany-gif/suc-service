@@ -6,6 +6,7 @@ import { countPresence, feedStatus, LIVE_CAMERA, liveCameraTopic, parseLiveFrame
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { Card } from "@/components/layout/card";
 
 /**
  * Admin side of the near-live field camera. Joins the supervisor's private
@@ -100,15 +101,7 @@ export function LiveCameraViewer({ userId, name, roleName, locale, messages }: P
           : null;
 
   return (
-    <section className="panel" aria-labelledby="trip-detail-camera-title">
-      <header className="panel-head">
-        <div className="panel-title">
-          <h2 id="trip-detail-camera-title">{copy.title.replace("{role}", roleName)}</h2>
-          <p>{copy.description}</p>
-        </div>
-        <span className={`status ${TONES[status]}`} role="status" aria-live="polite">{copy.statuses[status]}</span>
-      </header>
-      <div className={`live-camera-view${image ? " has-image" : ""}`}>
+    <Card kind="content" titleId="trip-detail-camera-title" title={copy.title.replace("{role}", roleName)} description={copy.description} actions={<span className={`status ${TONES[status]}`} role="status" aria-live="polite">{copy.statuses[status]}</span>} aria-labelledby="trip-detail-camera-title"><div className={`live-camera-view${image ? " has-image" : ""}`}>
         {image ? (
           // eslint-disable-next-line @next/next/no-img-element -- in-memory data URL from the live channel
           <img src={image} alt={copy.frameAlt.replace("{name}", name)} />
@@ -124,7 +117,6 @@ export function LiveCameraViewer({ userId, name, roleName, locale, messages }: P
             {status === "stale" ? <span> · {copy.staleDescription}</span> : null}
           </p>
         ) : null}
-      </div>
-    </section>
+      </div></Card>
   );
 }

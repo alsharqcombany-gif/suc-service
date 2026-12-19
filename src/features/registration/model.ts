@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { isLocale, type Locale } from "../../i18n/config";
-import { isRequestableRole, type RequestableRole } from "../auth/accounts";
+import { isAssignableRole, isRequestableRole, type AssignableRole, type RequestableRole } from "../auth/accounts";
 import { validateEmail, validateNewPassword, type AuthErrorCode } from "../auth/errors";
 
 /**
@@ -164,22 +164,22 @@ export function isUuid(value: unknown): value is string {
 export type RegistrationReviewError = "invalidRequest" | "invalidRole" | "notPending" | "forbidden" | "accountExists" | "failed";
 
 export type RegistrationDecision =
-  | { action: "approve"; requestId: string; role: RequestableRole }
+  | { action: "approve"; requestId: string; role: AssignableRole }
   | { action: "reject"; requestId: string };
 
-/** The Admin-chosen role is validated here; Admin and Developer can never be assigned. */
+/** The Admin-chosen role is validated here; Admin and Developer can never be assigned. Car Wash can only be assigned here (2026-12-19). */
 export function parseRegistrationDecision(input: { requestId: string; action: string; role: string }): RegistrationDecision | { error: RegistrationReviewError } {
   if (!isUuid(input.requestId)) return { error: "invalidRequest" };
   if (input.action === "reject") return { action: "reject", requestId: input.requestId.toLowerCase() };
   if (input.action !== "approve") return { error: "invalidRequest" };
-  if (!isRequestableRole(input.role)) return { error: "invalidRole" };
+  if (!isAssignableRole(input.role)) return { error: "invalidRole" };
   return { action: "approve", requestId: input.requestId.toLowerCase(), role: input.role };
 }
 
 /* ---------- Account metadata (Supabase app_metadata, server-writable only) ---------- */
 
 /** Written when the approved account is created. `username` and `contact_phone` are used by the sign-in lookup. */
-export function approvedAppMetadata(input: { role: RequestableRole; username: string; phone: string | null; reviewerId: string; now: Date }) {
+export function approvedAppMetadata(input: { role: AssignableRole; username: string; phone: string | null; reviewerId: string; now: Date }) {
   return {
     role: input.role,
     status: "active",

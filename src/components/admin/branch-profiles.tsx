@@ -10,6 +10,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { BackLink as HistoryBackLink } from "@/components/layout/back-link";
+import { Card } from "@/components/layout/card";
 
 /**
  * Profile pages opened from the Admin branch page (`/branches/{branch}/team/{user}`
@@ -24,13 +25,11 @@ const TASK_TONE: Readonly<Record<string, string>> = { in_progress: "tone-info", 
 
 function Message({ title, description, action, alert = false }: Readonly<{ title: string; description?: string; action?: ReactNode; alert?: boolean }>) {
   return (
-    <article className="panel span-all">
-      <div className="empty-state centered" role={alert ? "alert" : "status"}>
+    <Card as="article" span><div className="empty-state centered" role={alert ? "alert" : "status"}>
         <strong>{title}</strong>
         {description ? <p>{description}</p> : null}
         {action}
-      </div>
-    </article>
+      </div></Card>
   );
 }
 
@@ -92,24 +91,19 @@ function PersonProfile({ locale, messages, person }: Readonly<{ locale: Locale; 
         </div>
       </section>
 
-      <section className="panel branch-profile-overview" aria-label={copy.overview}>
-        <div className="branch-profile-hero">
+      <Card className="branch-profile-overview" aria-label={copy.overview}><div className="branch-profile-hero">
           <span className="avatar branch-profile-avatar" aria-hidden="true">{initialsOf(member.name)}</span>
           <div>
             <h2>{member.name}</h2>
             <p>{[role, person.branchName].join(" · ")}</p>
           </div>
           {isWorker ? <RatingChip rating={person.rating} messages={messages} locale={locale} /> : null}
-        </div>
-        <dl className="info-grid branch-profile-facts">
+        </div><dl className="info-grid branch-profile-facts">
           {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-        </dl>
-      </section>
+        </dl></Card>
 
       {person.tasks !== null ? (
-        <section className="panel span-all">
-          <header className="panel-head compact"><div className="panel-title"><h2>{copy.tasksTitle}</h2><p>{copy.tasksDescription}</p></div></header>
-          {person.tasks.length === 0 ? <p className="empty-state">{copy.noTasks}</p> : (
+        <Card span compact title={copy.tasksTitle} description={copy.tasksDescription}>{person.tasks.length === 0 ? <p className="empty-state">{copy.noTasks}</p> : (
             <div className="table-scroll table-cards">
               <table style={{ ["--table-min-width" as string]: "720px" }}>
                 <thead><tr>{Object.values(copy.taskColumns).map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
@@ -126,14 +120,11 @@ function PersonProfile({ locale, messages, person }: Readonly<{ locale: Locale; 
                 </tbody>
               </table>
             </div>
-          )}
-        </section>
+          )}</Card>
       ) : null}
 
       {person.vehicles.length > 0 || member.vehicles > 0 || member.branchSupervisor ? (
-        <section className="panel span-all">
-          <header className="panel-head compact"><div className="panel-title"><h2>{copy.vehiclesTitle}</h2><p>{copy.vehiclesDescription}</p></div></header>
-          {person.vehicles.length === 0 ? <p className="empty-state">{copy.noVehicles}</p> : (
+        <Card span compact title={copy.vehiclesTitle} description={copy.vehiclesDescription}>{person.vehicles.length === 0 ? <p className="empty-state">{copy.noVehicles}</p> : (
             <div className="table-scroll table-cards">
               <table style={{ ["--table-min-width" as string]: "640px" }}>
                 <thead><tr>{Object.values(copy.vehicleColumns).map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
@@ -153,13 +144,10 @@ function PersonProfile({ locale, messages, person }: Readonly<{ locale: Locale; 
                 </tbody>
               </table>
             </div>
-          )}
-        </section>
+          )}</Card>
       ) : null}
 
-      <section className="panel span-all">
-        <header className="panel-head compact"><div className="panel-title"><h2>{copy.tripsTitle}</h2><p>{copy.tripsDescription}</p></div></header>
-        {person.trips.length === 0 ? <p className="empty-state">{copy.noTrips}</p> : (
+      <Card span compact title={copy.tripsTitle} description={copy.tripsDescription}>{person.trips.length === 0 ? <p className="empty-state">{copy.noTrips}</p> : (
           <div className="table-scroll table-cards">
             <table style={{ ["--table-min-width" as string]: "720px" }}>
               <thead><tr>{Object.values(copy.tripColumns).map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
@@ -176,8 +164,7 @@ function PersonProfile({ locale, messages, person }: Readonly<{ locale: Locale; 
               </tbody>
             </table>
           </div>
-        )}
-      </section>
+        )}</Card>
     </>
   );
 }

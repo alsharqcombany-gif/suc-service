@@ -203,7 +203,7 @@
   .auth-page :is(.forgot-password-link, .auth-back-link, .auth-switch a),
   .suc-ds :is(.forgot-password-link, .auth-back-link) { display: inline-flex; align-items: center; min-height: var(--suc-touch-target); }
   .auth-page :is(.remember-me, .locale-picker),
-  .suc-ds .notification-tabs :is(a, button) { min-height: var(--suc-touch-target); }
+  .suc-ds :is(.notification-tabs, .tab-bar) :is(a, button) { min-height: var(--suc-touch-target); }
   /* The language select fills its picker, so the whole picker is the touch target. */
   .auth-page .locale-picker .locale-select { align-self: stretch; min-height: calc(var(--suc-touch-target) - 2px); }
 
@@ -276,7 +276,7 @@
   .suc-ds .intro-heading-row { flex-wrap: wrap; align-items: center; row-gap: 8px; }
   .suc-ds .intro-heading-row h1 { flex: 1 1 auto; }
   .suc-ds .intro-heading-row .intro-actions { width: auto; margin-inline-start: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-  .suc-ds .intro-actions :is(.notification-actions, .notification-tabs, .reports-header-actions) { width: auto; flex-wrap: nowrap; gap: 6px; }
+  .suc-ds .intro-actions :is(.notification-actions, .notification-tabs, .tab-bar, .reports-header-actions) { width: auto; flex-wrap: nowrap; gap: 6px; }
   .suc-ds .page-heading { flex-direction: row; flex-wrap: wrap; align-items: flex-start; row-gap: 8px; }
   .suc-ds .page-heading > div:first-child { flex: 1 1 10rem; min-width: 0; }
   .suc-ds .page-heading-actions { align-self: center; margin-inline-start: auto; justify-content: flex-end; gap: 6px; }

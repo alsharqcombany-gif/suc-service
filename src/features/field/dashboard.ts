@@ -2,7 +2,7 @@ import { dashboardPermission, hasPermission, type Permission } from "../auth/per
 import type { FieldRoleKey, SystemRoleKey } from "../../lib/roles";
 
 /**
- * The shared field-staff dashboard (Worker and Driver).
+ * The shared field-staff dashboard (Worker, Driver and Car Wash).
  *
  * Both roles use one layout, one sidebar, and the same pages. What differs is
  * declared here, once: each sidebar page and dashboard panel names the
@@ -21,16 +21,16 @@ type Gate = Readonly<{
   dashboards?: readonly FieldRoleKey[];
 }>;
 
-export const FIELD_PAGE_KEYS = ["dashboard", "work", "excellence", "car-washes", "trips", "vehicle", "communications", "notifications", "support"] as const;
+export const FIELD_PAGE_KEYS = ["dashboard", "work", "excellence", "trips", "vehicle", "communications", "notifications", "support"] as const;
 export type FieldPageKey = (typeof FIELD_PAGE_KEYS)[number];
 
 const FIELD_PAGES: Readonly<Record<FieldPageKey, Gate>> = {
   dashboard: { permission: "own-dashboard" },
-  work: { permission: "work:submit", dashboards: ["worker"] },
+  // Car Wash (2026-12-19): the same tasks page, for wash tasks.
+  work: { permission: "work:submit", dashboards: ["worker", "carwash"] },
   excellence: { permission: "excellence:view", dashboards: ["worker"] },
-  // Car Washes (المغسلة, 2026-12-15): Workers only, their own branch.
-  "car-washes": { permission: "carwashes:manage", dashboards: ["worker"] },
-  trips: { permission: "own-dashboard" },
+  // Not on the Car Wash dashboard (user decision 2026-12-19).
+  trips: { permission: "own-dashboard", dashboards: ["worker", "driver"] },
   // Removed from the Driver sidebar at the user's request (2026-12-12); no dashboard lists it, so its route redirects home.
   vehicle: { permission: "own-dashboard", dashboards: [] },
   // Communications (user request 2026-12-17): Worker and Driver chat too, within their branch.
@@ -44,7 +44,7 @@ export type FieldPanelKey = (typeof FIELD_PANEL_KEYS)[number];
 
 const FIELD_PANELS: Readonly<Record<FieldPanelKey, Gate>> = {
   /** Worker dashboard body: own task summary, today's tasks, assigned tasks, and the add-task (log completed work) dialog. */
-  "work-reports": { permission: "work:submit", dashboards: ["worker"] },
+  "work-reports": { permission: "work:submit", dashboards: ["worker", "carwash"] },
   /** Driver dashboard body (2026-12-10): trip summary, assigned tasks with "Start trip", ongoing trip, history. */
   "driver-trips": { permission: "trips:own", dashboards: ["driver"] },
 };

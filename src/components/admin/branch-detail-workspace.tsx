@@ -14,6 +14,7 @@ import { BackIcon } from "@/components/fleet/modal-icons";
 import { BranchCompletionTrend, signedChange } from "@/components/admin/branch-completion-trend";
 import { FleetStatusPanel } from "@/components/dashboard/admin-dashboard-charts";
 import { useCardTabs } from "@/components/layout/card-tabs";
+import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{
   branch: BranchDirectoryRow;
@@ -120,19 +121,11 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
         />
       </section>
       <section className="branch-detail-grid" aria-label={copy.detailTitle}>
-        <article className="panel branch-detail-panel">
-          <header className="panel-head branch-team-head">
-            <div className="panel-title">
-              <h2>{copy.teamTitle}</h2>
-              <p>{copy.teamDescription}</p>
-            </div>
-            {loaded?.canAssign ? (
+        <Card as="article" className="branch-detail-panel" headClassName="branch-team-head" title={copy.teamTitle} description={copy.teamDescription} actions={loaded?.canAssign ? (
               <button type="button" className="btn primary" onClick={() => { setAssigned(null); setAssigning(true); }} disabled={!loaded.team.some((member) => member.role !== null)} title={loaded.team.some((member) => member.role !== null) ? undefined : assignCopy.noEligible}>
                 ＋ {assignCopy.assign}
               </button>
-            ) : null}
-          </header>
-          {panelState(copy.teamEmpty, typeof detail === "object" && detail !== null && detail.team.length > 0) ?? (
+            ) : null}>{panelState(copy.teamEmpty, typeof detail === "object" && detail !== null && detail.team.length > 0) ?? (
             <ul className="branch-entity-list">
               {(detail as BranchDetail).team.map((member) => (
                 <li key={member.id}>
@@ -151,17 +144,8 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
                 </li>
               ))}
             </ul>
-          )}
-          {assigned ? <p className="notice tone-success branch-assign-done" role="status">{fill(assignCopy.form.done, { name: assigned })}</p> : null}
-        </article>
-        <article className="panel branch-detail-panel">
-          <header className="panel-head">
-            <div className="panel-title">
-              <h2>{copy.vehiclesTitle}</h2>
-              <p>{copy.vehiclesDescription}</p>
-            </div>
-          </header>
-          {panelState(copy.vehiclesEmpty, typeof detail === "object" && detail !== null && detail.vehicles.length > 0) ?? (
+          )}{assigned ? <p className="notice tone-success branch-assign-done" role="status">{fill(assignCopy.form.done, { name: assigned })}</p> : null}</Card>
+        <Card as="article" className="branch-detail-panel" title={copy.vehiclesTitle} description={copy.vehiclesDescription}>{panelState(copy.vehiclesEmpty, typeof detail === "object" && detail !== null && detail.vehicles.length > 0) ?? (
             <ul className="branch-entity-list">
               {(detail as BranchDetail).vehicles.map((vehicle) => (
                 <li key={vehicle.id}>
@@ -169,24 +153,15 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
                 </li>
               ))}
             </ul>
-          )}
-        </article>
+          )}</Card>
       </section>
       {loaded?.canAssign ? (
-        <section className="panel branch-detail-panel branch-assignments-panel" aria-labelledby="branch-assignments-title">
-          <header className="panel-head">
-            <div className="panel-title">
-              <h2 id="branch-assignments-title">{assignCopy.branch.title}</h2>
-              <p>{assignCopy.branch.description}</p>
-            </div>
-          </header>
-          {loaded.assignments === null ? (
+        <Card className="branch-detail-panel branch-assignments-panel" titleId="branch-assignments-title" title={assignCopy.branch.title} description={assignCopy.branch.description} aria-labelledby="branch-assignments-title">{loaded.assignments === null ? (
             <div className="empty-state centered branch-detail-empty" role="alert">
               <strong>{copy.detailLoadError}</strong>
               <button type="button" className="btn" onClick={retry}>{copy.retry}</button>
             </div>
-          ) : <BranchAssignmentsList tasks={loaded.assignments} locale={locale} messages={messages} />}
-        </section>
+          ) : <BranchAssignmentsList tasks={loaded.assignments} locale={locale} messages={messages} />}</Card>
       ) : null}
       {loaded?.canAssign ? (
         <AssignTaskDialog

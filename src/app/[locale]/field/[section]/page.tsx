@@ -10,7 +10,6 @@ import { loadDriverVehicle } from "@/features/driver/server";
 import { reportTripsError } from "@/features/trips/server";
 import { WorkerWorkContent } from "@/components/worker/worker-work-content";
 import { ExcellencePage } from "@/components/excellence/excellence-page";
-import { CarWashesPage } from "@/components/worker/car-washes-page";
 import { NotificationsTabs } from "@/components/admin/notifications-tabs";
 import { canReadFeed, loadNotificationsPageFor, reportNotificationError } from "@/features/notifications/server";
 import { hasPermission } from "@/features/auth/permissions";
@@ -18,8 +17,9 @@ import { fieldNavigation, FIELD_PAGE_KEYS, type FieldPageKey } from "@/features/
 import { getRoleHomePath } from "@/features/auth/routes";
 import { requireUser } from "@/features/auth/session";
 import { getMessages } from "@/i18n/dictionaries";
-import { getDirection, isLocale } from "@/i18n/config";
+import { isLocale } from "@/i18n/config";
 import { isFieldRole } from "@/lib/roles";
+import { Card } from "@/components/layout/card";
 
 export default async function FieldSectionPage({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { locale: localeValue, section } = await params;
@@ -35,8 +35,6 @@ export default async function FieldSectionPage({ params, searchParams }: { param
   const user = await requireUser(localeValue);
   if (!isFieldRole(user.role)) redirect(getRoleHomePath(localeValue, user.role));
   if (!fieldNavigation(user.role, user.role).includes(page)) redirect(getRoleHomePath(localeValue, user.role));
-  // Car Washes are for Workers only (2026-12-15): not shown to an Admin or Developer viewing a Worker's account.
-  if (page === "car-washes" && user.viewedBy) redirect(getRoleHomePath(localeValue, user.role));
   const messages = await getMessages(localeValue);
   const title = fieldPageTitle(messages, page, user.role);
   // Worker and Driver notifications (2026-12-09): notifications addressed to them, e.g. assigned tasks.
@@ -58,9 +56,7 @@ export default async function FieldSectionPage({ params, searchParams }: { param
         </Suspense>
       ) : page === "work" ? (
         // My work: renders its own header with the add-task button.
-        <WorkerWorkContent locale={localeValue} messages={messages} userId={user.id} branchId={user.branchId} />
-      ) : page === "car-washes" ? (
-        <CarWashesPage locale={localeValue} messages={messages} userId={user.id} title={title} />
+        <WorkerWorkContent locale={localeValue} messages={messages} userId={user.id} role={user.role} branchId={user.branchId} />
       ) : page === "excellence" ? (
         // لوحة التميز والتقييم (2026-12-09): replaces the empty "نقاط التميز والتقييم" page at the same route.
         <ExcellencePage locale={localeValue} messages={messages} user={user} />
@@ -71,7 +67,6 @@ export default async function FieldSectionPage({ params, searchParams }: { param
         <DriverVehicleView locale={localeValue} messages={messages} vehicle={vehicle} />
       ) : canReadNotifications ? (
         <NotificationsTabs
-          direction={getDirection(localeValue)}
           locale={localeValue}
           initialFeed={feed}
           viewerId={user.id}
@@ -89,12 +84,10 @@ export default async function FieldSectionPage({ params, searchParams }: { param
       ) : (
         <>
           <DashboardHeader title={title} description={messages.dashboard.noDataDescription} messages={messages} showControls={false} showHeaderImage={false} />
-          <section className="panel" aria-labelledby="field-empty-title">
-            <div className="empty-state centered">
+          <Card aria-labelledby="field-empty-title"><div className="empty-state centered">
               <strong id="field-empty-title">{messages.dashboard.noDataTitle}</strong>
               <p>{messages.dashboard.noDataDescription}</p>
-            </div>
-          </section>
+            </div></Card>
         </>
       )}
     </AppShell>

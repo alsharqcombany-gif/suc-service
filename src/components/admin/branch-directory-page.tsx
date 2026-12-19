@@ -5,6 +5,7 @@ import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { loadBranchDirectory } from "@/features/branches/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{ locale: Locale; messages: Messages }>;
 
@@ -53,15 +54,7 @@ function BranchDirectoryStateShell({ messages, children }: Readonly<{ messages: 
         showControls={false}
         showHeaderImage={false}
       />
-      <article className="panel span-all branch-directory-panel">
-        <header className="panel-head branch-directory-head">
-          <div className="panel-title">
-            <h2>{copy.listTitle}</h2>
-            <p>{copy.listDescription}</p>
-          </div>
-        </header>
-        {children}
-      </article>
+      <Card as="article" kind="page" span className="branch-directory-panel" headClassName="branch-directory-head" title={copy.listTitle} description={copy.listDescription}>{children}</Card>
     </>
   );
 }

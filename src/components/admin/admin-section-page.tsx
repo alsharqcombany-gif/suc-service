@@ -11,6 +11,7 @@ import type { CurrentUser } from "@/features/auth/session";
 import type { Locale } from "@/i18n/config";
 import type { AdminSectionKey } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{
   title: string;
@@ -78,12 +79,10 @@ export function AdminSectionPage({ title, section, locale, messages, initialCont
   return (
     <>
       <DashboardHeader title={title} description={messages.dashboard.noDataDescription} messages={messages} showControls={false} showHeaderImage={false} />
-      <article className="panel span-all">
-        <div className="empty-state centered">
+      <Card as="article" span><div className="empty-state centered">
           <strong>{messages.dashboard.noDataTitle}</strong>
           <p>{messages.dashboard.noDataDescription}</p>
-        </div>
-      </article>
+        </div></Card>
     </>
   );
 }
@@ -92,9 +91,7 @@ function VaultLoading({ title, messages }: Readonly<{ title: string; messages: M
   return (
     <>
       <DashboardHeader title={title} description={messages.vault.description} messages={messages} showControls={false} showHeaderImage={false} />
-      <article className="panel span-all" aria-busy="true">
-        <div className="empty-state centered" role="status"><strong>{messages.vault.loading}</strong></div>
-      </article>
+      <Card as="article" span aria-busy="true"><div className="empty-state centered" role="status"><strong>{messages.vault.loading}</strong></div></Card>
     </>
   );
 }

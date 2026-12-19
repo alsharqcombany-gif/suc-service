@@ -17,6 +17,7 @@ import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { LoadMoreButton } from "@/components/layout/load-more";
 import { useTripList } from "@/components/fleet/trip-list";
 import { TRIP_PAGE_SIZE } from "@/features/trips/model";
+import { Card } from "@/components/layout/card";
 
 /** Positions and statuses change during a trip; the list refreshes while visible. */
 const REFRESH_MS = 30_000;
@@ -63,13 +64,7 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
     <>
       <DashboardHeader title={messages.navigation.fieldPages.trips} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} />
 
-      <article className="panel">
-        <header className="panel-head">
-          <div className="panel-title"><h2>{copy.listTitle}</h2><p>{copy.listDescription}</p></div>
-          <span className="status sm tone-neutral">{fill(copy.count, { count: format.number(total) })}</span>
-        </header>
-        {error ? <p className="notice tone-danger fleet-panel-note" role="alert">{error}</p> : null}
-        {trips.length === 0 ? (
+      <Card as="article" kind="page" title={copy.listTitle} description={copy.listDescription} actions={<span className="status sm tone-neutral">{fill(copy.count, { count: format.number(total) })}</span>}>{error ? <p className="notice tone-danger fleet-panel-note" role="alert">{error}</p> : null}{trips.length === 0 ? (
           <p className="empty-state">{copy.empty}</p>
         ) : (
           <>
@@ -90,8 +85,7 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
             </div>
             {list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} fit={list.fit} pending={list.pending} failed={list.failed} controls="worker-trips-list" shown={format.number(trips.length)} total={format.number(total)} /> : null}
           </>
-        )}
-      </article>
+        )}</Card>
       {confirmNode}
       {toast.node}
     </>

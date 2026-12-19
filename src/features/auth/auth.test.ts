@@ -25,8 +25,8 @@ function fakeJwt(payload: object): string {
 
 describe("roles and permissions", () => {
   it("defines exactly the approved roles, each with a permission set", () => {
-    assert.deepEqual(SYSTEM_ROLES, ["Admin", "Follow-up Department", "Maintenance Supervisor", "Worker", "Driver", "Developer"]);
-    assert.deepEqual([...DASHBOARD_KEYS], ["admin", "followup", "supervisor", "worker", "driver"]);
+    assert.deepEqual(SYSTEM_ROLES, ["Admin", "Follow-up Department", "Maintenance Supervisor", "Worker", "Driver", "Car Wash", "Developer"]);
+    assert.deepEqual([...DASHBOARD_KEYS], ["admin", "followup", "supervisor", "worker", "driver", "carwash"]);
     assert.deepEqual(Object.keys(ROLE_PERMISSIONS).sort(), [...ROLE_KEYS].sort());
     for (const permissions of Object.values(ROLE_PERMISSIONS)) {
       for (const permission of permissions) assert.ok(PERMISSIONS.includes(permission));
@@ -89,9 +89,9 @@ describe("roles and permissions", () => {
       assert.equal(hasPermission(role, "work:review"), followup, role);
       // Trip-start alerts (2026-12-17): the monitoring department (and the Developer, who holds every permission).
       assert.equal(hasPermission(role, "trips:start-alerts"), followup, role);
-      assert.equal(hasPermission(role, "work:submit"), role === "worker" || role === "developer", role);
+      assert.equal(hasPermission(role, "work:submit"), role === "worker" || role === "carwash" || role === "developer", role);
       assert.equal(hasPermission(role, "notifications:operational"), ["admin", "followup", "developer"].includes(role), role);
-      assert.equal(hasPermission(role, "notifications:own"), ["supervisor", "worker", "driver", "developer"].includes(role), role);
+      assert.equal(hasPermission(role, "notifications:own"), ["supervisor", "worker", "driver", "carwash", "developer"].includes(role), role);
       // Follow-up never edits cards or workshops and never sees money.
       if (role === "followup") {
         for (const permission of ["maintenance:manage", "workshops:manage", "reports:financial", "accounts:review"] as const) assert.equal(hasPermission(role, permission), false, permission);
@@ -108,15 +108,17 @@ describe("roles and permissions", () => {
   });
 
   it("gives Developer every permission except the excluded ones, and every department's dashboard", () => {
-    assert.deepEqual([...permissionsForRole("developer")], PERMISSIONS.filter((permission) => permission !== "carwashes:manage"));
+    assert.deepEqual([...permissionsForRole("developer")], [...PERMISSIONS]);
     assert.deepEqual(accessibleDashboards("developer"), [...DASHBOARD_KEYS]);
     for (const dashboard of DASHBOARD_KEYS) assert.equal(hasPermission("developer", dashboardPermission(dashboard)), true, dashboard);
     assert.equal(hasPermission("developer", "accounts:review"), true);
   });
 
-  it("limits Car Washes to Workers (Developer excluded, user decision 2026-12-15)", () => {
-    for (const role of ROLE_KEYS) assert.equal(hasPermission(role, "carwashes:manage"), role === "worker", role);
-    assert.equal(hasPermission(null, "carwashes:manage"), false);
+  it("gives Car Wash wash tasks without trips, tracking, excellence or assigned tasks (user decision 2026-12-19)", () => {
+    assert.deepEqual([...permissionsForRole("carwash")], ["dashboard:carwash", "support:use", "work:submit", "notifications:own", "communications:manage"]);
+    for (const permission of ["trips:own", "tracking:report", "excellence:view", "tasks:assigned", "work:review", "evaluations:manage"] as const) {
+      assert.equal(hasPermission("carwash", permission), false, permission);
+    }
   });
 
   it("honors the Developer role only for the designated account", () => {
@@ -225,6 +227,10 @@ describe("clean routes", () => {
     assert.equal(toInternalPath("/branches", "ar", "followup"), "/ar/admin/branches");
     assert.equal(toInternalPath("/vehicles", "ar", "worker"), "/ar/followup/vehicles");
     assert.equal(toInternalPath("/users", "ar", "admin"), "/ar/developer/users");
+    // Field-only pages: the field page redirects a non-field role home instead of a 404.
+    assert.equal(toInternalPath("/work", "ar", "admin"), "/ar/field/work");
+    assert.equal(toInternalPath("/excellence", "ar", "followup"), "/ar/field/excellence");
+    assert.equal(toInternalPath("/trips", "ar", null), "/ar/admin/trips");
   });
 
   it("redirects legacy localized and role-prefixed URLs to clean ones", () => {

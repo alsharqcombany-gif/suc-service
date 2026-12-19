@@ -14,7 +14,8 @@ import { loadFeedFor, reportNotificationError } from "@/features/notifications/s
 import { feedSummary } from "@/features/notifications/model";
 import { FollowupDashboard, type FeedSummary } from "./followup-dashboard";
 import { listSaved, reportSavedError } from "@/features/saved/server";
-import { listWorkers, loadWorkerReports, reportWorkError } from "@/features/work/server";
+import { creditedWorkerIds, listWorkers, loadWorkerReports, reportWorkError } from "@/features/work/server";
+import { loadFollowupInputs } from "@/features/excellence/evaluation-server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { RequestUpdate } from "./request-update";
@@ -26,6 +27,7 @@ import { VehicleDetailView } from "./vehicle-detail";
 import { VehiclesWorkspace } from "./vehicles-workspace";
 import { WorkerDirectory, WorkerJobs } from "./worker-review";
 import { BackIcon } from "@/components/fleet/modal-icons";
+import { Card } from "@/components/layout/card";
 
 /**
  * Server entry points for the Follow-up pages (user decisions 2026-12-07):
@@ -51,13 +53,11 @@ function allowed(user: CurrentUser, permission: Permission): boolean {
 
 function Message({ title, description, action, alert = false }: Readonly<{ title: string; description?: string; action?: ReactNode; alert?: boolean }>) {
   return (
-    <article className="panel span-all">
-      <div className="empty-state centered" role={alert ? "alert" : "status"}>
+    <Card as="article" span><div className="empty-state centered" role={alert ? "alert" : "status"}>
         <strong>{title}</strong>
         {description ? <p>{description}</p> : null}
         {action}
-      </div>
-    </article>
+      </div></Card>
   );
 }
 
@@ -71,9 +71,7 @@ function Forbidden({ messages }: Readonly<{ messages: Messages }>) {
 
 export function FollowupLoading({ messages }: Readonly<{ messages: Messages }>) {
   return (
-    <article className="panel span-all" aria-busy="true">
-      <div className="empty-state centered" role="status"><strong>{messages.fleet.common.loading}</strong></div>
-    </article>
+    <Card as="article" span aria-busy="true"><div className="empty-state centered" role="status"><strong>{messages.fleet.common.loading}</strong></div></Card>
   );
 }
 
@@ -277,5 +275,9 @@ export async function WorkerJobsPage({ locale, messages, user, workerId }: Base 
   if (!result.value) {
     return <Message title={copy.notFoundTitle} action={<Link className="btn" href={`/worker-evaluation`}>{copy.back}</Link>} />;
   }
-  return <WorkerJobs locale={locale} messages={messages} data={result.value} generatedAt={new Date().toISOString()} />;
+  // What Follow-up must give each task awaiting review (points, stars, both or neither), from the evaluations covering its Workers.
+  const pendingIds = result.value.reports.filter((report) => report.status === "pending").map((report) => report.id);
+  const inputs = await attempt((error) => reportWorkError("jobs", error), async () => Object.fromEntries(await loadFollowupInputs(await creditedWorkerIds(pendingIds))));
+  if (!inputs) return <LoadError messages={messages} href={`/worker-evaluation/${workerId}`} />;
+  return <WorkerJobs locale={locale} messages={messages} data={result.value} inputs={inputs.value} generatedAt={new Date().toISOString()} />;
 }

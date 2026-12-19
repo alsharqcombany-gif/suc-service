@@ -2,6 +2,7 @@ import { DashboardHeader } from "@/components/layout/dashboard-header";
 import type { Messages } from "@/i18n/types";
 import type { FieldRoleKey } from "@/lib/roles";
 import type { ReactNode } from "react";
+import { Card } from "@/components/layout/card";
 
 type FieldDashboardProps = Readonly<{
   /** The field dashboard being shown; selects its copy. */
@@ -43,18 +44,12 @@ export function FieldDashboard({ role, messages, livePanels }: FieldDashboardPro
 
       <section className="content-grid role-dashboard-panels" aria-label={copy.summaryLabel}>
         {copy.panels.map((panel, index) => (
-          <article className={`panel${index === 2 ? " span-all" : ""}`} key={panel.title}>
-            <header className="panel-head">
-              <div className="panel-title">
-                <h2>{panel.title}</h2>
-                <p>{panel.description}</p>
-              </div>
-            </header>
+          <Card as="article" span={index === 2} key={panel.title} title={panel.title} description={panel.description}>
             <div className="empty-state centered">
               <strong>{messages.dashboard.noDataTitle}</strong>
               <p>{messages.dashboard.noDataDescription}</p>
             </div>
-          </article>
+          </Card>
         ))}
       </section>
 

@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { hasPermission, resolveEffectiveRole } from "@/features/auth/permissions";
-import { detectPhotoType, PHOTO_MAX_BYTES, type PhotoType } from "@/features/photos/model";
+import { detectStoredImage, PHOTO_MAX_BYTES, type PhotoType } from "@/features/photos/model";
 import { isViewingAs } from "@/features/auth/session";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { SystemRoleKey } from "@/lib/roles";
@@ -289,7 +289,7 @@ export async function readAttachments(form: FormData): Promise<{ ok: true; image
   for (const file of files) {
     if (file.size > PHOTO_MAX_BYTES) return { ok: false, error: "tooLarge" };
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const type = detectPhotoType(bytes);
+    const type = detectStoredImage(bytes);
     if (!type) return { ok: false, error: "invalidFile" };
     images.push({ bytes, type });
   }

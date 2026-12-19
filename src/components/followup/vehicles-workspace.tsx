@@ -14,6 +14,8 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { SaveToggle } from "./save-toggle";
 import { faultTypeLabel, faultTypeOptions } from "@/features/maintenance/fault-types";
+import { Card } from "@/components/layout/card";
+import { TabBar, TabPanel } from "@/components/layout/tabs";
 
 type Tab = "vehicles" | "cards";
 
@@ -76,22 +78,8 @@ export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props)
         ))}
       </section>
 
-      <article className="panel span-all fleet-register">
-        <header className="panel-head fleet-register-head">
-          <div className="panel-title">
-            <h2>{tab === "vehicles" ? copy.tabs.vehicles : copy.tabs.cards}</h2>
-            <p aria-live="polite">{fill(copy.shown, { count: format.number(tab === "vehicles" ? vehicles.length : cards.length) })} · {copy.readOnlyNote}</p>
-          </div>
-          <div className="notification-tabs" role="tablist" aria-label={copy.title}>
-            {(["vehicles", "cards"] as const).map((key) => (
-              <button key={key} type="button" role="tab" aria-selected={tab === key} className={`btn compact ${tab === key ? "primary" : "secondary"}`} onClick={() => selectTab(key)}>
-                {copy.tabs[key]}
-              </button>
-            ))}
-          </div>
-        </header>
-
-        {tab === "vehicles" ? (
+      <Card as="article" kind="page" span className="fleet-register" headClassName="fleet-register-head" title={tab === "vehicles" ? copy.tabs.vehicles : copy.tabs.cards} description={<>{fill(copy.shown, { count: format.number(tab === "vehicles" ? vehicles.length : cards.length) })}· {copy.readOnlyNote}</>} descriptionLive actions={<TabBar idPrefix="followup-register" label={copy.title} tabs={(["vehicles", "cards"] as const).map((key) => ({ key, label: copy.tabs[key] }))} active={tab} onSelect={selectTab} />}>
+        <TabPanel idPrefix="followup-register" tab={tab} active>{tab === "vehicles" ? (
           <>
             <div className="fleet-filters">
               <label className="field compact">
@@ -243,8 +231,8 @@ export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props)
               </div>
             )}
           </>
-        )}
-      </article>
+        )}</TabPanel>
+      </Card>
       {toast.node}
     </>
   );

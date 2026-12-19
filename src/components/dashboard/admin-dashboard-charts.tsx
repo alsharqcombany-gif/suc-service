@@ -7,6 +7,7 @@ import { fill, SAUDI_TIME_ZONE } from "@/components/fleet/format";
 import { COMPLETION_PERIODS, type AdminDashboardSummary, type CompletionPeriod } from "@/features/monitor/admin-dashboard";
 import { getDirection, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{
   locale: Locale;
@@ -91,23 +92,13 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
 
   return (
     <section className="content-grid admin-dashboard-reports" aria-label={messages.navigation.adminPages.reports}>
-      <article className="panel admin-report-panel">
-        <header className="panel-head">
-          <div className="panel-title">
-            <h2>{chartTitle}</h2>
-            <p>{single ? reports.trendDescription : reports.branchCompletionDescription} · {reports.periods[COMPLETION_PERIODS.indexOf(period)]}</p>
-          </div>
-          {single && hasCards && trendBadge ? <span className={`status sm ${trendBadge.tone} admin-report-trend`}><bdi>{trendBadge.text}</bdi></span> : null}
-          <div className="segmented admin-report-periods" role="group" aria-label={reports.periodsLabel}>
+      <Card as="article" kind="content" className="admin-report-panel" title={chartTitle} description={<>{single ? reports.trendDescription : reports.branchCompletionDescription}· {reports.periods[COMPLETION_PERIODS.indexOf(period)]}</>} actions={<>{single && hasCards && trendBadge ? <span className={`status sm ${trendBadge.tone} admin-report-trend`}><bdi>{trendBadge.text}</bdi></span> : null}<div className="segmented admin-report-periods" role="group" aria-label={reports.periodsLabel}>
             {COMPLETION_PERIODS.map((key, index) => (
               <button type="button" key={key} aria-pressed={key === period} className={key === period ? "selected" : undefined} onClick={() => setPeriod(key)} disabled={!summary}>
                 {reports.periods[index]}
               </button>
             ))}
-          </div>
-        </header>
-        {/* Branch bars link to the branch page (user request 2026-12-13): the chart is then a group of links, not an image. */}
-        <div
+          </div></>}>{/* Branch bars link to the branch page (user request 2026-12-13): the chart is then a group of links, not an image. */}<div
           className="admin-report-chart admin-report-chart--bars"
           role={linked ? "group" : "img"}
           aria-label={chartLabel}
@@ -171,10 +162,8 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
             }) : null}
           </svg>
           {hasCards ? null : <NoData messages={messages} />}
-        </div>
-        {/* Phones (user request 2026-12-14): the same figures as horizontal bars that fit the screen, instead of
-            the column chart scrolling sideways. Shown ≤ 760px only (responsive.css); the chart above is hidden there. */}
-        {hasCards ? (
+        </div>{/* Phones (user request 2026-12-14): the same figures as horizontal bars that fit the screen, instead of
+            the column chart scrolling sideways. Shown ≤ 760px only (responsive.css); the chart above is hidden there. */}{hasCards ? (
           <ol className="admin-report-rows" aria-label={chartTitle}>
             {single ? points.map((point) => (
               <li key={point.end}>
@@ -205,8 +194,7 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
               );
             })}
           </ol>
-        ) : null}
-      </article>
+        ) : null}</Card>
 
       <FleetStatusPanel
         locale={locale}
@@ -259,15 +247,7 @@ export function FleetStatusPanel({ locale, messages, title, description, values 
   const fleetLabel = reports.fleetStatuses.map((status, index) => `${status} ${number.format(fleetValues[index])} (${pct(slices[index].percent)})`).join("، ");
 
   return (
-    <article className="panel admin-report-panel">
-      <header className="panel-head">
-        <div className="panel-title">
-          <h2>{title}</h2>
-          <p>{description}</p>
-        </div>
-        {fleetTotal ? <span className="status sm tone-info">{fill(reports.fleetTotal, { count: number.format(fleetTotal) })}</span> : null}
-      </header>
-      <div className="admin-report-chart admin-report-chart--fleet" role="img" aria-label={`${title}: ${fleetTotal ? fleetLabel : reports.noDataTitle}`}>
+    <Card as="article" kind="content" className="admin-report-panel" title={title} description={description} actions={fleetTotal ? <span className="status sm tone-info">{fill(reports.fleetTotal, { count: number.format(fleetTotal) })}</span> : null}><div className="admin-report-chart admin-report-chart--fleet" role="img" aria-label={`${title}: ${fleetTotal ? fleetLabel : reports.noDataTitle}`}>
         {fleetTotal ? (
           <>
             <ul className="admin-report-legend" aria-hidden="true">
@@ -298,7 +278,6 @@ export function FleetStatusPanel({ locale, messages, title, description, values 
           </svg>
         )}
         {fleetTotal ? null : <NoData messages={messages} />}
-      </div>
-    </article>
+      </div></Card>
   );
 }

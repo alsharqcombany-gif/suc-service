@@ -7,26 +7,6 @@ import { MAX_PHOTOS, type PhotoPhase, type WorkError } from "@/features/work/mod
 import type { Messages } from "@/i18n/types";
 import { CameraIcon, CloseIcon, EyeIcon, PlusIcon } from "./task-icons";
 
-/** Longest photo side after shrinking on the device; keeps uploads small on mobile data. */
-const MAX_SIDE = 1600;
-
-/** Shrinks a photo to JPEG on the device; returns the original when it cannot (the server still checks it). */
-export async function shrinkPhoto(file: Blob): Promise<Blob> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
-    return blob && blob.size < file.size ? blob : file;
-  } catch {
-    return file;
-  }
-}
-
 /** Uploads one photo to a side of the Worker's task in progress. */
 export async function uploadTaskPhoto(reportId: string, phase: PhotoPhase, photo: Blob): Promise<{ ok: true; count: number } | { ok: false; error: WorkError }> {
   if (photo.size > PHOTO_MAX_BYTES) return { ok: false, error: "tooLarge" };

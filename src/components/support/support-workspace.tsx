@@ -1,5 +1,6 @@
 "use client";
 
+import { compressImage } from "@/components/media/compress-image";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { changeSupportTicket, fetchSupportTicket, fetchSupportTickets, markSupportTicketsSeen } from "@/features/support/actions";
@@ -28,6 +29,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { SystemRoleKey } from "@/lib/roles";
 import { useViewOnly } from "@/components/layout/view-only";
+import { Card } from "@/components/layout/card";
 
 export type SupportState =
   | { kind: "error"; reason: "forbidden" | "notConfigured" | "unavailable" }
@@ -61,15 +63,22 @@ function useImageDrafts(onError: (error: SupportError | null) => void) {
   useEffect(() => { draftsRef.current = drafts; }, [drafts]);
   useEffect(() => () => draftsRef.current.forEach((draft) => URL.revokeObjectURL(draft.url)), []);
 
-  const add = (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.currentTarget.files ?? []);
+  const add = async (event: ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
-    if (files.length === 0) return;
-    if (drafts.length + files.length > MAX_ATTACHMENTS) return onError("tooManyFiles");
+    if (picked.length === 0) return;
+    if (drafts.length + picked.length > MAX_ATTACHMENTS) return onError("tooManyFiles");
+    if (picked.some((file) => !ACCEPT.split(",").includes(file.type))) return onError("invalidFile");
+    // Global image rule: images are compressed on the device before upload.
+    let files: File[];
+    try {
+      files = await Promise.all(picked.map((file) => compressImage(file)));
+    } catch {
+      return onError("invalidFile");
+    }
     if (files.some((file) => file.size > PHOTO_MAX_BYTES)) return onError("tooLarge");
-    if (files.some((file) => !ACCEPT.split(",").includes(file.type))) return onError("invalidFile");
     onError(null);
-    setDrafts((current) => [...current, ...files.map((file) => ({ file, url: URL.createObjectURL(file) }))]);
+    setDrafts((current) => [...current, ...files.map((file) => ({ file, url: URL.createObjectURL(file) }))].slice(0, MAX_ATTACHMENTS));
   };
   const remove = (index: number) => setDrafts((current) => {
     URL.revokeObjectURL(current[index].url);
@@ -264,25 +273,14 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
             [copy.statuses.in_progress, ticketCounts.inProgress, "tone-warning"],
             [copy.statuses.resolved, ticketCounts.resolved, "tone-success"],
           ] as const).map(([label, count, tone]) => (
-            <article className="panel support-stat" key={label}>
-              <span className={`status sm ${tone}`}>{label}</span>
-              <strong>{numberFormat.format(count)}</strong>
-            </article>
+            <Card as="article" className="support-stat" key={label}><span className={`status sm ${tone}`}>{label}</span><strong>{numberFormat.format(count)}</strong></Card>
           ))}
         </section>
       ) : null}
       <section className="communications-layout support-layout" aria-label={title}>
-        <aside className="panel communications-list-panel" aria-labelledby="support-list-title">
-          <header className="panel-head">
-            <div className="panel-title">
-              <h2 id="support-list-title">{copy.listTitle}</h2>
-              <p>{canManage ? copy.listDescriptionAll : copy.listDescriptionOwn}</p>
-            </div>
-            {unreadCount > 0 ? (
+        <Card as="aside" kind="content" className="communications-list-panel" titleId="support-list-title" title={copy.listTitle} description={canManage ? copy.listDescriptionAll : copy.listDescriptionOwn} actions={unreadCount > 0 ? (
               <span className="status tone-brand communications-count" aria-label={copy.unreadCount.replace("{count}", numberFormat.format(unreadCount))}>{numberFormat.format(unreadCount)}</span>
-            ) : null}
-          </header>
-          <div className="communications-search-wrap support-list-tools">
+            ) : null} aria-labelledby="support-list-title"><div className="communications-search-wrap support-list-tools">
             <label className="search-control communications-search">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m16 16 4 4" /></svg>
               <span className="sr-only">{copy.searchLabel}</span>
@@ -298,8 +296,7 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
                 );
               })}
             </div>
-          </div>
-          {state.kind === "error" ? (
+          </div>{state.kind === "error" ? (
             <ListMessage
               role="alert"
               title={state.reason === "forbidden" ? copy.errors.forbidden : copy.loadErrorTitle}
@@ -333,11 +330,9 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
                 </li>
               ))}
             </ul>
-          )}
-        </aside>
+          )}</Card>
 
-        <section ref={detailRef} className="panel communications-thread-panel support-detail-panel" aria-labelledby="support-detail-title">
-          {pane.kind === "new" && canCreate ? (
+        <Card kind="content" className="communications-thread-panel support-detail-panel" ref={detailRef} aria-labelledby="support-detail-title">{pane.kind === "new" && canCreate ? (
             <NewTicketForm
               messages={messages}
               onCancel={() => setPane({ kind: "none" })}
@@ -391,8 +386,7 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
                 )}
               </div>
             </>
-          )}
-        </section>
+          )}</Card>
       </section>
     </>
   );
@@ -412,7 +406,7 @@ function ListMessage({ title, description, action, role }: Readonly<{ title: str
 function ImagePicker({ messages, drafts, onAdd, onRemove, disabled, inputId }: Readonly<{
   messages: Messages;
   drafts: Draft[];
-  onAdd: (event: ChangeEvent<HTMLInputElement>) => void;
+  onAdd: (event: ChangeEvent<HTMLInputElement>) => void | Promise<void>;
   onRemove: (index: number) => void;
   disabled?: boolean;
   inputId: string;
@@ -424,7 +418,7 @@ function ImagePicker({ messages, drafts, onAdd, onRemove, disabled, inputId }: R
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.8" /><path d="m21 16-5-5-8 8" /></svg>
         {copy.attachLabel}
       </label>
-      <input id={inputId} className="sr-only" type="file" accept={ACCEPT} multiple onChange={onAdd} disabled={disabled || drafts.length >= MAX_ATTACHMENTS} />
+      <input id={inputId} className="sr-only" type="file" accept={ACCEPT} multiple onChange={(event) => void onAdd(event)} disabled={disabled || drafts.length >= MAX_ATTACHMENTS} />
       {drafts.length > 0 ? (
         <ul className="support-drafts" aria-label={copy.attachmentsLabel}>
           {drafts.map((draft, index) => (

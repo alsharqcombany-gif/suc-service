@@ -29,8 +29,11 @@ import { appendPage, PageCache, withLoadedTail, type Identified, type ListState 
  * - `trimmed`: items are held back now.
  * - `visible`: items shown now (the measure is skipped when the list's elements are not one per item).
  * - `apply(count)`: show `count` items of the first batch; null shows the whole batch again (to measure anew).
+ * - `grow()`: the first batch leaves room for at least one more item above the bar (user report 2026-12-19: a
+ *   gap before "Load more" in a card of fixed height): add the next batch (read from the server when needed),
+ *   which is then trimmed to what fits. Does nothing when there is nothing more.
  */
-export type LoadMoreFit = Readonly<{ active: boolean; trimmed: boolean; visible: number; apply: (count: number | null) => void }>;
+export type LoadMoreFit = Readonly<{ active: boolean; trimmed: boolean; visible: number; apply: (count: number | null) => void; grow: () => void }>;
 
 /** One empty list, so an empty card keeps the same items between renders. */
 const NONE: readonly never[] = [];
@@ -46,28 +49,36 @@ export const DASHBOARD_PAGE_SIZE = 5;
  * first batch, keeping the caller's sorting and filtering.
  */
 export function useLoadMore<T>(items: readonly T[], pageSize: number, resetKey: unknown = null, reveal = -1) {
-  const [state, setState] = useState<{ key: unknown; count: number; fitted: number | null }>({ key: resetKey, count: pageSize, fitted: null });
-  const current = Object.is(state.key, resetKey) ? state : { key: resetKey, count: pageSize, fitted: null };
+  // `count`: items of the first batch (grown to fill the card) or, once "Load more" was used (`clicked`), shown.
+  type State = { key: unknown; count: number; fitted: number | null; clicked: boolean };
+  const start = (): State => ({ key: resetKey, count: pageSize, fitted: null, clicked: false });
+  const [state, setState] = useState<State>(start);
+  const current = Object.is(state.key, resetKey) ? state : start();
   // `reveal`: the index of an item a direct link points to (2026-12-17); the batches it falls in are shown.
   const revealed = reveal >= 0 && Number.isFinite(pageSize) ? Math.ceil((reveal + 1) / pageSize) * pageSize : 0;
   // Fitting applies to the first batch only (before "Load more" is used), unless an item further down is revealed.
-  const firstBatch = current.count === pageSize && revealed <= pageSize;
-  const fitted = firstBatch && current.fitted !== null ? Math.max(Math.min(current.fitted, pageSize), reveal + 1) : null;
+  const firstBatch = !current.clicked && revealed <= current.count;
+  const fitted = firstBatch && current.fitted !== null ? Math.max(Math.min(current.fitted, current.count), reveal + 1) : null;
   const count = fitted ?? Math.max(current.count, revealed);
   const visible = items.slice(0, count);
+  const base = (previous: State) => (Object.is(previous.key, resetKey) ? previous : start());
   return {
     visible,
     hasMore: items.length > visible.length,
     remaining: Math.max(0, items.length - visible.length),
     total: items.length,
-    more: () => setState({ key: resetKey, count: count + pageSize, fitted: null }),
+    more: () => setState({ key: resetKey, count: count + pageSize, fitted: null, clicked: true }),
     fit: {
       active: firstBatch && Number.isFinite(pageSize),
-      trimmed: firstBatch && current.fitted !== null && current.fitted < Math.min(pageSize, items.length),
+      trimmed: firstBatch && current.fitted !== null && current.fitted < Math.min(current.count, items.length),
       visible: visible.length,
       apply: (fitted: number | null) => setState((previous) => {
-        const base = Object.is(previous.key, resetKey) ? previous : { key: resetKey, count: pageSize, fitted: null };
-        return base.count !== pageSize || base.fitted === fitted ? base : { ...base, fitted };
+        const now = base(previous);
+        return now.clicked || now.fitted === fitted ? now : { ...now, fitted };
+      }),
+      grow: () => setState((previous) => {
+        const now = base(previous);
+        return now.clicked || now.fitted !== null || now.count >= items.length ? now : { ...now, count: now.count + pageSize };
       }),
     } satisfies LoadMoreFit,
   };
@@ -270,6 +281,11 @@ export function usePagedList<T extends Identified>({ initial, initialHasMore, in
         const base = previous.key === filterKey ? previous : { key: filterKey, count: null, done: false };
         return base.done || base.count === count ? base : { ...base, count };
       }),
+      // Room left under the first page: read the next one now (once; it is then trimmed to what fits).
+      grow: () => {
+        if (fitNow.done || fitNow.count !== null || !current || current.stale || !current.hasMore) return;
+        load(filterKey, current.items.at(-1) ?? null, current.cursor, { first: false, background: true });
+      },
     } satisfies LoadMoreFit,
     /** A request is under way (the card shows a spinner; the rest of the page stays usable). */
     pending,
@@ -307,10 +323,13 @@ export function LoadMoreButton({ messages, onClick, pending = false, failed = fa
     const current = fitRef.current;
     const element = bar.current;
     if (!current?.active || current.trimmed || !element) return;
-    const count = fittedCount(element, controls, current.visible);
-    if (count !== null) current.apply(count);
+    const result = fittedCount(element, controls, current.visible);
+    if (result === "room") current.grow();
+    else if (result !== null) current.apply(result);
   }, [controls]);
   useLayoutEffect(measure);
+  // The card keeps its fixed "can grow" height after the last batch, when this bar is gone (globals.css › Cards).
+  useLayoutEffect(() => { bar.current?.closest(".panel")?.setAttribute("data-grows", ""); }, []);
   useEffect(() => {
     const list = listOf(bar.current, controls);
     const onResize = () => { const current = fitRef.current; if (current?.active && current.trimmed) current.apply(null); else measure(); };
@@ -340,22 +359,31 @@ function listOf(bar: HTMLElement | null, controls: string | undefined): HTMLElem
 
 /**
  * How many of the list's items end above the bar in the card's scroll area, when fewer than all of them
- * do; null when everything fits, the card does not scroll, or the list's elements are not one per item.
+ * do; "room" when all of them fit and another item of the same height would too (a gap above the bar);
+ * null when everything fits snugly, the card does not scroll, or the list's elements are not one per item.
  */
-function fittedCount(bar: HTMLElement, controls: string | undefined, visible: number): number | null {
+function fittedCount(bar: HTMLElement, controls: string | undefined, visible: number): number | "room" | null {
   const list = listOf(bar, controls);
   if (!list) return null;
   const items = Array.from(list.children).filter((child) => !(child as HTMLElement).hidden);
-  if (items.length !== visible || items.length < 2) return null;
+  if (items.length !== visible || items.length < 1) return null;
   // The nearest element that scrolls vertically, within the card.
   const card = list.closest(".panel");
   let scroller: HTMLElement | null = null;
   for (let node: HTMLElement | null = list.parentElement; node; node = node.parentElement) {
     const overflowY = getComputedStyle(node).overflowY;
-    if ((overflowY === "auto" || overflowY === "scroll") && node.scrollHeight > node.clientHeight + 1) { scroller = node; break; }
+    if (overflowY === "auto" || overflowY === "scroll") { scroller = node; break; }
     if (node === card || !card) break;
   }
   if (!scroller || scroller.clientHeight === 0) return null;
+  if (scroller.scrollHeight <= scroller.clientHeight + 1) {
+    // Nothing scrolls: is there room for one more item between the last one and the bar?
+    if (!scroller.contains(bar)) return null;
+    const last = items[items.length - 1].getBoundingClientRect();
+    const gap = bar.getBoundingClientRect().top - last.bottom;
+    return last.height > 0 && gap >= last.height ? "room" : null;
+  }
+  if (items.length < 2) return null;
   const box = scroller.getBoundingClientRect();
   // A bar pinned inside the scroll area covers its bottom edge.
   const covered = scroller.contains(bar) ? bar.getBoundingClientRect().height : 0;

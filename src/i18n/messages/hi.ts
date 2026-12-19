@@ -3,7 +3,6 @@ import { fleet } from "@/i18n/messages/fleet/hi";
 import { monitor } from "@/i18n/messages/monitor/hi";
 import { supervisor } from "@/i18n/messages/supervisor/hi";
 import { excellence } from "@/i18n/messages/excellence/hi";
-import { carWashes } from "@/i18n/messages/car-washes/hi";
 import { assignments } from "@/i18n/messages/assignments/hi";
 import { viewAs } from "@/i18n/messages/view-as/hi";
 import { vault } from "@/i18n/messages/vault/hi";
@@ -17,7 +16,6 @@ export const messages: Messages = {
   monitor,
   supervisor,
   excellence,
-  carWashes,
   assignments,
   viewAs,
   vault,
@@ -121,13 +119,14 @@ export const messages: Messages = {
       support: "तकनीकी सहायता",
     },
     developerPages: { overview: "अवलोकन", users: "सिस्टम खाते", activity: "साइन-इन और गतिविधि" },
-    fieldPages: { dashboard: "मुख्य पृष्ठ", work: "मेरा काम", excellence: "उत्कृष्टता और मूल्यांकन बोर्ड", "car-washes": "कार वॉश", trips: "मेरी यात्राएँ", vehicle: "मेरा वाहन", communications: "संचार", notifications: "सूचनाएँ", support: "तकनीकी सहायता" },
+    fieldPages: { dashboard: "मुख्य पृष्ठ", work: "मेरा काम", excellence: "उत्कृष्टता और मूल्यांकन बोर्ड", trips: "मेरी यात्राएँ", vehicle: "मेरा वाहन", communications: "संचार", notifications: "सूचनाएँ", support: "तकनीकी सहायता" },
     roles: {
       admin: "व्यवस्थापक",
       followup: "फ़ॉलो-अप विभाग",
       supervisor: "रखरखाव पर्यवेक्षक",
       worker: "कर्मचारी",
       driver: "चालक",
+      carwash: "कार वॉश",
       developer: "डेवलपर",
     },
     badges: {
@@ -164,6 +163,8 @@ export const messages: Messages = {
       monitorValue: "अंतिम रन {minutes} मिनट पहले · 24 घंटे में {runs} में से {failures} विफल",
       gpsValue: "अंतिम सफ़ाई {hours} घंटे पहले · बिंदु {days} दिन रखे जाते हैं",
       gpsNever: "अभी तक नहीं चला · बिंदु {days} दिन रखे जाते हैं",
+      imagesValue: "अंतिम सफ़ाई {hours} घंटे पहले · चित्र {days} दिन रखे जाते हैं",
+      imagesNever: "अभी तक नहीं चला · चित्र {days} दिन रखे जाते हैं",
       backupValue: "अंतिम सत्यापित बैकअप {hours} घंटे पहले ({time})",
       backupNone: "कोई सत्यापित बैकअप दर्ज नहीं",
       staleValue: "{count} खुली यात्राएँ 12 घंटे से पहले शुरू हुईं",
@@ -192,7 +193,7 @@ export const messages: Messages = {
       apiLatencyUnavailable: "एकत्र नहीं: ऐप प्रति-अनुरोध समय संग्रहीत नहीं करता। Vercel Speed Insights या लॉग ड्रेन का उपयोग करें।",
       notMeasured: "मापा नहीं गया",
       statuses: { healthy: "स्वस्थ", warning: "चेतावनी", critical: "गंभीर", disconnected: "डिस्कनेक्ट", unknown: "अज्ञात" },
-      checks: { database: "डेटाबेस कनेक्शन", databaseSize: "डेटाबेस आकार", storageSize: "स्टोरेज आकार", connections: "डेटाबेस कनेक्शन संख्या", cronJobs: "निर्धारित जॉब", delayMonitor: "देरी मॉनिटर", gpsRetention: "GPS प्रतिधारण", backups: "बैकअप", staleTrips: "खुली यात्राएँ जो समाप्त नहीं हुईं" },
+      checks: { database: "डेटाबेस कनेक्शन", databaseSize: "डेटाबेस आकार", storageSize: "स्टोरेज आकार", connections: "डेटाबेस कनेक्शन संख्या", cronJobs: "निर्धारित जॉब", delayMonitor: "देरी मॉनिटर", gpsRetention: "GPS प्रतिधारण", imageRetention: "चित्र प्रतिधारण", backups: "बैकअप", staleTrips: "खुली यात्राएँ जो समाप्त नहीं हुईं" },
     },
     overviewTitle: "डेवलपर कंसोल", overviewDescription: "सिस्टम कॉन्फ़िगरेशन, खातों और दर्ज गतिविधि का एकीकृत दृश्य।",
     statusTitle: "सिस्टम स्थिति", versionLabel: "ऐप संस्करण", runtimeLabel: "रनटाइम", localesLabel: "भाषाएँ", rolesLabel: "सिस्टम भूमिकाएँ", permissionsLabel: "अनुमतियाँ", authLabel: "Supabase कनेक्शन", auditLabel: "ऑडिट लॉग", connected: "कनेक्टेड", unavailable: "अनुपलब्ध", retentionLabel: "लॉग प्रतिधारण", retentionDays: "90 दिन", memoryOnly: "अस्थायी मेमोरी; सर्वर रीस्टार्ट होने पर मिट जाएगी",
@@ -326,6 +327,17 @@ export const messages: Messages = {
         { title: "इतिहास", description: "दर्ज यात्राएँ और उनके परिणाम।" },
       ],
       responsibility: "दस्तावेज़ ड्राइवर की अनुमतियाँ या स्क्रीन विवरण तय नहीं करता। यह बिना कार्रवाइयों या वास्तविक डेटा का प्रारंभिक दृश्य है।",
+    },
+    carwash: {
+      description: "सकाका शाखाओं के वाहनों के धुलाई कार्य दर्ज करें, उनमें भाग लेने वाले शाखा कर्मचारियों के साथ।",
+      summaryLabel: "धुलाई कार्य सारांश",
+      metrics: ["चल रहे कार्य", "समीक्षा प्रतीक्षित", "स्वीकृत कार्य"],
+      panels: [
+        { title: "धुलाई कार्य", description: "धुलाई का प्रकार, वाहन, भाग लेने वाले कर्मचारी, और पहले/बाद की तस्वीरें।" },
+        { title: "समीक्षा", description: "फ़ॉलो-अप हर कार्य की समीक्षा कर उसे स्वीकार या अस्वीकार करता है।" },
+        { title: "इतिहास", description: "पिछले धुलाई कार्य और उनकी स्थिति।" },
+      ],
+      responsibility: "एडमिन सकाका की किसी शाखा के लिए कार वॉश खाता बनाता है; इसके धुलाई कार्य भाग लेने वाले कर्मचारियों के लिए गिने जाते हैं।",
     },
   },
   dashboard: {
@@ -462,6 +474,7 @@ export const messages: Messages = {
     profileEditTitle: "प्रोफ़ाइल संपादित करें",
     profileEditDescription: "अपनी जानकारी अपडेट करें, फिर बदलाव सहेजें।",
     profileBranchLocked: "शाखा एक बार तय होने के बाद बदली नहीं जा सकती। दूसरी शाखा में जाने के लिए प्रशासन से संपर्क करें।",
+    profileBranchAllSakaka: "कार वॉश खाता सकाका की सभी शाखाओं के लिए है, इसलिए शाखा चुनने की ज़रूरत नहीं है।",
     profileBranchReselect: "आपकी सहेजी गई शाखा “{branch}” अब सूची में नहीं है। अपनी वर्तमान शाखा चुनें।",
     profileSave: "बदलाव सहेजें",
     profileCancel: "रद्द करें",
@@ -1076,6 +1089,13 @@ export const messages: Messages = {
     sendFailed: "संदेश नहीं भेजा जा सका। फिर से प्रयास करें।",
     invalidMessage: "अधिकतम 4,000 अक्षरों का संदेश लिखें।",
     attachImage: "छवि संलग्न करें",
+    photoFromDevice: "डिवाइस से चुनें",
+    photoFromCamera: "कैमरे से फ़ोटो लें",
+    cameraPreview: "कैमरा पूर्वावलोकन",
+    capture: "फ़ोटो लें",
+    cancelCamera: "रद्द करें",
+    cameraUnavailable: "कैमरा नहीं खुल सका। इसके बजाय डिवाइस से फ़ोटो चुनें।",
+    cameraDenied: "कैमरा अनुमति अस्वीकृत है; इसके बजाय डिवाइस से फ़ोटो चुनें।",
     recordVoice: "वॉइस संदेश रिकॉर्ड करें",
     stopRecording: "रिकॉर्डिंग रोकें",
     deleteRecording: "रिकॉर्डिंग हटाएँ",

@@ -67,6 +67,8 @@ const ROLE_BADGES: Readonly<Record<SystemRoleKey, readonly NavBadgeKey[]>> = {
   supervisor: ["support", "openCards", "lateWorkshops", "newTasks"],
   worker: ["support", "newTasks"],
   driver: ["support", "newTasks"],
+  // Car Wash (2026-12-19): no assigned tasks, so no dashboard badge.
+  carwash: ["support"],
 };
 
 /** Badges to count for a role: shown in its sidebar and allowed by its permissions. */

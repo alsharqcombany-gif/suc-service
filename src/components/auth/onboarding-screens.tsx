@@ -11,6 +11,7 @@ import { AuthNotice } from "./auth-notice";
 import { RegistrationDeviceWatcher } from "./registration-device-watcher";
 import { dismissRegistrationNotice } from "@/features/registration/device-actions";
 import type { DeviceRegistrationStatus } from "@/features/registration/device";
+import { Card } from "@/components/layout/card";
 
 type OnboardingScreenProps = Readonly<{ locale: Locale; messages: Messages }>;
 
@@ -77,7 +78,7 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
   if (!profile) {
     return (
       <AuthScreen locale={locale} messages={messages} title={copy.profileTitle} description={copy.profileDescription} cardClassName="account-profile-completion-card">
-        <AccountProfileForm locale={locale} messages={messages} initialPhone={phone} branchOptions={branchOptions ?? { ok: false }} />
+        <AccountProfileForm locale={locale} messages={messages} initialPhone={phone} branchOptions={branchOptions ?? { ok: false }} allSakakaBranches={role === "carwash"} />
       </AuthScreen>
     );
   }
@@ -100,7 +101,7 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
       <header className="account-profile-heading">
         <div><h1>{copy.profileViewTitle}</h1><p>{copy.profileViewDescription}</p></div>
       </header>
-      <section className="account-profile-hero panel" aria-label={messages.navigation.roles[role]}>
+      <Card kind="content" className="account-profile-hero" aria-label={messages.navigation.roles[role]}>
         <div className="account-profile-avatar" aria-hidden="true">{(messages.navigation.roles[role] ?? "?").slice(0, 2)}</div>
         <div className="account-profile-identity">
           <h2>{name ?? email ?? messages.navigation.roles[role]}</h2>
@@ -108,16 +109,13 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
           <span className="status tone-brand">{messages.navigation.roles[role]}</span>
         </div>
         {editing ? null : <Link className="btn secondary account-profile-edit-button" href={`${profilePath}?edit=1`}>{copy.profileEdit}</Link>}
-      </section>
+      </Card>
       {saved && !editing ? <AuthNotice tone="success">{copy.profileSaved}</AuthNotice> : null}
       <div className="account-profile-grid account-profile-grid--single">
         {editing ? (
-          <section className="panel account-profile-info account-profile-edit" aria-labelledby="profile-edit-title">
-            <header className="panel-head">
+          <Card kind="content" className="account-profile-info account-profile-edit" aria-labelledby="profile-edit-title"><header className="panel-head">
               <span className="panel-title-group"><h2 className="panel-title" id="profile-edit-title">{copy.profileEditTitle}</h2><span className="panel-subtitle">{copy.profileEditDescription}</span></span>
-            </header>
-            <AccountProfileForm locale={locale} messages={messages} branchOptions={branchOptions ?? { ok: false }} edit={{ profile, cancelHref: profilePath, lockedBranch: branchLocked }} />
-          </section>
+            </header><AccountProfileForm locale={locale} messages={messages} branchOptions={branchOptions ?? { ok: false }} edit={{ profile, cancelHref: profilePath, lockedBranch: branchLocked }} allSakakaBranches={role === "carwash"} /></Card>
         ) : (
         <details className="panel account-profile-info" open>
           <summary className="panel-head"><span><span className="panel-title">{copy.personalInformation}</span><span className="panel-subtitle">{copy.profileViewDescription}</span></span><span className="account-profile-disclosure" aria-hidden="true">⌄</span></summary>

@@ -10,6 +10,7 @@ import { authorize, effectiveRoleOf, serverBranchId } from "./session";
 import { parseAccountProfile, readAccountProfile, type ProfileError } from "./profile";
 import { loadBranchOptions } from "@/features/branches/server";
 import { isInternalEmail } from "@/features/registration/model";
+import { isSakakaBranchName, SAKAKA_ALL_BRANCHES_LABEL } from "@/lib/roles";
 import type { User } from "@supabase/supabase-js";
 
 export type ProfileFormState = Readonly<{ error?: ProfileError }> | undefined;
@@ -27,6 +28,19 @@ function read(formData: FormData, name: string): string {
 function lockedBranchIdOf(user: Pick<User, "email" | "app_metadata" | "user_metadata">): string | null {
   if (effectiveRoleOf(user) === "admin") return null;
   return serverBranchId(user.app_metadata) ?? serverBranchId({ branch_id: readAccountProfile(user.user_metadata)?.branchId });
+}
+
+/**
+ * A Car Wash account belongs to every Sakaka branch and picks none (user decision 2026-12-19): its
+ * stored branch is the one it already holds if that is a Sakaka branch, else the first Sakaka
+ * branch by name (only an anchor for branch-scoped checks), shown as "all Sakaka branches".
+ */
+async function carWashBranch(heldBranchId: string | null): Promise<{ id: string; name: string } | undefined | "failed"> {
+  const { data, error } = await createSupabaseAdminClient().from("branches").select("id,name").order("name").limit(1000);
+  if (error) return "failed";
+  const sakaka = ((data ?? []) as { id: string; name: string }[]).filter((branch) => isSakakaBranchName(branch.name));
+  const anchor = sakaka.find((branch) => branch.id === heldBranchId) ?? sakaka[0];
+  return anchor ? { id: anchor.id, name: SAKAKA_ALL_BRANCHES_LABEL } : undefined;
 }
 
 /**
@@ -52,6 +66,7 @@ async function persistProfile(formData: FormData): Promise<ProfileFormState> {
   }
 
   const lockedBranchId = lockedBranchIdOf(user);
+  const carWash = effectiveRoleOf(user) === "carwash";
   const parsed = parseAccountProfile({
     age: read(formData, "age"),
     phone: registeredPhone ?? read(formData, "phone"),
@@ -59,13 +74,18 @@ async function persistProfile(formData: FormData): Promise<ProfileFormState> {
     address: read(formData, "address"),
     city: read(formData, "city"),
     // A locked branch ignores whatever the form sent.
-    branch: lockedBranchId ?? read(formData, "branch"),
+    // A Car Wash account has no branch to choose (every Sakaka branch).
+    branch: carWash ? SAKAKA_ALL_BRANCHES_LABEL : lockedBranchId ?? read(formData, "branch"),
     shift: read(formData, "shift"),
   });
   if ("error" in parsed) return { error: parsed.error };
 
   let branch: { id: string; name: string } | undefined;
-  if (lockedBranchId) {
+  if (carWash) {
+    const held = await carWashBranch(lockedBranchId);
+    if (held === "failed") return { error: "failed" };
+    branch = held;
+  } else if (lockedBranchId) {
     // The kept branch, even if it was deactivated since.
     const { data, error } = await createSupabaseAdminClient().from("branches").select("id,name").eq("id", lockedBranchId).maybeSingle();
     if (error) return { error: "failed" };

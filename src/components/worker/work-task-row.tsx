@@ -99,7 +99,7 @@ export function WorkTaskRow({ report, locale, messages, actions }: Readonly<{ re
     <div className="row-item">
       <div className="row-text">
         <strong>{report.title ?? type ?? copy.voiceDescription}</strong>
-        <small>{[report.title ? type : null, report.vehicle, messages.monitor.difficulties[report.difficulty], photos, timing].filter(Boolean).join(" · ")}</small>
+        <small>{[report.title ? type : null, report.vehicle, photos, timing].filter(Boolean).join(" · ")}</small>
         {participants ? <small>{participants}</small> : null}
         {report.voiceUrl ? <audio className="work-voice" controls preload="none" src={report.voiceUrl} aria-label={copy.voiceDescription} /> : null}
         {report.reviewNote ? <small>{fill(copy.reviewNote, { note: report.reviewNote })}</small> : null}

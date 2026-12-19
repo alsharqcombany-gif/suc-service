@@ -81,7 +81,7 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
       <AppShell locale={locale} messages={messages} activeRole={role} activeFieldPage="dashboard" user={user}>
         {panels.includes("work-reports")
           // Worker: live task summary, today's tasks, assigned tasks, and the add-task dialog.
-          ? <WorkerDashboardContent locale={locale} messages={messages} userId={user.id} branchId={user.branchId} assignments={assignments} />
+          ? <WorkerDashboardContent locale={locale} messages={messages} userId={user.id} role={user.role} branchId={user.branchId} assignments={assignments} />
           : driverTrips
             // Driver: trip summary, assigned tasks (Start trip), and ongoing trip.
             ? <DriverDashboard locale={locale} messages={messages} summary={overview?.summary ?? null} tripsData={overview?.data ?? null} assignedPanel={assignedPanel} assignmentCounts={assignments ? countByStatus(assignments) : null} />

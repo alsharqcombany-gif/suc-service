@@ -10,6 +10,7 @@ export const viewAs: ViewAsMessages = {
     supervisor: { title: "مرمت سپروائزر", description: "مرمت کے مراکز اور مرمت کا کام دیکھیں۔", person: "مرمت سپروائزر" },
     followup: { title: "فالو اپ شعبہ", description: "فالو اپ درخواستیں، رابطہ اور ایسکلیشن سنبھالیں۔", person: "فالو اپ اکاؤنٹ" },
     driver: { title: "ڈرائیور اکاؤنٹ", description: "سفر اور ترسیل کی حالت دیکھیں۔", person: "ڈرائیور" },
+    carwash: { title: "کار واش اکاؤنٹ", description: "سکاکا کی شاخوں کے دھلائی کے کام دیکھیں۔", person: "کار واش" },
   },
   chooseBranch: "شاخ منتخب کریں",
   noBranch: "بغیر شاخ",

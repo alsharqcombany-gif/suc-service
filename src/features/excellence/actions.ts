@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { authorize } from "@/features/auth/session";
-import { parseNewTaskType, parsePhotoMinimums, parseTaskRating, parseTaskType, parseTaskTypeNames, parseTaskTypeSettings, type RatingError } from "./model";
-import { createTaskType, deleteTaskType, updateAddedTaskType, reportExcellenceError, saveTaskRating, setTaskTypeHidden } from "./server";
+import { parseNewTaskType, parsePhotoMinimums, parseTaskEvaluation, parseTaskType, parseTaskTypeNames, parseTaskTypeSettings, type RatingError } from "./model";
+import { createTaskType, deleteTaskType, updateAddedTaskType, reportExcellenceError, saveTaskTypeSettings, setTaskTypeHidden } from "./server";
 
 /**
  * "Tasks and Evaluations" (Admin profile). Every action authorizes
@@ -27,23 +27,23 @@ async function run(source: string, operation: (adminId: string) => Promise<Resul
 }
 
 /**
- * Changes a task type's 1–5 rating (`null` clears it, built-in types only),
+ * Changes whether a task type counts in evaluations («بتقييم» / «بدون تقييم»),
  * its allotted time and its branch. Tasks already started keep their time.
  */
-export async function saveEvaluationCard(taskType: unknown, rating: unknown, settings: unknown): Promise<Result> {
-  const parsed = parseTaskRating({ taskType, rating });
+export async function saveEvaluationCard(taskType: unknown, evaluated: unknown, settings: unknown): Promise<Result> {
+  const parsed = parseTaskEvaluation({ taskType, evaluated });
   if (!parsed.ok) return parsed;
   const parsedSettings = parseTaskTypeSettings(settings);
   if (!parsedSettings.ok) return parsedSettings;
-  return run("save", (adminId) => saveTaskRating(adminId, parsed.value.taskType, parsed.value.rating, parsedSettings.value));
+  return run("save", (adminId) => saveTaskTypeSettings(adminId, parsed.value.taskType, parsed.value.evaluated, parsedSettings.value));
 }
 
-/** Adds a task type (names in ar, en, hi, ur, a rating, "before"/"after" photo minimums, allotted time and branch) that Workers can choose. */
-export async function addTaskType(names: unknown, rating: unknown, photos: unknown, settings: unknown): Promise<Result> {
-  const parsed = parseNewTaskType({ names: names && typeof names === "object" ? (names as Record<string, unknown>) : {}, rating, photos, settings });
+/** Adds a task type (names in ar, en, hi, ur, «بتقييم» or not, "before"/"after" photo minimums, allotted time and branch) that Workers can choose. */
+export async function addTaskType(names: unknown, evaluated: unknown, photos: unknown, settings: unknown): Promise<Result> {
+  const parsed = parseNewTaskType({ names: names && typeof names === "object" ? (names as Record<string, unknown>) : {}, evaluated, photos, settings });
   if (!parsed.ok) return parsed;
   return run("create", async (adminId) => {
-    const created = await createTaskType(adminId, parsed.value.names, parsed.value.rating, parsed.value.photos, parsed.value.settings);
+    const created = await createTaskType(adminId, parsed.value.names, parsed.value.evaluated, parsed.value.photos, parsed.value.settings);
     return created.ok ? { ok: true } : created;
   });
 }

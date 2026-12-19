@@ -12,6 +12,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { TRIP_PURPOSES, type TripPurpose } from "@/features/trips/model";
+import { Card } from "@/components/layout/card";
 
 /**
  * Admin movement history for one person: recorded trips of a month grouped by
@@ -111,16 +112,13 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
       <h1 className="sr-only">{fill(copy.heading, { name: history.person.name })}</h1>
 
       <div className="movement-history-layout">
-        <aside className="panel movement-history-sidebar" aria-labelledby="movement-history-title" aria-busy={navigating || undefined}>
-          <header className="movement-history-head">
+        <Card as="aside" kind="content" className="movement-history-sidebar" aria-labelledby="movement-history-title" aria-busy={navigating || undefined}><header className="movement-history-head">
             <div>
               <h2 id="movement-history-title">{copy.title}</h2>
               <p>{history.person.branch ? `${history.person.name} · ${history.person.branch}` : history.person.name}</p>
             </div>
             <span className="status tone-brand">{fill(copy.tripsCount, { count: history.trips.length })}</span>
-          </header>
-
-          <nav className="movement-history-month" aria-label={copy.monthLabel}>
+          </header><nav className="movement-history-month" aria-label={copy.monthLabel}>
             <button type="button" className="icon-btn sm movement-history-prev" onClick={() => goToMonth(history.month.previous)} disabled={!history.month.previous || navigating} aria-label={copy.previousMonth} title={copy.previousMonth}>
               <Icon name="chevron" />
             </button>
@@ -128,9 +126,7 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
             <button type="button" className="icon-btn sm movement-history-next" onClick={() => goToMonth(history.month.next)} disabled={!history.month.next || navigating} aria-label={copy.nextMonth} title={copy.nextMonth}>
               <Icon name="chevron" />
             </button>
-          </nav>
-
-          <div className="movement-history-scroll">
+          </nav><div className="movement-history-scroll">
             {navigating ? (
               <div className="movement-history-loading" role="status">
                 <span className="sr-only">{copy.loading}</span>
@@ -184,23 +180,14 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
               </>
             )}
             <p className="movement-history-retention">{fill(copy.retentionNote, { days: history.retentionDays })}</p>
-          </div>
-        </aside>
+          </div></Card>
 
-        <section ref={mapRef} className="panel movement-history-map-panel" aria-labelledby="movement-history-map-title">
-          <header className="panel-head">
-            <div className="panel-title">
-              <h2 id="movement-history-map-title">{selected ? tripTitle(selected) : copy.mapLabel}</h2>
-              <p>{selected ? `${formatDayKey(riyadhDateKey(Date.parse(selected.startedAt)), locale)} · ${timeRange(selected)}` : copy.description}</p>
-            </div>
-            {selected ? (
+        <Card kind="content" className="movement-history-map-panel" titleId="movement-history-map-title" title={selected ? tripTitle(selected) : copy.mapLabel} description={selected ? `${formatDayKey(riyadhDateKey(Date.parse(selected.startedAt)), locale)} · ${timeRange(selected)}` : copy.description} actions={selected ? (
               <span className="movement-history-map-stats">
                 <span className="status tone-neutral no-dot">{durationOf(selected)}</span>
                 <span className="status tone-brand no-dot">{selected.routeExpired ? copy.routeExpiredShort : distanceOf(selected.distanceM)}</span>
               </span>
-            ) : null}
-          </header>
-          <div className="movement-history-map">
+            ) : null} ref={mapRef} aria-labelledby="movement-history-map-title"><div className="movement-history-map">
             <MovementHistoryMap
               label={copy.mapLabel}
               routeKey={route?.tripId ?? null}
@@ -218,15 +205,13 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
             ) : null}
             {route?.retention === "partial" ? <p className="notice tone-warning movement-history-map-note" role="status">{fill(copy.routePartial, { days: history.retentionDays })}</p> : null}
             {route?.truncated ? <p className="notice tone-warning movement-history-map-note" role="status">{fill(copy.truncated, { count: route.pointCount })}</p> : null}
-          </div>
-          {route && route.path.length > 0 ? (
+          </div>{route && route.path.length > 0 ? (
             <footer className="movement-history-legend">
               <span><i className="is-start" aria-hidden="true" /> {copy.startMarker}</span>
               <span><i className={selected?.endedAt ? "is-end" : "is-current"} aria-hidden="true" /> {selected?.endedAt ? copy.endMarker : copy.currentMarker}</span>
               <span>{fill(copy.points, { count: route.pointCount })}</span>
             </footer>
-          ) : null}
-        </section>
+          ) : null}</Card>
       </div>
     </div>
   );

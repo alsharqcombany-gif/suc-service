@@ -4,6 +4,7 @@ import { DashboardHeader } from "@/components/layout/dashboard-header";
 import type { DriverVehicle } from "@/features/driver/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { Card } from "@/components/layout/card";
 
 /**
  * Driver "Vehicle" page (2026-12-10): the vehicle assigned to the Driver for a
@@ -19,8 +20,7 @@ export function DriverVehicleView({ locale, messages, vehicle }: Readonly<{ loca
   return (
     <>
       <DashboardHeader title={messages.navigation.fieldPages.vehicle} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} />
-      <article className="panel" aria-labelledby="driver-vehicle-title">
-        {vehicle === undefined ? (
+      <Card as="article" aria-labelledby="driver-vehicle-title">{vehicle === undefined ? (
           <div className="empty-state centered" role="alert"><strong>{messages.fleet.common.loadError}</strong><Link className="btn" href="/vehicle">{messages.fleet.common.retry}</Link></div>
         ) : vehicle === null ? (
           <div className="empty-state centered">
@@ -49,8 +49,7 @@ export function DriverVehicleView({ locale, messages, vehicle }: Readonly<{ loca
               <div className="form-actions fleet-panel-note"><Link className="btn primary" href={startHref}>{copy.startTrip}</Link></div>
             ) : null}
           </>
-        )}
-      </article>
+        )}</Card>
     </>
   );
 }

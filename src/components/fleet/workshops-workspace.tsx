@@ -15,6 +15,7 @@ import { WORKSHOP_STATE_TONE } from "./tones";
 import { WorkshopFormDialog } from "./workshop-form-dialog";
 import { fleetPaths, SUPERVISOR_VIEW, type FleetView } from "./view";
 import { useViewOnly } from "@/components/layout/view-only";
+import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{ locale: Locale; messages: Messages; data: WorkshopsData; view?: FleetView; title?: string; description?: string }>;
 
@@ -67,13 +68,7 @@ export function WorkshopsWorkspace({ locale, messages, data, view: viewProp = SU
         ))}
       </section>
 
-      <article className="panel span-all">
-        <header className="panel-head fleet-register-head">
-          <div className="panel-title">
-            <h2>{text.listTitle}</h2>
-            <p aria-live="polite">{fill(text.shown, { count: format.number(list.length) })}</p>
-          </div>
-          <div className="fleet-head-tools">
+      <Card as="article" kind="page" span headClassName="fleet-register-head" title={text.listTitle} description={fill(text.shown, { count: format.number(list.length) })} descriptionLive actions={<div className="fleet-head-tools">
             <select className="select" aria-label={text.kindFilter} value={kind} onChange={(event) => setKind(event.currentTarget.value)}>
               <option value="">{text.kindFilter}: {copy.common.all}</option>
               {WORKSHOP_KINDS.map((value) => <option key={value} value={value}>{copy.workshopKinds[value]}</option>)}
@@ -87,9 +82,7 @@ export function WorkshopsWorkspace({ locale, messages, data, view: viewProp = SU
               <span className="sr-only">{text.searchLabel}</span>
               <input type="search" value={query} placeholder={text.searchPlaceholder} onChange={(event) => setQuery(event.currentTarget.value)} autoComplete="off" />
             </label>
-          </div>
-        </header>
-        {data.workshops.length === 0 ? (
+          </div>}>{data.workshops.length === 0 ? (
           <div className="empty-state centered">
             <strong>{text.emptyTitle}</strong>
             <p>{text.emptyDescription}</p>
@@ -129,8 +122,7 @@ export function WorkshopsWorkspace({ locale, messages, data, view: viewProp = SU
               </article>
             ))}
           </div>
-        )}
-      </article>
+        )}</Card>
 
       {view.readOnly ? null : <WorkshopFormDialog
         key={formKey}

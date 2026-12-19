@@ -6,6 +6,7 @@ import { PRIORITIES, TRANSPORT_OPTIONS, type FaultType, type FaultTypeNames, typ
 import { faultTypeLabel, type FaultCategory } from "@/features/maintenance/fault-types";
 import type { Locale } from "@/i18n/config";
 import { PHOTO_MAX_BYTES } from "@/features/photos/model";
+import { compressImage } from "@/components/media/compress-image";
 import type { BranchOption, CenterOption } from "@/features/maintenance/server";
 import type { FleetMessages } from "@/i18n/types";
 import { TaskPhotoField } from "@/components/worker/task-photos";
@@ -131,10 +132,13 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, branche
   useEffect(() => () => previews.forEach((url) => URL.revokeObjectURL(url)), [previews]);
 
   /** Adds photos to the selection (the dropzone keeps it within MAX_PHOTOS); photos over the size limit are skipped. */
-  function addPhotos(chosen: File[]) {
-    const fitting = chosen.filter((file) => file.size <= PHOTO_MAX_BYTES);
+  /** Compresses on the device first (global image rule), so previews and uploads are the stored JPEGs. */
+  async function addPhotos(chosen: File[]) {
+    const compressed = await Promise.all(chosen.map((file) => compressImage(file).catch(() => null)));
+    const readable = compressed.filter((file): file is File => file !== null);
+    const fitting = readable.filter((file) => file.size <= PHOTO_MAX_BYTES);
     setFiles((current) => [...current, ...fitting].slice(0, MAX_PHOTOS));
-    setError(fitting.length < chosen.length ? copy.detail.photoErrors.tooLarge : null);
+    setError(readable.length < chosen.length ? copy.detail.photoErrors.invalidFile : fitting.length < readable.length ? copy.detail.photoErrors.tooLarge : null);
   }
 
   function close() {
@@ -260,7 +264,7 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, branche
                 hint={form.photosNote}
                 busyLabel={null}
                 disabled={pending}
-                onFiles={addPhotos}
+                onFiles={(chosen) => void addPhotos(chosen)}
                 onRemove={(index) => setFiles((current) => current.filter((_, at) => at !== index))}
               />
             ) : null}

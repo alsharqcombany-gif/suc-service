@@ -16,6 +16,7 @@ import type { Messages } from "@/i18n/types";
 import { DASHBOARD_PAGE_SIZE, LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
 import { useFocusTarget } from "@/components/layout/focus-target";
 import { refreshNavBadges } from "@/components/layout/nav-badges";
+import { Card } from "@/components/layout/card";
 
 export const STATUS_TONE: Record<AssignmentStatus, string> = { new: "tone-info", in_progress: "tone-warning", completed: "tone-success" };
 
@@ -370,13 +371,7 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
   }
 
   return (
-    <section className={`panel assignment-panel dashboard-capped${className ? ` ${className}` : ""}`} aria-labelledby="my-assignments-title">
-      <header className="panel-head">
-        <div className="panel-title">
-          <h2 id="my-assignments-title">{copy.mine.title}</h2>
-          <p>{copy.mine.description}</p>
-        </div>
-      </header>
+    <Card className={`assignment-panel${className ? ` ${className}` : ""}`} aria-labelledby="my-assignments-title" titleId="my-assignments-title" title={copy.mine.title} description={copy.mine.description}>
       {tasks && tasks.length > 0 ? <div className="assignment-summary"><StatusCounts tasks={tasks} messages={messages} /></div> : null}
       {error ? <p className="notice tone-danger assignment-notice" role="alert">{copy.errors[error]}</p> : null}
       {tasks === null ? (
@@ -422,7 +417,7 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
         {list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} fit={list.fit} shown={format.number(list.visible.length)} total={format.number(list.total)} controls="my-assignments-list" /> : null}
         </>
       )}
-    </section>
+    </Card>
   );
 }
 

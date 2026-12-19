@@ -8,6 +8,7 @@ import { addCardTask, completeCardTask, saveCardInspection } from "@/features/ma
 import { cardCode, isPastDue, nextFollowUpAt, stageProgress } from "@/features/maintenance/model";
 import type { BranchOption, CardDetail, CenterOption } from "@/features/maintenance/server";
 import { PHOTO_MAX_BYTES } from "@/features/photos/model";
+import { compressImage } from "@/components/media/compress-image";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { TaskPhotoField } from "@/components/worker/task-photos";
@@ -22,6 +23,7 @@ import { BackIcon, CameraIcon, CarIcon, CheckIcon, ClipboardIcon, ClockIcon, Edi
 import { ModalTabPanel, ModalTabs } from "@/components/fleet/modal";
 import { faultTypeLabel, type FaultCategory } from "@/features/maintenance/fault-types";
 import { useViewOnly } from "@/components/layout/view-only";
+import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{
   locale: Locale;
@@ -142,11 +144,15 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
   }
 
   /** Uploads the chosen photos one by one; stops at the first failure and shows its reason. */
-  async function uploadPhotos(files: readonly File[]) {
-    if (files.some((file) => file.size > PHOTO_MAX_BYTES)) return setPhotoError(text.photoErrors.tooLarge);
+  async function uploadPhotos(chosen: readonly File[]) {
     setUploading(true);
     setPhotoError(null);
     try {
+      // Compressed on the device first (global image rule); the server stores nothing else.
+      const compressed = await Promise.all(chosen.map((file) => compressImage(file).catch(() => null)));
+      const files = compressed.filter((file): file is File => file !== null);
+      if (files.length < chosen.length) return setPhotoError(text.photoErrors.invalidFile);
+      if (files.some((file) => file.size > PHOTO_MAX_BYTES)) return setPhotoError(text.photoErrors.tooLarge);
       for (const file of files) {
         const form = new FormData();
         form.set("cardId", card.id);
@@ -254,14 +260,11 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
           {/* Read-only (user request 2026-12-17): a narrow Status panel holding the stage and its action, beside a
               wide delay panel, instead of loose pieces stacked at the top of two columns. */}
           <div className={`fleet-status-grid${view.readOnly ? " is-readonly" : ""}`}>
-            {statusInNotice && view.readOnly ? null : <section className="panel fleet-status-panel">
-              <header className="panel-head compact"><div className="panel-title"><h2>{text.statusTitle}</h2></div></header>
-              <div className="fleet-panel-body">
+            {statusInNotice && view.readOnly ? null : <Card kind="content" className="fleet-status-panel" compact title={text.statusTitle}><div className="fleet-panel-body">
                 {view.readOnly
                   ? <CardStatusSummary locale={locale} messages={messages} card={card} generatedAt={generatedAt} action={statusAction} />
                   : <StageForm key={card.updatedAt} card={card} copy={copy} onDone={done} />}
-              </div>
-            </section>}
+              </div></Card>}
             {notice}
           </div>
         </ModalTabPanel>

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { serverBranchOf } from "@/features/auth/server-branch";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isInServiceRegion } from "@/features/tracking/geo";
-import { detectPhotoType, PHOTO_MAX_BYTES, type PhotoCard, type PhotoError, type UploadedPhoto } from "./model";
+import { detectStoredImage, PHOTO_MAX_BYTES, type PhotoCard, type PhotoError, type UploadedPhoto } from "./model";
 
 /**
  * Maintenance photos: private Storage bucket `maintenance-photos` plus the
@@ -81,7 +81,7 @@ export async function uploadMaintenancePhoto(input: {
 }): Promise<{ ok: true; photo: UploadedPhoto } | { ok: false; error: PhotoError }> {
   if (input.bytes.byteLength === 0) return { ok: false, error: "invalidFile" };
   if (input.bytes.byteLength > PHOTO_MAX_BYTES) return { ok: false, error: "tooLarge" };
-  const type = detectPhotoType(input.bytes);
+  const type = detectStoredImage(input.bytes);
   if (!type) return { ok: false, error: "invalidFile" };
   if (!(await canUseCard(input.cardId, input.userId, input.unrestricted))) return { ok: false, error: "invalidCard" };
 

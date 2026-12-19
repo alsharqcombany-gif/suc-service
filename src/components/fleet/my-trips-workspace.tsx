@@ -19,6 +19,7 @@ import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { useViewOnly } from "@/components/layout/view-only";
 import { LoadMoreButton } from "@/components/layout/load-more";
 import { useTripList } from "./trip-list";
+import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{ locale: Locale; messages: Messages; data: MyTripsData; canStart: boolean }>;
 
@@ -190,22 +191,14 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
       </section>
 
       {canStart && !viewOnly ? (
-        <article className="panel span-all">
-          <header className="panel-head compact">
-            <div className="panel-title"><h2>{text.startTitle}</h2><p>{text.startDescription}</p></div>
-            {activeTrip ? <button type="button" className="btn danger" onClick={() => void end()} disabled={pending}>{text.end}</button> : null}
-          </header>
-          {activeTrip ? (
+        <Card as="article" kind="content" span compact title={text.startTitle} description={text.startDescription} actions={activeTrip ? <button type="button" className="btn danger" onClick={() => void end()} disabled={pending}>{text.end}</button> : null}>{activeTrip ? (
             <p className="notice tone-info fleet-panel-note">{text.activeNote} · TR-{activeTrip.number} → {activeTrip.destination ?? "—"}</p>
           ) : data.start.destinations.length === 0 ? (
             <p className="notice fleet-panel-note">{text.noDestinations}</p>
-          ) : startForm}
-          {error ? <p className="notice tone-danger fleet-panel-note" role="alert">{error}</p> : null}
-        </article>
+          ) : startForm}{error ? <p className="notice tone-danger fleet-panel-note" role="alert">{error}</p> : null}</Card>
       ) : null}
 
-      <article className="panel span-all">
-        <div className="fleet-filters">
+      <Card as="article" span><div className="fleet-filters">
           <label className="field compact">
             {text.searchLabel}
             <input className="input" type="search" value={query} placeholder={text.searchPlaceholder} onChange={(event) => setQuery(event.currentTarget.value)} />
@@ -225,8 +218,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
             </select>
           </label>
           <span className="fleet-result-count" aria-live="polite">{fill(text.shown, { count: format.number(trips.length) })}</span>
-        </div>
-        {scopeTotal === 0 ? (
+        </div>{scopeTotal === 0 ? (
           <div className="empty-state centered"><strong>{text.emptyTitle}</strong><p>{text.emptyDescription}</p></div>
         ) : list.loading ? (
           <div className="empty-state centered" role="status" aria-busy="true">
@@ -282,8 +274,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
                 shown={listTotal !== undefined ? format.number(trips.length) : undefined} total={listTotal !== undefined ? format.number(listTotal) : undefined} />
             ) : null}
           </>
-        )}
-      </article>
+        )}</Card>
       {confirmNode}
       {toast.node}
     </>

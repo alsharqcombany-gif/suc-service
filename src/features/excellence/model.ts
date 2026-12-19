@@ -30,6 +30,8 @@ export type TaskTypeCard = Readonly<{
   builtin: boolean;
   names: TaskTypeNames | null;
   rating: number | null;
+  /** «بتقييم» (true): its tasks count in the Admin's evaluations; «بدون تقييم» (false): left out (2026-12-19). */
+  evaluated: boolean;
   hidden: boolean;
   minPhotos: PhotoMinimums;
   /** Target time in minutes (null = none); copied onto tasks at start (migration 20261212090000). */
@@ -74,20 +76,27 @@ export function typeAvailableInBranch(typeBranchId: string | null, branchId: str
   return typeBranchId === null || typeBranchId === branchId;
 }
 
-function parseRating(value: unknown): number | null {
-  const text = typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
-  const rating = Number(text);
-  return /^\d$/.test(text) && rating >= RATING_MIN && rating <= RATING_MAX ? rating : null;
+/**
+ * The task-type dialog's «التقييم» choice (user request 2026-12-19, replacing
+ * the 1–5 rating there): "rated" = «بتقييم», counted in evaluations;
+ * "unrated" = «بدون تقييم», left out.
+ */
+export const TASK_EVALUATION_CHOICES = ["rated", "unrated"] as const;
+export type TaskEvaluationChoice = (typeof TASK_EVALUATION_CHOICES)[number];
+
+function parseEvaluated(value: unknown): boolean | null {
+  if (value === "rated" || value === true) return true;
+  if (value === "unrated" || value === false) return false;
+  return null;
 }
 
-/** Validates a type's rating; null clears it (built-in types only, checked by the server). */
-export function parseTaskRating(raw: Readonly<{ taskType: unknown; rating: unknown }>): { ok: true; value: { taskType: TaskType; rating: number | null } } | { ok: false; error: RatingError } {
+/** Validates a type's «بتقييم» / «بدون تقييم» choice (any type). */
+export function parseTaskEvaluation(raw: Readonly<{ taskType: unknown; evaluated: unknown }>): { ok: true; value: { taskType: TaskType; evaluated: boolean } } | { ok: false; error: RatingError } {
   const taskType = parseTaskType(raw.taskType);
   if (!taskType) return { ok: false, error: "invalidTaskType" };
-  if (raw.rating === null) return { ok: true, value: { taskType, rating: null } };
-  const rating = parseRating(raw.rating);
-  if (rating === null) return { ok: false, error: "invalidRating" };
-  return { ok: true, value: { taskType, rating } };
+  const evaluated = parseEvaluated(raw.evaluated);
+  if (evaluated === null) return { ok: false, error: "invalidRating" };
+  return { ok: true, value: { taskType, evaluated } };
 }
 
 export function parseTaskType(value: unknown): TaskType | null {
@@ -99,7 +108,7 @@ export function normalizeTaskTypeName(value: unknown): string {
   return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
 }
 
-/** Validates the four names of a type and, for a new type, its rating (required). */
+/** Validates the four names of an added type. */
 export function parseTaskTypeNames(raw: Readonly<Record<string, unknown>>): { ok: true; value: TaskTypeNames } | { ok: false; error: RatingError } {
   const names = {} as Record<Locale, string>;
   for (const locale of locales) {
@@ -125,16 +134,16 @@ export function parsePhotoMinimums(raw: unknown): { ok: true; value: PhotoMinimu
   return { ok: true, value: { before, after } };
 }
 
-export function parseNewTaskType(raw: Readonly<{ names: Readonly<Record<string, unknown>>; rating: unknown; photos: unknown; settings: unknown }>): { ok: true; value: { names: TaskTypeNames; rating: number; photos: PhotoMinimums; settings: TaskTypeSettings } } | { ok: false; error: RatingError } {
+export function parseNewTaskType(raw: Readonly<{ names: Readonly<Record<string, unknown>>; evaluated: unknown; photos: unknown; settings: unknown }>): { ok: true; value: { names: TaskTypeNames; evaluated: boolean; photos: PhotoMinimums; settings: TaskTypeSettings } } | { ok: false; error: RatingError } {
   const names = parseTaskTypeNames(raw.names);
   if (!names.ok) return names;
-  const rating = parseRating(raw.rating);
-  if (rating === null) return { ok: false, error: "invalidRating" };
+  const evaluated = parseEvaluated(raw.evaluated);
+  if (evaluated === null) return { ok: false, error: "invalidRating" };
   const photos = parsePhotoMinimums(raw.photos);
   if (!photos.ok) return photos;
   const settings = parseTaskTypeSettings(raw.settings);
   if (!settings.ok) return settings;
-  return { ok: true, value: { names: names.value, rating, photos: photos.value, settings: settings.value } };
+  return { ok: true, value: { names: names.value, evaluated, photos: photos.value, settings: settings.value } };
 }
 
 /** Built-in types first in their usual order, then added types oldest first. */

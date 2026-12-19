@@ -6,6 +6,7 @@ import { loadMovementHistory, loadTripDetail, reportTrackingError, type Movement
 import { isUuid } from "@/features/tracking/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { Card } from "@/components/layout/card";
 
 /**
  * Trip detail and movement history bodies shared by Admin and Follow-up
@@ -17,13 +18,11 @@ type Base = Readonly<{ locale: Locale; messages: Messages; userId: string }>;
 
 function Missing({ title, description, failed, backHref, backLabel }: Readonly<{ title: string; description: string; failed: boolean; backHref: string; backLabel: string }>) {
   return (
-    <article className="panel span-all">
-      <div className="empty-state centered" role={failed ? "alert" : undefined}>
+    <Card as="article" span><div className="empty-state centered" role={failed ? "alert" : undefined}>
         <strong>{title}</strong>
         {failed ? null : <p>{description}</p>}
         <a className="btn secondary" href={backHref}>{backLabel}</a>
-      </div>
-    </article>
+      </div></Card>
   );
 }
 

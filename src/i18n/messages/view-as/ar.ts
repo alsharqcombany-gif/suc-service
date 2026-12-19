@@ -9,6 +9,7 @@ export const viewAs = {
     supervisor: { title: "مشرف الصيانة", description: "متابعة مراكز الصيانة وأعمال الإصلاح.", person: "مشرف الصيانة" },
     followup: { title: "قسم المتابعة", description: "إدارة طلبات المتابعة والتواصل والتصعيد.", person: "حساب المتابعة" },
     driver: { title: "حساب السائق", description: "عرض الرحلات وتحديث حالة التوصيل.", person: "السائق" },
+    carwash: { title: "حساب المغسلة", description: "عرض مهام الغسيل لفروع سكاكا.", person: "المغسلة" },
   },
   chooseBranch: "اختيار الفرع",
   noBranch: "بدون فرع",

@@ -3,17 +3,17 @@ import { inChunks } from "@/lib/supabase/in-chunks";
 import { randomUUID } from "node:crypto";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
-import { ROLE_BY_KEY } from "@/lib/roles";
+import { isSakakaBranchName, ROLE_BY_KEY, type SystemRoleKey } from "@/lib/roles";
 import { serverBranchId } from "@/features/auth/session";
-import { detectPhotoType, PHOTO_MAX_BYTES } from "@/features/photos/model";
+import { detectStoredImage, PHOTO_MAX_BYTES } from "@/features/photos/model";
 import { displayNames } from "@/features/tracking/server";
 import { findOrRegisterVehicle } from "@/features/vehicles/register";
 import { todayWindow } from "@/features/tracking/model";
 import { typeAvailableInBranch } from "@/features/excellence/model";
 import { accountLabel } from "@/features/auth/display-name";
 import {
-  defaultPhotoMinimums, detectVoiceType, durationMinutes, MAX_PHOTOS, parseFinishInput, SUBMITTED_STATUSES, summarizeToday, TASK_TYPES, VOICE_MAX_BYTES, WORK_STATUSES,
-  type ConditionItem, type ConditionValue, type Difficulty, type FuelLevel, type ReviewError, type StartInput, type TaskType, type PhotoMinimums, type TaskTypeNames, type TaskTypeOption,
+  defaultPhotoMinimums, detectVoiceType, durationMinutes, isWashTaskType, MAX_PHOTOS, parseFinishInput, SUBMITTED_STATUSES, summarizeToday, TASK_TYPES, VOICE_MAX_BYTES, WORK_STATUSES,
+  type ConditionItem, type ConditionValue, type FuelLevel, type ReviewError, type StartInput, type TaskType, type PhotoMinimums, type TaskTypeNames, type TaskTypeOption,
   type PhotoPhase, type WorkDecision, type WorkError, type WorkerDashboardData, type WorkerSummary, type WorkReport, type WorkStatus,
 } from "./model";
 import { loadAccounts } from "@/features/auth/account-directory";
@@ -55,7 +55,6 @@ type ReportRow = {
   worker_id: string;
   title: string | null;
   task_type: TaskType | null;
-  difficulty: Difficulty;
   started_at: string | null;
   duration_minutes: number | null;
   completed_at: string | null;
@@ -70,6 +69,8 @@ type ReportRow = {
   car_wash_participants: string[] | null;
   status: WorkStatus;
   review_note: string | null;
+  followup_rating: number | null;
+  followup_stars: number | null;
   reviewed_by: string | null;
   reviewed_at: string | null;
   created_at: string;
@@ -81,7 +82,7 @@ type ReportRow = {
   allotted_minutes: number | null;
 };
 
-const REPORT_COLUMNS = "id,worker_id,title,task_type,difficulty,started_at,duration_minutes,completed_at,notes,photo_path,voice_path,odometer_km,fuel_level,condition_check,damage_notes,participant_ids,car_wash_participants,status,review_note,reviewed_by,reviewed_at,created_at,task_type_names,min_photos_before,min_photos_after,allotted_minutes,vehicle:vehicles(plate_number)";
+const REPORT_COLUMNS = "id,worker_id,title,task_type,started_at,duration_minutes,completed_at,notes,photo_path,voice_path,odometer_km,fuel_level,condition_check,damage_notes,participant_ids,car_wash_participants,status,review_note,followup_rating,followup_stars,reviewed_by,reviewed_at,created_at,task_type_names,min_photos_before,min_photos_after,allotted_minutes,vehicle:vehicles(plate_number)";
 
 /** The task's own photo minimums; older reports use their type's defaults. */
 function taskMinimums(row: Pick<ReportRow, "task_type" | "min_photos_before" | "min_photos_after">): PhotoMinimums {
@@ -125,7 +126,6 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
     taskType: row.task_type,
     taskTypeNames: row.task_type_names,
     minPhotos: taskMinimums(row),
-    difficulty: row.difficulty,
     startedAt: row.started_at,
     durationMinutes: row.duration_minutes,
     allottedMinutes: row.allotted_minutes,
@@ -134,6 +134,8 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
     vehicle: row.vehicle?.plate_number ?? null,
     status: row.status,
     reviewNote: row.review_note,
+    followupRating: row.followup_rating,
+    followupStars: row.followup_stars,
     reviewedBy: row.reviewed_by ? names.get(row.reviewed_by)?.name ?? "—" : null,
     reviewedAt: row.reviewed_at,
     createdAt: row.created_at,
@@ -153,14 +155,15 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
 /**
  * Task types usable in `branchId` (the caller's server-held branch, or the
  * branch a task is assigned in): every type the Admin has not hidden that is
- * for all branches or for this one (2026-12-12), built-in first.
+ * for all branches or for this one (2026-12-12), built-in first. `washOnly`: wash types only
+ * (Car Wash accounts, user decision 2026-12-19; `isWashTaskType`).
  */
-export async function listTaskTypeOptions(branchId: string | null): Promise<TaskTypeOption[]> {
+export async function listTaskTypeOptions(branchId: string | null, washOnly = false): Promise<TaskTypeOption[]> {
   const { data, error } = await createSupabaseAdminClient().from("worker_task_types").select("key,builtin,names,min_photos_before,min_photos_after,allotted_minutes,branch_id,created_at").eq("hidden", false).limit(500);
   if (error) throw new WorkStoreError("types", error.code);
   const order = (key: string) => (TASK_TYPES as readonly string[]).indexOf(key);
   return ((data ?? []) as { key: TaskType; builtin: boolean; names: TaskTypeNames | null; min_photos_before: number; min_photos_after: number; allotted_minutes: number | null; branch_id: string | null; created_at: string }[])
-    .filter((row) => typeAvailableInBranch(row.branch_id, branchId))
+    .filter((row) => typeAvailableInBranch(row.branch_id, branchId) && (!washOnly || isWashTaskType(row.key, row.names)))
     .sort((a, b) => Number(b.builtin) - Number(a.builtin) || (a.builtin ? order(a.key) - order(b.key) : a.created_at.localeCompare(b.created_at)))
     .map((row) => ({ key: row.key, names: row.names, minPhotos: { before: row.min_photos_before, after: row.min_photos_after }, allottedMinutes: row.allotted_minutes }));
 }
@@ -169,9 +172,23 @@ export type VehicleChoice = Readonly<{ id: string; plate: string; branch: string
 
 const NO_BRANCH = "00000000-0000-0000-0000-000000000000";
 
-/** Vehicles a Worker may do a task on: those of their own server-held branch (branch isolation, 2026-12-15). */
-export async function listVehicleChoices(branchId: string | null): Promise<VehicleChoice[]> {
-  const { data, error } = await createSupabaseAdminClient().from("vehicles").select("id,plate_number,branch:branches(name)").eq("branch_id", branchId ?? NO_BRANCH).order("plate_number").limit(2000);
+/**
+ * The branches whose vehicles and Workers a task may involve: the caller's own server-held branch
+ * (branch isolation, 2026-12-15), or for a Car Wash account every Sakaka branch (user decision
+ * 2026-12-19), provided its own branch is one of them. No branch yet: none.
+ */
+export async function workBranchIds(role: SystemRoleKey | null, branchId: string | null): Promise<string[]> {
+  if (!branchId) return [];
+  if (role !== "carwash") return [branchId];
+  const { data, error } = await createSupabaseAdminClient().from("branches").select("id,name").limit(1000);
+  if (error) throw new WorkStoreError("branches", error.code);
+  const sakaka = ((data ?? []) as BranchChoice[]).filter((branch) => isSakakaBranchName(branch.name)).map((branch) => branch.id);
+  return sakaka.includes(branchId) ? sakaka : [];
+}
+
+/** Vehicles a task may be on: those of the given branches (see `workBranchIds`). */
+export async function listVehicleChoices(branchIds: readonly string[]): Promise<VehicleChoice[]> {
+  const { data, error } = await createSupabaseAdminClient().from("vehicles").select("id,plate_number,branch:branches(name)").in("branch_id", branchIds.length > 0 ? [...branchIds] : [NO_BRANCH]).order("plate_number").limit(2000);
   if (error) throw new WorkStoreError("vehicles", error.code);
   return ((data ?? []) as unknown as { id: string; plate_number: string; branch: { name: string } | null }[])
     .map((row) => ({ id: row.id, plate: row.plate_number, branch: row.branch?.name ?? null }));
@@ -187,9 +204,9 @@ export async function listBranchChoices(): Promise<BranchChoice[]> {
 }
 
 /** The Worker's own branch, the only one a vehicle added from the Start form can belong to (branch isolation, 2026-12-15). */
-export async function listOwnBranchChoice(branchId: string | null): Promise<BranchChoice[]> {
-  if (!branchId) return [];
-  const { data, error } = await createSupabaseAdminClient().from("branches").select("id,name").eq("id", branchId).limit(1);
+export async function listOwnBranchChoice(branchIds: readonly string[]): Promise<BranchChoice[]> {
+  if (branchIds.length === 0) return [];
+  const { data, error } = await createSupabaseAdminClient().from("branches").select("id,name").in("id", [...branchIds]).order("name").limit(100);
   if (error) throw new WorkStoreError("branches", error.code);
   return (data ?? []) as BranchChoice[];
 }
@@ -197,16 +214,20 @@ export async function listOwnBranchChoice(branchId: string | null): Promise<Bran
 export type ParticipantChoice = Readonly<{ id: string; name: string }>;
 
 /**
- * Other Worker accounts of the caller's own branch (server-held branch) that
- * can take part in a task (names only), by name. Workers never see Workers of
- * other branches (user decision 2026-12-09); car-wash staff are added by name.
- * No branch yet: nobody.
+ * Other Worker accounts of the given branches (see `workBranchIds`: the caller's own branch, or the
+ * Sakaka branches for a Car Wash account) that can take part in a task (names only), by name. Workers
+ * never see Workers of other branches (user decision 2026-12-09); car-wash staff are added by name.
+ * No branch: nobody.
  */
-export async function listParticipantChoices(workerId: string, branchId: string | null): Promise<ParticipantChoice[]> {
-  if (!branchId) return [];
-  const users = await loadAccounts(createSupabaseAdminClient(), { branchId, roles: ["worker"] }).catch((error: { code?: string }) => { throw new WorkStoreError("participants", error.code); });
+export async function listParticipantChoices(workerId: string, branchIds: readonly string[]): Promise<ParticipantChoice[]> {
+  if (branchIds.length === 0) return [];
+  const branches = new Set(branchIds);
+  const users = await loadAccounts(createSupabaseAdminClient(), { branchId: branchIds.length === 1 ? branchIds[0] : undefined, roles: ["worker"] }).catch((error: { code?: string }) => { throw new WorkStoreError("participants", error.code); });
   return (users as AuthUser[])
-    .filter((user) => user.id !== workerId && resolveRoleFromAppMetadata(user.app_metadata) === "worker" && serverBranchId(user.app_metadata) === branchId)
+    .filter((user) => {
+      const branch = serverBranchId(user.app_metadata);
+      return user.id !== workerId && resolveRoleFromAppMetadata(user.app_metadata) === "worker" && branch !== null && branches.has(branch);
+    })
     .map((user) => ({ id: user.id, name: personOf(user).name }))
     .sort((a, b) => a.name.localeCompare(b.name, "ar"));
 }
@@ -258,24 +279,32 @@ export async function loadWorkerDashboard(workerId: string, now: number): Promis
 
 export type Voice = Readonly<{ bytes: Uint8Array }>;
 
+/** Unique index refusing a second task of one type on one vehicle in one Riyadh day (migration 20261219140000). */
+const SAME_DAY_INDEX = "worker_work_reports_vehicle_type_day_idx";
+
 /**
  * "Start": stores the optional voice recording, then the task in progress
  * with the server's time. One task in progress per Worker (unique index).
+ * `branchIds`: the branches whose vehicles and Workers the task may involve (`workBranchIds`).
+ * Nobody starts a task of a type on a vehicle that already has one of that type today
+ * (Asia/Riyadh, cancelled tasks aside; user decision 2026-12-19). `washOnly`: a Car Wash account,
+ * which starts wash types only (user decision 2026-12-19).
  */
-export async function startTask(workerId: string, branchId: string | null, input: StartInput, voice: Voice | null): Promise<{ ok: true; id: string } | { ok: false; error: WorkError }> {
+export async function startTask(workerId: string, branchId: string | null, input: StartInput, voice: Voice | null, branchIds: readonly string[] = branchId ? [branchId] : [], washOnly = false): Promise<{ ok: true; id: string } | { ok: false; error: WorkError }> {
   const client = createSupabaseAdminClient();
-  const type = await client.from("worker_task_types").select("hidden,branch_id").eq("key", input.taskType).maybeSingle();
+  const type = await client.from("worker_task_types").select("hidden,branch_id,names").eq("key", input.taskType).maybeSingle();
   if (type.error) throw new WorkStoreError("type", type.error.code);
-  const typeRow = type.data as { hidden: boolean; branch_id: string | null } | null;
+  const typeRow = type.data as { hidden: boolean; branch_id: string | null; names: TaskTypeNames | null } | null;
   if (!typeRow || typeRow.hidden || !typeAvailableInBranch(typeRow.branch_id, branchId)) return { ok: false, error: "invalidTaskType" };
+  if (washOnly && !isWashTaskType(input.taskType, typeRow.names)) return { ok: false, error: "invalidTaskType" };
   if (input.vehicleId) {
-    // Only a vehicle of the Worker's own branch (branch isolation, 2026-12-15).
-    const { data, error } = await client.from("vehicles").select("id").eq("id", input.vehicleId).eq("branch_id", branchId ?? NO_BRANCH).maybeSingle();
+    // Only a vehicle of the task's branches (branch isolation, 2026-12-15; Sakaka branches for a Car Wash, 2026-12-19).
+    const { data, error } = await client.from("vehicles").select("id").eq("id", input.vehicleId).in("branch_id", branchIds.length > 0 ? [...branchIds] : [NO_BRANCH]).maybeSingle();
     if (error) throw new WorkStoreError("vehicle", error.code);
     if (!data) return { ok: false, error: "invalidVehicle" };
   }
   if (input.participantIds.length > 0) {
-    const allowed = new Set((await listParticipantChoices(workerId, branchId)).map((choice) => choice.id));
+    const allowed = new Set((await listParticipantChoices(workerId, branchIds)).map((choice) => choice.id));
     if (input.participantIds.some((id) => !allowed.has(id))) return { ok: false, error: "invalidParticipants" };
   }
   const active = await client.from("worker_work_reports").select("id").eq("worker_id", workerId).eq("status", "in_progress").limit(1);
@@ -284,12 +313,14 @@ export async function startTask(workerId: string, branchId: string | null, input
 
   let vehicleId = input.vehicleId;
   if (input.newVehicle) {
-    // Own branch only (branch isolation, 2026-12-15): the registered vehicle if the plate exists there, else a new one there.
-    if (input.newVehicle.branchId !== branchId) return { ok: false, error: "invalidBranch" };
-    const resolved = await findOrRegisterVehicle(client, input.newVehicle.plate, branchId, (operation, code) => new WorkStoreError(operation, code));
+    // The task's branches only (branch isolation, 2026-12-15; every Sakaka branch for a Car Wash, 2026-12-19):
+    // the registered vehicle if the plate exists there, else a new one there.
+    if (!branchIds.includes(input.newVehicle.branchId)) return { ok: false, error: "invalidBranch" };
+    const resolved = await findOrRegisterVehicle(client, input.newVehicle.plate, input.newVehicle.branchId, (operation, code) => new WorkStoreError(operation, code));
     if (!resolved.ok) return { ok: false, error: resolved.error === "plate" ? "invalidPlate" : resolved.error === "otherBranch" ? "plateOtherBranch" : "invalidBranch" };
     vehicleId = resolved.id;
   }
+  if (vehicleId && await sameTaskToday(client, vehicleId, input.taskType)) return { ok: false, error: "duplicateTask" };
 
   let voicePath: string | null = null;
   let voiceType: ReturnType<typeof detectVoiceType> = null;
@@ -308,7 +339,6 @@ export async function startTask(workerId: string, branchId: string | null, input
     vehicle_id: vehicleId,
     title: input.title,
     task_type: input.taskType,
-    difficulty: input.difficulty,
     participant_ids: input.participantIds,
     car_wash_participants: input.carWashNames,
     status: "in_progress",
@@ -319,11 +349,20 @@ export async function startTask(workerId: string, branchId: string | null, input
   }).select("id").single();
   if (error || !data) {
     if (voicePath) await client.storage.from(VOICE_BUCKET).remove([voicePath]);
-    if (error?.code === "23505") return { ok: false, error: "alreadyActive" };
+    if (error?.code === "23505") return { ok: false, error: error.message.includes(SAME_DAY_INDEX) ? "duplicateTask" : "alreadyActive" };
     if (error?.code === "23514" || error?.code === "22P02") return { ok: false, error: "failed" };
     throw new WorkStoreError("start", error?.code);
   }
   return { ok: true, id: (data as { id: string }).id };
+}
+
+/** Whether the vehicle already has a task of this type today (Asia/Riyadh), cancelled tasks aside. */
+async function sameTaskToday(client: Client, vehicleId: string, taskType: TaskType): Promise<boolean> {
+  const { start, end } = todayWindow(Date.now());
+  const { data, error } = await client.from("worker_work_reports").select("id").eq("vehicle_id", vehicleId).eq("task_type", taskType)
+    .neq("status", "cancelled").gte("created_at", start).lt("created_at", end).limit(1);
+  if (error) throw new WorkStoreError("sameDay", error.code);
+  return (data ?? []).length > 0;
 }
 
 /** The caller's own task, or null. */
@@ -344,7 +383,7 @@ async function photoCount(client: Client, reportId: string, phase: PhotoPhase): 
 export async function addTaskPhoto(workerId: string, reportId: string, phase: PhotoPhase, bytes: Uint8Array): Promise<{ ok: true; count: number } | { ok: false; error: WorkError }> {
   if (bytes.byteLength === 0) return { ok: false, error: "invalidFile" };
   if (bytes.byteLength > PHOTO_MAX_BYTES) return { ok: false, error: "tooLarge" };
-  const type = detectPhotoType(bytes);
+  const type = detectStoredImage(bytes);
   if (!type) return { ok: false, error: "invalidFile" };
 
   const client = createSupabaseAdminClient();
@@ -484,11 +523,22 @@ export async function loadWorkerReports(workerId: string): Promise<WorkerReports
   };
 }
 
+/** The Workers credited with each report: its creator, plus the participants when a Car wash account created it. */
+export async function creditedWorkerIds(reportIds: readonly string[]): Promise<Map<string, string[]>> {
+  if (reportIds.length === 0) return new Map();
+  const { data, error } = await createSupabaseAdminClient().from("worker_work_reports")
+    .select("id,worker_id,participant_ids,credit_participants").in("id", [...reportIds]);
+  if (error) throw new WorkStoreError("credited", error.code);
+  return new Map(((data ?? []) as { id: string; worker_id: string; participant_ids: string[] | null; credit_participants: boolean | null }[])
+    .map((row) => [row.id, [row.worker_id, ...(row.credit_participants ? row.participant_ids ?? [] : [])]]));
+}
+
 /**
  * Records the final decision on a pending report. The conditional update
  * (status = 'pending') makes concurrent decisions safe: only one wins.
+ * Follow-up's points (0–10) and stars (1–10) are kept with an approval only.
  */
-export async function decideReport(reviewerId: string, reportId: string, decision: WorkDecision, note: string | null): Promise<{ ok: true } | { ok: false; error: ReviewError }> {
+export async function decideReport(reviewerId: string, reportId: string, decision: WorkDecision, note: string | null, rating: number | null = null, stars: number | null = null): Promise<{ ok: true } | { ok: false; error: ReviewError }> {
   const client = createSupabaseAdminClient();
   const current = await client.from("worker_work_reports").select("worker_id,status").eq("id", reportId).maybeSingle();
   if (current.error) throw new WorkStoreError("current", current.error.code);
@@ -498,7 +548,7 @@ export async function decideReport(reviewerId: string, reportId: string, decisio
   if (row.status !== "pending") return { ok: false, error: "alreadyReviewed" };
 
   const { data, error } = await client.from("worker_work_reports")
-    .update({ status: decision, review_note: note, reviewed_by: reviewerId, reviewed_at: new Date().toISOString() })
+    .update({ status: decision, review_note: note, followup_rating: decision === "approved" ? rating : null, followup_stars: decision === "approved" ? stars : null, reviewed_by: reviewerId, reviewed_at: new Date().toISOString() })
     .eq("id", reportId).eq("status", "pending").select("id");
   if (error) {
     if (error.code === "23514") return { ok: false, error: "alreadyReviewed" };

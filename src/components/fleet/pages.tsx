@@ -26,6 +26,7 @@ import { WorkshopDetailView } from "./workshop-detail";
 import { WorkshopsWorkspace } from "./workshops-workspace";
 import { listFaultCategories } from "@/features/maintenance/fault-types-server";
 import { BackIcon } from "@/components/fleet/modal-icons";
+import { Card } from "@/components/layout/card";
 
 /**
  * Server entry points for the Maintenance Supervisor modules. Each checks
@@ -46,13 +47,11 @@ function allowed(user: CurrentUser, permission: Permission): boolean {
 
 function Message({ title, description, action }: Readonly<{ title: string; description?: string; action?: React.ReactNode }>) {
   return (
-    <article className="panel span-all">
-      <div className="empty-state centered" role="status">
+    <Card as="article" span><div className="empty-state centered" role="status">
         <strong>{title}</strong>
         {description ? <p>{description}</p> : null}
         {action}
-      </div>
-    </article>
+      </div></Card>
   );
 }
 
@@ -66,9 +65,7 @@ function Forbidden({ messages }: Readonly<{ messages: Messages }>) {
 
 export function FleetLoading({ messages }: Readonly<{ messages: Messages }>) {
   return (
-    <article className="panel span-all" aria-busy="true">
-      <div className="empty-state centered" role="status"><strong>{messages.fleet.common.loading}</strong></div>
-    </article>
+    <Card as="article" span aria-busy="true"><div className="empty-state centered" role="status"><strong>{messages.fleet.common.loading}</strong></div></Card>
   );
 }
 

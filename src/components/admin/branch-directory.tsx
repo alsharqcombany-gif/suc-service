@@ -7,6 +7,7 @@ import type { Messages } from "@/i18n/types";
 import { useBranchDirectory } from "./branch-directory-workspace";
 import { useCardTabs } from "@/components/layout/card-tabs";
 import { CompletionChange } from "./branch-completion-trend";
+import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{ locale: Locale; messages: Messages }>;
 
@@ -59,23 +60,17 @@ export function BranchDirectory({ locale, messages }: Props) {
           </article>
         ))}
       </section>
-      <article className="panel span-all branch-directory-panel">
-        <header className="panel-head branch-directory-head">
-          <div className="panel-title">
-            <h2>{copy.listTitle}</h2>
-            <p>{copy.listDescription}</p>
-            <small className="branch-result-count">
-              {hasBranches ? `${numberFormat.format(rows.length)} ${copy.resultCount}` : "—"}
-            </small>
-          </div>
+      <Card as="article" kind="page" span className="branch-directory-panel" headClassName="branch-directory-head"
+        title={copy.listTitle}
+        description={copy.listDescription}
+        titleMeta={<small className="branch-result-count">{hasBranches ? `${numberFormat.format(rows.length)} ${copy.resultCount}` : "—"}</small>}
+        actions={(
           <label className="search-control branch-directory-search">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m16 16 4 4" /></svg>
             <span className="sr-only">{copy.searchLabel}</span>
             <input type="search" value={query} onChange={handleSearch} placeholder={copy.searchPlaceholder} aria-label={copy.searchLabel} />
           </label>
-        </header>
-        {statusError ? <p className="notice tone-danger branch-create-error" role="alert">{copy.formErrors[statusError]}</p> : null}
-        {rows.length === 0 && hasBranches ? (
+        )}>{statusError ? <p className="notice tone-danger branch-create-error" role="alert">{copy.formErrors[statusError]}</p> : null}{rows.length === 0 && hasBranches ? (
           <div className="empty-state centered branch-empty-state">
             <strong>{copy.emptyTitle}</strong>
             <p>{copy.emptyDescription}</p>
@@ -117,8 +112,7 @@ export function BranchDirectory({ locale, messages }: Props) {
               </tbody>
             </table>
           </div>
-        )}
-      </article>
+        )}</Card>
     </>
   );
 }

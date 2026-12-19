@@ -16,6 +16,7 @@ import { HeaderInbox } from "@/components/layout/header-inbox";
 import { faultTypeLabel } from "@/features/maintenance/fault-types";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
+import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{
   locale: Locale;
@@ -174,14 +175,10 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
 
       {/* Two equal columns in both rows, so the four panels line up (user request 2026-12-13). */}
       <section className={`content-grid${assignedPanel ? " supervisor-split" : ""}`}>
-        <article className={`panel dashboard-capped${assignedPanel ? "" : " span-all"}`} id="supervisor-cards" aria-busy={refreshing}>
-          <div className="panel-head">
-            <div className="panel-title">
-              <h2>{copy.table.title}</h2>
-              <p>{copy.table.description}{openCards.length ? ` · ${fill(copy.table.shown, { count: n(rows.length) })}` : ""}</p>
-            </div>
-            <Link className="text-link" href="/maintenance-cards">{copy.table.viewAll} <span aria-hidden="true">{arrow}</span></Link>
-          </div>
+        <Card as="article" span={!assignedPanel} id="supervisor-cards" aria-busy={refreshing}
+          title={copy.table.title}
+          description={<>{copy.table.description}{openCards.length ? ` · ${fill(copy.table.shown, { count: n(rows.length) })}` : ""}</>}
+          actions={<Link className="text-link" href="/maintenance-cards">{copy.table.viewAll} <span aria-hidden="true">{arrow}</span></Link>}>
           {cards === null ? loadError : openCards.length === 0 ? (
             <div className="empty-state centered" role="status"><strong>{copy.table.empty}</strong></div>
           ) : rows.length === 0 ? (
@@ -251,19 +248,12 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
               {tablePage.hasMore ? <LoadMoreButton messages={messages} onClick={tablePage.more} fit={tablePage.fit} shown={n(visibleRows.length)} total={n(rows.length)} controls="supervisor-cards-body" /> : null}
             </>
           )}
-        </article>
+        </Card>
         {assignedPanel}
       </section>
 
       <section className="content-grid supervisor-split">
-        <article className="panel dashboard-capped" id="supervisor-alerts">
-          <div className="panel-head">
-            <div className="panel-title">
-              <h2>{copy.alerts.title}</h2>
-              <p>{copy.alerts.description}</p>
-            </div>
-          </div>
-          {cards === null ? loadError : alerts.length === 0 ? (
+        <Card as="article" id="supervisor-alerts" title={copy.alerts.title} description={copy.alerts.description}>{cards === null ? loadError : alerts.length === 0 ? (
             <div className="empty-state centered" role="status"><strong>{copy.alerts.empty}</strong></div>
           ) : (
             <ul className="supervisor-alerts" id="supervisor-alert-list">
@@ -280,19 +270,9 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
                 </li>
               ))}
             </ul>
-          )}
-          {cards !== null && alertsPage.hasMore ? <LoadMoreButton messages={messages} onClick={alertsPage.more} fit={alertsPage.fit} shown={n(visibleAlerts.length)} total={n(alerts.length)} controls="supervisor-alert-list" /> : null}
-        </article>
+          )}{cards !== null && alertsPage.hasMore ? <LoadMoreButton messages={messages} onClick={alertsPage.more} fit={alertsPage.fit} shown={n(visibleAlerts.length)} total={n(alerts.length)} controls="supervisor-alert-list" /> : null}</Card>
 
-        <article className="panel dashboard-capped" id="supervisor-workshops">
-          <div className="panel-head">
-            <div className="panel-title">
-              <h2>{copy.workshops.title}</h2>
-              <p>{copy.workshops.description}</p>
-            </div>
-            <Link className="text-link" href="/workshops">{copy.workshops.manage} <span aria-hidden="true">{arrow}</span></Link>
-          </div>
-          {workshops === null ? loadError : busy.length === 0 ? (
+        <Card as="article" id="supervisor-workshops" title={copy.workshops.title} description={copy.workshops.description} actions={<Link className="text-link" href="/workshops">{copy.workshops.manage} <span aria-hidden="true">{arrow}</span></Link>}>{workshops === null ? loadError : busy.length === 0 ? (
             <div className="empty-state centered" role="status"><strong>{copy.workshops.empty}</strong></div>
           ) : (
             <ul className="supervisor-workshops" id="supervisor-workshop-list">
@@ -316,9 +296,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
                 </li>
               ))}
             </ul>
-          )}
-          {workshops !== null && workshopsPage.hasMore ? <LoadMoreButton messages={messages} onClick={workshopsPage.more} fit={workshopsPage.fit} shown={n(workshopsPage.visible.length)} total={n(busy.length)} controls="supervisor-workshop-list" /> : null}
-        </article>
+          )}{workshops !== null && workshopsPage.hasMore ? <LoadMoreButton messages={messages} onClick={workshopsPage.more} fit={workshopsPage.fit} shown={n(workshopsPage.visible.length)} total={n(busy.length)} controls="supervisor-workshop-list" /> : null}</Card>
       </section>
     </>
   );

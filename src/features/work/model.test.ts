@@ -1,26 +1,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  detectVoiceType, durationMinutes, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoRuleText, needsVehicle, parseDecision, parseFinishInput, parseReviewNote, parseStartInput,
+  detectVoiceType, durationMinutes, isWashTaskType, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoRuleText, needsVehicle, parseDecision, parseFinishInput, parseReviewNote, parseReviewRating, parseStartInput,
   sortForReview, sortWorkers, summarizeToday, TASK_TYPES, taskTypeName, type WorkReport,
 } from "./model";
 
 // 2026-12-07 12:00 Saudi time.
 const NOW = Date.parse("2026-12-07T09:00:00Z");
 const VEHICLE = "0f8fad5b-d9cb-469f-a165-70867728950e";
-const start = { taskType: "standard_wash", vehicleId: VEHICLE, difficulty: "easy", title: "  غسيل   السيارة " };
+const start = { taskType: "standard_wash", vehicleId: VEHICLE, title: "  غسيل   السيارة " };
 
 function report(patch: Partial<WorkReport> & Pick<WorkReport, "id">): WorkReport {
   return {
-    workerId: "w", title: patch.id, taskType: "standard_wash", taskTypeNames: null, minPhotos: { before: 5, after: 5 }, difficulty: "easy", startedAt: "2026-12-07T06:00:00Z", durationMinutes: 10, allottedMinutes: null,
-    completedAt: "2026-12-07T06:10:00Z", notes: null, vehicle: null, status: "pending", reviewNote: null, reviewedBy: null, reviewedAt: null,
+    workerId: "w", title: patch.id, taskType: "standard_wash", taskTypeNames: null, minPhotos: { before: 5, after: 5 }, startedAt: "2026-12-07T06:00:00Z", durationMinutes: 10, allottedMinutes: null,
+    completedAt: "2026-12-07T06:10:00Z", notes: null, vehicle: null, status: "pending", reviewNote: null, followupRating: null, followupStars: null, reviewedBy: null, reviewedAt: null,
     createdAt: "2026-12-07T06:00:00Z", beforePhotoUrls: [], afterPhotoUrls: [], participants: [], carWashParticipants: [], voiceUrl: null, inspection: null, ...patch,
   };
 }
 
 test("start: valid written description is normalized", () => {
   const result = parseStartInput(start, false);
-  assert.deepEqual(result, { ok: true, value: { taskType: "standard_wash", vehicleId: VEHICLE, newVehicle: null, difficulty: "easy", title: "غسيل السيارة", participantIds: [], carWashNames: [] } });
+  assert.deepEqual(result, { ok: true, value: { taskType: "standard_wash", vehicleId: VEHICLE, newVehicle: null, title: "غسيل السيارة", participantIds: [], carWashNames: [] } });
 });
 
 test("start: a voice recording replaces the written description", () => {
@@ -35,7 +35,6 @@ test("start: each invalid field has its own error", () => {
   assert.equal(bad({ taskType: "photography" }), "invalidTaskType");
   assert.equal(bad({ vehicleId: "" }), "vehicleRequired");
   assert.equal(bad({ vehicleId: "not-a-uuid" }), "invalidVehicle");
-  assert.equal(bad({ difficulty: "trivial" }), "invalidDifficulty");
   assert.equal(bad({ title: "x" }), "invalidTitle");
   assert.ok(parseStartInput({ ...start, taskType: "other", vehicleId: "" }, false).ok, "other needs no vehicle");
   assert.equal(bad({ taskType: "custom_XYZ" }), "invalidTaskType");
@@ -203,4 +202,23 @@ test("allotted time: on time up to and including the target; no target or unfini
   assert.equal(finishedOnTime(report({ id: "b", durationMinutes: 31, allottedMinutes: 30 })), false);
   assert.equal(finishedOnTime(report({ id: "c", durationMinutes: 31, allottedMinutes: null })), null);
   assert.equal(finishedOnTime(report({ id: "d", durationMinutes: null, allottedMinutes: 30, status: "in_progress" })), null);
+});
+
+test("review points: whole 0–10 (required on approval by the action)", () => {
+  for (const empty of [undefined, null, ""]) assert.deepEqual(parseReviewRating(empty), { ok: true, value: null });
+  assert.deepEqual(parseReviewRating(0), { ok: true, value: 0 });
+  assert.deepEqual(parseReviewRating("0"), { ok: true, value: 0 });
+  assert.deepEqual(parseReviewRating("10"), { ok: true, value: 10 });
+  for (const bad of [-1, 11, "11", "05", 3.5, "x", "1e0", {}]) assert.deepEqual(parseReviewRating(bad), { ok: false }, String(bad));
+});
+
+test("wash types: built-in washes and Admin-added types named as a wash, in any language", () => {
+  assert.equal(isWashTaskType("standard_wash", null), true);
+  assert.equal(isWashTaskType("deep_wash", null), true);
+  for (const key of ["vehicle_pickup", "vehicle_delivery", "vehicle_transfer", "refueling", "other"]) assert.equal(isWashTaskType(key, null), false);
+  const names = (name: string) => ({ ar: name, en: name, hi: name, ur: name });
+  assert.equal(isWashTaskType("custom_a", names("غسيل")), true);
+  assert.equal(isWashTaskType("custom_b", { ...names("فحص"), en: "Interior cleaning" }), true);
+  assert.equal(isWashTaskType("custom_c", names("فحص الإطارات")), false);
+  assert.equal(isWashTaskType("custom_d", null), false);
 });

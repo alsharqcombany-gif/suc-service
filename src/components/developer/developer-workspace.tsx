@@ -11,6 +11,7 @@ import type { Messages } from "@/i18n/types";
 import type { SystemHealth } from "@/features/developer/health";
 import { ROLE_BY_KEY, type SystemRoleKey } from "@/lib/roles";
 import { SystemHealthPanel } from "./system-health-panel";
+import { Card } from "@/components/layout/card";
 
 type CommonProps = Readonly<{ locale: Locale; messages: Messages }>;
 
@@ -43,12 +44,7 @@ export function DeveloperOverview({ locale, messages, summary, health }: CommonP
     <SystemHealthPanel locale={locale} messages={messages} initial={health} />
 
     <section className="content-grid developer-overview-grid">
-      <article className="panel dashboard-capped developer-recent-panel" aria-labelledby="developer-recent-title">
-        <header className="panel-head">
-          <div className="panel-title"><h2 id="developer-recent-title">{ui.activityRecentTitle}</h2><p>{copy.activityDescription}</p></div>
-          <Link className="text-link" href="/activity">{ui.viewAll} <span aria-hidden="true">{locale === "ar" || locale === "ur" ? "←" : "→"}</span></Link>
-        </header>
-        {summary.recentActivity?.items.length ? (
+      <Card as="article" className="developer-recent-panel" titleId="developer-recent-title" title={ui.activityRecentTitle} description={copy.activityDescription} actions={<Link className="text-link" href="/activity">{ui.viewAll} <span aria-hidden="true">{locale === "ar" || locale === "ur" ? "←" : "→"}</span></Link>} aria-labelledby="developer-recent-title">{summary.recentActivity?.items.length ? (
           <ProgressiveList className="developer-activity-list" id="developer-recent-list" pageSize={5} locale={locale} messages={messages}>
             {summary.recentActivity.items.map((record) => <ActivityRow key={record.id} record={record} actorNames={summary.actorNames} locale={locale} messages={messages} />)}
           </ProgressiveList>
@@ -56,12 +52,9 @@ export function DeveloperOverview({ locale, messages, summary, health }: CommonP
           <div className="empty-state centered developer-empty"><strong>{summary.auditConnected ? copy.activityEmpty : copy.activityError}</strong>
             {!summary.auditConnected ? <p>{copy.activityNotConfigured}</p> : null}
           </div>
-        )}
-      </article>
+        )}</Card>
 
-      <article className="panel developer-system-panel" aria-labelledby="developer-system-title">
-        <header className="panel-head"><div className="panel-title"><h2 id="developer-system-title">{ui.configTitle}</h2><p>{copy.statusTitle}</p></div></header>
-        <dl className="developer-config-list">
+      <Card as="article" className="developer-system-panel" titleId="developer-system-title" title={ui.configTitle} description={copy.statusTitle} aria-labelledby="developer-system-title"><dl className="developer-config-list">
           <ConfigRow label={copy.authLabel}>{status(summary.authConnected)}</ConfigRow>
           <ConfigRow label={copy.auditLabel}>{auditStatus}</ConfigRow>
           <ConfigRow label={copy.retentionLabel}>{copy.retentionDays}</ConfigRow>
@@ -70,13 +63,10 @@ export function DeveloperOverview({ locale, messages, summary, health }: CommonP
           <ConfigRow label={copy.localesLabel}>{summary.locales.join(" · ")}</ConfigRow>
           <ConfigRow label={copy.rolesLabel}>{numberFormat.format(summary.roles.length)}</ConfigRow>
           <ConfigRow label={copy.permissionsLabel}>{numberFormat.format(summary.roles.find((role) => role.key === "developer")?.permissionCount ?? 0)}</ConfigRow>
-        </dl>
-      </article>
+        </dl></Card>
     </section>
 
-    <section className="panel developer-role-panel" aria-labelledby="developer-roles-title">
-      <header className="panel-head"><div className="panel-title"><h2 id="developer-roles-title">{copy.accessTitle}</h2><p>{copy.accessDescription} {ui.permissionsHint}</p></div></header>
-      <div className="developer-role-list">
+    <Card className="developer-role-panel" titleId="developer-roles-title" title={copy.accessTitle} description={<>{copy.accessDescription}{ui.permissionsHint}</>} aria-labelledby="developer-roles-title"><div className="developer-role-list">
         {summary.roles.map((role) => (
           <details key={role.key} className="developer-role">
             <summary>
@@ -93,8 +83,7 @@ export function DeveloperOverview({ locale, messages, summary, health }: CommonP
             </dl>
           </details>
         ))}
-      </div>
-    </section>
+      </div></Card>
   </>;
 }
 
@@ -165,14 +154,8 @@ export function DeveloperUsers({ locale, messages, page, pages, accounts, hasNex
       </nav>
     ) : null}
 
-    <section className="panel developer-list-panel" aria-labelledby="developer-users-title">
-      <header className="panel-head">
-        <div className="panel-title">
-          <h2 id="developer-users-title">{copy.usersTitle}</h2>
-          {totals ? <p>{fill(filtered ? ui.matchingAccounts : ui.totalAccounts, { count: number.format(filtered ? totals.matching : totals.all) })}</p> : null}
-        </div>
-      </header>
-
+    <Card kind="page" className="developer-list-panel" aria-labelledby="developer-users-title" titleId="developer-users-title" title={copy.usersTitle}
+      description={totals ? fill(filtered ? ui.matchingAccounts : ui.totalAccounts, { count: number.format(filtered ? totals.matching : totals.all) }) : undefined}>
       <form className="developer-toolbar" action="/users" method="get" role="search" aria-label={ui.filtersLabel}>
         <label className="field developer-toolbar-search">
           <span className="sr-only">{ui.searchLabel}</span>
@@ -187,10 +170,7 @@ export function DeveloperUsers({ locale, messages, page, pages, accounts, hasNex
         </label>
         <button className="btn primary sm" type="submit">{ui.apply}</button>
         {filtered ? <Link className="btn secondary sm" href="/users">{ui.clear}</Link> : null}
-      </form>
-
-      {pagination}
-      {unavailable ? <div className="empty-state centered developer-empty" role="alert"><strong>{copy.usersError}</strong></div>
+      </form>{pagination}{unavailable ? <div className="empty-state centered developer-empty" role="alert"><strong>{copy.usersError}</strong></div>
         : accounts.length === 0 ? <div className="empty-state centered developer-empty"><strong>{copy.usersEmpty}</strong></div>
           : <div className="table-scroll table-cards developer-table-wrap"><table className="developer-table developer-users-table">
             <thead><tr><th scope="col">{copy.userName}</th><th scope="col">{copy.userRole}</th><th scope="col">{copy.userStatus}</th><th scope="col">{copy.joinedAt}</th><th scope="col">{copy.lastSignIn}</th></tr></thead>
@@ -207,9 +187,7 @@ export function DeveloperUsers({ locale, messages, page, pages, accounts, hasNex
                 <td data-label={copy.lastSignIn}>{account.lastSignInAt ? dateFormat.format(new Date(account.lastSignInAt)) : <span className="cell-muted">—</span>}</td>
               </tr>;
             })}</tbody>
-          </table></div>}
-      {pagination}
-    </section>
+          </table></div>}{pagination}</Card>
   </>;
 }
 
@@ -233,10 +211,8 @@ export function DeveloperActivity({ locale, messages, page, filter, role, data, 
 
   return <>
     <DashboardHeader title={copy.activityTitle} description={copy.activityDescription} messages={messages} showControls={false} showHeaderImage={false} />
-    <section className="panel developer-list-panel" aria-labelledby="developer-activity-title">
-      <header className="panel-head"><div className="panel-title"><h2 id="developer-activity-title">{copy.activityTitle}</h2>
-        {data ? <p>{copy.activityCount.replace("{count}", new Intl.NumberFormat(locale).format(data.total))}</p> : null}
-      </div></header>
+    <Card kind="page" className="developer-list-panel" aria-labelledby="developer-activity-title" titleId="developer-activity-title" title={copy.activityTitle}
+      description={data ? copy.activityCount.replace("{count}", new Intl.NumberFormat(locale).format(data.total)) : undefined}>
       <div className="developer-toolbar">
         <nav className="developer-activity-filters" aria-label={copy.activityTitle}>
           {filters.map((key) => <Link key={key} className={`chip${filter === key ? " is-active" : ""}`} aria-current={filter === key ? "page" : undefined} href={href("/activity", { filter: key === "all" ? null : key, role })}>
@@ -255,13 +231,9 @@ export function DeveloperActivity({ locale, messages, page, filter, role, data, 
           <button className="btn primary sm" type="submit">{ui.apply}</button>
           {role ? <Link className="btn secondary sm" href={href("/activity", { filter: filter === "all" ? null : filter })}>{ui.clear}</Link> : null}
         </form>
-      </div>
-      {pagination}
-      {unavailable ? <div className="empty-state centered developer-empty" role="alert"><strong>{notConfigured ? copy.activityNotConfigured : copy.activityError}</strong></div>
+      </div>{pagination}{unavailable ? <div className="empty-state centered developer-empty" role="alert"><strong>{notConfigured ? copy.activityNotConfigured : copy.activityError}</strong></div>
         : data?.items.length ? <ActivityTable records={data.items} actorNames={actorNames} locale={locale} messages={messages} />
-          : <div className="empty-state centered developer-empty"><strong>{copy.activityEmpty}</strong></div>}
-      {pagination}
-    </section>
+          : <div className="empty-state centered developer-empty"><strong>{copy.activityEmpty}</strong></div>}{pagination}</Card>
   </>;
 }
 

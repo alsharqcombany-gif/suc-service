@@ -12,9 +12,6 @@ import { riyadhDateKey } from "../reports/model";
  * time, no type, and one photo.
  */
 
-export const DIFFICULTIES = ["easy", "medium", "hard"] as const;
-export type Difficulty = (typeof DIFFICULTIES)[number];
-
 /**
  * Built-in task types. Photography and inspection are part of these tasks,
  * not types of their own (user decision). Since 2026-12-09 the Admin can add
@@ -54,6 +51,22 @@ export type PhotoMinimums = Readonly<{ before: number; after: number }>;
 export type TaskTypeOption = Readonly<{ key: TaskType; names: TaskTypeNames | null; minPhotos: PhotoMinimums; /** Target time in minutes; null = none. */ allottedMinutes: number | null }>;
 
 /** Display name: the app's translation for built-in types, the Admin's name in this language for added ones. */
+/** Built-in wash types. */
+const WASH_TASK_TYPES: readonly string[] = ["standard_wash", "deep_wash"];
+/** A wash in any of the app's languages, in an Admin-added type's name. */
+const WASH_WORDS = /غسيل|غسل|تنظيف|wash|clean|دھلائی|صفائی|धुलाई|सफ़ाई|सफाई/i;
+
+/**
+ * Whether a task type is a wash: the built-in wash types, or an Admin-added type whose name (in
+ * any language) says wash or cleaning. A Car Wash account sees and starts only these
+ * (user decision 2026-12-19).
+ */
+export function isWashTaskType(key: string, names: TaskTypeNames | null | undefined): boolean {
+  if (WASH_TASK_TYPES.includes(key)) return true;
+  if (isBuiltinTaskType(key)) return false;
+  return Object.values(names ?? {}).some((name) => typeof name === "string" && WASH_WORDS.test(name));
+}
+
 export function taskTypeName(key: TaskType, names: TaskTypeNames | null | undefined, locale: Locale, builtinNames: Readonly<Record<BuiltinTaskType, string>>): string {
   if (isBuiltinTaskType(key)) return builtinNames[key];
   return names?.[locale] ?? names?.ar ?? "—";
@@ -136,12 +149,12 @@ export const VOICE_MAX_BYTES = 5 * 1024 * 1024;
 export const VOICE_MAX_SECONDS = 180;
 
 export type WorkError =
-  | "invalidTaskType" | "invalidVehicle" | "vehicleRequired" | "invalidDifficulty" | "invalidTitle" | "descriptionRequired"
-  | "invalidVoice" | "voiceTooLarge" | "alreadyActive" | "invalidParticipants" | "invalidCarWash" | "invalidPlate" | "invalidBranch" | "plateOtherBranch"
+  | "invalidTaskType" | "invalidVehicle" | "vehicleRequired" | "invalidTitle" | "descriptionRequired"
+  | "invalidVoice" | "voiceTooLarge" | "alreadyActive" | "invalidParticipants" | "invalidCarWash" | "duplicateTask" | "invalidPlate" | "invalidBranch" | "plateOtherBranch"
   | "invalidFile" | "tooLarge" | "tooManyPhotos" | "beforePhotosRequired" | "photosRequired"
   | "invalidOdometer" | "invalidFuel" | "invalidCondition" | "invalidDamageNotes" | "invalidNotes"
   | "notFound" | "notActive" | "forbidden" | "failed";
-export type ReviewError = "invalid" | "notFound" | "alreadyReviewed" | "ownWork" | "forbidden" | "failed";
+export type ReviewError = "invalid" | "pointsRequired" | "starsRequired" | "notFound" | "alreadyReviewed" | "ownWork" | "forbidden" | "failed";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -155,7 +168,7 @@ export const NEW_VEHICLE = "new";
 /** A vehicle the Worker adds from the Start form; reused if the plate is already registered. */
 export type NewVehicle = Readonly<{ plate: string; branchId: string }>;
 
-export type StartInput = Readonly<{ taskType: TaskType; vehicleId: string | null; newVehicle: NewVehicle | null; difficulty: Difficulty; title: string | null; participantIds: string[]; carWashNames: string[] }>;
+export type StartInput = Readonly<{ taskType: TaskType; vehicleId: string | null; newVehicle: NewVehicle | null; title: string | null; participantIds: string[]; carWashNames: string[] }>;
 
 /** A car-wash staff name as stored: trimmed and single-spaced (mirror of SQL `worker_car_wash_names_valid`). */
 export function normalizeCarWashName(value: unknown): string {
@@ -188,9 +201,6 @@ export function parseStartInput(raw: Readonly<Record<string, unknown>>, hasVoice
   if (vehicleId && !UUID.test(vehicleId)) return { ok: false, error: "invalidVehicle" };
   if (!vehicleId && !newVehicle && needsVehicle(type)) return { ok: false, error: "vehicleRequired" };
 
-  const difficulty = text(raw.difficulty);
-  if (!(DIFFICULTIES as readonly string[]).includes(difficulty)) return { ok: false, error: "invalidDifficulty" };
-
   const title = text(raw.title).replace(/\s+/g, " ");
   if (title && (title.length < 2 || title.length > TITLE_MAX)) return { ok: false, error: "invalidTitle" };
   if (!title && !hasVoice) return { ok: false, error: "descriptionRequired" };
@@ -203,7 +213,7 @@ export function parseStartInput(raw: Readonly<Record<string, unknown>>, hasVoice
   const carWashNames = [...new Set(rawCarWash.map(normalizeCarWashName).filter(Boolean))];
   if (carWashNames.length > MAX_CAR_WASH_NAMES || carWashNames.some((name) => name.length < 2 || name.length > CAR_WASH_NAME_MAX)) return { ok: false, error: "invalidCarWash" };
 
-  return { ok: true, value: { taskType: type, vehicleId: vehicleId ? vehicleId.toLowerCase() : null, newVehicle, difficulty: difficulty as Difficulty, title: title || null, participantIds, carWashNames } };
+  return { ok: true, value: { taskType: type, vehicleId: vehicleId ? vehicleId.toLowerCase() : null, newVehicle, title: title || null, participantIds, carWashNames } };
 }
 
 export type FinishInput = Readonly<{ notes: string | null; inspection: Inspection | null }>;
@@ -251,6 +261,30 @@ export function parseDecision(value: unknown): WorkDecision | null {
   return value === "approved" || value === "rejected" ? value : null;
 }
 
+/**
+ * Most points Follow-up gives one task (user decisions 2026-12-19: Follow-up
+ * evaluates each approved task with 0–10 points, required on approval; the
+ * points join the evaluation's task points). Stored in `followup_rating`.
+ */
+export const REVIEW_POINTS_MAX = 10;
+
+/** Most stars Follow-up gives one task (the "Follow-up stars" criterion, user decision 2026-12-19). */
+export const REVIEW_STARS_MAX = 10;
+
+/** Follow-up's stars for a task: a whole number 1–10; empty means none (null). */
+export function parseReviewStars(value: unknown): { ok: true; value: number | null } | { ok: false } {
+  if (value === undefined || value === null || value === "") return { ok: true, value: null };
+  const stars = typeof value === "string" ? (/^(?:[1-9]|10)$/.test(value) ? Number(value) : null) : value;
+  return typeof stars === "number" && Number.isInteger(stars) && stars >= 1 && stars <= REVIEW_STARS_MAX ? { ok: true, value: stars } : { ok: false };
+}
+
+/** Follow-up's points for a task: a whole number 0–10; empty means none (null). */
+export function parseReviewRating(value: unknown): { ok: true; value: number | null } | { ok: false } {
+  if (value === undefined || value === null || value === "") return { ok: true, value: null };
+  const rating = typeof value === "string" ? (/^(?:\d|10)$/.test(value) ? Number(value) : null) : value;
+  return typeof rating === "number" && Number.isInteger(rating) && rating >= 0 && rating <= REVIEW_POINTS_MAX ? { ok: true, value: rating } : { ok: false };
+}
+
 /** Optional reviewer note: trimmed, at most REVIEW_NOTE_MAX characters; empty means none. */
 export function parseReviewNote(value: unknown): { ok: true; value: string | null } | { ok: false } {
   if (value === undefined || value === null) return { ok: true, value: null };
@@ -271,7 +305,6 @@ export type WorkReport = Readonly<{
   minPhotos: PhotoMinimums;
   /** For a type added by the Admin, its names when the task started (later renames never change them); null for built-in types. */
   taskTypeNames: TaskTypeNames | null;
-  difficulty: Difficulty;
   /** null for reports recorded before the start/finish workflow. */
   startedAt: string | null;
   /** null while in progress or cancelled. */
@@ -283,6 +316,10 @@ export type WorkReport = Readonly<{
   vehicle: string | null;
   status: WorkStatus;
   reviewNote: string | null;
+  /** 0–10 points Follow-up gave with the approval (migration 20261220120000); null when none. */
+  followupRating: number | null;
+  /** 1–10 stars Follow-up gave with the approval (migration 20261220130000); null when none. */
+  followupStars: number | null;
   reviewedBy: string | null;
   reviewedAt: string | null;
   createdAt: string;

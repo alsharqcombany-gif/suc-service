@@ -166,6 +166,7 @@ export const fleet: FleetMessages = {
     maxDays: "Maximum (days)",
     defaultDays: "Default (days)",
     daysHint: "Maximum and default in days, 1 to 365; the minimum in days or in hours (up to 8760 hours); the default lies between the minimum and maximum.",
+    durationsTitle: "Completion time",
     choose: "Let the Maintenance Supervisor choose the duration",
     chooseHint: "When off, a new card gets the default.",
     note: "The duration sets a new card's expected completion: the day it's opened plus the days, or the time it's opened plus the hours. Existing cards don't change.",

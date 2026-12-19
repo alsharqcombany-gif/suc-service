@@ -8,7 +8,7 @@ import { CardsPage, FleetLoading, MyTripsPage, WorkshopsPage } from "@/component
 import { requireUser } from "@/features/auth/session";
 import { canReadFeed, loadNotificationsPageFor, reportNotificationError } from "@/features/notifications/server";
 import { getMessages } from "@/i18n/dictionaries";
-import { getDirection, isLocale, isSupervisorPageKey } from "@/i18n/config";
+import { isLocale, isSupervisorPageKey } from "@/i18n/config";
 
 export default async function SupervisorSectionPage({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { locale: localeParam, section } = await params;
@@ -48,7 +48,6 @@ export default async function SupervisorSectionPage({ params, searchParams }: { 
         <SupportPage locale={localeParam} messages={messages} user={user} title={title} initialTicketId={typeof ticket === "string" ? ticket : undefined} />
       ) : (
         <NotificationsTabs
-          direction={getDirection(localeParam)}
           locale={localeParam}
           initialFeed={feed}
           viewerId={user.id}

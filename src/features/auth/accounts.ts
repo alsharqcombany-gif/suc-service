@@ -1,4 +1,4 @@
-import { PROVISIONED_ONLY_ROLES, ROLE_KEYS, type SystemRoleKey } from "../../lib/roles";
+import { ADMIN_ASSIGNED_ROLES, PROVISIONED_ONLY_ROLES, ROLE_KEYS, type SystemRoleKey } from "../../lib/roles";
 import { resolveRoleFromAppMetadata } from "./permissions";
 
 /**
@@ -19,10 +19,18 @@ export const MAX_DEVELOPER_ACCOUNTS = 1;
 
 type ProvisionedOnlyRole = (typeof PROVISIONED_ONLY_ROLES)[number];
 
-/** Roles a person may request and Admin may approve. Admin and Developer are never among them. */
-export const REQUESTABLE_ROLES = ROLE_KEYS.filter(
+type AdminAssignedRole = (typeof ADMIN_ASSIGNED_ROLES)[number];
+
+/** Roles the Admin may give when approving a request. Admin and Developer are never among them. */
+export const ASSIGNABLE_ROLES = ROLE_KEYS.filter(
   (role) => !PROVISIONED_ONLY_ROLES.some((reserved) => reserved === role),
 ) as readonly Exclude<SystemRoleKey, ProvisionedOnlyRole>[];
+export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number];
+
+/** Roles a person may request at sign-up: the assignable ones except those only the Admin gives (Car Wash). */
+export const REQUESTABLE_ROLES = ASSIGNABLE_ROLES.filter(
+  (role) => !ADMIN_ASSIGNED_ROLES.some((reserved) => reserved === role),
+) as readonly Exclude<AssignableRole, AdminAssignedRole>[];
 export type RequestableRole = (typeof REQUESTABLE_ROLES)[number];
 
 export type AccountStatus = "active" | "invited" | "pending" | "none";
@@ -37,4 +45,8 @@ export function resolveAccountStatus(appMetadata: unknown): AccountStatus {
 
 export function isRequestableRole(value: unknown): value is RequestableRole {
   return typeof value === "string" && REQUESTABLE_ROLES.some((role) => role === value);
+}
+
+export function isAssignableRole(value: unknown): value is AssignableRole {
+  return typeof value === "string" && ASSIGNABLE_ROLES.some((role) => role === value);
 }

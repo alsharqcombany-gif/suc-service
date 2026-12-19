@@ -18,10 +18,8 @@ import type { driver as driverSource } from "@/i18n/messages/driver/ar";
 import type { viewAs as viewAsSource } from "@/i18n/messages/view-as/ar";
 import type { vault as vaultSource } from "@/i18n/messages/vault/ar";
 import type { delays as delaysSource } from "@/i18n/messages/delays/ar";
-import type { carWashes as carWashesSource } from "@/i18n/messages/car-washes/ar";
 
 /** Car Washes (Workers, 2026-12-15); the Arabic dictionary defines the keys. */
-export type CarWashesMessages = typeof carWashesSource;
 /** Maintenance cards, workshops, and My Trips strings; the Arabic dictionary defines the keys. */
 export type FleetMessages = typeof fleetSource;
 /** Follow-up fleet monitoring, Saved, Worker Evaluation, and Worker work reports; the Arabic dictionary defines the keys. */
@@ -59,7 +57,6 @@ export type Messages = {
   monitor: MonitorMessages;
   supervisor: SupervisorMessages;
   excellence: ExcellenceMessages;
-  carWashes: CarWashesMessages;
   assignments: AssignmentMessages;
   driver: DriverMessages;
   branchProfiles: BranchProfileMessages;
@@ -170,6 +167,8 @@ export type Messages = {
       monitorValue: string;
       gpsValue: string;
       gpsNever: string;
+      imagesValue: string;
+      imagesNever: string;
       backupValue: string;
       backupNone: string;
       staleValue: string;
@@ -198,7 +197,7 @@ export type Messages = {
       apiLatencyUnavailable: string;
       notMeasured: string;
       statuses: Record<"healthy" | "warning" | "critical" | "disconnected" | "unknown", string>;
-      checks: Record<"database" | "databaseSize" | "storageSize" | "connections" | "cronJobs" | "delayMonitor" | "gpsRetention" | "backups" | "staleTrips", string>;
+      checks: Record<"database" | "databaseSize" | "storageSize" | "connections" | "cronJobs" | "delayMonitor" | "gpsRetention" | "imageRetention" | "backups" | "staleTrips", string>;
     };
     overviewTitle: string;
     overviewDescription: string;
@@ -332,6 +331,7 @@ export type Messages = {
     profileEditTitle: string;
     profileEditDescription: string;
     profileBranchLocked: string;
+    profileBranchAllSakaka: string;
     profileBranchReselect: string;
     profileSave: string;
     profileCancel: string;
@@ -968,6 +968,13 @@ export type Messages = {
     sendFailed: string;
     invalidMessage: string;
     attachImage: string;
+    photoFromDevice: string;
+    photoFromCamera: string;
+    cameraPreview: string;
+    capture: string;
+    cancelCamera: string;
+    cameraUnavailable: string;
+    cameraDenied: string;
     recordVoice: string;
     stopRecording: string;
     deleteRecording: string;

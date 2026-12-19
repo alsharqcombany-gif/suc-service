@@ -11,10 +11,14 @@ import { isSystemRoleKey, type SystemRoleKey } from "../../lib/roles";
 
 /**
  * Roles that may be contacted: every role since 2026-12-17 (Worker and Driver
- * joined). Which of them a caller actually reaches (same branch for field
- * staff) is decided by the database, see 20261217130000_field_communications.sql.
+ * joined; Car Wash 2026-12-19, migration 20261219140000). Which of them a caller
+ * actually reaches is decided by the database (admin_communication_pair_allowed,
+ * latest in 20261219230000_developer_chat_admin_only.sql): Worker and Driver reach
+ * same-branch Workers, Drivers and Supervisor plus Admin; Car Wash reaches
+ * Sakaka Car Wash accounts plus Admin; the Developer and Admins reach each other,
+ * and no other role reaches the Developer.
  */
-export const COMMUNICATION_CONTACT_ROLES = ["admin", "followup", "supervisor", "worker", "driver", "developer"] as const satisfies readonly SystemRoleKey[];
+export const COMMUNICATION_CONTACT_ROLES = ["admin", "followup", "supervisor", "worker", "driver", "carwash", "developer"] as const satisfies readonly SystemRoleKey[];
 
 export type CommunicationContactRole = (typeof COMMUNICATION_CONTACT_ROLES)[number];
 

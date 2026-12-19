@@ -10,7 +10,7 @@ import { hasPermission } from "@/features/auth/permissions";
 import { requireUser } from "@/features/auth/session";
 import { loadNotificationsPageFor, reportNotificationError } from "@/features/notifications/server";
 import { getMessages } from "@/i18n/dictionaries";
-import { getDirection, isFollowupPageKey, isLocale } from "@/i18n/config";
+import { isFollowupPageKey, isLocale } from "@/i18n/config";
 
 export default async function FollowupSectionPage({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { locale: localeParam, section } = await params;
@@ -33,7 +33,6 @@ export default async function FollowupSectionPage({ params, searchParams }: { pa
       const feed = canRead ? await loadNotificationsPageFor(user).catch((error: unknown) => { reportNotificationError("followupPage", error); return null; }) : null;
       content = (
         <NotificationsTabs
-          direction={getDirection(localeParam)}
           locale={localeParam}
           initialFeed={feed}
           viewerId={user.id}

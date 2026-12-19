@@ -7,6 +7,7 @@ import type { ReportDownloadEntry, ReportHistoryResult } from "@/features/report
 import type { Direction } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { printReport } from "./reports-print";
+import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{
   copy: Messages["reportsPage"];
@@ -45,14 +46,7 @@ export function ReportsHistory({ copy, roleLabels, locale, dir, history }: Props
   ].filter(Boolean).join(" · ");
 
   return (
-    <section className="panel span-all reports-archive" aria-labelledby="reports-archive-title">
-      <header className="panel-head">
-        <div className="panel-title">
-          <h2 id="reports-archive-title">{copy.previousReportsTitle}</h2>
-          <p>{copy.previousReportsDescription}</p>
-        </div>
-      </header>
-      {!history.ok ? (
+    <Card kind="page" span className="reports-archive" titleId="reports-archive-title" title={copy.previousReportsTitle} description={copy.previousReportsDescription} aria-labelledby="reports-archive-title">{!history.ok ? (
         <p className="empty-state centered">{history.reason === "notConfigured" ? copy.historyNotConfigured : copy.historyUnavailable}</p>
       ) : history.entries.length === 0 ? (
         <p className="empty-state centered">{copy.historyEmpty}</p>
@@ -73,7 +67,6 @@ export function ReportsHistory({ copy, roleLabels, locale, dir, history }: Props
             </article>
           ))}
         </div>
-      )}
-    </section>
+      )}</Card>
   );
 }

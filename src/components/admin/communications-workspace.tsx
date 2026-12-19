@@ -10,8 +10,11 @@ import {
 } from "@/features/communications/model";
 import { useVoiceRecorder, voiceClock } from "@/components/media/use-voice-recorder";
 import { MicIcon, StopIcon, TrashIcon } from "@/components/media/voice-icons";
+import { CameraCapture, cameraSupported, type CameraProblem } from "@/components/media/camera-capture";
+import { compressImage } from "@/components/media/compress-image";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { Card } from "@/components/layout/card";
 
 export type CommunicationsState =
   | { kind: "loading" }
@@ -64,6 +67,13 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   const [voice, setVoice] = useState<Blob | null>(null);
   const recorder = useVoiceRecorder({ maxSeconds: VOICE_MESSAGE_MAX_SECONDS, onChange: setVoice });
   const fileInputRef = useRef<HTMLInputElement>(null);
+  /** Fallback when the browser has no camera preview: the phone opens its camera app for this input. */
+  const captureInputRef = useRef<HTMLInputElement>(null);
+  const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
+  const photoMenuRef = useRef<HTMLDivElement>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [photoNotice, setPhotoNotice] = useState<string | null>(null);
+  const [preparingImage, setPreparingImage] = useState(false);
   const requestRef = useRef(0);
   const endRef = useRef<HTMLDivElement>(null);
   /** When the open thread (and its signed attachment links) was last read from the server. */
@@ -73,19 +83,65 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
 
   function clearAttachments() {
     setImage(null);
+    setPhotoNotice(null);
+    setPhotoMenuOpen(false);
     if (fileInputRef.current) fileInputRef.current.value = "";
+    if (captureInputRef.current) captureInputRef.current.value = "";
     if (recorder.state !== "idle") recorder.remove();
   }
 
-  function pickImage(file: File | undefined) {
+  /** A chosen or captured image, compressed on the device before it can be sent (global image rule). */
+  async function pickImage(file: File | undefined) {
     if (fileInputRef.current) fileInputRef.current.value = "";
+    if (captureInputRef.current) captureInputRef.current.value = "";
     if (!file) return;
-    if (!IMAGE_TYPES.includes(file.type)) return setSendError("invalid");
-    if (file.size > ATTACHMENT_MAX_BYTES) return setSendError("tooLarge");
+    setPhotoNotice(null);
+    if (!IMAGE_TYPES.includes(file.type)) return setPhotoNotice(copy.attachmentInvalid);
+    const contactId = selectedIdRef.current;
+    setPreparingImage(true);
+    const compressed = await compressImage(file).catch(() => null);
+    setPreparingImage(false);
+    if (contactId !== selectedIdRef.current) return; // another conversation was opened meanwhile
+    if (!compressed) return setPhotoNotice(copy.attachmentInvalid);
+    if (compressed.size > ATTACHMENT_MAX_BYTES) return setPhotoNotice(copy.attachmentTooLarge);
     if (recorder.state !== "idle") recorder.remove();
     setSendError(null);
-    setImage({ file, url: URL.createObjectURL(file) });
+    setImage({ file: compressed, url: URL.createObjectURL(compressed) });
   }
+
+  function chooseFromDevice() {
+    setPhotoMenuOpen(false);
+    fileInputRef.current?.click();
+  }
+
+  function takePhoto() {
+    setPhotoMenuOpen(false);
+    setPhotoNotice(null);
+    // Checked inside this click, so the fallback input may still open (browsers need a user gesture).
+    if (cameraSupported()) setCameraOpen(true);
+    else captureInputRef.current?.click();
+  }
+
+  function onCameraProblem(problem: CameraProblem) {
+    setPhotoNotice(problem === "denied" ? copy.cameraDenied : copy.cameraUnavailable);
+  }
+
+  // The photo menu closes on Escape or a click outside it.
+  useEffect(() => {
+    if (!photoMenuOpen) return;
+    const onPointer = (event: PointerEvent) => {
+      if (!photoMenuRef.current?.contains(event.target as Node)) setPhotoMenuOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPhotoMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [photoMenuOpen]);
 
   const roleLabel = (contact: CommunicationContact) => messages.navigation.roles[contact.role];
   const kindLabel = (kind: AttachmentKind) => (kind === "image" ? copy.imageLabel : copy.voiceLabel);
@@ -248,22 +304,13 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
         action={state.kind === "error" && state.reason === "notConfigured" ? <span className="status tone-neutral">{copy.sourcePending}</span> : undefined}
       />
       <section className="communications-layout" aria-label={copy.title}>
-        <aside className="panel communications-list-panel" aria-labelledby="communications-list-title">
-          <header className="panel-head">
-            <div className="panel-title">
-              <h2 id="communications-list-title">{copy.title}</h2>
-              <p>{copy.listDescription}</p>
-            </div>
-            <span className="status tone-brand communications-count" aria-label={copy.conversationCount.replace("{count}", String(conversationCount))}>{conversationCount}</span>
-          </header>
-          <div className="communications-search-wrap">
+        <Card as="aside" kind="content" className="communications-list-panel" titleId="communications-list-title" title={copy.title} description={copy.listDescription} actions={<span className="status tone-brand communications-count" aria-label={copy.conversationCount.replace("{count}", String(conversationCount))}>{conversationCount}</span>} aria-labelledby="communications-list-title"><div className="communications-search-wrap">
             <label className="search-control communications-search">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m16 16 4 4" /></svg>
               <span className="sr-only">{copy.searchLabel}</span>
               <input type="search" placeholder={copy.searchPlaceholder} value={query} onChange={(event) => setQuery(event.target.value)} disabled={!ready} />
             </label>
-          </div>
-          {state.kind === "loading" ? (
+          </div>{state.kind === "loading" ? (
             <ListMessage role="status" busy title={copy.loading} />
           ) : state.kind === "error" ? (
             <ListMessage
@@ -301,17 +348,9 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                 </li>
               ))}
             </ul>
-          )}
-        </aside>
+          )}</Card>
 
-        <section className="panel communications-thread-panel" aria-labelledby="communications-thread-title">
-          <header className="panel-head communications-thread-head">
-            <div className="panel-title">
-              <h2 id="communications-thread-title">{selected ? displayName(selected) : copy.threadTitle}</h2>
-              <p>{selected ? roleLabel(selected) : copy.threadDescription}</p>
-            </div>
-          </header>
-          {selected && thread?.status === "ready" && thread.messages.length > 0 ? (
+        <Card kind="content" className="communications-thread-panel" headClassName="communications-thread-head" titleId="communications-thread-title" title={selected ? displayName(selected) : copy.threadTitle} description={selected ? roleLabel(selected) : copy.threadDescription} aria-labelledby="communications-thread-title">{selected && thread?.status === "ready" && thread.messages.length > 0 ? (
             <div className="communications-messages" role="log" aria-live="polite" aria-labelledby="communications-thread-title">
               {thread.messages.map((message, index) => {
                 const mine = ready && message.senderId === state.currentUserId;
@@ -351,9 +390,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                 <><strong>{copy.noMessagesTitle}</strong><p>{copy.noMessagesDescription}</p></>
               )}
             </div>
-          )}
-          {/* The composer exists only for an open conversation. */}
-          {selected ? (
+          )}{/* The composer exists only for an open conversation. */}{selected ? (
             <>
               {sendError ? (
                 <p className="communications-send-error" role="alert">
@@ -368,6 +405,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                   <button type="button" className="communications-icon-button is-quiet" onClick={() => setImage(null)} disabled={sending} aria-label={copy.removeImage} title={copy.removeImage}><TrashIcon /></button>
                 </div>
               ) : null}
+              {photoNotice ? <p className="communications-send-error" role="status">{photoNotice}</p> : null}
               {recorder.problem ? (
                 <p className="communications-send-error" role="status">{recorder.problem === "denied" ? copy.voiceDenied : copy.voiceUnsupported}</p>
               ) : null}
@@ -402,9 +440,39 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                         accept={IMAGE_TYPES.join(",")}
                         hidden
                         tabIndex={-1}
-                        onChange={(event) => pickImage(event.target.files?.[0])}
+                        onChange={(event) => void pickImage(event.target.files?.[0])}
                       />
-                      <button type="button" className="communications-icon-button is-quiet" onClick={() => fileInputRef.current?.click()} disabled={!canWrite || sending} aria-label={copy.attachImage} title={copy.attachImage}><ImageIcon /></button>
+                      <input
+                        ref={captureInputRef}
+                        type="file"
+                        accept={IMAGE_TYPES.join(",")}
+                        capture="environment"
+                        hidden
+                        tabIndex={-1}
+                        onChange={(event) => void pickImage(event.target.files?.[0])}
+                      />
+                      {/* One camera button: choose a photo from the device, or take one with the camera. */}
+                      <div className="communications-photo-menu-wrap" ref={photoMenuRef}>
+                        <button
+                          type="button"
+                          className="communications-icon-button is-quiet"
+                          onClick={() => setPhotoMenuOpen((value) => !value)}
+                          disabled={!canWrite || sending || preparingImage}
+                          aria-busy={preparingImage || undefined}
+                          aria-haspopup="menu"
+                          aria-expanded={photoMenuOpen}
+                          aria-label={copy.attachImage}
+                          title={copy.attachImage}
+                        >
+                          <CameraIcon />
+                        </button>
+                        {photoMenuOpen ? (
+                          <div className="communications-photo-menu" role="menu" aria-label={copy.attachImage}>
+                            <button type="button" role="menuitem" onClick={chooseFromDevice} autoFocus><ImageIcon />{copy.photoFromDevice}</button>
+                            <button type="button" role="menuitem" onClick={takePhoto}><CameraIcon />{copy.photoFromCamera}</button>
+                          </div>
+                        ) : null}
+                      </div>
                     </>
                   )}
                 </div>
@@ -425,9 +493,17 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                   </button>
                 )}
               </form>
+              <CameraCapture
+                open={cameraOpen}
+                title={copy.cameraPreview}
+                captureLabel={copy.capture}
+                cancelLabel={copy.cancelCamera}
+                onCapture={(photo) => void pickImage(photo)}
+                onClose={() => setCameraOpen(false)}
+                onProblem={onCameraProblem}
+              />
             </>
-          ) : null}
-        </section>
+          ) : null}</Card>
       </section>
     </>
   );
@@ -446,6 +522,10 @@ function ListMessage({ title, description, action, role, busy }: Readonly<{ titl
 /** Paper plane pointing to the reading direction's end (mirrored in RTL by CSS). */
 const SendIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z" /></svg>
+);
+
+const CameraIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
 );
 
 const ImageIcon = () => (

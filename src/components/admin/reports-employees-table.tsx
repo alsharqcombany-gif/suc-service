@@ -4,6 +4,7 @@ import type { CSSProperties, ReactNode } from "react";
 import type { EmployeeMonthRow, EmployeeRole } from "@/features/reports/model";
 import type { Messages } from "@/i18n/types";
 import { EMPLOYEE_COLUMNS, type EmployeeColumn } from "./reports-columns";
+import { Card } from "@/components/layout/card";
 
 type Copy = Messages["reportsPage"]["monthly"];
 type Column = EmployeeColumn;
@@ -30,15 +31,7 @@ export function ReportsEmployeesTable({ locale, copy, roleLabels, rows, toolbar 
     return column.decimal ? decimal.format(value) : number.format(value);
   };
   return (
-    <article className="panel span-all reports-month-panel" aria-labelledby="reports-employees-title">
-      <header className="panel-head reports-table-head">
-        <div className="panel-title">
-          <h2 id="reports-employees-title">{copy.employeesTitle}</h2>
-          <p>{copy.employeesDescription}</p>
-        </div>
-        {toolbar}
-      </header>
-      {rows.length === 0 ? (
+    <Card as="article" kind="page" span className="reports-month-panel" headClassName="reports-table-head" titleId="reports-employees-title" title={copy.employeesTitle} description={copy.employeesDescription} actions={toolbar} aria-labelledby="reports-employees-title">{rows.length === 0 ? (
         <div className="empty-state centered">
           <strong>{copy.employeesEmptyTitle}</strong>
           <p>{copy.employeesEmptyDescription}</p>
@@ -76,7 +69,6 @@ export function ReportsEmployeesTable({ locale, copy, roleLabels, rows, toolbar 
             </tbody>
           </table>
         </div>
-      )}
-    </article>
+      )}</Card>
   );
 }

@@ -26,7 +26,7 @@ import {
 import type { ActivityFilter, ActivityPage, DelayQueue, FollowupDashboardData } from "@/features/monitor/server";
 import { ActivityFeed } from "@/components/dashboard/activity-feed";
 import { DelayList, ExtensionDecisions } from "@/components/delays/delay-list";
-import { ActivityTabsPanel } from "@/components/dashboard/activity-tabs";
+import { TabbedCard } from "@/components/layout/tabs";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
@@ -34,6 +34,7 @@ import { HeaderInbox } from "@/components/layout/header-inbox";
 import { faultTypeLabel } from "@/features/maintenance/fault-types";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
+import { Card } from "@/components/layout/card";
 
 /** Unread operational notifications of the viewer (all branches); null when they could not be loaded. */
 export type FeedSummary = Readonly<{ unread: number; urgent: number; stalled: number }>;
@@ -253,14 +254,7 @@ export function FollowupDashboard({ locale, messages, data, queue, activity, act
       </section>
 
       <section className="content-grid">
-        <article className="panel span-all dashboard-capped followup-vehicles-panel" id="followup-vehicles" aria-busy={refreshing}>
-          <div className="panel-head">
-            <div className="panel-title">
-              <h2>{copy.table.title}</h2>
-              <p>{copy.table.description}{allRows.length ? ` · ${fill(copy.table.shown, { count: n(rows.length) })}` : ""}</p>
-            </div>
-            {/* Table filters (user request 2026-12-17), at the head's end: the left side in Arabic and Urdu. */}
-            <div className="followup-table-tools">
+        <Card as="article" span className="followup-vehicles-panel" id="followup-vehicles" aria-busy={refreshing} title={copy.table.title} description={<>{copy.table.description}{allRows.length ? ` · ${fill(copy.table.shown, { count: n(rows.length) })}` : ""}</>} actions={<div className="followup-table-tools">
               {allRows.length > 0 ? (
                 <div className="followup-table-filters" role="group" aria-label={copy.table.filters.label}>
                   <select className={`select${rowFilters.status ? " is-filtered" : ""}`} aria-label={copy.table.filters.status} value={rowFilters.status} onChange={setRowFilter("status")} aria-controls="followup-vehicles-body">
@@ -283,9 +277,7 @@ export function FollowupDashboard({ locale, messages, data, queue, activity, act
                 </div>
               ) : null}
               {links.vehicles ? <Link className="text-link" href={links.vehicles}>{copy.table.viewRegister} <span aria-hidden="true">{locale === "ar" || locale === "ur" ? "←" : "→"}</span></Link> : null}
-            </div>
-          </div>
-          {allRows.length === 0 ? (
+            </div>}>{allRows.length === 0 ? (
             <div className="empty-state centered" role="status"><strong>{copy.table.empty}</strong></div>
           ) : rows.length === 0 ? (
             <div className="empty-state centered" role="status">
@@ -347,18 +339,17 @@ export function FollowupDashboard({ locale, messages, data, queue, activity, act
               </div>
               {tablePage.hasMore ? <LoadMoreButton messages={messages} onClick={tablePage.more} fit={tablePage.fit} shown={n(visibleRows.length)} total={n(rows.length)} controls="followup-vehicles-body" /> : null}
             </>
-          )}
-        </article>
+          )}</Card>
       </section>
 
       <section className="content-grid">
         {/* Two tabs (user request 2026-12-15): Activities and Extension requests; the requests left the Support card. */}
-        <ActivityTabsPanel
+        <TabbedCard
           id="followup-activity"
           sizeKey={`${branchId}|${period}`}
           title={copy.activity.title}
           description={<>{copy.activity.description}{branchId ? ` · ${branchName.get(branchId) ?? ""}` : ""} · {periodLabel[period]}</>}
-          label={messages.adminDashboardActivity.tabsLabel}
+          tabsLabel={messages.adminDashboardActivity.tabsLabel}
           tabs={[
             {
               key: "activities",
@@ -394,14 +385,7 @@ export function FollowupDashboard({ locale, messages, data, queue, activity, act
           ]}
         />
 
-        <article className="panel admin-dashboard-activity-panel dashboard-capped" id="followup-support">
-          <div className="panel-head">
-            <div className="panel-title">
-              <h2>{copy.support.title}</h2>
-              <p>{copy.support.description}{branchId ? ` · ${branchName.get(branchId) ?? ""}` : ""}</p>
-            </div>
-          </div>
-          {visibleQueue.length === 0 ? (
+        <Card as="article" id="followup-support" title={copy.support.title} description={<>{copy.support.description}{branchId ? ` · ${branchName.get(branchId) ?? ""}` : ""}</>}>{visibleQueue.length === 0 ? (
             <div className="empty-state centered admin-dashboard-activity-empty" role="status"><strong>{queue === null ? copy.support.unavailable : copy.support.empty}</strong></div>
           ) : (
             <>
@@ -417,8 +401,7 @@ export function FollowupDashboard({ locale, messages, data, queue, activity, act
               ) : null}
               {queuePage.hasMore ? <LoadMoreButton messages={messages} onClick={queuePage.more} fit={queuePage.fit} shown={n(queuePage.visible.length)} total={n(visibleQueue.length)} controls="followup-support-list" /> : null}
             </>
-          )}
-        </article>
+          )}</Card>
       </section>
       {toast.node}
     </>

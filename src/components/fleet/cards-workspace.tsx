@@ -32,6 +32,7 @@ import { useToast } from "./toast";
 import { faultTone, PRIORITY_TONE, STAGE_TONE } from "./tones";
 import { faultTypeLabel, faultTypeOptions } from "@/features/maintenance/fault-types";
 import { useViewOnly } from "@/components/layout/view-only";
+import { Card } from "@/components/layout/card";
 
 const PAGE_SIZE = 20;
 
@@ -106,14 +107,7 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
         ))}
       </section>
 
-      <article className="panel span-all fleet-register">
-        <header className="panel-head fleet-register-head">
-          <div className="panel-title">
-            <h2>{text.registerTitle}</h2>
-            <p aria-live="polite">{fill(text.shown, { count: format.number(filtered.length) })}</p>
-          </div>
-        </header>
-        <div className="fleet-filters">
+      <Card as="article" kind="page" span className="fleet-register" headClassName="fleet-register-head" title={text.registerTitle} description={fill(text.shown, { count: format.number(filtered.length) })} descriptionLive><div className="fleet-filters">
           <label className="field compact">
             {text.searchLabel}
             <input className="input" type="search" value={filters.query} placeholder={text.searchPlaceholder} onChange={(event) => update("query", event.currentTarget.value)} />
@@ -160,9 +154,7 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
               {CARD_SORTS.map((value) => <option key={value} value={value}>{text.sorts[value]}</option>)}
             </select>
           </label>
-        </div>
-
-        {data.cards.length === 0 ? (
+        </div>{data.cards.length === 0 ? (
           <div className="empty-state centered">
             <strong>{text.emptyTitle}</strong>
             <p>{text.emptyDescription}</p>
@@ -239,8 +231,7 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
               </nav>
             ) : null}
           </>
-        )}
-      </article>
+        )}</Card>
 
       <CardFormDialog
         key={formKey}

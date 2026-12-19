@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, ClipboardIcon, PlayIcon, PlusIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
-import { CAR_WASH_NAME_MAX, DIFFICULTIES, isHandover, MAX_CAR_WASH_NAMES, MAX_PARTICIPANTS, normalizeCarWashName, MAX_PHOTOS, needsVehicle, NEW_VEHICLE, photoRuleText, taskTypeName, VOICE_MAX_BYTES, type TaskType, type TaskTypeOption, type WorkError } from "@/features/work/model";
+import { MultiSelect } from "@/components/fleet/multi-select";
+import { isHandover, MAX_PARTICIPANTS, MAX_PHOTOS, needsVehicle, NEW_VEHICLE, photoRuleText, taskTypeName, VOICE_MAX_BYTES, type TaskType, type TaskTypeOption, type WorkError } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { BranchChoice, ParticipantChoice, VehicleChoice } from "@/features/work/server";
 import type { Messages } from "@/i18n/types";
-import { shrinkPhoto, TaskPhotoField, uploadTaskPhoto } from "./task-photos";
-import { BarsIcon, CarIcon, ChevronIcon, CloseIcon, GearIcon, PeopleIcon } from "./task-icons";
+import { TaskPhotoField, uploadTaskPhoto } from "./task-photos";
+import { compressImage } from "@/components/media/compress-image";
+import { CarIcon, CloseIcon, GearIcon, PeopleIcon } from "./task-icons";
 import { DescriptionComposer } from "./voice-recorder";
 import { useViewOnly } from "@/components/layout/view-only";
 
@@ -20,7 +22,7 @@ type Choices = Readonly<{ vehicles: VehicleChoice[] | null; participants: Partic
 
 /**
  * "+ Add new task": describe the work (typed or a voice note), choose the
- * type, vehicle, difficulty and the other Workers taking part, add the
+ * type and vehicle (or add a new one, offered first), the other Workers taking part, add the
  * "before" photos, then "Start". The server records the start time; the task
  * is finished later from its row with the "after" photos. Returns the
  * trigger button and the dialog and toast to render.
@@ -82,7 +84,6 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
   const [taskType, setTaskType] = useState<TaskType>("");
   const [voice, setVoice] = useState<Blob | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
-  const [carWash, setCarWash] = useState<string[]>([]);
   // A vehicle id, "" (none chosen) or NEW_VEHICLE (plate and branch typed in place).
   const [vehicle, setVehicle] = useState("");
   const [before, setBefore] = useState<{ blob: Blob; url: string }[]>([]);
@@ -122,7 +123,9 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
   async function addBefore(files: File[]) {
     setPreparing(true);
     try {
-      const shrunk = await Promise.all(files.map((file) => shrinkPhoto(file)));
+      const compressed = await Promise.all(files.map((file) => compressImage(file).catch(() => null)));
+      const shrunk = compressed.filter((blob): blob is File => blob !== null);
+      if (shrunk.length < files.length) setError(copy.errors.invalidFile);
       const added = shrunk.slice(0, Math.max(0, MAX_PHOTOS - before.length)).map((blob) => ({ blob, url: URL.createObjectURL(blob) }));
       localUrls.current.push(...added.map((photo) => photo.url));
       setBefore((current) => [...current, ...added]);
@@ -191,20 +194,15 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
             ) : (
               <select id="task-vehicle" className="select" name="vehicleId" required={vehicleRequired} value={vehicle} onChange={(event) => setVehicle(event.currentTarget.value)}>
                 <option value="" disabled={vehicleRequired}>{vehicleRequired ? copy.fields.chooseVehicle : copy.fields.noVehicle}</option>
-                {(vehicles ?? []).map((choice) => <option key={choice.id} value={choice.id}>{choice.plate}{choice.branch ? ` · ${choice.branch}` : ""}</option>)}
+                {/* "Add a vehicle" is the first choice, before the registered vehicles (user request 2026-12-19). */}
                 {branches && branches.length > 0 ? <option value={NEW_VEHICLE}>＋ {copy.newVehicle.add}</option> : null}
+                {(vehicles ?? []).map((choice) => <option key={choice.id} value={choice.id}>{choice.plate}{choice.branch ? ` · ${choice.branch}` : ""}</option>)}
               </select>
             )}
           </TaskCard>
-          <TaskCard icon={<BarsIcon />} label={copy.fields.difficulty} required htmlFor="task-difficulty">
-            <select id="task-difficulty" className="select" name="difficulty" required defaultValue="">
-              <option value="" disabled>{copy.chooseDifficulty}</option>
-              {DIFFICULTIES.map((value) => <option key={value} value={value}>{messages.monitor.difficulties[value]}</option>)}
-            </select>
-          </TaskCard>
         </div>
 
-        <ParticipantPicker messages={messages} choices={participants} chosen={chosen} onChange={setChosen} carWash={carWash} onCarWashChange={setCarWash} disabled={busy} />
+        <ParticipantPicker messages={messages} choices={participants} chosen={chosen} onChange={setChosen} disabled={busy} />
 
         <TaskPhotoField
           messages={messages}
@@ -253,141 +251,44 @@ function TaskCard({ icon, label, required, htmlFor, children }: Readonly<{ icon:
 }
 
 /**
- * Multi-select of the other Workers of the same branch: chosen names as
- * removable chips, a dropdown of checkboxes (overlaid, so nothing below
- * moves) and a count pill. The dropdown ends with "Car wash", which opens a
- * name field: car-wash staff have no accounts and are recorded by name.
- * Chosen ids are sent as hidden `participantIds` fields and names as
- * `carWashNames`; the server checks every id against the Worker accounts of
- * the caller's branch.
+ * Multi-select of the other Workers of the task's branches (own branch; every
+ * Sakaka branch for a Car Wash account): chosen names as removable chips, a
+ * dropdown of checkboxes (overlaid, so nothing below moves) and a count pill.
+ * Chosen ids are sent as hidden `participantIds` fields; the server checks
+ * every id against those Workers. The "Car wash — add a name" entry was
+ * removed (user request 2026-12-19).
  */
-function ParticipantPicker({ messages, choices, chosen, onChange, carWash, onCarWashChange, disabled }: Readonly<{ messages: Messages; choices: ParticipantChoice[] | null; chosen: string[]; onChange: (ids: string[]) => void; carWash: string[]; onCarWashChange: (names: string[]) => void; disabled?: boolean }>) {
+function ParticipantPicker({ messages, choices, chosen, onChange, disabled }: Readonly<{ messages: Messages; choices: ParticipantChoice[] | null; chosen: string[]; onChange: (ids: string[]) => void; disabled?: boolean }>) {
   const copy = messages.monitor.work;
-  const listId = useId();
+  const labelId = useId();
   const [open, setOpen] = useState(false);
-  const [addingCarWash, setAddingCarWash] = useState(false);
-  const [carWashName, setCarWashName] = useState("");
-  const carWashInput = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
-  const names = new Map((choices ?? []).map((person) => [person.id, person.name]));
-
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.stopPropagation(); setOpen(false); } };
-    document.addEventListener("pointerdown", outside);
-    root.current?.addEventListener("keydown", escape);
-    const node = root.current;
-    return () => { document.removeEventListener("pointerdown", outside); node?.removeEventListener("keydown", escape); };
-  }, [open]);
-
-  // The list always offers "Car wash", even without other Workers in the branch.
-  const canOpen = !disabled && choices !== null;
-  const carWashFull = carWash.length >= MAX_CAR_WASH_NAMES;
-  const pendingName = normalizeCarWashName(carWashName);
-
-  function startCarWash() {
-    setOpen(false);
-    setAddingCarWash(true);
-    requestAnimationFrame(() => carWashInput.current?.focus());
-  }
-
-  function addCarWash() {
-    if (pendingName.length < 2 || carWashFull) return;
-    if (!carWash.includes(pendingName)) onCarWashChange([...carWash, pendingName]);
-    setCarWashName("");
-    carWashInput.current?.focus();
-  }
-
-  /** A click anywhere on the box (not on a chip's ×) opens or closes the list; the arrow button stays the keyboard control. */
-  function clickBox(event: MouseEvent<HTMLElement>) {
-    if (!canOpen || (event.target as HTMLElement).closest("button")) return;
-    setOpen((value) => !value);
-  }
-
-  function toggle(id: string, on: boolean) {
-    onChange(on ? (chosen.length < MAX_PARTICIPANTS && !chosen.includes(id) ? [...chosen, id] : chosen) : chosen.filter((value) => value !== id));
-  }
+  const canOpen = !disabled && choices !== null && choices.length > 0;
 
   return (
     <div className="task-card task-card-wide" ref={root}>
-      <span className="task-card-label" id={`${listId}-label`} onClick={clickBox}>
+      <span className="task-card-label" id={labelId} onClick={() => { if (canOpen) setOpen(!open); }}>
         <span className="task-card-icon" aria-hidden="true"><PeopleIcon /></span>
         {copy.fields.participants}
       </span>
       <div className="task-participants-row">
-        <div className="task-combo">
-          {/* Mouse/touch shortcut only; keyboard users use the arrow button inside. */}
-          <div className={`task-combo-box${canOpen ? " is-clickable" : ""}`} onClick={clickBox}>
-            {chosen.length === 0 && carWash.length === 0 ? <span className="task-combo-placeholder">{choices && choices.length > 0 ? copy.participantsPlaceholder : copy.fields.noParticipants}</span> : null}
-            {chosen.map((id) => (
-              <span key={id} className="task-chip">
-                <input type="hidden" name="participantIds" value={id} />
-                {names.get(id) ?? "—"}
-                <button type="button" onClick={() => toggle(id, false)} disabled={disabled} aria-label={fill(copy.removeParticipant, { name: names.get(id) ?? "" })}><CloseIcon size={14} /></button>
-              </span>
-            ))}
-            {carWash.map((name) => (
-              <span key={`car-wash-${name}`} className="task-chip">
-                <input type="hidden" name="carWashNames" value={name} />
-                {fill(copy.carWashChip, { name })}
-                <button type="button" onClick={() => onCarWashChange(carWash.filter((value) => value !== name))} disabled={disabled} aria-label={fill(copy.removeParticipant, { name })}><CloseIcon size={14} /></button>
-              </span>
-            ))}
-            <button
-              type="button"
-              className="task-combo-toggle"
-              aria-haspopup="true"
-              aria-expanded={open}
-              aria-controls={listId}
-              aria-labelledby={`${listId}-label`}
-              onClick={() => setOpen((value) => !value)}
-              disabled={!canOpen}
-            >
-              <ChevronIcon />
-            </button>
-          </div>
-          {open ? (
-            <div className="task-combo-list" id={listId} role="group" aria-labelledby={`${listId}-label`}>
-              {(choices ?? []).map((person) => {
-                const selected = chosen.includes(person.id);
-                return (
-                  <label key={person.id} className="task-combo-option">
-                    <input type="checkbox" checked={selected} disabled={!selected && chosen.length >= MAX_PARTICIPANTS} onChange={(event) => toggle(person.id, event.currentTarget.checked)} />
-                    <span>{person.name}</span>
-                  </label>
-                );
-              })}
-              <button type="button" className="task-combo-option task-combo-action" onClick={startCarWash} disabled={carWashFull}>
-                <span aria-hidden="true">＋</span>
-                <span>{copy.addCarWash}</span>
-              </button>
-            </div>
-          ) : null}
-        </div>
-        <span className="task-pill"><PeopleIcon size={18} /> {fill(copy.participantPill, { count: chosen.length + carWash.length })}</span>
+        <MultiSelect
+          labelledBy={labelId}
+          choices={choices?.map((person) => ({ id: person.id, label: person.name })) ?? null}
+          chosen={chosen}
+          onChange={onChange}
+          max={MAX_PARTICIPANTS}
+          placeholder={copy.participantsPlaceholder}
+          emptyText={copy.fields.noParticipants}
+          removeLabel={(name) => fill(copy.removeParticipant, { name })}
+          hiddenName="participantIds"
+          disabled={disabled}
+          open={open}
+          onOpenChange={setOpen}
+          containerRef={root}
+        />
+        <span className="task-pill"><PeopleIcon size={18} /> {fill(copy.participantPill, { count: chosen.length })}</span>
       </div>
-      {addingCarWash ? (
-        <div className="task-car-wash-row">
-          <label className="field">
-            <span className="field-label">{copy.carWashNameLabel}</span>
-            <input
-              ref={carWashInput}
-              className="input"
-              type="text"
-              value={carWashName}
-              maxLength={CAR_WASH_NAME_MAX}
-              placeholder={copy.carWashNamePlaceholder}
-              disabled={disabled || carWashFull}
-              onChange={(event) => setCarWashName(event.currentTarget.value)}
-              // Enter adds the name instead of submitting the form.
-              onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addCarWash(); } }}
-            />
-          </label>
-          <button type="button" className="btn primary" onClick={addCarWash} disabled={disabled || carWashFull || pendingName.length < 2}>{copy.carWashAdd}</button>
-          <button type="button" className="btn" onClick={() => { setAddingCarWash(false); setCarWashName(""); }} disabled={disabled}>{copy.carWashDone}</button>
-        </div>
-      ) : null}
     </div>
   );
 }

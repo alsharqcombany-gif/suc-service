@@ -3,7 +3,6 @@ import { fleet } from "@/i18n/messages/fleet/ur";
 import { monitor } from "@/i18n/messages/monitor/ur";
 import { supervisor } from "@/i18n/messages/supervisor/ur";
 import { excellence } from "@/i18n/messages/excellence/ur";
-import { carWashes } from "@/i18n/messages/car-washes/ur";
 import { assignments } from "@/i18n/messages/assignments/ur";
 import { viewAs } from "@/i18n/messages/view-as/ur";
 import { vault } from "@/i18n/messages/vault/ur";
@@ -17,7 +16,6 @@ export const messages: Messages = {
   monitor,
   supervisor,
   excellence,
-  carWashes,
   assignments,
   viewAs,
   vault,
@@ -121,13 +119,14 @@ export const messages: Messages = {
       support: "تکنیکی معاونت",
     },
     developerPages: { overview: "جائزہ", users: "سسٹم اکاؤنٹس", activity: "سائن اِن اور سرگرمی" },
-    fieldPages: { dashboard: "صفحۂ اول", work: "میرا کام", excellence: "نمایاں کارکردگی کا بورڈ", "car-washes": "کار واش", trips: "میرے سفر", vehicle: "میری گاڑی", communications: "رابطہ", notifications: "اطلاعات", support: "تکنیکی معاونت" },
+    fieldPages: { dashboard: "صفحۂ اول", work: "میرا کام", excellence: "نمایاں کارکردگی کا بورڈ", trips: "میرے سفر", vehicle: "میری گاڑی", communications: "رابطہ", notifications: "اطلاعات", support: "تکنیکی معاونت" },
     roles: {
       admin: "ایڈمن",
       followup: "فالو اَپ شعبہ",
       supervisor: "مینٹیننس سپروائزر",
       worker: "ورکر",
       driver: "ڈرائیور",
+      carwash: "کار واش",
       developer: "ڈیولپر",
     },
     badges: {
@@ -164,6 +163,8 @@ export const messages: Messages = {
       monitorValue: "آخری رن {minutes} منٹ پہلے · 24 گھنٹے میں {runs} میں سے {failures} ناکام",
       gpsValue: "آخری صفائی {hours} گھنٹے پہلے · پوائنٹس {days} دن رکھے جاتے ہیں",
       gpsNever: "ابھی نہیں چلی · پوائنٹس {days} دن رکھے جاتے ہیں",
+      imagesValue: "آخری صفائی {hours} گھنٹے پہلے · تصاویر {days} دن رکھی جاتی ہیں",
+      imagesNever: "ابھی نہیں چلی · تصاویر {days} دن رکھی جاتی ہیں",
       backupValue: "آخری تصدیق شدہ بیک اپ {hours} گھنٹے پہلے ({time})",
       backupNone: "کوئی تصدیق شدہ بیک اپ درج نہیں",
       staleValue: "{count} کھلے سفر 12 گھنٹے سے پہلے شروع ہوئے",
@@ -192,7 +193,7 @@ export const messages: Messages = {
       apiLatencyUnavailable: "جمع نہیں: ایپ ہر درخواست کا وقت محفوظ نہیں کرتی۔ Vercel Speed Insights یا لاگ ڈرین استعمال کریں۔",
       notMeasured: "ناپا نہیں گیا",
       statuses: { healthy: "صحت مند", warning: "انتباہ", critical: "سنگین", disconnected: "منقطع", unknown: "نامعلوم" },
-      checks: { database: "ڈیٹا بیس کنکشن", databaseSize: "ڈیٹا بیس کا سائز", storageSize: "اسٹوریج کا سائز", connections: "ڈیٹا بیس کنکشنز", cronJobs: "شیڈول شدہ جابز", delayMonitor: "تاخیر مانیٹر", gpsRetention: "GPS برقراری", backups: "بیک اپ", staleTrips: "کھلے سفر جو ختم نہیں ہوئے" },
+      checks: { database: "ڈیٹا بیس کنکشن", databaseSize: "ڈیٹا بیس کا سائز", storageSize: "اسٹوریج کا سائز", connections: "ڈیٹا بیس کنکشنز", cronJobs: "شیڈول شدہ جابز", delayMonitor: "تاخیر مانیٹر", gpsRetention: "GPS برقراری", imageRetention: "تصاویر کی مدت", backups: "بیک اپ", staleTrips: "کھلے سفر جو ختم نہیں ہوئے" },
     },
     overviewTitle: "ڈیولپر کنسول", overviewDescription: "سسٹم کی ترتیب، اکاؤنٹس اور درج شدہ سرگرمی کا یکجا منظر۔",
     statusTitle: "سسٹم کی حالت", versionLabel: "ایپ ورژن", runtimeLabel: "رن ٹائم", localesLabel: "زبانیں", rolesLabel: "سسٹم کردار", permissionsLabel: "اجازتیں", authLabel: "Supabase کنکشن", auditLabel: "آڈٹ لاگ", connected: "منسلک", unavailable: "دستیاب نہیں", retentionLabel: "لاگ برقرار رکھنے کی مدت", retentionDays: "90 دن", memoryOnly: "عارضی میموری؛ سرور دوبارہ شروع ہونے پر ختم ہو جائے گی",
@@ -326,6 +327,17 @@ export const messages: Messages = {
         { title: "سرگزشت", description: "درج شدہ سفر اور ان کے نتائج۔" },
       ],
       responsibility: "دستاویز ڈرائیور کی اجازتوں یا اسکرین کی تفصیلات متعین نہیں کرتی۔ یہ بغیر کارروائیوں یا حقیقی ڈیٹا کا ابتدائی منظر ہے۔",
+    },
+    carwash: {
+      description: "سکاکا کی شاخوں کی گاڑیوں کے دھلائی کے کام درج کریں، ان میں شریک شاخ کے کارکنوں کے ساتھ۔",
+      summaryLabel: "دھلائی کے کاموں کا خلاصہ",
+      metrics: ["جاری کام", "جائزے کے منتظر", "منظور شدہ کام"],
+      panels: [
+        { title: "دھلائی کے کام", description: "دھلائی کی قسم، گاڑی، شریک کارکن، اور پہلے/بعد کی تصاویر۔" },
+        { title: "جائزہ", description: "فالو اپ ہر کام کا جائزہ لے کر اسے منظور یا مسترد کرتا ہے۔" },
+        { title: "ریکارڈ", description: "پچھلے دھلائی کے کام اور ان کی حالت۔" },
+      ],
+      responsibility: "ایڈمن سکاکا کی کسی شاخ کے لیے کار واش اکاؤنٹ بناتا ہے؛ اس کے دھلائی کے کام شریک کارکنوں کے لیے شمار ہوتے ہیں۔",
     },
   },
   dashboard: {
@@ -462,6 +474,7 @@ export const messages: Messages = {
     profileEditTitle: "پروفائل میں ترمیم",
     profileEditDescription: "اپنی معلومات اپ ڈیٹ کریں، پھر تبدیلیاں محفوظ کریں۔",
     profileBranchLocked: "برانچ ایک بار طے ہونے کے بعد تبدیل نہیں کی جا سکتی۔ دوسری برانچ میں منتقلی کے لیے انتظامیہ سے رابطہ کریں۔",
+    profileBranchAllSakaka: "کار واش اکاؤنٹ سکاکا کی تمام برانچوں کے لیے ہے، اس لیے برانچ منتخب کرنے کی ضرورت نہیں۔",
     profileBranchReselect: "آپ کی محفوظ برانچ «{branch}» اب فہرست میں نہیں ہے۔ اپنی موجودہ برانچ منتخب کریں۔",
     profileSave: "تبدیلیاں محفوظ کریں",
     profileCancel: "منسوخ کریں",
@@ -1076,6 +1089,13 @@ export const messages: Messages = {
     sendFailed: "پیغام نہیں بھیجا جا سکا۔ دوبارہ کوشش کریں۔",
     invalidMessage: "زیادہ سے زیادہ 4,000 حروف کا پیغام لکھیں۔",
     attachImage: "تصویر منسلک کریں",
+    photoFromDevice: "آلے سے منتخب کریں",
+    photoFromCamera: "کیمرے سے تصویر لیں",
+    cameraPreview: "کیمرے کا پیش منظر",
+    capture: "تصویر لیں",
+    cancelCamera: "منسوخ کریں",
+    cameraUnavailable: "کیمرا نہیں کھل سکا۔ اس کے بجائے آلے سے تصویر منتخب کریں۔",
+    cameraDenied: "کیمرے کی اجازت مسترد ہے؛ اس کے بجائے آلے سے تصویر منتخب کریں۔",
     recordVoice: "صوتی پیغام ریکارڈ کریں",
     stopRecording: "ریکارڈنگ روکیں",
     deleteRecording: "ریکارڈنگ حذف کریں",

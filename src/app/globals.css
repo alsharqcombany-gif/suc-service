@@ -262,7 +262,6 @@ body:has(.auth-page) { background: var(--suc-color-canvas); }
 .suc-ds .alert-sound-toggle svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .admin-dashboard-reports { margin-top: var(--suc-layout-grid-gap); }
 .admin-dashboard-activity { margin-top: var(--suc-layout-section-gap); }
-.admin-dashboard-activity-panel { min-width: 0; display: flex; flex-direction: column; }
 .admin-dashboard-activity-empty { flex: 1; display: grid; place-content: center; min-height: 180px; }
 .suc-ds .admin-activity-group { border-bottom: 1px solid var(--suc-color-border); }
 .suc-ds .admin-activity-subhead { margin: 0; padding: var(--suc-layout-stack-gap) var(--suc-layout-stack-gap) 0; color: var(--suc-color-text-secondary); font-size: var(--suc-text-metric-note); font-weight: var(--suc-weight-bold); }
@@ -622,6 +621,12 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .communications-icon-button:focus-visible { outline: 2px solid var(--suc-color-focus-border); outline-offset: 2px; }
 .communications-icon-button svg { width: 20px; height: 20px; }
 .communications-icon-button svg:not([fill]) { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.communications-photo-menu-wrap { position: relative; flex: none; }
+/* Opens upward from the camera button, toward the reading start (right in Arabic), like the participants list. */
+.communications-photo-menu { position: absolute; z-index: 5; bottom: calc(100% + 8px); inset-inline-end: 0; min-width: 220px; display: grid; padding: 6px; border: 1px solid var(--suc-color-border); border-radius: 10px; background: var(--suc-color-surface); box-shadow: 0 12px 28px rgb(24 34 53 / .14); }
+.communications-photo-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: transparent; color: var(--suc-color-text); font: inherit; font-size: 14px; text-align: start; white-space: nowrap; cursor: pointer; }
+.communications-photo-menu button:hover, .communications-photo-menu button:focus-visible { background: var(--suc-color-accent-wash); outline: none; }
+.communications-photo-menu svg { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--suc-color-text-secondary); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .communications-recording { min-width: 0; flex: 1; display: inline-flex; align-items: center; gap: 8px; color: var(--suc-tone-danger-text); font-variant-numeric: tabular-nums; font-weight: 600; }
 .communications-recording-dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; animation: composer-pulse 1s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .communications-recording-dot { animation: none; } }
@@ -670,7 +675,6 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 /* Three-column detail tables fit any width; the scheduled-jobs table keeps a minimum and scrolls sideways on phones. */
 .suc-ds .developer-detail-table > table { min-width: 0; }
 .suc-ds .developer-detail-table > table.developer-cron-table { min-width: 640px; }
-.suc-ds .developer-details .segmented { max-inline-size: 100%; overflow-x: auto; scrollbar-width: thin; }
 .developer-unmeasured { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin: 0; padding: var(--suc-layout-grid-gap); border-top: 1px solid var(--suc-color-border-faint); }
 .developer-unmeasured > div { display: grid; gap: 4px; }
 .developer-unmeasured dt { color: var(--suc-color-text); font-size: var(--suc-text-control); font-weight: var(--suc-weight-semibold); }
@@ -789,10 +793,7 @@ form.developer-toolbar { justify-content: flex-start; }
 .gps-map-panel { position: relative; isolation: isolate; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-panel); background: var(--suc-color-surface-sunken); box-shadow: var(--suc-shadow-panel); }
 .gps-map-status { position: absolute; inset-block-start: 14px; inset-inline-start: 14px; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 28px); padding: 9px 12px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-control); background: var(--suc-color-surface); color: var(--suc-color-text-secondary); box-shadow: var(--suc-shadow-panel); font-size: var(--suc-text-control); }
 .gps-map-status-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--suc-color-text-tertiary); }
-.gps-view-tabs { display: flex; gap: 6px; padding: 0 var(--suc-layout-grid-gap) 10px; border-bottom: 1px solid var(--suc-color-border-subtle); }
-.gps-view-tabs button { flex: 1; min-height: 34px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-control); background: var(--suc-color-surface); color: var(--suc-color-text-secondary); font: inherit; font-size: var(--suc-text-control); cursor: pointer; }
-.gps-view-tabs button.active { border-color: var(--suc-color-accent); background: var(--suc-color-accent-soft); color: var(--suc-color-accent); font-weight: 700; }
-.gps-view-tabs button:focus-visible { outline: 2px solid var(--suc-color-focus-border); outline-offset: 1px; }
+.suc-ds .gps-view-tabs { margin: 0 var(--suc-layout-grid-gap) 10px; }
 .gps-live-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px var(--suc-layout-grid-gap) var(--suc-layout-grid-gap); }
 .gps-live-notice { margin: 0 0 10px; }
 .gps-people-list, .gps-events-list, .gps-zone-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
@@ -1029,7 +1030,7 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .task-modal.fleet-modal-wide { width: min(900px, 100%); max-height: calc(100dvh - 24px); }
 .suc-ds .task-form { gap: 14px; margin-top: 0; }
 .suc-ds .task-form > .fleet-fieldset { display: grid; gap: 14px; }
-.suc-ds .task-card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.suc-ds .task-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .suc-ds .task-card { display: grid; align-content: start; gap: 10px; min-width: 0; padding: 12px 14px; border: 1px solid var(--suc-color-border-faint); border-radius: 14px; background: var(--suc-color-accent-wash); }
 .suc-ds .task-card-label, .suc-ds .task-label { display: flex; align-items: center; gap: 10px; color: var(--suc-color-brand-deep); font-size: 16px; font-weight: 700; }
 .suc-ds .task-card-icon { display: inline-grid; color: var(--suc-color-brand); }
@@ -1051,13 +1052,13 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .task-combo-toggle { display: inline-grid; place-items: center; width: 36px; height: 36px; margin-inline-start: auto; border: 0; border-radius: 8px; background: none; color: var(--suc-color-brand-deep); cursor: pointer; }
 .suc-ds .task-combo-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .suc-ds .task-combo-toggle:disabled { opacity: .4; cursor: not-allowed; }
-.suc-ds .task-combo-list { position: absolute; z-index: 5; inset-inline: 0; top: calc(100% + 4px); display: grid; max-height: 220px; overflow-y: auto; padding: 6px; border: 1px solid var(--suc-color-border); border-radius: 10px; background: var(--suc-color-surface); box-shadow: 0 12px 28px rgb(24 34 53 / .14); }
+.suc-ds .task-combo-list { position: absolute; z-index: 20; inset-inline: 0; top: calc(100% + 4px); display: grid; align-content: start; max-height: 220px; overflow-y: auto; padding: 6px; border: 1px solid var(--suc-color-border); border-radius: 10px; background: var(--suc-color-surface); box-shadow: 0 12px 28px rgb(24 34 53 / .14); }
 .suc-ds .task-combo-option { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; font-size: 14px; cursor: pointer; }
 .suc-ds .task-combo-option:hover { background: var(--suc-color-accent-wash); }
-.suc-ds .task-combo-action { width: 100%; border: 0; border-top: 1px solid var(--suc-color-border-subtle); border-radius: 0 0 8px 8px; background: none; color: var(--suc-color-brand); font: inherit; font-weight: 700; text-align: start; }
-.suc-ds .task-combo-action:disabled { color: var(--suc-color-text-tertiary); cursor: not-allowed; }
-.suc-ds .task-car-wash-row { display: flex; align-items: flex-end; gap: 10px; margin-top: 12px; }
-.suc-ds .task-car-wash-row > .field { flex: 1; margin: 0; }
+.suc-ds .task-combo-search { position: sticky; top: 0; z-index: 1; width: 100%; margin: 0 0 6px; box-shadow: 0 -6px 0 var(--suc-color-surface); }
+.suc-ds .task-combo-group { display: grid; }
+.suc-ds .task-combo-group-label { padding: 8px 10px 4px; color: var(--suc-color-text-tertiary); font-size: 12px; font-weight: 700; }
+.suc-ds .task-combo-empty { margin: 0; padding: 9px 10px; color: var(--suc-color-text-secondary); font-size: 14px; }
 .suc-ds .task-pill { display: inline-flex; flex: none; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 999px; background: var(--suc-color-accent-soft); color: var(--suc-color-brand-deep); font-size: 15px; font-weight: 700; }
 .suc-ds .task-photos-field { display: grid; gap: 10px; }
 .suc-ds .task-drop { display: grid; grid-template-areas: "preview main art"; grid-template-columns: 1fr minmax(0, 2fr) 1fr; align-items: center; gap: 12px; min-height: 150px; padding: 12px 20px; border: 1.5px dashed var(--suc-color-border-accent-hover); border-radius: 14px; background: var(--suc-color-accent-wash); transition: background .15s, border-color .15s; }
@@ -1092,8 +1093,6 @@ form.developer-toolbar { justify-content: flex-start; }
   .suc-ds .task-card-grid { grid-template-columns: 1fr; gap: 12px; }
   .suc-ds .task-participants-row { flex-direction: column; align-items: stretch; }
   .suc-ds .task-pill { align-self: flex-start; }
-  .suc-ds .task-car-wash-row { flex-wrap: wrap; }
-  .suc-ds .task-car-wash-row > .field { flex-basis: 100%; }
   .suc-ds .task-drop { grid-template-areas: "main" "preview"; grid-template-columns: 1fr; min-height: 0; }
   .suc-ds .task-drop-art { display: none; }
   .suc-ds .task-drop-preview { justify-self: center; }
@@ -1533,7 +1532,7 @@ form.developer-toolbar { justify-content: flex-start; }
 
 .suc-ds .fleet-rating { display: grid; gap: 12px; }
 .suc-ds .fleet-rating-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.suc-ds .fleet-stars { display: flex; gap: 2px; direction: ltr; }
+.suc-ds .fleet-stars { display: flex; flex-wrap: wrap; gap: 2px; direction: ltr; }
 .suc-ds .fleet-stars button { width: 30px; height: 30px; border: 0; border-radius: var(--suc-radius-sm); background: transparent; color: var(--suc-color-text-placeholder); font-size: 20px; line-height: 1; cursor: pointer; }
 .suc-ds .fleet-stars button.is-selected { color: var(--suc-tone-warning-text); }
 .suc-ds .fleet-stars button:focus-visible { outline: 2px solid var(--suc-color-focus-border); }
@@ -1677,9 +1676,6 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .evaluation-settings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 20px; align-items: start; margin: 0; padding: 0; border: 0; min-width: 0; }
 .suc-ds .evaluation-card-form .evaluation-settings .field { max-width: none; }
 .suc-ds .evaluation-settings .evaluation-card-hint { color: var(--suc-color-text-tertiary); font-size: 12.5px; line-height: 1.6; }
-.suc-ds .evaluation-allotted-input { position: relative; display: block; }
-.suc-ds .evaluation-allotted-input .input { padding-inline-end: 64px; }
-.suc-ds .evaluation-allotted-unit { position: absolute; inset-block: 0; inset-inline-end: 12px; display: flex; align-items: center; color: var(--suc-color-text-tertiary); font-size: 13px; pointer-events: none; }
 .suc-ds .evaluation-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .suc-ds .evaluation-card-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
 .suc-ds .evaluation-card { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); background: var(--suc-color-surface); }
@@ -1690,24 +1686,14 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .evaluation-card-meter i { flex: 1; height: 6px; border-radius: 999px; background: var(--suc-color-border-subtle); }
 .suc-ds .evaluation-card-meter i.is-on { background: var(--suc-color-brand); }
 .suc-ds .evaluation-card-hint { margin: 0; color: var(--suc-color-text-secondary); font-size: 13px; }
-.suc-ds .evaluation-form-grid .evaluation-names { grid-template-columns: minmax(0, 1fr); }
-.suc-ds .evaluation-form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-.suc-ds .evaluation-names-field { border: 0; padding: 0; max-width: none; }
-.suc-ds .evaluation-photos-field { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; background: transparent; max-width: none; }
-.suc-ds .evaluation-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.suc-ds .evaluation-card-form .evaluation-photos .field { max-width: none; }
-.suc-ds .evaluation-photos-field .evaluation-card-hint { font-weight: var(--suc-weight-regular); color: var(--suc-color-text-tertiary); font-size: 12.5px; line-height: 1.6; }
 .suc-ds .evaluation-card .evaluation-card-photos { color: var(--suc-color-text-secondary); font-size: 12.5px; }
-@media (max-width: 760px) { .suc-ds .evaluation-form-grid, .suc-ds .evaluation-settings { grid-template-columns: 1fr; } }
-.suc-ds .evaluation-names { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
-.suc-ds .evaluation-card-form .evaluation-names .field { max-width: none; }
+@media (max-width: 760px) { .suc-ds .evaluation-settings { grid-template-columns: 1fr; } }
 .suc-ds .evaluation-card-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .suc-ds .evaluation-card.is-hidden { border-style: dashed; background: var(--suc-color-surface-sunken); }
 .suc-ds .evaluation-card.is-hidden .evaluation-card-head strong,
 .suc-ds .evaluation-card.is-hidden .evaluation-card-meter { opacity: 0.6; }
 .suc-ds .evaluation-cards-note { margin: 0; color: var(--suc-color-text-tertiary); font-size: 12px; }
 /* Fault categories (Admin profile, 2026-12-13): same cards as Tasks and Evaluations, plus the Supervisor-choice switch. */
-.suc-ds .evaluation-settings .fault-days-hint { grid-column: 1 / -1; margin: 0; }
 /* Fault categories: minimum value + unit (days / hours), 2026-12-17. */
 .suc-ds .fault-min-duration { display: grid; grid-template-columns: minmax(0, 1fr) minmax(84px, auto); gap: 8px; }
 /* Admin profile → Evaluation (التقييم, 2026-12-17): same card layout as "Tasks and Evaluations". */
@@ -1720,10 +1706,7 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .branch-evaluation-stars-list > div { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--suc-color-border-faint); border-radius: var(--suc-radius-sm); background: var(--suc-color-surface); }
 .suc-ds .branch-evaluation-stars-list dt { color: var(--suc-color-text-tertiary); font-size: 12px; }
 .suc-ds .branch-evaluation-stars-list dd { margin: 0; color: var(--suc-color-text-emphasis); font-size: 14px; font-weight: var(--suc-weight-semibold); }
-.suc-ds .branch-evaluation-rule-summary { display: grid; gap: 2px; margin: 0; padding-inline-start: 18px; color: var(--suc-color-text-secondary); font-size: 12.5px; }
-.suc-ds .branch-evaluation-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 16px; margin: 0; padding: 0; border: 0; min-width: 0; }
-.suc-ds .branch-evaluation-grid > legend { grid-column: 1 / -1; margin-bottom: 6px; padding: 0; }
-.suc-ds .evaluation-card-form .branch-evaluation-grid .field { max-width: none; }
+.suc-ds .branch-evaluation-summary { display: grid; gap: 2px; margin: 0; padding-inline-start: 18px; color: var(--suc-color-text-secondary); font-size: 12.5px; }
 .suc-ds .branch-evaluation-criteria { display: grid; gap: 10px; }
 .suc-ds .branch-evaluation-criteria .evaluation-card-hint { margin-top: 4px; }
 .suc-ds .branch-evaluation-criterion { display: grid; gap: 12px; margin: 0; padding: 12px 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); background: var(--suc-color-surface); min-width: 0; }
@@ -1735,13 +1718,7 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .branch-evaluation-toggle small { color: var(--suc-color-text-tertiary); font-size: 12.5px; line-height: 1.6; }
 .suc-ds .branch-evaluation-criterion-body { display: grid; gap: 10px; padding-inline-start: 28px; }
 .suc-ds .branch-evaluation-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px 16px; align-items: end; }
-.suc-ds .evaluation-card-form .branch-evaluation-row .field, .suc-ds .evaluation-card-form .branch-evaluation-rule .field { max-width: none; }
-.suc-ds .branch-evaluation-unit-wide { max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.suc-ds .branch-evaluation-row .evaluation-allotted-input .input { padding-inline-end: 72px; }
-.suc-ds .branch-evaluation-rules { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.suc-ds .branch-evaluation-rule { display: grid; grid-template-columns: 24px repeat(auto-fit, minmax(130px, 1fr)) auto; gap: 8px 10px; align-items: end; padding: 10px; border: 1px solid var(--suc-color-border-faint); border-radius: var(--suc-radius-sm); background: var(--suc-color-surface); }
-.suc-ds .branch-evaluation-rule-index { align-self: center; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--suc-radius-round); background: var(--suc-color-accent-soft); color: var(--suc-color-brand); font-size: 12px; font-weight: var(--suc-weight-bold); }
-.suc-ds .branch-evaluation-rule-remove { align-self: end; }
+.suc-ds .evaluation-card-form .branch-evaluation-row .field { max-width: none; }
 .suc-ds .branch-evaluation-table-wrap { overflow-x: auto; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); }
 .suc-ds .branch-evaluation-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .suc-ds .branch-evaluation-table th, .suc-ds .branch-evaluation-table td { padding: 9px 12px; border-bottom: 1px solid var(--suc-color-border-faint); text-align: start; white-space: nowrap; }
@@ -1749,12 +1726,10 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .branch-evaluation-table tbody th { color: var(--suc-color-text-emphasis); font-weight: var(--suc-weight-semibold); }
 .suc-ds .branch-evaluation-table tbody tr:last-child > * { border-bottom: 0; }
 .suc-ds .branch-evaluation-table strong { color: var(--suc-color-brand); }
-.suc-ds .branch-evaluation-workers { display: grid; gap: 8px; }
+.suc-ds .branch-evaluation-workers, .suc-ds .branch-evaluation-history { display: grid; gap: 8px; }
 .suc-ds .branch-evaluation-workers > summary { cursor: pointer; color: var(--suc-color-text-emphasis); font-weight: var(--suc-weight-semibold); font-size: 14px; }
 @media (max-width: 760px) {
   .suc-ds .branch-evaluation-criterion-body { padding-inline-start: 0; }
-  .suc-ds .branch-evaluation-rule { grid-template-columns: 1fr; }
-  .suc-ds .branch-evaluation-rule-index { display: none; }
 }
 .suc-ds .fault-choose-toggle { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); cursor: pointer; }
 .suc-ds .fault-choose-toggle input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--suc-color-brand); }
@@ -1810,46 +1785,48 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .table-scroll { position: relative; }
 .suc-ds .table-scroll .sr-only { inset-block-start: 0; inset-inline-start: 0; }
 
-/* Car Washes (Workers, 2026-12-15): an entity card without a link, so the card itself is padded.
-   Long names, addresses and notes wrap inside the card instead of widening it. */
-.suc-ds .car-wash-card { display: flex; flex-direction: column; gap: 13px; min-width: 0; padding: 20px; }
-.suc-ds .car-wash-card :is(h2, p, .entity-card-meta span) { min-width: 0; overflow-wrap: anywhere; }
-.suc-ds .car-wash-card .car-wash-notes { margin: 0; color: var(--suc-color-text-secondary); font-size: var(--suc-text-small); white-space: pre-line; }
-.suc-ds .car-wash-card .entity-card-footer { flex-wrap: wrap; }
-.suc-ds .car-wash-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-@media (max-width: 640px) { .suc-ds .car-wash-card { padding: 16px; } }
 
 /* Urgent item whose alarm still repeats (v3): the item, then a bar to mark it read on its own. */
 .notification-alarm-row { display: flex; flex-direction: column; gap: 6px; }
 .notification-alarm-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-inline: 12px; }
 .notification-alarm-label { color: var(--suc-tone-danger-text); font-weight: 700; font-size: 0.85rem; }
 
-/* Dashboard list panels (user request 2026-12-15): a fixed maximum height, the list scrolls inside
-   the panel with its header kept in view, so one long list never stretches the dashboard. A shorter
-   neighbour keeps its own height instead of stretching to the tallest panel. */
-/* System-wide panel cap (user request 2026-12-15: "apply to the entire system"). Any panel laid out in a page grid
-   (dashboards, branch detail, vault, developer, field pages) stops at one height and scrolls inside, with its title pinned.
-   Charts, maps and form panels keep their natural height; `.dashboard-capped` opts a form panel in on purpose.
-   A card with an expand/collapse toggle (aria-expanded) never also scrolls (user request 2026-12-15). Dashboard lists now use
-   "Load more" instead (user request 2026-12-16): the card keeps its cap and scroll, and each batch is reached by scrolling. */
-.suc-ds :is(.content-grid, .branch-detail-grid) > .panel:not(:has(.admin-report-chart, .field-operations-grid, .trip-detail-map, form, > :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])),
-.suc-ds .panel.dashboard-capped:not(:has(> :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])) { max-height: var(--suc-panel-max, 640px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; min-height: 0; }
-.suc-ds :is(.content-grid, .branch-detail-grid) > .panel:not(:has(.admin-report-chart, .field-operations-grid, .trip-detail-map, form, > :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])) > .panel-head,
-.suc-ds .panel.dashboard-capped:not(:has(> :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])) > .panel-head { position: sticky; top: 0; z-index: 2; background: var(--suc-color-surface); }
-/* Sticky table headers (user request 2026-12-17, system-wide): in a capped card that holds a table, the table's own box
-   scrolls instead of the card, so its column headers stay in view under the card title. (A sticky header cannot pin
-   inside the card's scroll while the table box, which scrolls sideways, sits between them.) Desktop only: touch layouts
-   show rows as cards without a header row. */
+/* Cards (user request 2026-12-19: "a change to one card must apply to every similar card"). Every card is rendered by
+   `Card` / `TabbedCard` (src/components/layout/card.tsx, tabs.tsx) and carries its kind in `data-card`; size and scroll
+   are set here, once per kind, never per page or by where the card sits.
+   - list (default): one maximum height for the whole system; the content scrolls inside under the pinned title, so
+     "Load more", a long list or a tab switch never changes the card's shape (2026-12-15/16/17 rules, now per card).
+   - page: the one full-width register a page exists for; it grows with the page, which scrolls.
+   - content: charts, maps, forms and media keep their natural height. */
+.suc-ds .panel[data-card="list"] { max-height: var(--suc-panel-max, 640px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; min-height: 0; }
+.suc-ds .panel[data-card="list"] > .panel-head { position: sticky; top: 0; z-index: 2; background: var(--suc-color-surface); }
+/* A list card with a "Load more" bar lays its content out in a column, so the bar sits at the card's bottom edge and
+   lines up with the bar of the card beside it (2026-12-17 rule, now for every list card). */
+/* A list card that can grow ("Load more") has one fixed height, the cap, from the first paint, so neither a batch nor
+   the bar leaving after the last batch changes its shape (user request 2026-12-19). `data-grows` is set by
+   `LoadMoreButton` and stays after the bar is gone. */
+.suc-ds .panel[data-card="list"]:is([data-grows], :has(.load-more)) { height: var(--suc-panel-max, 640px); }
+.suc-ds .panel[data-card="list"]:has(> .load-more) { display: flex; flex-direction: column; }
+.suc-ds .panel[data-card="list"]:has(> .load-more) > * { flex-shrink: 0; }
+/* Sticky table headers (user request 2026-12-17): in a list card that holds a table, the table's own box scrolls instead
+   of the card, so its column headers stay in view under the card title. Desktop only: touch layouts show rows as cards. */
 @media (min-width: 1024px) {
-  .suc-ds :is(.content-grid, .branch-detail-grid) > .panel:not(:has(.admin-report-chart, .field-operations-grid, .trip-detail-map, form, > :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])):has(> .table-scroll),
-  .suc-ds .panel.dashboard-capped:not(:has(> :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])):has(> .table-scroll) { display: flex; flex-direction: column; overflow: hidden; }
-  .suc-ds :is(.content-grid, .branch-detail-grid) > .panel:not(:has(.admin-report-chart, .field-operations-grid, .trip-detail-map, form, > :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])):has(> .table-scroll) > *,
-  .suc-ds .panel.dashboard-capped:not(:has(> :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])):has(> .table-scroll) > * { flex-shrink: 0; }
-  .suc-ds :is(.content-grid, .branch-detail-grid) > .panel:not(:has(.admin-report-chart, .field-operations-grid, .trip-detail-map, form, > :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])):has(> .table-scroll) > .table-scroll,
-  .suc-ds .panel.dashboard-capped:not(:has(> :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])):has(> .table-scroll) > .table-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-  .suc-ds :is(.content-grid, .branch-detail-grid) > .panel:not(:has(.admin-report-chart, .field-operations-grid, .trip-detail-map, form, > :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])):has(> .table-scroll) > .table-scroll > table > thead th,
-  .suc-ds .panel.dashboard-capped:not(:has(> :is(.panel-head, .panel-foot) button[aria-expanded][aria-controls])):has(> .table-scroll) > .table-scroll > table > thead th { position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px 0 var(--suc-color-border); }
+  .suc-ds .panel[data-card="list"]:has(> .table-scroll) { display: flex; flex-direction: column; overflow: hidden; }
+  .suc-ds .panel[data-card="list"]:has(> .table-scroll) > * { flex-shrink: 0; }
+  .suc-ds .panel[data-card="list"]:has(> .table-scroll) > .table-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  .suc-ds .panel[data-card="list"]:has(> .table-scroll) > .table-scroll > table > thead th { position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px 0 var(--suc-color-border); }
 }
+/* Tabbed cards: one tab bar (`TabBar`) at the end of the header; the shown tab fills the card, so its "Load more" bar sits
+   at the bottom like an untabbed card's. */
+.suc-ds .panel[data-tabbed] { min-width: 0; display: flex; flex-direction: column; }
+.suc-ds .panel[data-tabbed] > .tab-panel:not([hidden]) { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 0; }
+.suc-ds .card-tabs-head { align-items: center; flex-wrap: wrap; row-gap: 10px; }
+.suc-ds .card-tabs-head .panel-title { flex: 1 1 260px; min-width: 0; }
+.suc-ds .card-tab-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-inline-start: auto; max-inline-size: 100%; }
+.suc-ds .tab-bar { max-inline-size: 100%; overflow-x: auto; scrollbar-width: thin; }
+.suc-ds .tab-bar button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.suc-ds .tab-bar button svg { flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.suc-ds .tab-count { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--suc-tone-danger-bg); color: var(--suc-tone-danger-text); font-size: var(--suc-text-caption); line-height: 1.6; text-align: center; }
 
 /* Follow-up vehicles table filters (user request 2026-12-17): at the end of the card head (the left in Arabic and Urdu). */
 .suc-ds .followup-vehicles-panel > .panel-head { flex-wrap: wrap; align-items: center; }
@@ -1867,8 +1844,6 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .load-more { position: sticky; bottom: 0; z-index: 1; margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 12px 16px 16px; border-top: 1px solid var(--suc-color-border-faint); background: var(--suc-color-surface);
   /* Paints over the card's last pixels too, so no row ever shows below the bar (user report 2026-12-17). */
   box-shadow: 0 24px 0 var(--suc-color-surface); }
-/* A tabbed card's panel fills the card, so its bar can sit at the bottom like an untabbed card's. */
-.suc-ds .admin-dashboard-activity-panel > [role="tabpanel"]:not([hidden]) { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 0; }
 /* Small spinner while a page is read (2026-12-17); the rest of the page stays usable. */
 .suc-ds .load-more-spinner { display: inline-block; width: 12px; height: 12px; margin-inline-end: 6px; vertical-align: -2px; border: 2px solid var(--suc-color-border); border-top-color: var(--suc-color-accent); border-radius: 50%; animation: followup-spin .8s linear infinite; }
 .suc-ds .empty-state .load-more-spinner { width: 18px; height: 18px; margin: 0 auto 8px; display: block; }
@@ -1921,13 +1896,6 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .branch-completion .status { max-width: 100%; white-space: nowrap; font-size: var(--suc-text-caption); }
 .suc-ds .branch-directory-table td .status { max-width: 100%; }
 
-/* Latest activity card tabs (user request 2026-12-15): Activities | Extension requests at the end of the card header. */
-.suc-ds .activity-tabs-head { align-items: center; flex-wrap: wrap; row-gap: 10px; }
-.suc-ds .activity-tabs-head .panel-title { flex: 1 1 260px; min-width: 0; }
-.suc-ds .activity-tabs-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-inline-start: auto; }
-.suc-ds .activity-tabs button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.suc-ds .activity-tab-count { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--suc-tone-danger-bg); color: var(--suc-tone-danger-text); font-size: var(--suc-text-caption); line-height: 1.6; text-align: center; }
-
 /* Direct links to one record (user request 2026-12-17): the row a notification, alert, or activity points to is
    scrolled into view and highlighted once (`useFocusTarget`, `data-focus`); the highlight fades out by itself. */
 @keyframes suc-focus-flash {
@@ -1938,3 +1906,78 @@ form.developer-toolbar { justify-content: flex-start; }
 @media (prefers-reduced-motion: reduce) {
   .suc-ds [data-focus].is-focused { animation: none; background-color: var(--suc-color-accent-wash); box-shadow: inset 0 0 0 2px var(--suc-color-accent); }
 }
+
+/* Dialog forms (user request 2026-12-19: one layout for every dialog form; `src/components/fleet/form-layout.tsx`).
+   A section is a tinted, titled box; its fields sit in equal columns (data-cols 1–4), at most two on tablets and one
+   on phones. A unit (minutes, stars, ×) is an add-on beside its field, never drawn over the value. */
+.suc-ds .form-section { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 14px 16px 16px; border: 1px solid var(--suc-color-border-faint); border-radius: 14px; background: var(--suc-color-accent-wash); }
+.suc-ds .form-section-title { display: flex; align-items: center; gap: 10px; float: inline-start; width: 100%; margin: 0 0 2px; padding: 0; color: var(--suc-color-brand-deep); font-size: 16px; font-weight: 700; }
+.suc-ds .form-section-title + * { clear: both; }
+.suc-ds .form-section-icon { display: inline-grid; color: var(--suc-color-brand); }
+.suc-ds .form-section-icon svg { width: 20px; height: 20px; }
+.suc-ds .form-section-grid { display: grid; grid-template-columns: repeat(var(--form-cols, 1), minmax(0, 1fr)); gap: 12px 16px; align-items: start; min-width: 0; }
+.suc-ds .form-section-grid[data-cols="2"] { --form-cols: 2; }
+.suc-ds .form-section-grid[data-cols="3"] { --form-cols: 3; }
+.suc-ds .form-section-grid[data-cols="4"] { --form-cols: 4; }
+.suc-ds .form-section-grid > .field { max-width: none; margin: 0; min-width: 0; }
+.suc-ds .form-section-grid > .span-all { grid-column: 1 / -1; }
+.suc-ds .form-section :is(.input, .select) { background-color: var(--suc-color-surface); }
+.suc-ds .form-section-hint, .suc-ds .form-section .field-hint { display: block; font-weight: var(--suc-weight-regular); margin: 0; color: var(--suc-color-text-tertiary); font-size: 12.5px; line-height: 1.6; }
+@media (max-width: 1023px) { .suc-ds .form-section-grid[data-cols="3"], .suc-ds .form-section-grid[data-cols="4"] { --form-cols: 2; } }
+@media (max-width: 760px) { .suc-ds .form-section-grid { --form-cols: 1 !important; } .suc-ds .form-section { padding: 12px; } }
+
+.suc-ds .input-unit { display: flex; align-items: stretch; min-width: 0; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-input); background: var(--suc-color-surface); overflow: hidden; }
+.suc-ds .input-unit:focus-within { border-color: var(--suc-color-focus-border); box-shadow: var(--suc-focus-ring); }
+.suc-ds .input-unit:has([aria-invalid="true"]) { border-color: var(--suc-tone-danger-border); }
+.suc-ds .input-unit > :is(.input, input) { flex: 1 1 auto; width: auto; min-width: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.suc-ds .input-unit > :is(.input, input):focus { box-shadow: none; }
+.suc-ds .input-unit-label { flex: none; display: flex; align-items: center; padding-inline: 12px; border-inline-start: 1px solid var(--suc-color-border-faint); background: var(--suc-color-canvas); color: var(--suc-color-text-secondary); font-size: 13px; font-weight: 600; white-space: nowrap; }
+/* In a dialog tab the tab panel is the box, so its sections drop their own. */
+.suc-ds .modal-tab-panel > .form-section { padding: 0; border: 0; background: transparent; }
+
+/* Record tiles (user request 2026-12-19, "Task and evaluation management" mockup; `components/layout/record-tile.tsx`):
+   one tile for every managed record in a grid (task types, evaluations, fault categories). */
+.suc-ds .record-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+.suc-ds .record-tile { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: start; min-width: 0; padding: 16px; border: 1px solid var(--suc-color-border-subtle); border-radius: 16px; background: var(--suc-color-surface); }
+.suc-ds .record-tile.is-muted { border-style: dashed; background: var(--suc-color-surface-sunken); }
+.suc-ds .record-tile.is-muted :is(.record-tile-icon, .record-tile-head h3) { opacity: .6; }
+.suc-ds .record-tile-icon { width: 52px; height: 52px; border-radius: 14px; background: var(--suc-color-accent-wash); color: var(--suc-color-brand); }
+.suc-ds .record-tile-icon svg { width: 28px; height: 28px; }
+.suc-ds .record-tile-body { display: grid; gap: 8px; min-width: 0; }
+.suc-ds .record-tile-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.suc-ds .record-tile-head h3 { margin: 0; color: var(--suc-color-text-emphasis); font: var(--suc-weight-bold) 17px/1.35 var(--suc-font-display); overflow-wrap: anywhere; }
+.suc-ds .record-tile-meta { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; color: var(--suc-color-text-secondary); font-size: 13.5px; }
+.suc-ds .record-tile-meta li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.suc-ds .record-tile-meta li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.suc-ds .record-tile-meta svg { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--suc-color-text-tertiary); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.suc-ds .record-tile-actions { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.suc-ds .record-tile-actions .btn svg { width: 15px; height: 15px; }
+.suc-ds .section-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 16px; }
+.suc-ds .section-toolbar > p { flex: 1 1 280px; margin: 0; color: var(--suc-color-text-secondary); font-size: 14px; }
+@media (max-width: 1279px) { .suc-ds .record-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+  .suc-ds .record-grid { grid-template-columns: minmax(0, 1fr); }
+  .suc-ds .record-tile { grid-template-columns: auto minmax(0, 1fr); }
+  .suc-ds .record-tile-actions { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; }
+}
+
+/* Management card (same mockup): a `TabbedCard` with `layout="bar"` shows its summary tiles under the header and its
+   tabs as a full-width bar (equal tabs, the selected one filled), for a card holding several management sections. */
+.suc-ds .panel[data-tab-layout="bar"] > .card-intro { padding: 0 var(--suc-layout-grid-gap) 16px; }
+/* No separator lines between the header, the summary tiles and the tabs (user request 2026-12-19). */
+.suc-ds .panel[data-tab-layout="bar"] > .panel-head { border-bottom: 0; }
+.suc-ds .panel[data-tab-layout="bar"] > .card-tab-strip { padding: 4px var(--suc-layout-grid-gap) 0; }
+.suc-ds .panel[data-tab-layout="bar"] > .tab-panel { padding: 18px var(--suc-layout-grid-gap) var(--suc-layout-grid-gap); }
+.suc-ds .tab-bar.is-wide { display: flex; width: 100%; max-width: none; padding: 0; gap: 0; overflow: hidden; border: 1px solid var(--suc-color-border-subtle); border-radius: 14px 14px 0 0; background: color-mix(in srgb, var(--suc-color-brand) 6%, var(--suc-color-surface)); box-shadow: none; }
+.suc-ds .tab-bar.is-wide button { flex: 1 1 0; justify-content: center; gap: 10px; min-height: 52px; padding: 10px 16px; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--suc-color-text-secondary); font-size: 16px; font-weight: 700; }
+.suc-ds .tab-bar.is-wide button + button { border-inline-start: 1px solid var(--suc-color-border-subtle); }
+.suc-ds .tab-bar.is-wide button[aria-selected="true"] { background: var(--suc-color-brand); color: var(--suc-color-text-on-brand); box-shadow: none; }
+.suc-ds .tab-bar.is-wide button svg { width: 22px; height: 22px; }
+.suc-ds .card-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 260px)); gap: 14px; }
+@media (max-width: 760px) { .suc-ds .tab-bar.is-wide button { min-height: 46px; padding: 8px 10px; font-size: 14px; } .suc-ds .tab-bar.is-wide button svg { width: 18px; height: 18px; } .suc-ds .card-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Summary tiles of a management card (mockup 2026-12-19): large icon, large figure, label under it. */
+.suc-ds .card-summary .stat-card.with-icon { min-height: 0; grid-template-columns: 48px minmax(0, 1fr); column-gap: 14px; row-gap: 2px; align-items: center; padding: 14px 18px; }
+.suc-ds .card-summary .stat-card.with-icon .icon-tile { grid-row: 1 / 3; width: 48px; height: 48px; border-radius: 14px; }
+.suc-ds .card-summary .stat-card.with-icon .icon-tile svg { width: 26px; height: 26px; }
+.suc-ds .card-summary .stat-card.with-icon .stat-value { grid-row: 1; font: var(--suc-weight-black) 28px/1.1 var(--suc-font-display); }
+.suc-ds .card-summary .stat-card.with-icon .stat-label { grid-row: 2; font-size: 14px; }

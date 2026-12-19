@@ -14,6 +14,7 @@ import { countByStatus, type AssignedTask } from "@/features/assignments/model";
 import { loadMoreOwnTasks } from "@/features/work/actions";
 import type { WorkReport } from "@/features/work/model";
 import { LoadMoreButton, usePagedList } from "@/components/layout/load-more";
+import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{
   locale: Locale;
@@ -100,11 +101,7 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
       </section>
 
       <section className="content-grid" aria-label={roleName}>
-        <article className="panel dashboard-capped" aria-labelledby="worker-tasks-title">
-          <header className="panel-head">
-            <div className="panel-title"><h2 id="worker-tasks-title">{copy.tasksTitle}</h2><p>{copy.tasksDescription}</p></div>
-          </header>
-          {tasks === null ? (
+        <Card as="article" titleId="worker-tasks-title" title={copy.tasksTitle} description={copy.tasksDescription} aria-labelledby="worker-tasks-title">{tasks === null ? (
             <p className="notice tone-warning" role="status">{copy.loadError}</p>
           ) : ownTasks.items.length === 0 ? (
             <p className="empty-state">{messages.monitor.work.empty}</p>
@@ -117,20 +114,14 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
               </div>
               {ownTasks.hasMore ? <LoadMoreButton messages={messages} onClick={ownTasks.more} fit={ownTasks.fit} pending={ownTasks.pending} failed={ownTasks.failed} controls="worker-tasks-list" /> : null}
             </>
-          )}
-        </article>
+          )}</Card>
         {assignments !== undefined ? (
           <MyAssignmentsPanel tasks={assignments} userId={userId} locale={locale} messages={messages} />
         ) : (
-          <article className="panel">
-            <header className="panel-head">
-              <div className="panel-title"><h2>{copy.assignedTitle}</h2><p>{copy.assignedDescription}</p></div>
-            </header>
-            <div className="empty-state centered">
+          <Card as="article" title={copy.assignedTitle} description={copy.assignedDescription}><div className="empty-state centered">
               <strong>{copy.assignedEmpty}</strong>
               <p>{copy.assignedNoSource}</p>
-            </div>
-          </article>
+            </div></Card>
         )}
 
       </section>

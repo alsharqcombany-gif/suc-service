@@ -1,5 +1,5 @@
 import { riyadhDateKey, riyadhDayStart } from "../reports/model";
-import { DIFFICULTIES, isTaskTypeKey, type Difficulty, type TaskType } from "../work/model";
+import { isTaskTypeKey, type TaskType } from "../work/model";
 
 /**
  * Branch evaluation (التقييم), Admin profile. User request 2026-12-17:
@@ -9,10 +9,10 @@ import { DIFFICULTIES, isTaskTypeKey, type Difficulty, type TaskType } from "../
  *   uses. There is no fixed formula: every criterion the Admin enables turns
  *   the period's finished tasks into stars, multiplied by the Admin's weight;
  *   the evaluation's score is the sum.
- * - Star values per task type and per difficulty (independent, fractions
- *   allowed). A task approved by Follow-up scores type stars + difficulty
- *   stars, copied onto the task at approval (migration 20261217150000), so
- *   later changes never alter scores already received.
+ * - Star values per task type (fractions allowed). A task approved by
+ *   Follow-up scores its type's stars, copied onto the task at approval
+ *   (migration 20261217150000), so later changes never alter scores already
+ *   received. Difficulty levels were removed entirely (2026-12-19).
  * - A branch is scored on all its Workers' tasks together ("total") or as the
  *   average of its Workers' own scores ("per_worker"). A Worker belongs to the
  *   branch held in their account (as on the excellence board).
@@ -20,6 +20,43 @@ import { DIFFICULTIES, isTaskTypeKey, type Difficulty, type TaskType } from "../
  * Only tasks Follow-up approved earn stars; the time & quality criterion also
  * reads tasks awaiting review (on time) and rejected tasks (approval rate).
  * Days, months and quarters are Asia/Riyadh.
+ *
+ * User request 2026-12-19: an evaluation covers either branches (every
+ * branch, or several chosen ones) or a group of Workers the Admin picks
+ * (scope "workers"), ranked together whatever their branch.
+ *
+ * User decisions 2026-12-19: custom rules removed. (The 0–5 daily target
+ * that replaced the volume criterion then was itself replaced by task points,
+ * below.)
+ * Task ratings come from the rating the Admin set on the task type, or from
+ * the rating Follow-up gives each task at approval; the Admin picks per
+ * evaluation.
+ *
+ * User request 2026-12-19: the "task type stars" criterion was removed; a
+ * stored `taskStars` entry is ignored. The type stars copied onto tasks at
+ * approval are kept but no longer score.
+ *
+ * User decisions 2026-12-19 (points system, 10-star scale): the volume
+ * criterion turns approved tasks into points: the Admin sets "N tasks = P
+ * points" (proportional, no floor: 14 tasks at 7 = 10 earn 20), the points
+ * that make one star, and a harder tier: once a Worker holds `hardFrom` stars
+ * in the period, the same P points need `hardTasks` tasks. Points accumulate
+ * over the period; the criterion's stars = points ÷ points per star, at most
+ * 10. A branch's points and stars are the average of its Workers'.
+ *
+ * User decisions 2026-12-19 (Follow-up evaluates): Follow-up gives each
+ * approved task 0–10 points (required on approval, `followup_rating`). With
+ * `followupPoints` on, they join the same points pool (same points per star,
+ * harder tier and 10-star cap). The separate "task ratings" criterion and its
+ * rating source were removed; a stored `ratings` entry is ignored.
+ *
+ * User decisions 2026-12-19 (4th criterion): Follow-up also gives approved
+ * tasks 1–10 stars (`followup_stars`); the "Follow-up stars" criterion is
+ * their average over approved tasks that have them (out of 10, no minimum,
+ * live during the period). What Follow-up enters for a task depends on the
+ * active evaluations covering its Workers (by name, or by branch): points
+ * when one adds Follow-up points to task points, stars when one uses this
+ * criterion, both, or neither (`followupInputs`).
  */
 
 export const EVALUATION_NAME_MIN = 2;
@@ -27,9 +64,16 @@ export const EVALUATION_NAME_MAX = 80;
 /** Most stars any single value can award. */
 export const STARS_MAX = 100;
 export const WEIGHT_MAX = 10;
-export const RULES_MAX = 20;
-export const RULE_COUNT_MAX = 10_000;
+/** Highest task count the points criterion can name. */
+export const DAILY_COUNT_MAX = 1_000;
+/** The star scale of the points criterion: at most 10 stars. */
+export const STAR_SCALE = 10;
+/** Highest points value (points per N tasks, points per star). */
+export const POINTS_MAX = 999.99;
 export const EVALUATIONS_MAX = 50;
+/** Most branches / Workers one evaluation can name (mirror of SQL `branch_evaluations_scope`). */
+export const EVALUATION_BRANCHES_MAX = 200;
+export const EVALUATION_WORKERS_MAX = 500;
 /** Longest fixed range, in days (mirror of SQL `branch_evaluations_custom_period`). */
 export const CUSTOM_RANGE_MAX_DAYS = 367;
 export const MONTH_CHOICES = 12;
@@ -37,48 +81,42 @@ export const QUARTER_CHOICES = 8;
 
 export const EVALUATION_PERIODS = ["month", "quarter", "custom"] as const;
 export type EvaluationPeriod = (typeof EVALUATION_PERIODS)[number];
+/** Who an evaluation covers: branches (all, or chosen ones) or chosen Workers. */
+export const EVALUATION_SCOPES = ["branches", "workers"] as const;
+export type EvaluationScope = (typeof EVALUATION_SCOPES)[number];
 export const EVALUATION_AGGREGATES = ["total", "per_worker"] as const;
 export type EvaluationAggregate = (typeof EVALUATION_AGGREGATES)[number];
-export const RULE_MEASURES = ["approved", "onTime", "ratedAtLeast"] as const;
-export type RuleMeasure = (typeof RULE_MEASURES)[number];
-export const RULE_MODES = ["every", "reach"] as const;
-export type RuleMode = (typeof RULE_MODES)[number];
 
 /**
- * A custom rule: "every N" (repeats) or "reaching N" (once) tasks of a type
- * (null = any type), counting approved tasks, approved tasks finished on time,
- * or approved tasks rated at least `minRating`, awards `stars`.
+ * Points for approved tasks: `tasks` tasks = `points` points (proportional);
+ * `pointsPerStar` points = one star (at most STAR_SCALE); from `hardFrom`
+ * stars on, the same `points` need `hardTasks` tasks (every point earned
+ * there, Follow-up's included, counts `tasks / hardTasks`). With
+ * `followupPoints`, Follow-up's 0–10 points per approved task are added.
  */
-export type EvaluationRule = Readonly<{
-  measure: RuleMeasure;
-  taskType: TaskType | null;
-  minRating: number | null;
-  mode: RuleMode;
-  count: number;
-  stars: number;
-}>;
+export type PointsRule = Readonly<{ tasks: number; points: number; pointsPerStar: number; hardFrom: number; hardTasks: number; followupPoints: boolean }>;
 
 export type EvaluationCriteria = Readonly<{
-  /** Sum of the stars copied onto approved tasks (type + difficulty). */
-  taskStars: Readonly<{ enabled: boolean; weight: number }>;
-  /** Monthly task volume: every `every` approved tasks award `stars`. */
-  volume: Readonly<{ enabled: boolean; weight: number; every: number; stars: number }>;
-  /** Average 1–5 rating of approved, rated tasks, as stars. */
-  ratings: Readonly<{ enabled: boolean; weight: number }>;
+  /** Task points accumulated over the period, as 0–10 stars. */
+  volume: Readonly<{ enabled: boolean; weight: number } & PointsRule>;
+  /** Average 1–10 stars Follow-up gave approved tasks. */
+  stars: Readonly<{ enabled: boolean; weight: number }>;
   /** Share finished on time × onTimeStars + share approved × approvalStars. */
   timeQuality: Readonly<{ enabled: boolean; weight: number; onTimeStars: number; approvalStars: number }>;
   /** Ranks the Workers of each branch by their own score (adds no stars). */
   comparison: Readonly<{ enabled: boolean }>;
-  rules: Readonly<{ enabled: boolean; weight: number; list: readonly EvaluationRule[] }>;
 }>;
 
-export const SCORED_CRITERIA = ["taskStars", "volume", "ratings", "timeQuality", "rules"] as const;
+export const SCORED_CRITERIA = ["volume", "stars", "timeQuality"] as const;
 export type ScoredCriterion = (typeof SCORED_CRITERIA)[number];
 
 export type EvaluationConfig = Readonly<{
   name: string;
-  /** null = every branch. */
-  branchId: string | null;
+  scope: EvaluationScope;
+  /** Scope "branches": the chosen branches; empty = every branch. Empty for scope "workers". */
+  branchIds: readonly string[];
+  /** Scope "workers": the chosen Workers (at least one). Empty for scope "branches". */
+  workerIds: readonly string[];
   period: EvaluationPeriod;
   /** Fixed range (period "custom" only), Riyadh day keys, both inclusive. */
   periodStart: string | null;
@@ -89,12 +127,12 @@ export type EvaluationConfig = Readonly<{
 
 export type BranchEvaluation = EvaluationConfig & Readonly<{ id: string; active: boolean; updatedAt: string }>;
 
-/** Star values of each task type (null = not set) and each difficulty. */
-export type StarValues = Readonly<{ types: Readonly<Record<TaskType, number | null>>; difficulties: Readonly<Record<Difficulty, number | null>> }>;
+/** Star values of each task type (null = not set). */
+export type StarValues = Readonly<{ types: Readonly<Record<TaskType, number | null>> }>;
 
 export type EvaluationError =
-  | "invalidName" | "invalidBranch" | "invalidPeriod" | "invalidAggregate" | "invalidCriteria" | "noCriteria"
-  | "invalidWeight" | "invalidStars" | "invalidRule" | "tooManyRules" | "tooMany" | "invalidTaskType"
+  | "invalidName" | "invalidBranch" | "invalidWorkers" | "invalidPeriod" | "invalidAggregate" | "invalidCriteria" | "noCriteria"
+  | "invalidWeight" | "invalidStars" | "invalidVolume" | "tooMany" | "invalidTaskType"
   | "notFound" | "forbidden" | "failed";
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: EvaluationError };
@@ -134,7 +172,7 @@ export function parseStarValue(value: unknown): { ok: true; value: number | null
   return stars === null ? { ok: false } : { ok: true, value: stars };
 }
 
-/** Star values of the types listed in `raw.types` (keys checked by the database) and of each difficulty. */
+/** Star values of the types listed in `raw.types` (keys checked by the database). */
 export function parseStarValues(raw: unknown): Parsed<StarValues> {
   const source = record(raw);
   const types: Record<TaskType, number | null> = {};
@@ -144,34 +182,12 @@ export function parseStarValues(raw: unknown): Parsed<StarValues> {
     if (!parsed.ok) return { ok: false, error: "invalidStars" };
     types[key] = parsed.value;
   }
-  const rawDifficulties = record(source.difficulties);
-  const difficulties = {} as Record<Difficulty, number | null>;
-  for (const difficulty of DIFFICULTIES) {
-    const parsed = parseStarValue(rawDifficulties[difficulty]);
-    if (!parsed.ok) return { ok: false, error: "invalidStars" };
-    difficulties[difficulty] = parsed.value;
-  }
-  return { ok: true, value: { types, difficulties } };
+  return { ok: true, value: { types } };
 }
 
 function parseWeight(value: unknown): number | null {
   const weight = parseDecimal(value, 0, WEIGHT_MAX);
   return weight !== null && weight > 0 ? weight : null;
-}
-
-function parseRule(raw: unknown): EvaluationRule | null {
-  const source = record(raw);
-  const measure = RULE_MEASURES.find((value) => value === source.measure);
-  const mode = RULE_MODES.find((value) => value === source.mode);
-  if (!measure || !mode) return null;
-  const type = source.taskType === null || source.taskType === undefined || source.taskType === "" ? null : source.taskType;
-  if (type !== null && !isTaskTypeKey(type)) return null;
-  const minRating = measure === "ratedAtLeast" ? parseWhole(source.minRating, 1, 5) : null;
-  if (measure === "ratedAtLeast" && minRating === null) return null;
-  const count = parseWhole(source.count, 1, RULE_COUNT_MAX);
-  const stars = parseDecimal(source.stars, 0, STARS_MAX);
-  if (count === null || stars === null || stars === 0) return null;
-  return { measure, taskType: type, minRating, mode, count, stars };
 }
 
 /**
@@ -187,12 +203,16 @@ export function parseCriteria(raw: unknown): Parsed<EvaluationCriteria> {
   const weights = Object.fromEntries(SCORED_CRITERIA.map((key) => [key, weightOf(key)])) as Record<ScoredCriterion, number | null>;
   if (SCORED_CRITERIA.some((key) => weights[key] === null)) return { ok: false, error: "invalidWeight" };
 
-  let volume = { every: 1, stars: 1 };
+  const fallback = DEFAULT_CRITERIA.volume;
+  let volume: PointsRule = { tasks: fallback.tasks, points: fallback.points, pointsPerStar: fallback.pointsPerStar, hardFrom: fallback.hardFrom, hardTasks: fallback.hardTasks, followupPoints: false };
   if (on("volume")) {
-    const every = parseWhole(part("volume").every, 1, RULE_COUNT_MAX);
-    const stars = parseDecimal(part("volume").stars, 0, STARS_MAX);
-    if (every === null || stars === null || stars === 0) return { ok: false, error: "invalidStars" };
-    volume = { every, stars };
+    const tasks = parseWhole(part("volume").tasks, 1, DAILY_COUNT_MAX);
+    const points = parseDecimal(part("volume").points, 0.01, POINTS_MAX);
+    const pointsPerStar = parseDecimal(part("volume").pointsPerStar, 0.01, POINTS_MAX);
+    const hardFrom = parseWhole(part("volume").hardFrom, 1, STAR_SCALE);
+    const hardTasks = parseWhole(part("volume").hardTasks, 1, DAILY_COUNT_MAX);
+    if (tasks === null || points === null || pointsPerStar === null || hardFrom === null || hardTasks === null || hardTasks < tasks) return { ok: false, error: "invalidVolume" };
+    volume = { tasks, points, pointsPerStar, hardFrom, hardTasks, followupPoints: part("volume").followupPoints === true };
   }
 
   let timeQuality = { onTimeStars: 0, approvalStars: 0 };
@@ -203,28 +223,14 @@ export function parseCriteria(raw: unknown): Parsed<EvaluationCriteria> {
     timeQuality = { onTimeStars, approvalStars };
   }
 
-  const rules: EvaluationRule[] = [];
-  if (on("rules")) {
-    const list = Array.isArray(part("rules").list) ? (part("rules").list as unknown[]) : [];
-    if (list.length === 0) return { ok: false, error: "invalidRule" };
-    if (list.length > RULES_MAX) return { ok: false, error: "tooManyRules" };
-    for (const item of list) {
-      const rule = parseRule(item);
-      if (!rule) return { ok: false, error: "invalidRule" };
-      rules.push(rule);
-    }
-  }
-
   if (!SCORED_CRITERIA.some((key) => on(key))) return { ok: false, error: "noCriteria" };
   return {
     ok: true,
     value: {
-      taskStars: { enabled: on("taskStars"), weight: weights.taskStars! },
       volume: { enabled: on("volume"), weight: weights.volume!, ...volume },
-      ratings: { enabled: on("ratings"), weight: weights.ratings! },
+      stars: { enabled: on("stars"), weight: weights.stars! },
       timeQuality: { enabled: on("timeQuality"), weight: weights.timeQuality!, ...timeQuality },
       comparison: { enabled: on("comparison") },
-      rules: { enabled: on("rules"), weight: weights.rules!, list: rules },
     },
   };
 }
@@ -234,8 +240,11 @@ export function parseEvaluation(raw: unknown): Parsed<EvaluationConfig> {
   const source = record(raw);
   const name = typeof source.name === "string" ? source.name.trim().replace(/\s+/g, " ") : "";
   if (name.length < EVALUATION_NAME_MIN || name.length > EVALUATION_NAME_MAX) return { ok: false, error: "invalidName" };
-  const branch = source.branchId === null || source.branchId === undefined || source.branchId === "" ? null : source.branchId;
-  if (branch !== null && (typeof branch !== "string" || !UUID.test(branch))) return { ok: false, error: "invalidBranch" };
+  const scope = EVALUATION_SCOPES.find((value) => value === source.scope) ?? "branches";
+  const branchIds = scope === "branches" ? parseIds(source.branchIds, EVALUATION_BRANCHES_MAX) : [];
+  if (branchIds === null) return { ok: false, error: "invalidBranch" };
+  const workerIds = scope === "workers" ? parseIds(source.workerIds, EVALUATION_WORKERS_MAX) : [];
+  if (workerIds === null || (scope === "workers" && workerIds.length === 0)) return { ok: false, error: "invalidWorkers" };
   const period = EVALUATION_PERIODS.find((value) => value === source.period);
   if (!period) return { ok: false, error: "invalidPeriod" };
   let periodStart: string | null = null;
@@ -247,11 +256,22 @@ export function parseEvaluation(raw: unknown): Parsed<EvaluationConfig> {
     periodStart = source.periodStart as string;
     periodEnd = source.periodEnd as string;
   }
-  const aggregate = EVALUATION_AGGREGATES.find((value) => value === source.aggregate);
+  // The branch calculation choice was removed from the form (user request 2026-12-19): new and edited
+  // evaluations score a branch on all its Workers' tasks together ("total").
+  const aggregate = source.aggregate === undefined ? "total" : EVALUATION_AGGREGATES.find((value) => value === source.aggregate);
   if (!aggregate) return { ok: false, error: "invalidAggregate" };
   const criteria = parseCriteria(source.criteria);
   if (!criteria.ok) return criteria;
-  return { ok: true, value: { name, branchId: branch === null ? null : branch.toLowerCase(), period, periodStart, periodEnd, aggregate, criteria: criteria.value } };
+  return { ok: true, value: { name, scope, branchIds, workerIds, period, periodStart, periodEnd, aggregate, criteria: criteria.value } };
+}
+
+/** Distinct lower-case UUIDs (at most `max`); a missing list is empty; null when any entry is invalid. */
+function parseIds(value: unknown, max: number): string[] | null {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) return null;
+  if (value.some((id) => typeof id !== "string" || !UUID.test(id))) return null;
+  const ids = [...new Set((value as string[]).map((id) => id.toLowerCase()))];
+  return ids.length <= max ? ids : null;
 }
 
 // ── Periods (Asia/Riyadh) ───────────────────────────────────────────────────
@@ -298,16 +318,23 @@ export function resolveEvaluationWindow(evaluation: Pick<EvaluationConfig, "peri
 
 // ── Scoring ─────────────────────────────────────────────────────────────────
 
-/** Finished tasks of one Worker sharing type, status, rating and on-time state (SQL `evaluation_task_buckets`). */
+/** Finished tasks of one Worker on one day sharing type, status, ratings and on-time state (SQL `evaluation_task_buckets`). */
 export type TaskBucket = Readonly<{
   workerId: string;
+  /** Asia/Riyadh day the tasks were finished, "YYYY-MM-DD". */
+  day: string;
   taskType: TaskType | null;
   status: "pending" | "approved" | "rejected";
+  /** The Admin's task-type rating, copied at approval. */
   rating: number | null;
+  /** Follow-up's 0–10 points given at approval. */
+  followupRating: number | null;
+  /** Follow-up's 1–10 stars given at approval. */
+  followupStars: number | null;
   /** null = no allotted time. */
   onTime: boolean | null;
   tasks: number;
-  /** Sum of type + difficulty stars of the bucket's tasks that carry any. */
+  /** Sum of the type stars of the bucket's tasks that carry any. */
   stars: number;
   starred: number;
 }>;
@@ -317,11 +344,30 @@ export type ScoreFacts = Readonly<{
   finished: number;
   approved: number;
   rejected: number;
-  /** One decimal; null without rated tasks. */
+  /** Average Follow-up points (0–10) of approved tasks that have them, one decimal; null without any. */
   averageRating: number | null;
+  /** Average Follow-up stars (1–10) of approved tasks that have them, two decimals; null without any. */
+  averageStars: number | null;
+  /** Approved tasks per worked day (days with reviewed tasks), one decimal; null without such days. */
+  dailyAverage: number | null;
+  /** Points criterion (null when off): the period's points and their 0–10 stars, two decimals; a branch's are its Workers' average. */
+  points: number | null;
+  pointStars: number | null;
   /** 0–1; null without timed tasks (or reviewed tasks). */
   onTimeRate: number | null;
   approvalRate: number | null;
+}>;
+
+/** One day of a Worker's points history (points criterion). */
+export type DailyPoints = Readonly<{
+  /** Asia/Riyadh day, "YYYY-MM-DD". */
+  day: string;
+  approved: number;
+  /** Follow-up's points given that day (null when the rule does not add them). */
+  followup: number | null;
+  /** Points earned that day, and the period's total at its end (two decimals). */
+  points: number;
+  cumulative: number;
 }>;
 
 export type Score = Readonly<{
@@ -330,22 +376,82 @@ export type Score = Readonly<{
   /** Weighted stars of each criterion; null when disabled. */
   parts: Readonly<Record<ScoredCriterion, number | null>>;
   facts: ScoreFacts;
+  /** A single Worker's day-by-day points, oldest first (empty for a branch or when the points criterion is off). */
+  days: readonly DailyPoints[];
 }>;
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 const sum = (buckets: readonly TaskBucket[], pick: (bucket: TaskBucket) => number) => buckets.reduce((total, bucket) => total + pick(bucket), 0);
 
-function ruleCount(rule: EvaluationRule, approved: readonly TaskBucket[]): number {
-  return sum(approved.filter((bucket) =>
-    (rule.taskType === null || bucket.taskType === rule.taskType)
-    && (rule.measure !== "onTime" || bucket.onTime === true)
-    && (rule.measure !== "ratedAtLeast" || (bucket.rating !== null && bucket.rating >= rule.minRating!))), (bucket) => bucket.tasks);
+/**
+ * Points actually earned from `raw` points (task points + Follow-up's): in
+ * full until the Worker holds `hardFrom` stars, then at `tasks / hardTasks`.
+ * Order-independent, so daily points are differences of running totals.
+ */
+export function effectivePoints(rule: PointsRule, raw: number): number {
+  const easyCap = rule.hardFrom * rule.pointsPerStar;
+  return raw <= easyCap ? raw : easyCap + (raw - easyCap) * (rule.tasks / rule.hardTasks);
 }
 
-/** Stars a rule awards for `count` matching tasks. */
-export function ruleStars(rule: Pick<EvaluationRule, "mode" | "count" | "stars">, count: number): number {
-  if (rule.mode === "every") return Math.floor(count / rule.count) * rule.stars;
-  return count >= rule.count ? rule.stars : 0;
+/** Points earned in a period by `approved` tasks and `followup` Follow-up points (counted only when the rule adds them). */
+export function pointsFor(rule: PointsRule, approved: number, followup = 0): number {
+  return effectivePoints(rule, approved * (rule.points / rule.tasks) + (rule.followupPoints ? followup : 0));
+}
+
+/** Approved tasks a Worker needs in one period to reach `stars` stars. */
+export function tasksForStars(rule: PointsRule, stars: number): number {
+  const rate = rule.points / rule.tasks;
+  const needed = stars * rule.pointsPerStar;
+  const easyCap = rule.hardFrom * rule.pointsPerStar;
+  if (needed <= easyCap) return Math.ceil(needed / rate - 1e-9);
+  return Math.ceil(easyCap / rate + (needed - easyCap) / (rule.points / rule.hardTasks) - 1e-9);
+}
+
+/** Stars (0–STAR_SCALE) for a period's points. */
+export function starsFor(rule: PointsRule, points: number): number {
+  return Math.min(STAR_SCALE, points / rule.pointsPerStar);
+}
+
+/** Follow-up's points on approved tasks (rating × tasks of each bucket that has one). */
+function followupSum(buckets: readonly TaskBucket[]): number {
+  return sum(buckets, (bucket) => (bucket.status === "approved" && bucket.followupRating !== null ? bucket.followupRating * bucket.tasks : 0));
+}
+
+/** One Worker's points history: every day with finished tasks, oldest first. */
+export function dailyPoints(rule: PointsRule, buckets: readonly TaskBucket[]): DailyPoints[] {
+  const days = new Map<string, { approved: number; followup: number }>();
+  for (const bucket of buckets) {
+    const day = days.get(bucket.day) ?? { approved: 0, followup: 0 };
+    if (bucket.status === "approved") {
+      day.approved += bucket.tasks;
+      if (bucket.followupRating !== null) day.followup += bucket.followupRating * bucket.tasks;
+    }
+    days.set(bucket.day, day);
+  }
+  let approved = 0;
+  let followup = 0;
+  return [...days.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([day, counts]) => {
+    const before = pointsFor(rule, approved, followup);
+    approved += counts.approved;
+    followup += counts.followup;
+    const after = pointsFor(rule, approved, followup);
+    return { day, approved: counts.approved, followup: rule.followupPoints ? counts.followup : null, points: round2(after - before), cumulative: round2(after) };
+  });
+}
+
+/**
+ * Approved tasks of each worked day, one entry per Worker and day. A worked
+ * day has at least one reviewed (approved or rejected) task; days with only
+ * tasks awaiting review are left out until Follow-up decides.
+ */
+function workedDays(buckets: readonly TaskBucket[]): number[] {
+  const days = new Map<string, number>();
+  for (const bucket of buckets) {
+    if (bucket.status === "pending") continue;
+    const key = `${bucket.workerId}|${bucket.day}`;
+    days.set(key, (days.get(key) ?? 0) + (bucket.status === "approved" ? bucket.tasks : 0));
+  }
+  return [...days.values()];
 }
 
 /** Scores one set of finished tasks (one Worker, or a whole branch for "total"). */
@@ -354,26 +460,41 @@ export function scoreBuckets(buckets: readonly TaskBucket[], criteria: Evaluatio
   const done = buckets.filter((bucket) => bucket.status !== "rejected");
   const approvedCount = sum(approved, (bucket) => bucket.tasks);
   const rejectedCount = sum(buckets, (bucket) => (bucket.status === "rejected" ? bucket.tasks : 0));
-  const rated = approved.filter((bucket) => bucket.rating !== null);
+  const rated = approved.filter((bucket) => bucket.followupRating !== null);
   const ratedCount = sum(rated, (bucket) => bucket.tasks);
-  const averageRating = ratedCount > 0 ? Math.round((sum(rated, (bucket) => bucket.rating! * bucket.tasks) / ratedCount) * 10) / 10 : null;
+  const averageRating = ratedCount > 0 ? Math.round((followupSum(rated) / ratedCount) * 10) / 10 : null;
+  const starred = approved.filter((bucket) => bucket.followupStars !== null);
+  const starredCount = sum(starred, (bucket) => bucket.tasks);
+  const averageStars = starredCount > 0 ? round2(sum(starred, (bucket) => bucket.followupStars! * bucket.tasks) / starredCount) : null;
+  const days = workedDays(buckets);
+  const dailyAverage = days.length > 0 ? Math.round((days.reduce((total, count) => total + count, 0) / days.length) * 10) / 10 : null;
+  // Points per Worker (a branch's are its Workers' average, over Workers with reviewed tasks).
+  const byWorker = bucketsByWorker(buckets);
+  const workerPoints = [...byWorker.values()]
+    .filter((own) => own.some((bucket) => bucket.status !== "pending"))
+    .map((own) => pointsFor(criteria.volume, sum(own, (bucket) => (bucket.status === "approved" ? bucket.tasks : 0)), followupSum(own)));
+  const points = workerPoints.length > 0 ? workerPoints.reduce((total, value) => total + value, 0) / workerPoints.length : 0;
+  const pointStars = workerPoints.length > 0 ? workerPoints.reduce((total, value) => total + starsFor(criteria.volume, value), 0) / workerPoints.length : 0;
   const timedCount = sum(done, (bucket) => (bucket.onTime === null ? 0 : bucket.tasks));
   const onTimeRate = timedCount > 0 ? sum(done, (bucket) => (bucket.onTime === true ? bucket.tasks : 0)) / timedCount : null;
   const reviewed = approvedCount + rejectedCount;
   const approvalRate = reviewed > 0 ? approvedCount / reviewed : null;
 
   const raw: Record<ScoredCriterion, number> = {
-    taskStars: sum(approved, (bucket) => bucket.stars),
-    volume: ruleStars({ mode: "every", count: criteria.volume.every, stars: criteria.volume.stars }, approvedCount),
-    ratings: averageRating ?? 0,
+    volume: pointStars,
+    stars: averageStars ?? 0,
     timeQuality: (onTimeRate ?? 0) * criteria.timeQuality.onTimeStars + (approvalRate ?? 0) * criteria.timeQuality.approvalStars,
-    rules: criteria.rules.list.reduce((total, rule) => total + ruleStars(rule, ruleCount(rule, approved)), 0),
   };
   const parts = Object.fromEntries(SCORED_CRITERIA.map((key) => [key, criteria[key].enabled ? round2(raw[key] * criteria[key].weight) : null])) as Record<ScoredCriterion, number | null>;
   return {
     total: round2(SCORED_CRITERIA.reduce((total, key) => total + (parts[key] ?? 0), 0)),
     parts,
-    facts: { finished: sum(buckets, (bucket) => bucket.tasks), approved: approvedCount, rejected: rejectedCount, averageRating, onTimeRate, approvalRate },
+    facts: {
+      finished: sum(buckets, (bucket) => bucket.tasks), approved: approvedCount, rejected: rejectedCount, averageRating, averageStars, dailyAverage, onTimeRate, approvalRate,
+      points: criteria.volume.enabled ? round2(points) : null,
+      pointStars: criteria.volume.enabled ? round2(pointStars) : null,
+    },
+    days: criteria.volume.enabled && byWorker.size === 1 ? dailyPoints(criteria.volume, buckets) : [],
   };
 }
 
@@ -381,11 +502,13 @@ export function scoreBuckets(buckets: readonly TaskBucket[], criteria: Evaluatio
 function averageScores(scores: readonly Score[], facts: ScoreFacts, criteria: EvaluationCriteria): Score {
   const mean = (pick: (score: Score) => number) => (scores.length === 0 ? 0 : round2(scores.reduce((total, score) => total + pick(score), 0) / scores.length));
   const parts = Object.fromEntries(SCORED_CRITERIA.map((key) => [key, criteria[key].enabled ? mean((score) => score.parts[key] ?? 0) : null])) as Record<ScoredCriterion, number | null>;
-  return { total: mean((score) => score.total), parts, facts };
+  return { total: mean((score) => score.total), parts, facts, days: [] };
 }
 
 export type EvaluatedWorker = Readonly<{ id: string; name: string; branchId: string | null }>;
 export type WorkerResult = Readonly<{ id: string; name: string; rank: number | null; score: Score }>;
+/** A Worker of a "workers" evaluation, ranked with the whole group. */
+export type GroupWorkerResult = WorkerResult & Readonly<{ branchName: string | null }>;
 export type BranchResult = Readonly<{
   branchId: string;
   branchName: string;
@@ -410,20 +533,20 @@ function rankRows<T extends { score: Score; active: boolean }>(rows: readonly T[
 }
 
 /**
- * Scores every branch the evaluation covers (one branch, or all) from the
+ * Scores every branch the evaluation covers (the chosen ones, or all) from the
  * period's task buckets. Tasks of Workers outside those branches are ignored.
  */
 export function buildEvaluationResults(input: Readonly<{
-  evaluation: Pick<EvaluationConfig, "branchId" | "aggregate" | "criteria">;
+  evaluation: Pick<EvaluationConfig, "branchIds" | "aggregate" | "criteria">;
   branches: readonly Readonly<{ id: string; name: string }>[];
   workers: readonly EvaluatedWorker[];
   buckets: readonly TaskBucket[];
   locale: string;
 }>): BranchResult[] {
   const { criteria } = input.evaluation;
-  const branches = input.evaluation.branchId === null ? input.branches : input.branches.filter((branch) => branch.id === input.evaluation.branchId);
-  const byWorker = new Map<string, TaskBucket[]>();
-  for (const bucket of input.buckets) byWorker.set(bucket.workerId, [...(byWorker.get(bucket.workerId) ?? []), bucket]);
+  const chosen = new Set(input.evaluation.branchIds);
+  const branches = chosen.size === 0 ? input.branches : input.branches.filter((branch) => chosen.has(branch.id));
+  const byWorker = bucketsByWorker(input.buckets);
 
   const rows = branches.map((branch) => {
     const members = input.workers.filter((worker) => worker.branchId === branch.id);
@@ -435,7 +558,7 @@ export function buildEvaluationResults(input: Readonly<{
       (a, b) => a.name.localeCompare(b.name, input.locale) || a.id.localeCompare(b.id),
     ).map((worker): WorkerResult => ({ id: worker.id, name: worker.name, rank: worker.rank, score: worker.score }));
     const pooled = members.flatMap((worker) => byWorker.get(worker.id) ?? []);
-    const branchTotal = scoreBuckets(pooled, criteria);
+    const branchTotal = { ...scoreBuckets(pooled, criteria), days: [] };
     const active = workers.filter((worker) => worker.rank !== null);
     const score = input.evaluation.aggregate === "total" ? branchTotal : averageScores(active.map((worker) => worker.score), branchTotal.facts, criteria);
     return { branchId: branch.id, branchName: branch.name, score, activeWorkers: active.length, workers, active: pooled.length > 0 };
@@ -444,12 +567,69 @@ export function buildEvaluationResults(input: Readonly<{
     .map((row): BranchResult => ({ branchId: row.branchId, branchName: row.branchName, rank: row.rank, score: row.score, activeWorkers: row.activeWorkers, workers: row.workers }));
 }
 
-/** A new evaluation's starting values: monthly, every branch, task stars only. */
+function bucketsByWorker(buckets: readonly TaskBucket[]): Map<string, TaskBucket[]> {
+  const byWorker = new Map<string, TaskBucket[]>();
+  for (const bucket of buckets) {
+    const own = byWorker.get(bucket.workerId);
+    if (own) own.push(bucket);
+    else byWorker.set(bucket.workerId, [bucket]);
+  }
+  return byWorker;
+}
+
+/**
+ * Scores the chosen Workers of a "workers" evaluation, each on their own
+ * tasks, ranked together (branch shown for reference). Chosen ids that are no
+ * longer Worker accounts are left out.
+ */
+export function buildWorkerGroupResults(input: Readonly<{
+  evaluation: Pick<EvaluationConfig, "workerIds" | "criteria">;
+  branches: readonly Readonly<{ id: string; name: string }>[];
+  workers: readonly EvaluatedWorker[];
+  buckets: readonly TaskBucket[];
+  locale: string;
+}>): GroupWorkerResult[] {
+  const chosen = new Set(input.evaluation.workerIds);
+  const branchNames = new Map(input.branches.map((branch) => [branch.id, branch.name]));
+  const byWorker = bucketsByWorker(input.buckets);
+  return rankRows(
+    input.workers.filter((worker) => chosen.has(worker.id)).map((worker) => {
+      const own = byWorker.get(worker.id) ?? [];
+      return { ...worker, active: own.length > 0, score: scoreBuckets(own, input.evaluation.criteria) };
+    }),
+    (a, b) => a.name.localeCompare(b.name, input.locale) || a.id.localeCompare(b.id),
+  ).map((worker): GroupWorkerResult => ({
+    id: worker.id, name: worker.name, rank: worker.rank, score: worker.score,
+    branchName: worker.branchId === null ? null : branchNames.get(worker.branchId) ?? null,
+  }));
+}
+
+/** A new evaluation's starting values: monthly, every branch, no criterion chosen yet (the Admin picks at least one). */
 export const DEFAULT_CRITERIA: EvaluationCriteria = {
-  taskStars: { enabled: true, weight: 1 },
-  volume: { enabled: false, weight: 1, every: 1, stars: 1 },
-  ratings: { enabled: false, weight: 1 },
+  // The user's example (2026-12-19): 7 tasks = 10 points, 10 points = 1 star, from 7 stars on 15 tasks for 10 points.
+  volume: { enabled: false, weight: 1, tasks: 7, points: 10, pointsPerStar: 10, hardFrom: 7, hardTasks: 15, followupPoints: false },
   timeQuality: { enabled: false, weight: 1, onTimeStars: 0, approvalStars: 0 },
+  stars: { enabled: false, weight: 1 },
   comparison: { enabled: false },
-  rules: { enabled: false, weight: 1, list: [] },
 };
+
+/** What Follow-up must give a task: points (task points with Follow-up points), stars (the stars criterion), both or neither. */
+export type FollowupInputs = Readonly<{ points: boolean; stars: boolean }>;
+
+/**
+ * The inputs the active evaluations covering any of `workers` (the task's
+ * credited Workers) need: an evaluation covers a Worker chosen by name
+ * (scope "workers") or in a covered branch (every branch, or a chosen one).
+ */
+export function followupInputs(
+  evaluations: readonly Pick<BranchEvaluation, "active" | "scope" | "branchIds" | "workerIds" | "criteria">[],
+  workers: readonly Readonly<{ id: string; branchId: string | null }>[],
+): FollowupInputs {
+  const covering = evaluations.filter((evaluation) => evaluation.active && workers.some((worker) => evaluation.scope === "workers"
+    ? evaluation.workerIds.includes(worker.id)
+    : worker.branchId !== null && (evaluation.branchIds.length === 0 || evaluation.branchIds.includes(worker.branchId))));
+  return {
+    points: covering.some((evaluation) => evaluation.criteria.volume.enabled && evaluation.criteria.volume.followupPoints),
+    stars: covering.some((evaluation) => evaluation.criteria.stars.enabled),
+  };
+}

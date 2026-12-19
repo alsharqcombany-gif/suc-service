@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ROLE_KEYS } from "../../lib/roles";
+import { isSakakaBranchName, ROLE_KEYS } from "../../lib/roles";
 import { approvedAppMetadata, parseRegistrationDecision, validateRegistrationInput } from "../registration/model";
 import { isRequestableRole, MAX_ADMIN_ACCOUNTS, MAX_DEVELOPER_ACCOUNTS, REQUESTABLE_ROLES, resolveAccountStatus } from "./accounts";
 import { hasPermission, resolveRoleFromAppMetadata } from "./permissions";
@@ -13,6 +13,19 @@ describe("account requests", () => {
     assert.equal(MAX_ADMIN_ACCOUNTS, 1);
     assert.deepEqual([...REQUESTABLE_ROLES], ["followup", "supervisor", "worker", "driver"]);
     for (const requestedRole of ["admin", "Admin"]) assert.deepEqual(validateRegistrationInput({ ...form, requestedRole }), { ok: false, error: "invalidRole" });
+  });
+
+  it("lets only the Admin give the Car Wash role, at approval, and never at sign-up (2026-12-19)", () => {
+    assert.equal(isRequestableRole("carwash"), false);
+    assert.deepEqual(validateRegistrationInput({ ...form, requestedRole: "carwash" }), { ok: false, error: "invalidRole" });
+    const requestId = "00000000-0000-4000-8000-000000000001";
+    assert.deepEqual(parseRegistrationDecision({ requestId, action: "approve", role: "carwash" }), { action: "approve", requestId, role: "carwash" });
+    assert.deepEqual(parseRegistrationDecision({ requestId, action: "approve", role: "admin" }), { error: "invalidRole" });
+  });
+
+  it("recognises the Sakaka branches by name (Car Wash, 2026-12-19)", () => {
+    for (const name of ["سكاكا التخصصي", "سكاكا المخطط", "Sakaka Center", "فرع سكاكا"]) assert.equal(isSakakaBranchName(name), true, name);
+    for (const name of ["عرعر الخمسين", "القريات", "", null]) assert.equal(isSakakaBranchName(name), false, String(name));
   });
 
   it("allows exactly one Developer, which can never be requested", () => {

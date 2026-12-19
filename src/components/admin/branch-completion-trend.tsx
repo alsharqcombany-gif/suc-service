@@ -2,6 +2,7 @@ import { fill, SAUDI_TIME_ZONE } from "@/components/fleet/format";
 import type { BranchDirectoryRow } from "@/data/branch-directory";
 import { getDirection, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { Card } from "@/components/layout/card";
 
 /**
  * The branch's rolling 30-day completion as it stood at the end of each of the
@@ -70,15 +71,7 @@ export function BranchCompletionTrend({ locale, messages, branch }: Props) {
     : `${copy.completionTrendTitle}: ${days.map(describe).join("، ")}`;
 
   return (
-    <article className="panel admin-report-panel branch-trend-panel">
-      <header className="panel-head">
-        <div className="panel-title">
-          <h2>{copy.completionTrendTitle}</h2>
-          <p>{copy.completionTrendDescription}</p>
-        </div>
-        {hasCards ? <span className="admin-report-trend"><CompletionChange locale={locale} messages={messages} branch={branch} /></span> : null}
-      </header>
-      <div className="admin-report-chart admin-report-chart--bars" role="img" aria-label={label}>
+    <Card as="article" kind="content" className="admin-report-panel branch-trend-panel" title={copy.completionTrendTitle} description={copy.completionTrendDescription} actions={hasCards ? <span className="admin-report-trend"><CompletionChange locale={locale} messages={messages} branch={branch} /></span> : null}><div className="admin-report-chart admin-report-chart--bars" role="img" aria-label={label}>
         <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true" className={hasCards ? "admin-report-plot" : undefined}>
           {TICKS.map((tick) => (
             <g key={tick}>
@@ -107,7 +100,6 @@ export function BranchCompletionTrend({ locale, messages, branch }: Props) {
             <strong>{days === null ? copy.completionTrendError : copy.completionTrendEmpty}</strong>
           </p>
         )}
-      </div>
-    </article>
+      </div></Card>
   );
 }

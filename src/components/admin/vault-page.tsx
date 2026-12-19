@@ -5,6 +5,7 @@ import { parseKindFilter, parseMonthFilter, riyadhToday } from "@/features/vault
 import { loadVaultPage, reportVaultError, type VaultPageData } from "@/features/vault/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { Card } from "@/components/layout/card";
 
 export type VaultQuery = Readonly<{ kind?: string; month?: string }>;
 
@@ -33,9 +34,7 @@ export async function VaultPage({ locale, messages, query }: Readonly<{ locale: 
     return (
       <>
         <DashboardHeader title={title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} />
-        <article className="panel span-all">
-          <div className="empty-state centered" role="alert"><strong>{auth.ok ? copy.loadError : copy.errors.forbidden}</strong></div>
-        </article>
+        <Card as="article" span><div className="empty-state centered" role="alert"><strong>{auth.ok ? copy.loadError : copy.errors.forbidden}</strong></div></Card>
       </>
     );
   }

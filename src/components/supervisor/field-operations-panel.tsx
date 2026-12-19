@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ModalActions, ModalHeader } from "@/components/fleet/modal";
-import { CameraIcon, CancelIcon } from "@/components/fleet/modal-icons";
+import { CameraCapture, cameraSupported, type CameraProblem } from "@/components/media/camera-capture";
+import { compressImage } from "@/components/media/compress-image";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import { endFieldTrip, fetchCardPhotos, startFieldTrip } from "@/features/tracking/actions";
 import type { PhotoCard, PhotoError, UploadedPhoto } from "@/features/photos/model";
@@ -12,6 +12,7 @@ import type { SupervisorFieldData } from "@/features/tracking/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { useViewOnly } from "@/components/layout/view-only";
+import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{
   locale: Locale;
@@ -19,18 +20,6 @@ type Props = Readonly<{
   field: SupervisorFieldData | null;
   cards: PhotoCard[] | null;
 }>;
-
-const MAX_EDGE_PX = 1600;
-
-/** Downscales and re-encodes a photo to JPEG on the device (smaller uploads, EXIF stripped). */
-async function toJpeg(source: CanvasImageSource & { width?: number; height?: number }, width: number, height: number): Promise<Blob | null> {
-  const scale = Math.min(1, MAX_EDGE_PX / Math.max(width, height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
-  canvas.getContext("2d")?.drawImage(source, 0, 0, canvas.width, canvas.height);
-  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
-}
 
 export function FieldOperationsPanel({ locale, messages, field, cards }: Props) {
   const copy = messages.fieldPanel;
@@ -88,12 +77,6 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
   const [photoMessage, setPhotoMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [cameraStarting, setCameraStarting] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  /** Bumped whenever the camera must close: a request still waiting for permission is then discarded. */
-  const cameraSession = useRef(0);
-  const cameraDialogRef = useRef<HTMLDialogElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -138,102 +121,19 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
     }
   }
 
-  /**
-   * The camera is on only while the preview dialog is open: every track is
-   * stopped and detached on capture, cancel, Escape, a hidden or closed page,
-   * and unmount, so the device camera (and its indicator) turns off.
-   */
-  function stopCamera() {
-    cameraSession.current += 1;
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-    if (videoRef.current) videoRef.current.srcObject = null;
-    setCameraStarting(false);
-    setCameraOpen(false);
-  }
-
-  async function openCamera() {
-    // One camera at a time: a second tap must not open a stream nobody stops.
-    if (streamRef.current || cameraStarting) return;
+  function openCamera() {
     setPhotoMessage(null);
-    if (!navigator.mediaDevices?.getUserMedia) {
+    // No camera preview here (e.g. not a secure page): the file picker, from this click.
+    if (!cameraSupported()) {
       setPhotoMessage({ tone: "danger", text: copy.cameraUnavailable });
       fileRef.current?.click();
       return;
     }
-    const session = ++cameraSession.current;
-    setCameraStarting(true);
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
-      if (session !== cameraSession.current || document.visibilityState !== "visible") {
-        // Closed, hidden, or unmounted while waiting for permission.
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-      streamRef.current = stream;
-      // The camera was taken away (another app, unplugged): close the preview.
-      stream.getVideoTracks().forEach((track) => track.addEventListener("ended", () => { if (streamRef.current === stream) stopCamera(); }));
-      setCameraOpen(true);
-    } catch {
-      if (session === cameraSession.current) {
-        setPhotoMessage({ tone: "danger", text: access?.camera === "denied" ? messages.fieldAccess.cameraDenied : copy.cameraUnavailable });
-      }
-    } finally {
-      if (session === cameraSession.current) setCameraStarting(false);
-    }
+    setCameraOpen(true);
   }
 
-  // The live camera (during a trip) pauses while the photo camera is starting or open.
-  useEffect(() => {
-    setPhotoCameraOpen?.(cameraOpen || cameraStarting);
-  }, [cameraOpen, cameraStarting, setPhotoCameraOpen]);
-  useEffect(() => () => setPhotoCameraOpen?.(false), [setPhotoCameraOpen]);
-
-  useEffect(() => {
-    const dialog = cameraDialogRef.current;
-    if (!dialog) return;
-    if (cameraOpen) {
-      if (!dialog.open) dialog.showModal();
-      if (videoRef.current && streamRef.current) {
-        videoRef.current.srcObject = streamRef.current;
-        void videoRef.current.play().catch(() => undefined);
-      }
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [cameraOpen]);
-
-  // Never leave the camera on in the background or after leaving the page.
-  useEffect(() => {
-    const release = () => {
-      cameraSession.current += 1;
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    };
-    const onHidden = () => {
-      if (document.visibilityState === "hidden") {
-        release();
-        setCameraStarting(false);
-        setCameraOpen(false);
-      }
-    };
-    document.addEventListener("visibilitychange", onHidden);
-    window.addEventListener("pagehide", release);
-    return () => {
-      document.removeEventListener("visibilitychange", onHidden);
-      window.removeEventListener("pagehide", release);
-      release();
-    };
-  }, []);
-
-  async function capture() {
-    const video = videoRef.current;
-    if (!video || !video.videoWidth) return;
-    // toJpeg draws the frame synchronously; the camera is off before encoding and upload.
-    const encoding = toJpeg(video, video.videoWidth, video.videoHeight);
-    stopCamera();
-    const blob = await encoding;
-    if (blob) await upload(blob);
+  function onCameraProblem(problem: CameraProblem) {
+    setPhotoMessage({ tone: "danger", text: problem === "denied" || access?.camera === "denied" ? messages.fieldAccess.cameraDenied : copy.cameraUnavailable });
   }
 
   async function onFileChosen(event: ChangeEvent<HTMLInputElement>) {
@@ -241,10 +141,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
     event.target.value = "";
     if (!file) return;
     try {
-      const bitmap = await createImageBitmap(file);
-      const blob = await toJpeg(bitmap, bitmap.width, bitmap.height);
-      bitmap.close();
-      if (blob) await upload(blob);
+      await upload(await compressImage(file));
     } catch {
       setPhotoMessage({ tone: "danger", text: copy.photoErrors.invalidFile });
     }
@@ -257,17 +154,9 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
   const fix = hydrated ? access?.fix ?? null : null;
 
   return (
-    <article className="panel span-all field-operations-panel" aria-labelledby="field-operations-title">
-      <header className="panel-head">
-        <div className="panel-title">
-          <h2 id="field-operations-title">{copy.title}</h2>
-          <p>{copy.description}</p>
-        </div>
-      </header>
-      {field === null || cards === null ? (
+    <Card as="article" kind="content" span className="field-operations-panel" titleId="field-operations-title" title={copy.title} description={copy.description} aria-labelledby="field-operations-title">{field === null || cards === null ? (
         <p className="notice tone-danger field-operations-error" role="alert">{copy.loadError}</p>
-      ) : null}
-      <div className="field-operations-grid">
+      ) : null}<div className="field-operations-grid">
         <section className="field-operations-section" aria-labelledby="field-tracking-title">
           <h3 id="field-tracking-title">{copy.trackingTitle}</h3>
           <p>
@@ -327,7 +216,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
                 </select>
               </label>
               <div className="field-photo-actions">
-                <button className="btn primary" type="button" onClick={() => void openCamera()} disabled={!cardId || uploading || cameraStarting} aria-busy={cameraStarting || undefined}>{copy.takePhoto}</button>
+                <button className="btn primary" type="button" onClick={openCamera} disabled={!cardId || uploading || cameraOpen} aria-busy={cameraOpen || undefined}>{copy.takePhoto}</button>
                 <button className="btn secondary" type="button" onClick={() => fileRef.current?.click()} disabled={!cardId || uploading}>{copy.chooseFile}</button>
                 <input ref={fileRef} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(event) => void onFileChosen(event)} tabIndex={-1} aria-hidden="true" />
               </div>
@@ -346,25 +235,16 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
             </>
           )}
         </section>
-      </div>
-
-      <dialog
-        ref={cameraDialogRef}
-        className="modal-card fleet-modal field-camera-dialog"
-        aria-labelledby="field-camera-title"
-        onCancel={(event) => { event.preventDefault(); stopCamera(); }}
-        onClose={() => { if (streamRef.current) stopCamera(); }}
-      >
-        <ModalHeader titleId="field-camera-title" title={copy.cameraPreview} icon={<CameraIcon />} />
-        <div className="modal-body">
-          <video ref={videoRef} className="field-camera-video" playsInline muted aria-label={copy.cameraPreview} />
-          <ModalActions>
-            <button className="btn primary" type="button" onClick={() => void capture()}><CameraIcon />{copy.capture}</button>
-            <button className="btn secondary" type="button" onClick={stopCamera}><CancelIcon />{copy.cancel}</button>
-          </ModalActions>
-        </div>
-      </dialog>
-    </article>
+      </div><CameraCapture
+        open={cameraOpen}
+        title={copy.cameraPreview}
+        captureLabel={copy.capture}
+        cancelLabel={copy.cancel}
+        onCapture={(photo) => void upload(photo)}
+        onClose={() => setCameraOpen(false)}
+        onProblem={onCameraProblem}
+        onActiveChange={setPhotoCameraOpen}
+      /></Card>
   );
 }
 

@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { authorize } from "@/features/auth/session";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { detectPhotoType } from "@/features/photos/model";
+import { detectStoredImage } from "@/features/photos/model";
 import { detectVoiceType } from "@/features/work/model";
 import {
   ATTACHMENT_MAX_BYTES, eligibleContacts, isAttachmentKind,
@@ -106,7 +106,7 @@ export async function toMessages(rows: readonly MessageRow[]): Promise<Communica
 export function detectAttachment(bytes: Uint8Array): { ok: true; kind: AttachmentKind; contentType: string; extension: string } | { ok: false; error: CommunicationError } {
   if (bytes.byteLength === 0) return { ok: false, error: "invalid" };
   if (bytes.byteLength > ATTACHMENT_MAX_BYTES) return { ok: false, error: "tooLarge" };
-  const image = detectPhotoType(bytes);
+  const image = detectStoredImage(bytes);
   if (image) return { ok: true, kind: "image", contentType: image.contentType, extension: image.extension };
   const voice = detectVoiceType(bytes);
   if (voice) return { ok: true, kind: "voice", contentType: voice.contentType, extension: voice.extension };

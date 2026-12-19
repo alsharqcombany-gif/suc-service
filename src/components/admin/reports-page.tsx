@@ -24,6 +24,7 @@ import {
 import { loadMonthReport, loadReportHistory, resolveReportPeriod, type ReportHistoryResult, type ReportLoadFailure } from "@/features/reports/server";
 import { getDirection, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { Card } from "@/components/layout/card";
 
 export type ReportsQuery = Readonly<{ tab?: string; month?: string; branch?: string; focus?: string; role?: string }>;
 
@@ -94,12 +95,10 @@ export async function ReportsPage({ locale, messages, query }: Props) {
   if (report.rows.length === 0) {
     return shell(
       <>
-        <article className="panel span-all">
-          <div className="empty-state centered">
+        <Card as="article" span><div className="empty-state centered">
             <strong>{copy.emptyTitle}</strong>
             <p>{copy.emptyDescription}</p>
-          </div>
-        </article>
+          </div></Card>
         {previous}
       </>,
     );
@@ -118,23 +117,19 @@ export async function ReportsPage({ locale, messages, query }: Props) {
 export function ReportsLoading({ messages }: Readonly<{ messages: Messages }>) {
   return (
     <ReportsShell messages={messages}>
-      <article className="panel span-all">
-        <div className="empty-state centered" role="status" aria-live="polite" aria-busy="true">
+      <Card as="article" span><div className="empty-state centered" role="status" aria-live="polite" aria-busy="true">
           <strong>{messages.reportsPage.loading}</strong>
-        </div>
-      </article>
+        </div></Card>
     </ReportsShell>
   );
 }
 
 function ReportsError({ copy, reason }: Readonly<{ copy: Messages["reportsPage"]; reason: ReportLoadFailure }>) {
   return (
-    <article className="panel span-all">
-      <div className="empty-state centered" role="alert">
+    <Card as="article" span><div className="empty-state centered" role="alert">
         <strong>{copy.errors[reason]}</strong>
         {reason === "unavailable" ? <a className="btn secondary" href={ACTION}>{copy.errors.retry}</a> : null}
-      </div>
-    </article>
+      </div></Card>
   );
 }
 

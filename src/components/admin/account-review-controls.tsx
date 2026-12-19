@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useRef } from "react";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { BanIcon } from "@/components/fleet/modal-icons";
-import { REQUESTABLE_ROLES, type RequestableRole } from "@/features/auth/accounts";
+import { ASSIGNABLE_ROLES, type RequestableRole } from "@/features/auth/accounts";
 import { reviewRegistrationRequest } from "@/features/registration/actions";
 import { refreshNavBadges } from "@/components/layout/nav-badges";
 import type { Locale } from "@/i18n/config";
@@ -58,7 +58,7 @@ export function AccountReviewControls({ locale, requestId, requestedRole, messag
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="requestId" value={requestId} />
       <select className="input" name="role" defaultValue={requestedRole} aria-label={copy.assignRole} required>
-        {REQUESTABLE_ROLES.map((role) => (
+        {ASSIGNABLE_ROLES.map((role) => (
           <option key={role} value={role}>{messages.navigation.roles[role]}</option>
         ))}
       </select>

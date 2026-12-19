@@ -58,7 +58,7 @@ export function isViewReferer(referer: string | null, host: string | null): bool
 }
 
 /** Roles that can be viewed. Admin and Developer accounts never can. */
-export const VIEW_AS_ROLES = ["followup", "supervisor", "worker", "driver"] as const;
+export const VIEW_AS_ROLES = ["followup", "supervisor", "worker", "driver", "carwash"] as const;
 export type ViewAsRole = (typeof VIEW_AS_ROLES)[number];
 
 /** A view ends on its own after this long; starting it again is one click. */

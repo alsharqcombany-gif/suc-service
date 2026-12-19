@@ -26,7 +26,7 @@ const NAMESPACE_SEGMENTS: Readonly<Record<Namespace, ReadonlySet<string>>> = {
   followup: new Set(["vehicles", "cards", "worker-evaluation", "maintenance-centers", "notifications", "trips", "saved", "communications", "support"]),
   supervisor: new Set(["maintenance-cards", "workshops", "trips", "communications", "notifications", "support"]),
   developer: new Set(["users", "activity"]),
-  field: new Set(["work", "excellence", "car-washes", "trips", "vehicle", "communications", "notifications"]),
+  field: new Set(["work", "excellence", "trips", "vehicle", "communications", "notifications"]),
 };
 
 /** Namespaces a role's own pages come from, in order of preference. */
@@ -36,6 +36,7 @@ const ROLE_NAMESPACES: Readonly<Record<SystemRoleKey, readonly Namespace[]>> = {
   supervisor: ["supervisor"],
   worker: [],
   driver: [],
+  carwash: [],
   // Developer works from Admin's pages and can open the other roles' record pages.
   developer: ["developer", "admin", "followup", "supervisor"],
 };
@@ -85,7 +86,8 @@ function namespaceFor(segment: string, role: SystemRoleKey | null): Namespace | 
   // Another role's page: route it to its owner so the page's own server check
   // redirects the user to their dashboard (or to sign-in), as before.
   if (segment === "notifications" || segment === "support") return null;
-  for (const namespace of ["admin", "followup", "supervisor", "developer"] as const) {
+  // Field pages last: their shared segments (trips, notifications, communications) keep their owners above.
+  for (const namespace of ["admin", "followup", "supervisor", "developer", "field"] as const) {
     if (NAMESPACE_SEGMENTS[namespace].has(segment)) return namespace;
   }
   return null;

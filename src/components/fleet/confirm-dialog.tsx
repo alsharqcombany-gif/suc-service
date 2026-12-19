@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, CheckIcon, TrashIcon, WarningIcon } from "@/components/fleet/modal-icons";
 
@@ -23,6 +23,8 @@ export type ConfirmOptions = Readonly<{
  */
 export function useConfirm(): [(options: ConfirmOptions) => Promise<boolean>, ReactNode] {
   const [options, setOptions] = useState<ConfirmOptions | null>(null);
+  // Unique per hook: a page may hold several confirmation dialogs.
+  const titleId = `confirm-dialog-title-${useId()}`;
   const resolver = useRef<((value: boolean) => void) | null>(null);
 
   const confirm = useCallback((next: ConfirmOptions) => {
@@ -43,7 +45,7 @@ export function useConfirm(): [(options: ConfirmOptions) => Promise<boolean>, Re
     <FleetModal
       open={options !== null}
       onClose={() => answer(false)}
-      titleId="confirm-dialog-title"
+      titleId={titleId}
       title={options?.title ?? ""}
       description={options?.message}
       icon={danger ? <WarningIcon /> : actionIcon}

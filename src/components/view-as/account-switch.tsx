@@ -17,7 +17,7 @@ type Props = Readonly<{
 }>;
 
 /** Card order of the reference dialog. */
-const ORDER: readonly ViewAsRole[] = ["worker", "supervisor", "followup", "driver"];
+const ORDER: readonly ViewAsRole[] = ["worker", "supervisor", "followup", "driver", "carwash"];
 /** Follow-up accounts are chosen directly (no branch step), as in the reference. */
 const BRANCHLESS: readonly ViewAsRole[] = ["followup"];
 /** Branch option for accounts without a (known, active) branch. */
@@ -28,6 +28,7 @@ const ICONS: Readonly<Record<ViewAsRole, ReactNode>> = {
   supervisor: <path d="M14.7 6.3a5 5 0 0 0-6.4 6.4L3 18l3 3 5.3-5.3a5 5 0 0 0 6.4-6.4l-3 3-3-3 3-3Z" />,
   followup: <><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5" /><path d="m16 16 2 2 4-4" /></>,
   driver: <><path d="M3 7h12l3 5h3v6h-2M5 18H3V7m5 11h7" /><circle cx="6" cy="18" r="2" /><circle cx="18" cy="18" r="2" /></>,
+  carwash: <><path d="M4 16h16l-1.6-5H5.6L4 16Z" /><path d="M5 16v3h2v-1.5h10V19h2v-3" /><path d="M8 7c0-1.2 1-2 1-3M12 7c0-1.2 1-2 1-3M16 7c0-1.2 1-2 1-3" /></>,
 };
 
 const SwitchIcon = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3l4 4-4 4M20 7H9a5 5 0 0 0-5 5M8 21l-4-4 4-4M4 17h11a5 5 0 0 0 5-5" /></svg>;

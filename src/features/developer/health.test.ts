@@ -15,6 +15,7 @@ const base = (): SystemMetrics => ({
   maintenance_runs: [
     { job: "gps_retention", status: "succeeded", started_at: ago(10), finished_at: ago(10), details: {}, error: null, last_success: ago(10) },
     { job: "backup-local", status: "succeeded", started_at: ago(5), finished_at: ago(5), details: {}, error: null, last_success: ago(5) },
+    { job: "image_retention", status: "succeeded", started_at: ago(8), finished_at: ago(8), details: { days: 90 }, error: null, last_success: ago(8) },
   ],
   gps: { retention_days: 30, oldest_point: ago(24 * 29), estimated_points: 1000 },
   open_trips: { total: 2, older_than_12h: 0 },
@@ -37,6 +38,15 @@ test("no backup recorded is unknown, and the overall status is not healthy", () 
   const metrics = { ...base(), maintenance_runs: base().maintenance_runs.filter((entry) => entry.job !== "backup-local") };
   assert.equal(check(metrics, "backups"), "unknown");
   assert.equal(run(metrics).status, "unknown");
+});
+
+test("image retention: unknown before its first run, warning when stale or failed", () => {
+  const runs = base().maintenance_runs.filter((entry) => entry.job !== "image_retention");
+  assert.equal(check({ ...base(), maintenance_runs: runs }, "imageRetention"), "unknown");
+  const image = base().maintenance_runs.find((entry) => entry.job === "image_retention")!;
+  assert.equal(check(base(), "imageRetention"), "healthy");
+  assert.equal(check({ ...base(), maintenance_runs: [...runs, { ...image, last_success: ago(49) }] }, "imageRetention"), "warning");
+  assert.equal(check({ ...base(), maintenance_runs: [...runs, { ...image, status: "failed" }] }, "imageRetention"), "warning");
 });
 
 test("backup age: warning after 26 h, critical after 48 h", () => {

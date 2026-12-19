@@ -35,7 +35,7 @@ export const PLAN_LIMITS: Record<PlanLimits["plan"], PlanLimits> = {
   pro: { plan: "pro", databaseBytes: 8 * GB, storageBytes: 100 * GB, egressBytes: 250 * GB },
 };
 
-export type HealthCheckKey = "database" | "databaseSize" | "storageSize" | "connections" | "cronJobs" | "delayMonitor" | "gpsRetention" | "backups" | "staleTrips";
+export type HealthCheckKey = "database" | "databaseSize" | "storageSize" | "connections" | "cronJobs" | "delayMonitor" | "gpsRetention" | "imageRetention" | "backups" | "staleTrips";
 
 export type HealthCheck = Readonly<{ key: HealthCheckKey; status: HealthStatus; /** Values for the message (sizes in bytes, ages in hours, …). */ values: Record<string, number | string | null> }>;
 
@@ -52,6 +52,8 @@ export type SystemHealth = Readonly<{
 }>;
 
 const HOUR = 3_600_000;
+/** Uploaded images are kept this long when a run does not report the setting (`retention_settings.uploaded_images`). */
+const IMAGE_RETENTION_DEFAULT_DAYS = 90;
 const ratioStatus = (used: number, limit: number): HealthStatus => (used >= limit * 0.9 ? "critical" : used >= limit * 0.7 ? "warning" : "healthy");
 const ageHours = (iso: string | null | undefined, now: number) => (iso ? Math.max(0, (now - Date.parse(iso)) / HOUR) : null);
 const round1 = (value: number | null) => (value === null ? null : Math.round(value * 10) / 10);
@@ -102,6 +104,16 @@ export function evaluateHealth(metrics: SystemMetrics | null, input: { latencyMs
     key: "gpsRetention",
     status: gpsAge === null ? "unknown" : gps?.status === "failed" || gpsAge > 48 ? "warning" : "healthy",
     values: { hoursSinceSuccess: round1(gpsAge), retentionDays: metrics.gps.retention_days, oldestPoint: metrics.gps.oldest_point },
+  });
+
+  // Image retention runs in the app (GET /api/cron/image-retention, daily), so it is not a pg_cron job.
+  const images = run("image_retention");
+  const imagesAge = ageHours(images?.last_success, now);
+  const imageDays = typeof images?.details.days === "number" ? images.details.days : IMAGE_RETENTION_DEFAULT_DAYS;
+  checks.push({
+    key: "imageRetention",
+    status: imagesAge === null ? "unknown" : images?.status === "failed" || imagesAge > 48 ? "warning" : "healthy",
+    values: { hoursSinceSuccess: round1(imagesAge), retentionDays: imageDays },
   });
 
   // Backups: the newest verified run of any backup tool. None recorded: unknown, never healthy.

@@ -7,15 +7,19 @@ import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { fill, formatters } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { BanIcon, CancelIcon, CheckIcon, WarningIcon } from "@/components/fleet/modal-icons";
+import { InputWithUnit } from "@/components/fleet/form-layout";
+import { StarRatingInput } from "@/components/fleet/star-rating-input";
+import type { FollowupInputs } from "@/features/excellence/evaluation";
 import { useToast } from "@/components/fleet/toast";
 import { reviewWorkReport } from "@/features/work/actions";
-import { CONDITION_ITEMS, finishedOnTime, participantNames, REVIEW_NOTE_MAX, sortForReview, sortWorkers, taskTypeName, type WorkDecision, type WorkerSummary, type WorkReport, type WorkStatus } from "@/features/work/model";
+import { CONDITION_ITEMS, finishedOnTime, participantNames, REVIEW_NOTE_MAX, REVIEW_POINTS_MAX, REVIEW_STARS_MAX, sortForReview, sortWorkers, taskTypeName, type WorkDecision, type WorkerSummary, type WorkReport, type WorkStatus } from "@/features/work/model";
 import type { WorkerReports } from "@/features/work/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { useViewOnly } from "@/components/layout/view-only";
 import { refreshNavBadges } from "@/components/layout/nav-badges";
 import { BackLink } from "@/components/layout/back-link";
+import { Card } from "@/components/layout/card";
 
 const STATUS_TONE: Readonly<Record<WorkStatus, string>> = { in_progress: "tone-info", pending: "tone-warning", approved: "tone-success", rejected: "tone-danger", cancelled: "tone-neutral" };
 
@@ -31,12 +35,7 @@ export function WorkerDirectory({ locale, messages, workers }: Readonly<{ locale
   return (
     <>
       <DashboardHeader title={copy.title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} />
-      <article className="panel span-all">
-        <header className="panel-head">
-          <div className="panel-title"><h2>{copy.directoryTitle}</h2><p>{copy.directoryDescription}</p></div>
-          <span className="status sm no-dot">{fill(copy.workerCount, { count: format.number(list.length) })}</span>
-        </header>
-        {list.length === 0 ? (
+      <Card as="article" span title={copy.directoryTitle} description={copy.directoryDescription} actions={<span className="status sm no-dot">{fill(copy.workerCount, { count: format.number(list.length) })}</span>}>{list.length === 0 ? (
           <div className="empty-state centered"><strong>{copy.emptyWorkers}</strong></div>
         ) : (
           <div className="row-list">
@@ -56,8 +55,7 @@ export function WorkerDirectory({ locale, messages, workers }: Readonly<{ locale
               </Link>
             ))}
           </div>
-        )}
-      </article>
+        )}</Card>
     </>
   );
 }
@@ -65,7 +63,7 @@ export function WorkerDirectory({ locale, messages, workers }: Readonly<{ locale
 type Pending = Readonly<{ report: WorkReport; decision: WorkDecision }>;
 
 /** One Worker's jobs: photo, facts, and a one-time approve/reject decision with an optional note. */
-export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ locale: Locale; messages: Messages; data: WorkerReports; generatedAt: string }>) {
+export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Readonly<{ locale: Locale; messages: Messages; data: WorkerReports; inputs: Readonly<Record<string, FollowupInputs>>; generatedAt: string }>) {
   // Viewing another account: no approve or reject (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
   const copy = messages.monitor.review;
@@ -77,6 +75,8 @@ export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ l
   const reports = sortForReview(data.reports);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => Object.fromEntries(reports.map((report) => [report.id, report.status !== "pending"])));
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [ratings, setRatings] = useState<Record<string, number | null>>({});
+  const [stars, setStars] = useState<Record<string, number | null>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState<Pending | null>(null);
   const [pending, startTransition] = useTransition();
@@ -85,7 +85,7 @@ export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ l
     if (!confirm) return;
     const { report, decision } = confirm;
     startTransition(async () => {
-      const result = await reviewWorkReport(report.id, decision, notes[report.id] ?? "").catch(() => ({ ok: false as const, error: "failed" as const }));
+      const result = await reviewWorkReport(report.id, decision, notes[report.id] ?? "", decision === "approved" ? ratings[report.id] ?? null : null, decision === "approved" ? stars[report.id] ?? null : null).catch(() => ({ ok: false as const, error: "failed" as const }));
       setConfirm(null);
       if (!result.ok) {
         setErrors((current) => ({ ...current, [report.id]: copy.errors[result.error] }));
@@ -111,7 +111,7 @@ export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ l
       </section>
 
       {reports.length === 0 ? (
-        <article className="panel span-all"><div className="empty-state centered"><strong>{copy.noJobs}</strong></div></article>
+        <Card as="article" span><div className="empty-state centered"><strong>{copy.noJobs}</strong></div></Card>
       ) : (
         <div className="worker-task-stack">
           {reports.map((report) => {
@@ -119,8 +119,7 @@ export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ l
             const decided = report.status !== "pending";
             const bodyId = `worker-job-${report.id}`;
             return (
-              <article className="panel worker-task-card" key={report.id}>
-                <header className="worker-task-card-head">
+              <Card as="article" kind="content" className="worker-task-card" key={report.id}><header className="worker-task-card-head">
                   <div>
                     <h2>{report.title ?? (report.taskType ? taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes) : work.voiceDescription)}</h2>
                     <small>{[data.worker.name, report.vehicle, data.worker.branch].filter(Boolean).join(" · ")}</small>
@@ -139,8 +138,7 @@ export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ l
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d={isCollapsed ? "m6 9 6 6 6-6" : "m6 15 6-6 6 6"} /></svg>
                     </button>
                   </div>
-                </header>
-                <div className="worker-task-card-body" id={bodyId} hidden={isCollapsed}>
+                </header><div className="worker-task-card-body" id={bodyId} hidden={isCollapsed}>
                   {report.beforePhotoUrls.length + report.afterPhotoUrls.length > 0 ? (
                     <div className="worker-task-photo-sides">
                       {([["before", report.beforePhotoUrls, copy.facts.beforePhotos], ["after", report.afterPhotoUrls, copy.facts.afterPhotos]] as const).map(([phase, urls, label]) => urls.length > 0 ? (
@@ -163,7 +161,6 @@ export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ l
                     <dl className="info-grid">
                       <div><dt>{copy.facts.taskType}</dt><dd>{report.taskType ? taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes) : "—"}</dd></div>
                       <div><dt>{copy.facts.vehicle}</dt><dd>{report.vehicle ?? "—"}</dd></div>
-                      <div><dt>{copy.facts.difficulty}</dt><dd>{messages.monitor.difficulties[report.difficulty]}</dd></div>
                       {report.startedAt ? <div><dt>{copy.facts.startedAt}</dt><dd>{format.dateTime(report.startedAt)}</dd></div> : null}
                       <div><dt>{copy.facts.duration}</dt><dd>{report.durationMinutes ? fill(messages.monitor.durationValue, { minutes: format.number(report.durationMinutes) }) : "—"}</dd></div>
                       {report.allottedMinutes !== null ? (
@@ -199,10 +196,37 @@ export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ l
                     {decided ? (
                       <div className="fleet-note-box">
                         <b>{fill(copy.decidedBy, { decision: work.statuses[report.status], name: report.reviewedBy ?? "—", time: format.dateTime(report.reviewedAt) })}</b>
+                        {report.followupRating !== null ? <p>{fill(copy.reviewRatingValue, { value: format.number(report.followupRating) })}</p> : null}
+                        {report.followupStars !== null ? <p>{fill(copy.reviewStarsValue, { value: format.number(report.followupStars) })}</p> : null}
                         {report.reviewNote ? <p>{report.reviewNote}</p> : null}
                       </div>
                     ) : viewOnly ? null : (
                       <>
+                        {/* Points and/or stars only when an active evaluation covering this task's Workers uses them (user decision 2026-12-19). */}
+                        {inputs[report.id]?.points ? <label className="field">
+                          <span className="field-label">{copy.reviewRating}</span>
+                          <InputWithUnit unit={copy.reviewPointsUnit}>
+                            <input className="input" type="number" inputMode="numeric" min={0} max={REVIEW_POINTS_MAX} step={1} required
+                              value={ratings[report.id] ?? ""} disabled={pending} aria-describedby={`worker-rating-hint-${report.id}`}
+                              onChange={(event) => { const raw = event.currentTarget.value; setRatings((current) => ({ ...current, [report.id]: raw === "" ? null : Number(raw) })); }} />
+                          </InputWithUnit>
+                          <small className="field-hint" id={`worker-rating-hint-${report.id}`}>{copy.reviewRatingHint}</small>
+                        </label> : null}
+                        {inputs[report.id]?.stars ? (
+                          <div className="field">
+                            <span className="field-label" id={`worker-stars-${report.id}`}>{copy.reviewStars}</span>
+                            <StarRatingInput
+                              value={stars[report.id] ?? null}
+                              labelledBy={`worker-stars-${report.id}`}
+                              starLabel={(value) => fill(copy.reviewStarsStar, { value: format.number(value) })}
+                              onChange={(value) => setStars((current) => ({ ...current, [report.id]: value }))}
+                              max={REVIEW_STARS_MAX}
+                              clearable
+                              disabled={pending}
+                            />
+                            <small className="field-hint">{copy.reviewStarsHint}</small>
+                          </div>
+                        ) : null}
                         <label className="field">
                           <span className="field-label">{copy.reviewNote}</span>
                           <textarea
@@ -215,15 +239,26 @@ export function WorkerJobs({ locale, messages, data, generatedAt }: Readonly<{ l
                           />
                         </label>
                         <div className="form-actions">
-                          <button type="button" className="btn primary" disabled={pending} onClick={() => setConfirm({ report, decision: "approved" })}>{copy.approve}</button>
+                          <button type="button" className="btn primary" disabled={pending} onClick={() => {
+                            const points = ratings[report.id];
+                            if (inputs[report.id]?.points && (points === undefined || points === null || !Number.isInteger(points) || points < 0 || points > REVIEW_POINTS_MAX)) {
+                              setErrors((current) => ({ ...current, [report.id]: copy.errors.pointsRequired }));
+                              return;
+                            }
+                            if (inputs[report.id]?.stars && !stars[report.id]) {
+                              setErrors((current) => ({ ...current, [report.id]: copy.errors.starsRequired }));
+                              return;
+                            }
+                            setErrors((current) => ({ ...current, [report.id]: "" }));
+                            setConfirm({ report, decision: "approved" });
+                          }}>{copy.approve}</button>
                           <button type="button" className="btn danger" disabled={pending} onClick={() => setConfirm({ report, decision: "rejected" })}>{copy.reject}</button>
                         </div>
                       </>
                     )}
                     {errors[report.id] ? <p className="notice tone-danger" role="alert">{errors[report.id]}</p> : null}
                   </div>
-                </div>
-              </article>
+                </div></Card>
             );
           })}
         </div>

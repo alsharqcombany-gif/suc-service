@@ -7,6 +7,7 @@ import { requireUser } from "@/features/auth/session";
 import { isUuid } from "@/features/tracking/model";
 import { getMessages } from "@/i18n/dictionaries";
 import { isLocale } from "@/i18n/config";
+import { Card } from "@/components/layout/card";
 
 /**
  * Profiles opened from the Admin branch page:
@@ -22,9 +23,7 @@ export default async function AdminBranchProfileRoute({ params }: { params: Prom
   const messages = await getMessages(localeParam);
   const base = { locale: localeParam, messages, branchId: id };
   const loading = (
-    <article className="panel span-all">
-      <div className="empty-state centered" role="status" aria-busy="true"><strong>{messages.branchDirectory.detailLoading}</strong></div>
-    </article>
+    <Card as="article" span><div className="empty-state centered" role="status" aria-busy="true"><strong>{messages.branchDirectory.detailLoading}</strong></div></Card>
   );
 
   return (

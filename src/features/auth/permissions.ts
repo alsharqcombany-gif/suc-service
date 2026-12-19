@@ -19,6 +19,7 @@ export const PERMISSIONS = [
   "dashboard:supervisor",
   "dashboard:worker",
   "dashboard:driver",
+  "dashboard:carwash",
   /** Review pending account requests: approve (assign a non-Admin role) or reject. */
   "accounts:review",
   /**
@@ -34,7 +35,8 @@ export const PERMISSIONS = [
    * conversations with them, and send messages. Every role holds it since
    * 2026-12-17 (Worker and Driver joined). Reach follows branch isolation:
    * two field-staff accounts (Maintenance Supervisor, Worker, Driver) must
-   * share a branch; Admin, Follow-up Department, and Developer reach everyone.
+   * share a branch; Admin reaches everyone. The Developer chats with Admins
+   * only (2026-12-19, migration 20261219230000).
    */
   "communications:manage",
   /** Send this account's own GPS points and tracking status (Maintenance Supervisor and, since 2026-12-09, Worker field tracking). */
@@ -160,13 +162,6 @@ export const PERMISSIONS = [
    */
   "vault:manage",
   /**
-   * Car Washes (المغسلة, user request 2026-12-15): list, add, edit and
-   * deactivate the car washes of one's own branch (edits by their creator
-   * only). Workers only: not even the Developer holds it (user decision
-   * 2026-12-15; see `DEVELOPER_EXCLUDED_PERMISSIONS`).
-   */
-  "carwashes:manage",
-  /**
    * Trip-start alerts (user decision 2026-12-17): every trip that starts, for any vehicle, is an
    * urgent notification (sound and pop-up) for the monitoring department (Follow-up Department).
    */
@@ -186,18 +181,20 @@ export type Permission = (typeof PERMISSIONS)[number];
  * account (see `resolveEffectiveRole`).
  */
 /**
- * Permissions the Developer does not hold, by explicit user decision: Car Washes are
- * visible to Workers only (2026-12-15).
+ * Permissions the Developer does not hold, by explicit user decision. Empty since the Workers'
+ * car wash directory was removed (2026-12-19).
  */
-export const DEVELOPER_EXCLUDED_PERMISSIONS: readonly Permission[] = ["carwashes:manage"];
+export const DEVELOPER_EXCLUDED_PERMISSIONS: readonly Permission[] = [];
 
 export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permission[]>> = {
   admin: ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage"],
   followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "fleet:view", "maintenance:request-update", "maintenance:extension-decide", "saved:use", "notifications:operational", "work:review", "trips:start-alerts"],
   supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own", "notifications:own", "tasks:assigned", "tasks:assign-transport"],
-  worker: ["dashboard:worker", "support:use", "work:submit", "trips:own", "tracking:report", "excellence:view", "notifications:own", "tasks:assigned", "carwashes:manage", "communications:manage"],
+  worker: ["dashboard:worker", "support:use", "work:submit", "trips:own", "tracking:report", "excellence:view", "notifications:own", "tasks:assigned", "communications:manage"],
   // Driver trips (user decision 2026-12-10): same concept as Worker, plus required odometer readings and a vehicle.
   driver: ["dashboard:driver", "support:use", "trips:own", "tracking:report", "notifications:own", "tasks:assigned", "communications:manage"],
+  // Car Wash (user decision 2026-12-19): wash tasks like a Worker's (for the Workers of the Sakaka branches), no trips or excellence board.
+  carwash: ["dashboard:carwash", "support:use", "work:submit", "notifications:own", "communications:manage"],
   developer: PERMISSIONS.filter((permission) => !DEVELOPER_EXCLUDED_PERMISSIONS.includes(permission)),
 };
 

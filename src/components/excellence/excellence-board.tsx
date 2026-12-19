@@ -9,6 +9,7 @@ import { EXCELLENCE_EVENT, excellenceTopic, type CompletionState, type DailyLeve
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{
   locale: Locale;
@@ -117,11 +118,7 @@ export function ExcellenceBoard({ locale, messages, branchId, branchName, viewer
         <span className="excellence-updated">{fill(copy.updated, { time: format.time(new Date(updatedAt).toISOString()) })}</span>
       </p>
 
-      <section className="panel excellence-top" aria-labelledby="excellence-top-title">
-        <header className="panel-head">
-          <div className="panel-title"><h2 id="excellence-top-title">{copy.topTitle}</h2><p>{fill(copy.topDescription, { month: monthLabel })}</p></div>
-        </header>
-        {board.topMonthly.length === 0 ? (
+      <Card className="excellence-top" titleId="excellence-top-title" title={copy.topTitle} description={fill(copy.topDescription, { month: monthLabel })} aria-labelledby="excellence-top-title">{board.topMonthly.length === 0 ? (
           <p className="empty-state">{copy.topEmpty}</p>
         ) : (
           <ol className="excellence-leaders">
@@ -145,14 +142,9 @@ export function ExcellenceBoard({ locale, messages, branchId, branchName, viewer
               </li>
             ))}
           </ol>
-        )}
-      </section>
+        )}</Card>
 
-      <section className="panel" aria-labelledby="excellence-daily-title">
-        <header className="panel-head">
-          <div className="panel-title"><h2 id="excellence-daily-title">{copy.dailyTitle}</h2><p>{fill(copy.dailyDescription, { date: dayLabel })}</p></div>
-        </header>
-        {board.daily.length === 0 ? (
+      <Card titleId="excellence-daily-title" title={copy.dailyTitle} description={fill(copy.dailyDescription, { date: dayLabel })} aria-labelledby="excellence-daily-title">{board.daily.length === 0 ? (
           <p className="empty-state">{copy.dailyEmpty}</p>
         ) : (
           <div className="table-scroll table-cards excellence-table">
@@ -188,8 +180,7 @@ export function ExcellenceBoard({ locale, messages, branchId, branchName, viewer
               </tbody>
             </table>
           </div>
-        )}
-      </section>
+        )}</Card>
     </>
   );
 }

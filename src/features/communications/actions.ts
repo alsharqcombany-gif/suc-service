@@ -15,8 +15,8 @@ async function markRead(client: Awaited<ReturnType<typeof createSupabaseServerCl
 }
 
 /**
- * Messages with one contact. The contact must be in the caller's reach (field
- * staff: same branch); the database function checks this.
+ * Messages with one contact. The contact must be in the caller's reach (see
+ * COMMUNICATION_CONTACT_ROLES in ./model); the database function checks this.
  */
 export async function loadCommunicationThread(contactId: unknown): Promise<ThreadResult> {
   const auth = await authorize("communications:manage");

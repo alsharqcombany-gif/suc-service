@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { authorizeRequest } from "@/features/auth/session";
 import { parseStartInput, VOICE_MAX_BYTES } from "@/features/work/model";
-import { reportWorkError, startTask } from "@/features/work/server";
+import { reportWorkError, startTask, workBranchIds } from "@/features/work/server";
 import { isSameOriginRequest } from "@/lib/http/same-origin";
 
 const noStore = { "Cache-Control": "private, no-store" };
@@ -9,7 +9,7 @@ const noStore = { "Cache-Control": "private, no-store" };
 /**
  * Multipart "Start": a Worker starts a task (`work:submit`): type, vehicle
  * (or a new one: `vehicleId=new` with `newPlate` and `newBranchId`),
- * difficulty, participants (same-branch Workers and car-wash staff names), and a written description or a voice recording
+ * participants (Workers of the task's branches; typed car-wash names were removed 2026-12-19), and a written description or a voice recording
  * (`voice` file). "Before" photos are uploaded right after, one by one.
  * The start time is the server's.
  */
@@ -36,15 +36,14 @@ export async function POST(request: Request) {
     vehicleId: form.get("vehicleId"),
     newPlate: form.get("newPlate"),
     newBranchId: form.get("newBranchId"),
-    difficulty: form.get("difficulty"),
     title: form.get("title"),
     participantIds: form.getAll("participantIds"),
-    carWashNames: form.getAll("carWashNames"),
   }, hasVoice);
   if (!input.ok) return NextResponse.json({ error: input.error }, { status: 400, headers: noStore });
 
   try {
-    const result = await startTask(auth.user.id, auth.user.branchId, input.value, hasVoice ? { bytes: new Uint8Array(await voice.arrayBuffer()) } : null);
+    const branchIds = await workBranchIds(auth.user.role, auth.user.branchId);
+    const result = await startTask(auth.user.id, auth.user.branchId, input.value, hasVoice ? { bytes: new Uint8Array(await voice.arrayBuffer()) } : null, branchIds, auth.user.role === "carwash");
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.error === "alreadyActive" ? 409 : result.error === "voiceTooLarge" ? 413 : 400, headers: noStore });
     return NextResponse.json({ id: result.id }, { status: 201, headers: noStore });
   } catch (error) {

@@ -9,6 +9,8 @@ import { distanceM } from "@/features/tracking/geo";
 import type { LivePerson, LiveTracking, ZoneRecord } from "@/features/tracking/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { Card } from "@/components/layout/card";
+import { TabBar } from "@/components/layout/tabs";
 
 /** Speed display thresholds (the stored road settings apply to incidents; the display uses the defaults). */
 const ROAD = DEFAULT_DELAY_SETTINGS.road;
@@ -98,8 +100,7 @@ export function GpsTrackingWorkspace({ messages, locale, initial, canView, trips
 
   return (
     <section className="gps-tracking-layout" aria-label={copy.mapTitle}>
-      <aside className="panel gps-people-panel" aria-labelledby="gps-people-title">
-        {!canView ? (
+      <Card as="aside" kind="content" className="gps-people-panel" aria-labelledby="gps-people-title">{!canView ? (
           <>
             <header className="panel-head">
               <div className="panel-title">
@@ -117,10 +118,7 @@ export function GpsTrackingWorkspace({ messages, locale, initial, canView, trips
           <h2 id="gps-people-title">{view === "live" ? live.sidebarTitle : live.zonesTab}</h2>
           <p>{view === "live" ? live.shownCount.replace("{count}", String(visible.length)) : live.zonesDescription}</p>
         </header>
-        <div className="gps-view-tabs" role="tablist" aria-label={copy.mapTitle}>
-          <button type="button" role="tab" aria-selected={view === "live"} className={view === "live" ? "active" : ""} onClick={() => setView("live")}>{live.liveTab}</button>
-          <button type="button" role="tab" aria-selected={view === "zones"} className={view === "zones" ? "active" : ""} onClick={() => setView("zones")}>{live.zonesTab}</button>
-        </div>
+        <TabBar idPrefix="gps-view" className="fill gps-view-tabs" label={copy.mapTitle} tabs={[{ key: "live", label: live.liveTab, controls: null }, { key: "zones", label: live.zonesTab, controls: null }]} active={view} onSelect={setView} />
         {data === null ? (
           <div className="empty-state centered gps-people-empty" role="alert">
             <strong>{live.loadErrorTitle}</strong>
@@ -238,8 +236,7 @@ export function GpsTrackingWorkspace({ messages, locale, initial, canView, trips
             </div>
           </>
         )}
-        </>}
-      </aside>
+        </>}</Card>
 
       <section className="gps-map-panel" aria-label={copy.mapTitle}>
         <GpsLiveMap

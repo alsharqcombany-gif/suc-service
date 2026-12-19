@@ -8,6 +8,7 @@ import { actOnDelayAction, decideCardExtension, requestCardExtension, type Delay
 import { EXTENSION_REASONS, type Delay, type DelayEvent, type DelayLevel, type ExtensionReason, type ExtensionRequest } from "@/features/delays/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { Card } from "@/components/layout/card";
 
 /** What the card page loaded (see `loadCardDelays`); null when it could not be read. */
 export type CardDelayData = Readonly<{
@@ -80,14 +81,14 @@ export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data
 
   if (data === null) {
     return (
-      <section className={`panel card-delay-panel${lead ? " has-lead" : ""}`} aria-labelledby={`${textId}-title`}>
+      <Card kind="content" className={`card-delay-panel${lead ? " has-lead" : ""}`} aria-labelledby={`${textId}-title`}>
         {lead ? <header className="panel-head compact"><div className="panel-title"><h2 id={`${textId}-title`}>{lead.title}</h2></div></header> : null}
         {lead ? <div className="fleet-panel-body card-status-lead">{lead.content}</div> : null}
         {lead
           ? <div className="card-delay-subhead"><h3>{copy.panel.title}</h3></div>
           : <header className="panel-head compact"><div className="panel-title"><h2 id={`${textId}-title`}>{copy.panel.title}</h2></div></header>}
         <div className="card-delay-body"><p className="notice tone-danger" role="alert">{copy.dashboard.unavailable}</p></div>
-      </section>
+      </Card>
     );
   }
 
@@ -119,7 +120,7 @@ export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data
   const delayPanel = (
     // Laid out in sections (user request 2026-12-17): the due date, the open delay as one structured alert,
     // the actions, then extension requests and the history, each under its own heading.
-    <section className={`panel card-delay-panel${lead ? " has-lead" : ""}`} aria-labelledby={`${textId}-title`}>
+    <Card kind="content" className={`card-delay-panel${lead ? " has-lead" : ""}`} aria-labelledby={`${textId}-title`}>
       {lead ? (
         <>
           <header className="panel-head compact"><div className="panel-title"><h2 id={`${textId}-title`}>{lead.title}</h2></div></header>
@@ -213,25 +214,13 @@ export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data
 
       {open && openEvents.length > 0 ? <DelayHistory locale={locale} messages={messages} title={copy.panel.history} entries={[{ delay: open, events: openEvents }]} /> : null}
       {history.length > 0 ? <DelayHistory locale={locale} messages={messages} title={copy.panel.earlier} entries={history} /> : null}
-    </section>
+    </Card>
   );
   if (!separateExtensions) return delayPanel;
   return (
     <>
       {delayPanel}
-      <section className="panel card-extensions-panel" aria-labelledby={`${textId}-extensions`}>
-        <header className="panel-head compact">
-          <div className="panel-title">
-            <h2 id={`${textId}-extensions`}>
-              {copy.extension.listTitle}
-              {pendingCount > 0 ? <b className="activity-tab-count">{format.number(pendingCount)}</b> : null}
-            </h2>
-            <p>{copy.extension.listDescription}</p>
-          </div>
-        </header>
-        {feedback && feedbackIn === "extensions" ? <p className={`request-update-status card-extensions-feedback tone-${feedback.tone}`} role={feedback.tone === "danger" ? "alert" : "status"}>{feedback.text}</p> : null}
-        {data.extensions.length > 0 ? extensionList : <div className="empty-state centered" role="status"><strong>{copy.extension.listEmpty}</strong></div>}
-      </section>
+      <Card className="card-extensions-panel" compact titleId={`${textId}-extensions`} title={<>{copy.extension.listTitle}{pendingCount > 0 ? <b className="activity-tab-count">{format.number(pendingCount)}</b> : null}</>} description={copy.extension.listDescription} aria-labelledby={`${textId}-extensions`}>{feedback && feedbackIn === "extensions" ? <p className={`request-update-status card-extensions-feedback tone-${feedback.tone}`} role={feedback.tone === "danger" ? "alert" : "status"}>{feedback.text}</p> : null}{data.extensions.length > 0 ? extensionList : <div className="empty-state centered" role="status"><strong>{copy.extension.listEmpty}</strong></div>}</Card>
     </>
   );
 }

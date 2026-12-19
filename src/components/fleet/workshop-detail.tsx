@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { cardCode } from "@/features/maintenance/model";
 import { changeWorkshopActive, saveWorkshopRating } from "@/features/workshops/actions";
 import { RATING_CRITERIA, ratingScore, type RatingCriterion } from "@/features/workshops/model";
+import { StarRatingInput } from "@/components/fleet/star-rating-input";
 import type { WorkshopDetail } from "@/features/workshops/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -19,6 +20,7 @@ import { fleetPaths, SUPERVISOR_VIEW, type FleetView } from "./view";
 import { faultTypeLabel } from "@/features/maintenance/fault-types";
 import { useViewOnly } from "@/components/layout/view-only";
 import { BackLink } from "@/components/layout/back-link";
+import { Card } from "@/components/layout/card";
 
 function workshopEditable(canEdit: boolean, view: FleetView): boolean {
   return canEdit && !view.readOnly;
@@ -121,21 +123,11 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
 
       <div className="fleet-detail-layout">
         <div className="fleet-detail-main">
-          <section className="panel">
-            <header className="panel-head compact">
-              <div className="panel-title"><h2>{text.infoTitle}</h2><p>{text.infoDescription}</p></div>
-            </header>
-            <dl className="info-grid">
+          <Card compact title={text.infoTitle} description={text.infoDescription}><dl className="info-grid">
               {info.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-            </dl>
-          </section>
+            </dl></Card>
 
-          <section className="panel">
-            <header className="panel-head compact">
-              <div className="panel-title"><h2>{text.cardsTitle}</h2><p>{fill(text.cardsCount, { count: format.number(cards.length) })}</p></div>
-              <Link className="text-link" href={paths.cards}>{text.allCards} ←</Link>
-            </header>
-            {cards.length === 0 ? <p className="empty-state">{text.noCards}</p> : (
+          <Card compact title={text.cardsTitle} description={fill(text.cardsCount, { count: format.number(cards.length) })} actions={<Link className="text-link" href={paths.cards}>{text.allCards} ←</Link>}>{cards.length === 0 ? <p className="empty-state">{text.noCards}</p> : (
               <div className="table-scroll table-cards">
                 <table>
                   <thead>
@@ -155,61 +147,39 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
                   </tbody>
                 </table>
               </div>
-            )}
-          </section>
+            )}</Card>
         </div>
 
         <aside className="fleet-detail-side">
           {view.readOnly ? (
-            <section className="panel">
-              <header className="panel-head compact"><div className="panel-title"><h2>{text.ratingTitle}</h2></div></header>
-              <div className="fleet-panel-body fleet-rating">
+            <Card compact title={text.ratingTitle}><div className="fleet-panel-body fleet-rating">
                 <div className="fleet-rating-total"><span>{text.average}</span><strong>{workshop.ratingAverage !== null ? `${format.number(workshop.ratingAverage)} / 5 · ${fill(copy.workshops.ratingCount, { count: format.number(workshop.ratingCount) })}` : copy.workshops.noRating}</strong></div>
-              </div>
-            </section>
-          ) : <section className="panel">
-            <header className="panel-head compact">
-              <div className="panel-title"><h2>{text.ratingTitle}</h2><p>{text.ratingDescription}</p></div>
-            </header>
-            <div className="fleet-panel-body fleet-rating">
+              </div></Card>
+          ) : <Card compact title={text.ratingTitle} description={text.ratingDescription}><div className="fleet-panel-body fleet-rating">
               {RATING_CRITERIA.map((criterion) => (
                 <div className="fleet-rating-row" key={criterion}>
                   <b id={`fleet-rate-${criterion}`}>{text.criteria[criterion]}</b>
-                  <div className="fleet-stars" role="radiogroup" aria-labelledby={`fleet-rate-${criterion}`}>
-                    {[1, 2, 3, 4, 5].map((value) => {
-                      const selected = (rating[criterion] ?? 0) >= value;
-                      return (
-                        <button
-                          key={value}
-                          type="button"
-                          role="radio"
-                          aria-checked={rating[criterion] === value}
-                          aria-label={fill(text.starLabel, { value, criterion: text.criteria[criterion] })}
-                          className={selected ? "is-selected" : undefined}
-                          onClick={() => setRating((current) => ({ ...current, [criterion]: value }))}
-                        >{selected ? "★" : "☆"}</button>
-                      );
-                    })}
-                  </div>
+                  <StarRatingInput
+                    value={rating[criterion] ?? null}
+                    labelledBy={`fleet-rate-${criterion}`}
+                    starLabel={(value) => fill(text.starLabel, { value, criterion: text.criteria[criterion] })}
+                    onChange={(value) => { if (value !== null) setRating((current) => ({ ...current, [criterion]: value })); }}
+                  />
                 </div>
               ))}
               <div className="fleet-rating-total"><span>{text.overall}</span><strong>{myScore !== null ? `${format.number(myScore)} / 5` : "—"}</strong></div>
               <div className="fleet-rating-total"><span>{text.average}</span><strong>{workshop.ratingAverage !== null ? `${format.number(workshop.ratingAverage)} / 5 · ${fill(copy.workshops.ratingCount, { count: format.number(workshop.ratingCount) })}` : copy.workshops.noRating}</strong></div>
               <button type="button" className="btn primary" onClick={saveRating} disabled={pending || !complete} aria-busy={pending || undefined}>{pending ? copy.common.saving : text.saveRating}</button>
-            </div>
-          </section>}
+            </div></Card>}
 
-          <section className="panel">
-            <header className="panel-head compact"><div className="panel-title"><h2>{text.performanceTitle}</h2><p>{text.performanceNote}</p></div></header>
-            <dl className="fleet-cost-list">
+          <Card compact title={text.performanceTitle} description={text.performanceNote}><dl className="fleet-cost-list">
               <div><dt>{text.performance.open}</dt><dd>{format.number(performance.openCards)}</dd></div>
               <div><dt>{text.performance.closed}</dt><dd>{format.number(performance.closedCards)}</dd></div>
               {view.showMoney ? <>
                 <div><dt>{text.performance.totalCost}</dt><dd>{format.money(performance.totalCost)}</dd></div>
                 <div><dt>{text.performance.averageCost}</dt><dd>{format.money(performance.averageCost)}</dd></div>
               </> : null}
-            </dl>
-          </section>
+            </dl></Card>
         </aside>
       </div>
 

@@ -7,7 +7,8 @@ import { CancelIcon, FlagIcon } from "@/components/fleet/modal-icons";
 import { finishWorkTask } from "@/features/work/actions";
 import { CONDITION_ITEMS, DAMAGE_NOTES_MAX, FUEL_LEVELS, isHandover, NOTES_MAX, photoRuleText, ODOMETER_MAX, PHOTO_PHASES, type PhotoPhase, type WorkReport } from "@/features/work/model";
 import type { Messages } from "@/i18n/types";
-import { shrinkPhoto, TaskPhotoField, uploadTaskPhoto } from "./task-photos";
+import { TaskPhotoField, uploadTaskPhoto } from "./task-photos";
+import { compressImage } from "@/components/media/compress-image";
 
 type Props = Readonly<{ messages: Messages; report: WorkReport | null; onClose: () => void; onFinished: () => void }>;
 
@@ -59,7 +60,12 @@ function FinishTaskForm({ messages, report, onBusyChange, onFinished, onCancel }
     setError(null);
     setUploading({ phase, done: 0, total: files.length });
     for (const [index, file] of files.entries()) {
-      const blob = await shrinkPhoto(file);
+      const blob = await compressImage(file).catch(() => null);
+      if (!blob) {
+        setError(copy.errors.invalidFile);
+        setUploading({ phase, done: index + 1, total: files.length });
+        continue;
+      }
       const result = await uploadTaskPhoto(report.id, phase, blob);
       if (!result.ok) {
         setError(copy.errors[result.error]);

@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { formatDayKey, type DayMonthSummary } from "@/features/reports/model";
 import { dayColumnsFor, lastRunningOutstanding, type DayColumn } from "./reports-columns";
 import type { Messages } from "@/i18n/types";
+import { Card } from "@/components/layout/card";
 
 type Copy = Messages["reportsPage"]["monthly"];
 type Column = DayColumn;
@@ -33,15 +34,7 @@ export function ReportsDailyMonthTable({ locale, copy, summary, today, includeFi
   const lastRunning = lastRunningOutstanding(summary);
 
   return (
-    <article className="panel span-all reports-month-panel" aria-labelledby="reports-daily-title">
-      <header className="panel-head reports-table-head">
-        <div className="panel-title">
-          <h2 id="reports-daily-title">{copy.dailyTitle}</h2>
-          <p>{copy.dailyDescription}</p>
-        </div>
-        {toolbar}
-      </header>
-      <div className="table-scroll">
+    <Card as="article" kind="page" span className="reports-month-panel" headClassName="reports-table-head" titleId="reports-daily-title" title={copy.dailyTitle} description={copy.dailyDescription} actions={toolbar} aria-labelledby="reports-daily-title"><div className="table-scroll">
         <table className="reports-table reports-month-table reports-days-table reports-fit-table" style={{ "--table-min-width": "0px", "--table-min-width-mobile": "1100px" } as CSSProperties}>
           <thead>
             <tr className="reports-group-row">
@@ -85,7 +78,6 @@ export function ReportsDailyMonthTable({ locale, copy, summary, today, includeFi
             </tr>
           </tfoot>
         </table>
-      </div>
-    </article>
+      </div></Card>
   );
 }

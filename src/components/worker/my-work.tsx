@@ -8,6 +8,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { useStartTaskDialog } from "./start-task-dialog";
 import { useTaskActions, WorkTaskRow } from "./work-task-row";
+import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{
   locale: Locale;
@@ -36,12 +37,7 @@ export function MyWork({ locale, messages, vehicles, participants, branches, tas
     <>
       <DashboardHeader title={title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} action={addTask.button} />
 
-      <article className="panel">
-        <header className="panel-head">
-          <div className="panel-title"><h2>{copy.listTitle}</h2><p>{copy.listDescription}</p></div>
-          {reports ? <span className="status sm tone-neutral">{fill(copy.count, { count: format.number(reports.length) })}</span> : null}
-        </header>
-        {days === null ? (
+      <Card as="article" kind="page" title={copy.listTitle} description={copy.listDescription} actions={reports ? <span className="status sm tone-neutral">{fill(copy.count, { count: format.number(reports.length) })}</span> : null}>{days === null ? (
           <p className="notice tone-warning" role="status">{messages.monitor.work.loadError}</p>
         ) : days.length === 0 ? (
           <p className="empty-state">{messages.monitor.work.empty}</p>
@@ -61,9 +57,7 @@ export function MyWork({ locale, messages, vehicles, participants, branches, tas
               </section>
             ))}
           </div>
-        )}
-        {truncated ? <p className="field-hint fleet-panel-body">{copy.truncated}</p> : null}
-      </article>
+        )}{truncated ? <p className="field-hint fleet-panel-body">{copy.truncated}</p> : null}</Card>
       {addTask.node}
       {taskActions.node}
     </>

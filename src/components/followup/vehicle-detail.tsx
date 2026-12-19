@@ -15,6 +15,7 @@ import { SaveToggle } from "./save-toggle";
 import { BackIcon, RouteIcon, WrenchIcon } from "@/components/fleet/modal-icons";
 import { faultTypeLabel } from "@/features/maintenance/fault-types";
 import { LoadMoreButton, useFittedLoadMore } from "@/components/layout/load-more";
+import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{
   locale: Locale;
@@ -81,18 +82,11 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
 
       <div className="fleet-detail-layout fleet-detail-layout--quad">
         <div className="fleet-detail-main">
-          <section className="panel">
-            <header className="panel-head compact"><div className="panel-title"><h2>{copy.infoTitle}</h2><p>{copy.infoDescription}</p></div></header>
-            <dl className="info-grid">
+          <Card compact title={copy.infoTitle} description={copy.infoDescription}><dl className="info-grid">
               {info.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-            </dl>
-          </section>
+            </dl></Card>
 
-          <section className="panel fleet-vehicle-maintenance">
-            <header className="panel-head compact">
-              <div className="panel-title"><h2>{copy.maintenanceTitle}</h2><p>{fill(copy.maintenanceCount, { count: format.number(cards.length) })}</p></div>
-            </header>
-            {cards.length === 0 ? <p className="empty-state">{copy.noCards}</p> : (
+          <Card className="fleet-vehicle-maintenance" compact title={copy.maintenanceTitle} description={fill(copy.maintenanceCount, { count: format.number(cards.length) })}>{cards.length === 0 ? <p className="empty-state">{copy.noCards}</p> : (
               <div className="table-scroll table-cards">
                 <table style={{ ["--table-min-width" as string]: "760px" }}>
                   <thead><tr>{columns.map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
@@ -116,14 +110,11 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
                   </tbody>
                 </table>
               </div>
-            )}
-          </section>
+            )}</Card>
         </div>
 
         <aside className="fleet-detail-side">
-          <section className="panel fleet-vehicle-events" ref={eventsPanel}>
-            <header className="panel-head compact"><div className="panel-title"><h2>{copy.eventsTitle}</h2><p>{copy.eventsDescription}</p></div></header>
-            {events.length === 0 ? <p className="empty-state">{copy.noEvents}</p> : (
+          <Card className="fleet-vehicle-events" compact title={copy.eventsTitle} description={copy.eventsDescription} ref={eventsPanel}>{events.length === 0 ? <p className="empty-state">{copy.noEvents}</p> : (
               <div className="timeline" id="monitor-vehicle-events">
                 {eventPage.visible.map((event) => (
                   <div className="event" key={event.id}>
@@ -140,15 +131,11 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
                   </div>
                 ))}
               </div>
-            )}
-            {eventPage.hasMore ? (
+            )}{eventPage.hasMore ? (
               <LoadMoreButton messages={messages} onClick={eventPage.more} shown={format.number(eventPage.visible.length)} total={format.number(eventPage.total)} controls="monitor-vehicle-events" />
-            ) : null}
-          </section>
+            ) : null}</Card>
 
-          <section className="panel" id="monitor-vehicle-trips">
-            <header className="panel-head compact"><div className="panel-title"><h2>{copy.tripsTitle}</h2><p>{copy.tripsDescription}</p></div></header>
-            <div className="fleet-panel-body">
+          <Card compact title={copy.tripsTitle} description={copy.tripsDescription} id="monitor-vehicle-trips"><div className="fleet-panel-body">
               {trips.length === 0 ? <p className="empty-state">{copy.noTrips}</p> : (
                 <ul className="fleet-task-list">
                   {trips.map((trip) => (
@@ -162,8 +149,7 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
                   ))}
                 </ul>
               )}
-            </div>
-          </section>
+            </div></Card>
         </aside>
       </div>
 

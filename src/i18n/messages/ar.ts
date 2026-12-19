@@ -3,7 +3,6 @@ import { fleet } from "@/i18n/messages/fleet/ar";
 import { monitor } from "@/i18n/messages/monitor/ar";
 import { supervisor } from "@/i18n/messages/supervisor/ar";
 import { excellence } from "@/i18n/messages/excellence/ar";
-import { carWashes } from "@/i18n/messages/car-washes/ar";
 import { assignments } from "@/i18n/messages/assignments/ar";
 import { viewAs } from "@/i18n/messages/view-as/ar";
 import { vault } from "@/i18n/messages/vault/ar";
@@ -17,7 +16,6 @@ export const messages: Messages = {
   monitor,
   supervisor,
   excellence,
-  carWashes,
   assignments,
   viewAs,
   vault,
@@ -121,13 +119,14 @@ export const messages: Messages = {
       support: "الدعم الفني",
     },
     developerPages: { overview: "نظرة عامة", users: "حسابات النظام", activity: "سجل الدخول والنشاط" },
-    fieldPages: { dashboard: "الرئيسية", work: "أعمالي", excellence: "لوحة التميز والتقييم", "car-washes": "المغاسل", trips: "رحلاتي", vehicle: "المركبة", communications: "التواصل", notifications: "الإشعارات", support: "الدعم الفني" },
+    fieldPages: { dashboard: "الرئيسية", work: "أعمالي", excellence: "لوحة التميز والتقييم", trips: "رحلاتي", vehicle: "المركبة", communications: "التواصل", notifications: "الإشعارات", support: "الدعم الفني" },
     roles: {
       admin: "مدير النظام",
       followup: "قسم المتابعة",
       supervisor: "مشرف الصيانة",
       worker: "العامل",
       driver: "السائق",
+      carwash: "المغسلة",
       developer: "مطوّر النظام",
     },
     badges: {
@@ -164,6 +163,8 @@ export const messages: Messages = {
       monitorValue: "آخر تشغيل قبل {minutes} دقيقة · {failures} فشل من {runs} خلال 24 ساعة",
       gpsValue: "آخر حذف قبل {hours} ساعة · تُحفظ النقاط {days} يومًا",
       gpsNever: "لم يعمل بعد · تُحفظ النقاط {days} يومًا",
+      imagesValue: "آخر حذف قبل {hours} ساعة · تُحفظ الصور {days} يومًا",
+      imagesNever: "لم يعمل بعد · تُحفظ الصور {days} يومًا",
       backupValue: "آخر نسخة احتياطية موثّقة قبل {hours} ساعة ({time})",
       backupNone: "لا توجد نسخة احتياطية موثّقة مسجلة",
       staleValue: "{count} رحلات مفتوحة بدأت قبل أكثر من 12 ساعة",
@@ -192,7 +193,7 @@ export const messages: Messages = {
       apiLatencyUnavailable: "غير مُجمّع: التطبيق لا يحفظ توقيت كل طلب. استخدم Vercel Speed Insights أو مُصرّف السجلات.",
       notMeasured: "غير مقيس",
       statuses: { healthy: "سليم", warning: "تحذير", critical: "حرج", disconnected: "غير متصل", unknown: "غير معروف" },
-      checks: { database: "اتصال قاعدة البيانات", databaseSize: "حجم قاعدة البيانات", storageSize: "حجم التخزين", connections: "اتصالات قاعدة البيانات", cronJobs: "المهام المجدولة", delayMonitor: "مراقب التأخير", gpsRetention: "الاحتفاظ ببيانات GPS", backups: "النسخ الاحتياطي", staleTrips: "رحلات مفتوحة لم تُنهَ" },
+      checks: { database: "اتصال قاعدة البيانات", databaseSize: "حجم قاعدة البيانات", storageSize: "حجم التخزين", connections: "اتصالات قاعدة البيانات", cronJobs: "المهام المجدولة", delayMonitor: "مراقب التأخير", gpsRetention: "الاحتفاظ ببيانات GPS", imageRetention: "الاحتفاظ بالصور", backups: "النسخ الاحتياطي", staleTrips: "رحلات مفتوحة لم تُنهَ" },
     },
     overviewTitle: "لوحة المطوّر", overviewDescription: "نظرة موحّدة على إعداد النظام والحسابات وسجل النشاط.",
     statusTitle: "حالة النظام", versionLabel: "إصدار التطبيق", runtimeLabel: "بيئة التشغيل", localesLabel: "اللغات", rolesLabel: "أدوار النظام", permissionsLabel: "الصلاحيات", authLabel: "اتصال Supabase", auditLabel: "سجل التدقيق", connected: "متصل", unavailable: "غير متاح", retentionLabel: "الاحتفاظ بالسجلات", retentionDays: "90 يومًا", memoryOnly: "ذاكرة مؤقتة؛ تُفقد عند إعادة تشغيل الخادم",
@@ -326,6 +327,17 @@ export const messages: Messages = {
         { title: "السجل", description: "سجل الرحلات والنتائج المسجلة." },
       ],
       responsibility: "المواصفات لا تحسم صلاحيات السائق أو تفاصيل شاشته؛ هذه المساحة تصور أولي بلا أفعال أو بيانات فعلية.",
+    },
+    carwash: {
+      description: "سجّل مهام الغسيل لسيارات فروع سكاكا مع عمال الفروع المشاركين فيها.",
+      summaryLabel: "ملخص مهام الغسيل",
+      metrics: ["المهام الجارية", "بانتظار المراجعة", "المهام المقبولة"],
+      panels: [
+        { title: "مهام الغسيل", description: "نوع الغسيل والسيارة والعمال المشاركون وصور قبل وبعد." },
+        { title: "المراجعة", description: "تراجع المتابعة كل مهمة وتعتمدها أو ترفضها." },
+        { title: "السجل", description: "مهام الغسيل السابقة وحالتها." },
+      ],
+      responsibility: "حساب المغسلة يُنشئه الأدمن لفرع من فروع سكاكا، ويسجّل مهام الغسيل التي تُحتسب للعمال المشاركين فيها.",
     },
   },
   dashboard: {
@@ -462,6 +474,7 @@ export const messages: Messages = {
     profileEditTitle: "تعديل الملف الشخصي",
     profileEditDescription: "حدّث بياناتك ثم احفظ التغييرات.",
     profileBranchLocked: "لا يمكن تغيير الفرع بعد تحديده. تواصل مع الإدارة لنقلك إلى فرع آخر.",
+    profileBranchAllSakaka: "حساب المغسلة يخدم جميع فروع سكاكا، فلا حاجة لاختيار فرع.",
     profileBranchReselect: "الفرع المحفوظ «{branch}» لم يعد في القائمة. اختر فرعك الحالي.",
     profileSave: "حفظ التغييرات",
     profileCancel: "إلغاء",
@@ -1076,6 +1089,13 @@ export const messages: Messages = {
     sendFailed: "تعذّر إرسال الرسالة. حاول مرة أخرى.",
     invalidMessage: "اكتب رسالة لا تتجاوز 4000 حرف.",
     attachImage: "إرفاق صورة",
+    photoFromDevice: "اختيار صورة من الجهاز",
+    photoFromCamera: "التقاط صورة بالكاميرا",
+    cameraPreview: "معاينة الكاميرا",
+    capture: "التقاط",
+    cancelCamera: "إلغاء",
+    cameraUnavailable: "تعذّر فتح الكاميرا. اختر صورة من الجهاز بدلًا من ذلك.",
+    cameraDenied: "إذن الكاميرا مرفوض؛ يمكنك اختيار صورة من الجهاز بدلًا من ذلك.",
     recordVoice: "تسجيل رسالة صوتية",
     stopRecording: "إيقاف التسجيل",
     deleteRecording: "حذف التسجيل",

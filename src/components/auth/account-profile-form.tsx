@@ -7,6 +7,7 @@ import { isAcceptedAge, MAX_ACCOUNT_AGE, MIN_ACCOUNT_AGE, type AccountProfile } 
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { BranchOption } from "@/data/branch-directory";
+import { SAKAKA_ALL_BRANCHES_LABEL } from "@/lib/roles";
 import { AuthNotice } from "./auth-notice";
 
 /** Active branches loaded on the server, or a load failure. */
@@ -20,6 +21,8 @@ type Props = Readonly<{
   /** Edit mode (profile page): prefilled from the saved profile, with Save and Cancel. */
   /** `lockedBranch`: the branch cannot be changed (every role except Admin); shown read-only, ignored by the server. */
   edit?: Readonly<{ profile: AccountProfile; cancelHref: string; lockedBranch?: boolean }>;
+  /** Car Wash: belongs to every Sakaka branch, so there is no branch to choose (user decision 2026-12-19). */
+  allSakakaBranches?: boolean;
 }>;
 
 /** The saved branch's id: its stored id, or (older profiles) the active branch with the same name. */
@@ -30,7 +33,7 @@ function initialBranchId(profile: AccountProfile | undefined, branchOptions: Bra
   return branchOptions.options.find((option) => option.name === profile.branch)?.id ?? "";
 }
 
-export function AccountProfileForm({ locale, messages, initialPhone, branchOptions, edit }: Props) {
+export function AccountProfileForm({ locale, messages, initialPhone, branchOptions, edit, allSakakaBranches = false }: Props) {
   const copy = messages.onboarding;
   const saved = edit?.profile;
   const [state, action, pending] = useActionState(edit ? updateAccountProfile : saveAccountProfile, undefined);
@@ -39,7 +42,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
   const [nationality, setNationality] = useState(saved?.nationality ?? "");
   const [address, setAddress] = useState(saved?.address ?? "");
   const [city, setCity] = useState(saved?.city ?? "");
-  const locked = edit?.lockedBranch === true;
+  const locked = edit?.lockedBranch === true || allSakakaBranches;
   const [branch, setBranch] = useState(() => (locked ? "locked" : initialBranchId(saved, branchOptions)));
   const [shift, setShift] = useState(saved?.shift ?? "");
   // An older profile whose branch is no longer an active branch must pick its current branch again.
@@ -83,7 +86,12 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
       </label>
       <label className="field">
         <span className="field-label">{copy.branch}</span>
-        {locked && saved ? (
+        {allSakakaBranches ? (
+          <>
+            <input className="input" type="text" value={SAKAKA_ALL_BRANCHES_LABEL} readOnly aria-describedby="profile-branch-all-sakaka" />
+            <span className="hint" id="profile-branch-all-sakaka">{copy.profileBranchAllSakaka}</span>
+          </>
+        ) : locked && saved ? (
           <>
             <input className="input" type="text" value={saved.branch} readOnly aria-describedby="profile-branch-locked" />
             <span className="hint" id="profile-branch-locked">{copy.profileBranchLocked}</span>

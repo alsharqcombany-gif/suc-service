@@ -6,7 +6,7 @@ import { requireUser } from "@/features/auth/session";
 import { loadNotificationsPageFor, reportNotificationError } from "@/features/notifications/server";
 import { listRegistrationRequests } from "@/features/registration/server";
 import { getMessages } from "@/i18n/dictionaries";
-import { getDirection, isLocale } from "@/i18n/config";
+import { isLocale } from "@/i18n/config";
 
 export default async function NotificationsPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale: localeParam } = await params;
@@ -25,7 +25,6 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
   return (
     <AppShell locale={localeParam} messages={messages} activeRole="admin" activeAdminPage="notifications" user={user}>
       <NotificationsTabs
-        direction={getDirection(localeParam)}
         locale={localeParam}
         initialFeed={feed}
         viewerId={user.id}

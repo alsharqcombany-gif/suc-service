@@ -6,6 +6,7 @@ import { loadBranchExcellence, reportExcellenceError } from "@/features/excellen
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { ExcellenceBoard } from "./excellence-board";
+import { Card } from "@/components/layout/card";
 
 /**
  * Loads the excellence dashboard for the signed-in Worker's own branch. The
@@ -19,12 +20,10 @@ export async function ExcellencePage({ locale, messages, user }: Readonly<{ loca
   const message = (title: string, description: string) => (
     <>
       <DashboardHeader title={copy.title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} />
-      <section className="panel" aria-labelledby="excellence-message-title">
-        <div className="empty-state centered">
+      <Card aria-labelledby="excellence-message-title"><div className="empty-state centered">
           <strong id="excellence-message-title">{title}</strong>
           <p>{description}</p>
-        </div>
-      </section>
+        </div></Card>
     </>
   );
 

@@ -1,4 +1,4 @@
-import { ActivityTabsPanel } from "@/components/dashboard/activity-tabs";
+import { TabbedCard } from "@/components/layout/tabs";
 import { DASHBOARD_PAGE_SIZE } from "@/components/layout/load-more";
 import { ActivityFeed } from "@/components/dashboard/activity-feed";
 import { AdminDashboardCharts } from "@/components/dashboard/admin-dashboard-charts";
@@ -9,6 +9,7 @@ import type { DelayPage, ExtensionRequest } from "@/features/delays/model";
 import type { ActivityPage, AdminDashboardData, AdminDashboardFilter } from "@/features/monitor/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { Card } from "@/components/layout/card";
 
 type AdminDashboardReportsProps = Readonly<{
   locale: Locale;
@@ -41,11 +42,12 @@ export function AdminDashboardReports({ locale, messages, summary, events, filte
 
       <section className="content-grid admin-dashboard-activity" aria-label={`${activity.activitiesTitle} ${activity.supportTitle}`}>
         {/* One card (user request 2026-12-13), two tabs (user request 2026-12-15): Activities and Extension requests. */}
-        <ActivityTabsPanel
+        <TabbedCard
+          id="admin-activity"
           sizeKey={`${filter.branchId}|${filter.period}`}
           title={activity.activitiesTitle}
           description={activity.activitiesDescription}
-          label={activity.tabsLabel}
+          tabsLabel={activity.tabsLabel}
           tabs={[
             {
               key: "activities",
@@ -82,21 +84,13 @@ export function AdminDashboardReports({ locale, messages, summary, events, filte
           ]}
         />
 
-        <article className="panel admin-dashboard-activity-panel dashboard-capped">
-          <header className="panel-head">
-            <div className="panel-title">
-              <h2>{delays.dashboard.escalatedTitle}</h2>
-              <p>{activity.supportDescription}</p>
-            </div>
-          </header>
-          {escalations && escalations.items.length > 0 ? (
+        <Card as="article" title={delays.dashboard.escalatedTitle} description={activity.supportDescription}>{escalations && escalations.items.length > 0 ? (
             <EscalationsList locale={locale} messages={messages} initial={escalations} branchId={filter.branchId} now={generatedAt} id="admin-escalations-list" />
           ) : (
             <div className="empty-state centered admin-dashboard-activity-empty">
               <strong>{escalations === null ? delays.dashboard.unavailable : delays.dashboard.empty}</strong>
             </div>
-          )}
-        </article>
+          )}</Card>
       </section>
     </>
   );

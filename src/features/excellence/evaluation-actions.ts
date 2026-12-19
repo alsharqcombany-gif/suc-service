@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { authorize } from "@/features/auth/session";
-import { evaluationWindows, parseEvaluation, parseStarValues, resolveEvaluationWindow, type BranchResult, type EvaluationError, type EvaluationWindow } from "./evaluation";
+import { evaluationWindows, parseEvaluation, parseStarValues, resolveEvaluationWindow, type BranchResult, type EvaluationError, type EvaluationWindow, type GroupWorkerResult } from "./evaluation";
 import {
   createEvaluation, deleteEvaluation, getEvaluation, loadEvaluationResults, saveStarValues, setEvaluationActive, updateEvaluation,
 } from "./evaluation-server";
@@ -33,7 +33,7 @@ async function run(source: string, operation: (adminId: string) => Promise<Resul
   return { ok: true };
 }
 
-/** Saves the star values of task types and difficulties (fractions allowed; empty clears a value). */
+/** Saves the star values of task types (fractions allowed; empty clears a value). */
 export async function saveEvaluationStars(values: unknown): Promise<Result> {
   const parsed = parseStarValues(values);
   if (!parsed.ok) return parsed;
@@ -62,9 +62,9 @@ export async function removeBranchEvaluation(id: unknown): Promise<Result> {
   return run("delete", () => deleteEvaluation(target));
 }
 
-export type EvaluationResults = { ok: true; period: string; windows: EvaluationWindow[]; results: BranchResult[] } | { ok: false; error: EvaluationError };
+export type EvaluationResults = { ok: true; period: string; windows: EvaluationWindow[]; results: BranchResult[]; workers: GroupWorkerResult[] } | { ok: false; error: EvaluationError };
 
-/** Scores of every branch an evaluation covers, for one of its periods (a read: allowed while viewing as). */
+/** Scores of every branch (or chosen Worker) an evaluation covers, for one of its periods (a read: allowed while viewing as). */
 export async function loadBranchEvaluationResults(id: unknown, period: unknown, locale: unknown): Promise<EvaluationResults> {
   const auth = await authorize("evaluations:manage", { readOnly: true });
   if (!auth.ok) return { ok: false, error: "forbidden" };
@@ -76,8 +76,8 @@ export async function loadBranchEvaluationResults(id: unknown, period: unknown, 
     const now = Date.now();
     const window = resolveEvaluationWindow(evaluation, period, now);
     if (!window) return { ok: false, error: "invalidPeriod" };
-    const results = await loadEvaluationResults(evaluation, window, typeof locale === "string" && isLocale(locale) ? locale : "ar");
-    return { ok: true, period: window.key, windows: evaluationWindows(evaluation, now), results };
+    const outcome = await loadEvaluationResults(evaluation, window, typeof locale === "string" && isLocale(locale) ? locale : "ar");
+    return { ok: true, period: window.key, windows: evaluationWindows(evaluation, now), results: outcome.branches, workers: outcome.workers };
   } catch (error) {
     reportExcellenceError("evaluation:results", error);
     return { ok: false, error: "failed" };

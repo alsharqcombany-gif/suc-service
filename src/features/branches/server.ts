@@ -6,6 +6,7 @@ import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { isBannedUntil } from "@/features/view-as/model";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { isSakakaBranchName } from "@/lib/roles";
 import type {
   BranchDirectoryRow,
   BranchOption,
@@ -286,7 +287,10 @@ export async function loadBranchDirectory(): Promise<{ ok: true; data: BranchDir
   }
 }
 
-/** Active branches (id, name) for any signed-in account with an approved role. */
+/**
+ * Active branches (id, name) for any signed-in account with an approved role. A Car Wash account
+ * is offered (and, through the profile action, limited to) the Sakaka branches only (2026-12-19).
+ */
 export async function loadBranchOptions(): Promise<{ ok: true; options: BranchOption[] } | { ok: false; reason: BranchLoadFailure }> {
   const auth = await authorize();
   if (!auth.ok) return { ok: false, reason: "forbidden" };
@@ -294,7 +298,8 @@ export async function loadBranchOptions(): Promise<{ ok: true; options: BranchOp
     const client = await createSupabaseServerClient();
     const { data, error } = await client.rpc("branch_options");
     if (error) throw new BranchStoreError("options", error.code);
-    return { ok: true, options: (data ?? []) as BranchOption[] };
+    const options = (data ?? []) as BranchOption[];
+    return { ok: true, options: auth.user.role === "carwash" ? options.filter((option) => isSakakaBranchName(option.name)) : options };
   } catch (error) {
     reportBranchError("options", error);
     return { ok: false, reason: failureReason(error) };

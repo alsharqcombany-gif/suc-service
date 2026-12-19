@@ -19,6 +19,7 @@ import { LoadMoreButton } from "@/components/layout/load-more";
 import { useTripList } from "@/components/fleet/trip-list";
 import { DASHBOARD_TRIPS } from "@/features/driver/model";
 import type { MyTrip, TripFilters } from "@/features/trips/model";
+import { Card } from "@/components/layout/card";
 
 /** The card lists the ongoing trip, then the ended ones (read page by page). */
 const ENDED: TripFilters = { query: "", status: "completed", branchId: "" };
@@ -102,12 +103,7 @@ export function DriverDashboard({ locale, messages, summary, tripsData, assigned
 
       {/* First card: "My tasks and trips" (the ongoing trip); second: tasks assigned to me (user request 2026-12-12). */}
       <section className="content-grid" aria-label={roleName}>
-        <article className="panel dashboard-capped" aria-labelledby="driver-current-title">
-          <header className="panel-head">
-            <div className="panel-title"><h2 id="driver-current-title">{messages.driver.tripsPage}</h2><p>{copy.currentDescription}</p></div>
-            {summary?.current ? <span className={`status sm ${TRIP_TONE[summary.current.status]}`}>{fleet.statuses[summary.current.status]}</span> : null}
-          </header>
-          {summary === null || tripsData === null ? (
+        <Card as="article" titleId="driver-current-title" title={messages.driver.tripsPage} description={copy.currentDescription} actions={summary?.current ? <span className={`status sm ${TRIP_TONE[summary.current.status]}`}>{fleet.statuses[summary.current.status]}</span> : null} aria-labelledby="driver-current-title">{summary === null || tripsData === null ? (
             <p className="notice tone-warning" role="status">{messages.fleet.common.loadError}</p>
           ) : myTrips.length === 0 ? (
             <p className="empty-state">{copy.noTrips}</p>
@@ -129,8 +125,7 @@ export function DriverDashboard({ locale, messages, summary, tripsData, assigned
               </div>
               {tripList.hasMore ? <LoadMoreButton messages={messages} onClick={tripList.more} fit={tripList.fit} pending={tripList.pending} failed={tripList.failed} shown={format.number(myTrips.length)} total={format.number(tripTotal)} controls="driver-trips-list" /> : null}
             </>
-          )}
-        </article>
+          )}</Card>
 
         {assignedPanel}
       </section>

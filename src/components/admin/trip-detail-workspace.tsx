@@ -13,6 +13,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { fill } from "@/components/fleet/format";
+import { Card } from "@/components/layout/card";
 
 /**
  * Admin trip detail for one tracked supervisor (opened from "Contact" on Trips),
@@ -156,16 +157,14 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
       <h1 className="sr-only">{copy.heading.replace("{name}", person.name)}</h1>
       {refreshFailed ? <p className="notice tone-warning" role="status">{copy.loadError}</p> : null}
 
-      <section className="panel trip-detail-summary" aria-label={copy.heading.replace("{name}", person.name)}>
-        <div className="trip-detail-row">
+      <Card className="trip-detail-summary" aria-label={copy.heading.replace("{name}", person.name)}><div className="trip-detail-row">
           <InfoCard icon="person" label={roleName} value={person.branch ? `${person.name} · ${person.branch}` : person.name} />
           <InfoCard icon="phone" label={copy.phone} value={data.phone ? <bdi dir="ltr">{data.phone}</bdi> : copy.notRegistered} />
           <InfoCard icon="vehicle" label={copy.vehicle} value={data.vehicle ?? copy.noVehicle} />
           <InfoCard icon="pin" label={copy.route} value={person.tripDestination ? `${live.tripStart} ← ${person.tripDestination}` : copy.noTrip}>
             {reason ? <small className="trip-detail-card-note">{fill(messages.driver.trips.purposeLine, { reason })}</small> : null}
           </InfoCard>
-        </div>
-        <div className="trip-detail-row">
+        </div><div className="trip-detail-row">
           <InfoCard icon="vehicle" label={copy.progress} value={percent !== null ? `${percent}%` : "—"}>
             <div className="trip-detail-progress">
               <small>{live.tripStart}</small>
@@ -185,37 +184,18 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
           <InfoCard icon="pin" tone="is-blue" label={copy.remaining} value={remainingM !== null ? copy.kmValue.replace("{km}", (remainingM / 1000).toFixed(remainingM < 10_000 ? 1 : 0)) : "—"}>
             <small>{copy.remainingHint}</small>
           </InfoCard>
-        </div>
-      </section>
+        </div></Card>
 
       <div className="trip-detail-grid">
-        <section className="panel trip-detail-map-panel" aria-labelledby="trip-detail-map-title">
-          <header className="panel-head">
-            <div className="panel-title">
-              <h2 id="trip-detail-map-title">{mapTitle}</h2>
-              <p>{route ? copy.mapDescription : copy.mapDescriptionNoTrip}</p>
-            </div>
-            <span className={`status ${tone}`}>{person.deviated ? live.deviated : person.status === "active" ? copy.live : live.statuses[person.status]}</span>
-          </header>
-          <div className="trip-detail-map">
+        <Card kind="content" className="trip-detail-map-panel" titleId="trip-detail-map-title" title={mapTitle} description={route ? copy.mapDescription : copy.mapDescriptionNoTrip} actions={<span className={`status ${tone}`}>{person.deviated ? live.deviated : person.status === "active" ? copy.live : live.statuses[person.status]}</span>} aria-labelledby="trip-detail-map-title"><div className="trip-detail-map">
             <TripDetailMap label={mapTitle} name={person.name} destinationLabel={destination} current={current} path={data.path} route={route ? { start: route.start, end: route.end } : null} tone={tone} />
-          </div>
-          {diagnostics ? <StoredPathStats stats={data.pathStats} copy={messages.gpsDiagnostics} /> : null}
-        </section>
+          </div>{diagnostics ? <StoredPathStats stats={data.pathStats} copy={messages.gpsDiagnostics} /> : null}</Card>
 
         <div className="trip-detail-side">
           <LiveCameraViewer userId={userId} name={person.name} roleName={roleName} locale={locale} messages={messages} />
 
           {photos && photos.length > 0 ? (
-            <section className="panel" aria-labelledby="trip-detail-photos-title">
-              <header className="panel-head">
-                <div className="panel-title">
-                  <h2 id="trip-detail-photos-title">{messages.liveCamera.recentPhotos}</h2>
-                  <p>{copy.photosDescription.replace("{role}", roleName)}</p>
-                </div>
-                <span className="status tone-brand">{copy.photosCount.replace("{count}", String(photos.length))}</span>
-              </header>
-              <ul className="trip-detail-photos">
+            <Card titleId="trip-detail-photos-title" title={messages.liveCamera.recentPhotos} description={copy.photosDescription.replace("{role}", roleName)} actions={<span className="status tone-brand">{copy.photosCount.replace("{count}", String(photos.length))}</span>} aria-labelledby="trip-detail-photos-title"><ul className="trip-detail-photos">
                 {photos.map((photo) => (
                   <li key={photo.id}>
                     {photo.url ? (
@@ -227,25 +207,14 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
                     <time dateTime={photo.createdAt}>{dateTimeFormat.format(new Date(photo.createdAt))}</time>
                   </li>
                 ))}
-              </ul>
-            </section>
+              </ul></Card>
           ) : null}
 
-          <section className="panel" aria-labelledby="trip-detail-notes-title">
-            <header className="panel-head">
-              <div className="panel-title">
-                <h2 id="trip-detail-notes-title">{copy.notesTitle}</h2>
-                <p>{copy.notesDescription}</p>
-              </div>
-              <span className={`status ${person.tripDestination ? "tone-success" : "tone-neutral"}`}>{person.tripDestination ? live.onTrip : live.noTrip}</span>
-            </header>
-            <form className="trip-detail-note-form" onSubmit={addNote}>
+          <Card kind="content" titleId="trip-detail-notes-title" title={copy.notesTitle} description={copy.notesDescription} actions={<span className={`status ${person.tripDestination ? "tone-success" : "tone-neutral"}`}>{person.tripDestination ? live.onTrip : live.noTrip}</span>} aria-labelledby="trip-detail-notes-title"><form className="trip-detail-note-form" onSubmit={addNote}>
               <label className="sr-only" htmlFor="trip-note">{copy.noteLabel}</label>
               <textarea id="trip-note" className="input" rows={3} maxLength={NOTE_MAX} placeholder={copy.notePlaceholder} value={note} onChange={(event) => setNote(event.target.value)} />
               <button className="btn primary" type="submit" disabled={saving} aria-busy={saving || undefined}>{copy.addNote}</button>
-            </form>
-            {noteMessage ? <p className={noteMessage.ok ? "trip-detail-note-ok" : "trip-detail-note-error"} role={noteMessage.ok ? "status" : "alert"}>{noteMessage.text}</p> : null}
-            {data.notes.length === 0 ? <p className="trip-detail-note-empty">{copy.noNotes}</p> : (
+            </form>{noteMessage ? <p className={noteMessage.ok ? "trip-detail-note-ok" : "trip-detail-note-error"} role={noteMessage.ok ? "status" : "alert"}>{noteMessage.text}</p> : null}{data.notes.length === 0 ? <p className="trip-detail-note-empty">{copy.noNotes}</p> : (
               <ol className="trip-detail-notes">
                 {data.notes.map((item) => (
                   <li key={item.id}>
@@ -254,8 +223,7 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
                   </li>
                 ))}
               </ol>
-            )}
-          </section>
+            )}</Card>
         </div>
       </div>
     </div>
