@@ -58,6 +58,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   const ready = state.kind === "ready";
   const [contacts, setContacts] = useState<CommunicationContact[]>(ready ? state.contacts : []);
   const [query, setQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState<CommunicationContact["role"] | "all">("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [thread, setThread] = useState<Thread | null>(null);
   const [draft, setDraft] = useState("");
@@ -148,9 +149,11 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   const preview = (contact: CommunicationContact) => [contact.lastMessageKind ? kindLabel(contact.lastMessageKind) : null, contact.lastMessage || null].filter(Boolean).join(" · ");
   const displayName = (contact: CommunicationContact) => contact.name ?? contact.username ?? copy.unnamedContact;
   const visible = useMemo(
-    () => contacts.filter((contact) => matchesContactSearch(contact, messages.navigation.roles[contact.role], query)),
-    [contacts, query, messages.navigation.roles],
+    () => contacts.filter((contact) => (roleFilter === "all" || contact.role === roleFilter)
+      && matchesContactSearch(contact, messages.navigation.roles[contact.role], query)),
+    [contacts, query, roleFilter, messages.navigation.roles],
   );
+  const availableRoles = useMemo(() => [...new Set(contacts.map((contact) => contact.role))], [contacts]);
   const conversationCount = contacts.filter((contact) => contact.lastMessageAt !== null).length;
   const selected = contacts.find((contact) => contact.id === selectedId) ?? null;
   const timeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }), [locale]);
@@ -304,11 +307,18 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
         action={state.kind === "error" && state.reason === "notConfigured" ? <span className="status tone-neutral">{copy.sourcePending}</span> : undefined}
       />
       <section className="communications-layout" aria-label={copy.title}>
-        <Card as="aside" kind="content" className="communications-list-panel" titleId="communications-list-title" title={copy.title} description={copy.listDescription} actions={<span className="status tone-brand communications-count" aria-label={copy.conversationCount.replace("{count}", String(conversationCount))}>{conversationCount}</span>} aria-labelledby="communications-list-title"><div className="communications-search-wrap">
+        <Card as="aside" kind="content" className="communications-list-panel" titleId="communications-list-title" title={copy.title} description={copy.listDescription} actions={<span className="status tone-brand communications-count" aria-label={copy.conversationCount.replace("{count}", String(conversationCount))}>{conversationCount}</span>} aria-labelledby="communications-list-title"><div className="communications-search-wrap communications-list-tools">
             <label className="search-control communications-search">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m16 16 4 4" /></svg>
               <span className="sr-only">{copy.searchLabel}</span>
               <input type="search" placeholder={copy.searchPlaceholder} value={query} onChange={(event) => setQuery(event.target.value)} disabled={!ready} />
+            </label>
+            <label className="communications-role-filter">
+              <span className="sr-only">{copy.roleFilter}</span>
+              <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value as CommunicationContact["role"] | "all")} disabled={!ready}>
+                <option value="all">{copy.allRoles}</option>
+                {availableRoles.map((role) => <option key={role} value={role}>{messages.navigation.roles[role]}</option>)}
+              </select>
             </label>
           </div>{state.kind === "loading" ? (
             <ListMessage role="status" busy title={copy.loading} />

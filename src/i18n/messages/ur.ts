@@ -1069,6 +1069,8 @@ export const messages: Messages = {
     conversationCount: "گفتگوئیں: {count}",
     searchLabel: "صارف تلاش کریں",
     searchPlaceholder: "نام، صارف نام یا کردار سے تلاش کریں",
+    roleFilter: "کردار کے لحاظ سے فلٹر کریں",
+    allRoles: "تمام کردار",
     noConversationsTitle: "رابطے کے لیے کوئی صارف دستیاب نہیں",
     noConversationsDescription: "ایڈمن، فالو اپ شعبہ، مینٹیننس سپروائزر اور ڈیولپر کے اکاؤنٹس موجود ہونے پر وہ یہاں دکھائی دیں گے۔",
     threadTitle: "گفتگو",

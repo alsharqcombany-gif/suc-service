@@ -1,4 +1,4 @@
-import { isSystemRoleKey, type SystemRoleKey } from "../../lib/roles";
+import { isSakakaBranchName, isSystemRoleKey, type SystemRoleKey } from "../../lib/roles";
 
 /**
  * Communications rules shared by the server code and the page.
@@ -13,9 +13,9 @@ import { isSystemRoleKey, type SystemRoleKey } from "../../lib/roles";
  * Roles that may be contacted: every role since 2026-12-17 (Worker and Driver
  * joined; Car Wash 2026-12-19, migration 20261219140000). Which of them a caller
  * actually reaches is decided by the database (admin_communication_pair_allowed,
- * latest in 20261219230000_developer_chat_admin_only.sql): Worker and Driver reach
+ * latest in 20261220230000_carwash_worker_communications.sql): Worker and Driver reach
  * same-branch Workers, Drivers and Supervisor plus Admin; Car Wash reaches
- * Sakaka Car Wash accounts plus Admin; the Developer and Admins reach each other,
+ * Sakaka Car Wash accounts and Workers plus Admin; the Developer and Admins reach each other,
  * and no other role reaches the Developer.
  */
 export const COMMUNICATION_CONTACT_ROLES = ["admin", "followup", "supervisor", "worker", "driver", "carwash", "developer"] as const satisfies readonly SystemRoleKey[];
@@ -60,6 +60,35 @@ export type CommunicationError = "forbidden" | "invalid" | "tooLarge" | "failed"
 
 export function isCommunicationContactRole(value: unknown): value is CommunicationContactRole {
   return typeof value === "string" && isSystemRoleKey(value) && COMMUNICATION_CONTACT_ROLES.some((role) => role === value);
+}
+
+/** Pure mirror of the database reach rule, for regression tests; Postgres remains authoritative. */
+export function communicationPairAllowed(
+  caller: Readonly<{ role: CommunicationContactRole; branchId: string | null; branchName: string | null }>,
+  contact: Readonly<{ role: CommunicationContactRole; branchId: string | null; branchName: string | null }>,
+): boolean {
+  const { role: a } = caller;
+  const { role: b } = contact;
+  if (a === "developer" || b === "developer") return a === "admin" || b === "admin";
+
+  const inFieldReach = ["worker", "driver", "carwash"].includes(a) || ["worker", "driver", "carwash"].includes(b);
+  if (inFieldReach) {
+    if (a === "admin" || b === "admin") return true;
+    if ((a === "carwash" && (b === "carwash" || b === "worker")) || (b === "carwash" && a === "worker")) {
+      return isSakakaBranchName(caller.branchName) && isSakakaBranchName(contact.branchName);
+    }
+    if (a === "carwash" || b === "carwash") return false;
+    const fieldRoles = ["worker", "driver", "supervisor"];
+    if (fieldRoles.includes(a) && fieldRoles.includes(b)) {
+      return caller.branchId !== null && caller.branchId === contact.branchId;
+    }
+    return false;
+  }
+
+  if (a === "supervisor" && b === "supervisor") {
+    return caller.branchId !== null && caller.branchId === contact.branchId;
+  }
+  return true;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

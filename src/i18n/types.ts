@@ -949,6 +949,8 @@ export type Messages = {
     conversationCount: string;
     searchLabel: string;
     searchPlaceholder: string;
+    roleFilter: string;
+    allRoles: string;
     noConversationsTitle: string;
     noConversationsDescription: string;
     threadTitle: string;

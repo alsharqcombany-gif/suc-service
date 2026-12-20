@@ -1069,6 +1069,8 @@ export const messages: Messages = {
     conversationCount: "Conversations: {count}",
     searchLabel: "Search users",
     searchPlaceholder: "Search by name, username, or role",
+    roleFilter: "Filter by role",
+    allRoles: "All roles",
     noConversationsTitle: "No users available to contact",
     noConversationsDescription: "Admins, Follow-up Department, Maintenance Supervisors, and the Developer appear here when their accounts exist.",
     threadTitle: "Conversation",

@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ROLE_KEYS } from "../../lib/roles";
-import { eligibleContacts, isAttachmentKind, isCommunicationContactRole, isContactId, matchesContactSearch, parseCaption, parseMessageBody, MESSAGE_MAX_LENGTH } from "./model";
+import { communicationPairAllowed, eligibleContacts, isAttachmentKind, isCommunicationContactRole, isContactId, matchesContactSearch, parseCaption, parseMessageBody, MESSAGE_MAX_LENGTH } from "./model";
+
+const account = (role: "admin" | "followup" | "supervisor" | "worker" | "driver" | "carwash" | "developer", branchId: string | null = null, branchName: string | null = null) => ({ role, branchId, branchName });
 
 test("every role may be contacted, Worker and Driver included (2026-12-17)", () => {
   const allowed = ROLE_KEYS.filter((role) => isCommunicationContactRole(role));
@@ -16,6 +18,54 @@ test("every role may be contacted, Worker and Driver included (2026-12-17)", () 
 test("drops ineligible rows even if a source returns them", () => {
   const rows = [{ role: "followup" }, { role: "worker" }, { role: "Driver" }, { role: "supervisor" }, { role: undefined }, { role: "owner" }];
   assert.deepEqual(eligibleContacts(rows).map((row) => row.role), ["followup", "worker", "supervisor"]);
+});
+
+test("Car Wash and Workers in both Sakaka branches can communicate in either direction", () => {
+  const carwash = account("carwash", "wash-anchor", "Sakaka Main");
+  const sakakaWorkerA = account("worker", "sakaka-a", "Sakaka North");
+  const sakakaWorkerB = account("worker", "sakaka-b", "فرع سكاكا الجنوب");
+  for (const worker of [sakakaWorkerA, sakakaWorkerB]) {
+    assert.equal(communicationPairAllowed(carwash, worker), true, "Car Wash can contact every Sakaka Worker");
+    assert.equal(communicationPairAllowed(worker, carwash), true, "every Sakaka Worker can contact Car Wash");
+  }
+});
+
+test("Workers outside Sakaka cannot read or start a Car Wash conversation", () => {
+  const carwash = account("carwash", "wash-anchor", "Sakaka Main");
+  const outsideWorker = account("worker", "outside", "Tabuk");
+  const outsideCarwash = account("carwash", "outside-wash", "Tabuk");
+  const sakakaWorker = account("worker", "sakaka-a", "Sakaka North");
+  assert.equal(communicationPairAllowed(outsideWorker, carwash), false);
+  assert.equal(communicationPairAllowed(carwash, outsideWorker), false);
+  assert.equal(communicationPairAllowed(outsideCarwash, sakakaWorker), false);
+  assert.equal(communicationPairAllowed(sakakaWorker, outsideCarwash), false);
+});
+
+test("existing Driver, Supervisor, Admin, and Developer communication rules remain", () => {
+  const worker = account("worker", "sakaka-a", "Sakaka North");
+  const sameBranchDriver = account("driver", "sakaka-a", "Sakaka North");
+  const otherBranchDriver = account("driver", "sakaka-b", "Sakaka South");
+  const sameBranchSupervisor = account("supervisor", "sakaka-a", "Sakaka North");
+  const otherBranchSupervisor = account("supervisor", "sakaka-b", "Sakaka South");
+  const admin = account("admin");
+  const developer = account("developer");
+
+  assert.equal(communicationPairAllowed(worker, sameBranchDriver), true);
+  assert.equal(communicationPairAllowed(sameBranchDriver, worker), true);
+  assert.equal(communicationPairAllowed(worker, otherBranchDriver), false);
+  assert.equal(communicationPairAllowed(worker, sameBranchSupervisor), true);
+  assert.equal(communicationPairAllowed(sameBranchSupervisor, worker), true);
+  assert.equal(communicationPairAllowed(sameBranchSupervisor, otherBranchSupervisor), false);
+  for (const role of ["worker", "driver", "supervisor", "carwash", "followup"] as const) {
+    const colleague = account(role, "other", role === "carwash" ? "Riyadh" : null);
+    assert.equal(communicationPairAllowed(admin, colleague), true, `Admin can contact ${role}`);
+    assert.equal(communicationPairAllowed(colleague, admin), true, `${role} can contact Admin`);
+  }
+  assert.equal(communicationPairAllowed(developer, admin), true);
+  assert.equal(communicationPairAllowed(admin, developer), true);
+  assert.equal(communicationPairAllowed(developer, worker), false);
+  assert.equal(communicationPairAllowed(worker, developer), false);
+  assert.equal(communicationPairAllowed(account("followup"), account("supervisor")), true);
 });
 
 test("validates contact ids", () => {

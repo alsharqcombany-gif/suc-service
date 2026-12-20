@@ -1069,6 +1069,8 @@ export const messages: Messages = {
     conversationCount: "बातचीत: {count}",
     searchLabel: "उपयोगकर्ता खोजें",
     searchPlaceholder: "नाम, उपयोगकर्ता नाम या भूमिका से खोजें",
+    roleFilter: "भूमिका के अनुसार फ़िल्टर करें",
+    allRoles: "सभी भूमिकाएँ",
     noConversationsTitle: "संपर्क के लिए कोई उपयोगकर्ता उपलब्ध नहीं",
     noConversationsDescription: "एडमिन, फॉलो-अप विभाग, मेंटेनेंस सुपरवाइज़र और डेवलपर के खाते होने पर वे यहाँ दिखाई देंगे।",
     threadTitle: "बातचीत",

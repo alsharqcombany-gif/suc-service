@@ -1069,6 +1069,8 @@ export const messages: Messages = {
     conversationCount: "عدد المحادثات: {count}",
     searchLabel: "البحث عن مستخدم",
     searchPlaceholder: "ابحث بالاسم أو اسم المستخدم أو الدور",
+    roleFilter: "تصفية حسب الدور",
+    allRoles: "كل الأدوار",
     noConversationsTitle: "لا يوجد مستخدمون متاحون للتواصل",
     noConversationsDescription: "سيظهر هنا مديرو النظام وقسم المتابعة ومشرفو الصيانة ومطوّر النظام عند توفر حساباتهم.",
     threadTitle: "المحادثة",
