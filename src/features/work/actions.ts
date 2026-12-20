@@ -43,7 +43,7 @@ export async function reviewWorkReport(reportId: unknown, decision: unknown, not
  * reads the task's real type and validates the form (inspection for handover)
  * against it.
  */
-export async function finishWorkTask(reportId: unknown, input: unknown): Promise<{ ok: true } | { ok: false; error: WorkError }> {
+export async function finishWorkTask(reportId: unknown, input: unknown): Promise<{ ok: true; status: "pending" | "recorded" } | { ok: false; error: WorkError }> {
   if (!isUuid(reportId)) return { ok: false, error: "notFound" };
   const auth = await authorize("work:submit", { duringTask: true });
   if (!auth.ok) return { ok: false, error: "forbidden" };

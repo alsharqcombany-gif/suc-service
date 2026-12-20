@@ -472,7 +472,7 @@ export function isEmployeeRole(value: unknown): value is EmployeeRole {
 /** An employee account; `branchId` is the server-held branch (null when none is set). */
 export type ReportEmployee = Readonly<{ id: string; name: string; role: EmployeeRole; branchId: string | null }>;
 /** A Worker task finished during the month. */
-export type ReportWorkerTask = Readonly<{ workerId: string; status: "pending" | "approved" | "rejected"; rating: number | null }>;
+export type ReportWorkerTask = Readonly<{ workerId: string; status: "pending" | "approved" | "rejected" | "recorded"; rating: number | null }>;
 /** An assigned task completed during the month. */
 export type ReportAssignedTask = Readonly<{ branchId: string; completedBy: string | null; completedAt: number }>;
 
@@ -547,7 +547,7 @@ export function buildEmployeeMonthRows(input: EmployeeReportInput): EmployeeMont
       cardsOpened: count(input.cards, (card) => card.openedBy === employee.id && within(card.openedAt, start, end)),
       cardsClosed: count(input.cards, (card) => card.closedBy === employee.id && within(card.closedAt, start, end)),
       maintenanceTasks: count(input.tasks, (task) => task.completedBy === employee.id && within(task.completedAt, start, end)),
-      workFinished: count(work, (task) => task.status === "pending" || task.status === "approved"),
+      workFinished: count(work, (task) => task.status === "pending" || task.status === "approved" || task.status === "recorded"),
       workApproved: count(work, (task) => task.status === "approved"),
       workPending: count(work, (task) => task.status === "pending"),
       workRejected: count(work, (task) => task.status === "rejected"),

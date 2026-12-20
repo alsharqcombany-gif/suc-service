@@ -22,7 +22,7 @@ import { refreshNavBadges } from "@/components/layout/nav-badges";
 import { BackLink } from "@/components/layout/back-link";
 import { Card } from "@/components/layout/card";
 
-const STATUS_TONE: Readonly<Record<WorkStatus, string>> = { in_progress: "tone-info", pending: "tone-warning", approved: "tone-success", rejected: "tone-danger", cancelled: "tone-neutral" };
+const STATUS_TONE: Readonly<Record<WorkStatus, string>> = { in_progress: "tone-info", pending: "tone-warning", approved: "tone-success", rejected: "tone-danger", recorded: "tone-success", cancelled: "tone-neutral" };
 
 function initials(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0)).join(" ") || "?";

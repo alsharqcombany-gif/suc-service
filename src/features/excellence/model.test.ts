@@ -102,6 +102,18 @@ test("daily: equal work and equal rating share a rank", () => {
   assert.deepEqual(board.daily.map((row) => [row.worker.id, row.rank]), [["c", 1], ["a", 2], ["b", 2]]);
 });
 
+test("unevaluated recorded tasks count as completed work without creating a rating", () => {
+  const board = buildExcellenceBoard({
+    workers: workers.slice(0, 1),
+    now: NOW,
+    locale: "en",
+    tasks: [task("a", "recorded", "2026-12-09T05:00:00Z")],
+  });
+  assert.equal(board.daily[0]?.completed, 1);
+  assert.equal(board.daily[0]?.rating, null);
+  assert.deepEqual(board.topMonthly, []);
+});
+
 test("monthly top 3: most approved work this month, only workers with approved work, other branches ignored", () => {
   const board = buildExcellenceBoard({
     workers,

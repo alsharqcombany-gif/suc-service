@@ -436,7 +436,7 @@ export async function addTaskPhoto(workerId: string, reportId: string, phase: Ph
  * update (status = in_progress) makes a double finish or a finish racing a
  * cancel safe; the database re-checks the photo count and the inspection.
  */
-export async function finishTask(workerId: string, reportId: string, raw: Readonly<Record<string, unknown>>): Promise<{ ok: true } | { ok: false; error: WorkError }> {
+export async function finishTask(workerId: string, reportId: string, raw: Readonly<Record<string, unknown>>): Promise<{ ok: true; status: "pending" | "recorded" } | { ok: false; error: WorkError }> {
   const client = createSupabaseAdminClient();
   const task = await ownTask(client, workerId, reportId);
   if (!task) return { ok: false, error: "notFound" };
@@ -460,13 +460,14 @@ export async function finishTask(workerId: string, reportId: string, raw: Readon
     fuel_level: input.inspection?.fuelLevel ?? null,
     condition_check: input.inspection?.condition ?? null,
     damage_notes: input.inspection?.damageNotes ?? null,
-  }).eq("id", reportId).eq("worker_id", workerId).eq("status", "in_progress").select("id");
+  }).eq("id", reportId).eq("worker_id", workerId).eq("status", "in_progress").select("id,status");
   if (error) {
     if (holdErrorOf(error.message) === "onHold") return { ok: false, error: "onHold" };
     if (error.code === "23514") return { ok: false, error: "photosRequired" };
     throw new WorkStoreError("finish", error.code);
   }
-  return (data ?? []).length === 1 ? { ok: true } : { ok: false, error: "notActive" };
+  const finished = (data ?? [])[0] as { id: string; status: "pending" | "recorded" } | undefined;
+  return finished ? { ok: true, status: finished.status } : { ok: false, error: "notActive" };
 }
 
 /** Cancels the caller's task in progress (started by mistake). It is kept, marked cancelled. */

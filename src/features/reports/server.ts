@@ -160,7 +160,7 @@ export async function loadMonthReport(request: Readonly<{ range: ReportRange; br
         select("maintenance_tasks", "id,completed_at,completed_by,card:maintenance_cards!inner(branch_id)").eq("card.is_test", false).gte("completed_at", start).lt("completed_at", end).order("id").range(from, to)),
       // Worker tasks finished in the range.
       fetchAll<WorkRow>("worker_work_reports", (from, to) =>
-        select("worker_work_reports", "id,worker_id,status,rating").in("status", ["pending", "approved", "rejected"]).gte("completed_at", start).lt("completed_at", end).order("id").range(from, to)),
+        select("worker_work_reports", "id,worker_id,status,rating").in("status", ["pending", "approved", "rejected", "recorded"]).gte("completed_at", start).lt("completed_at", end).order("id").range(from, to)),
       // Assigned tasks completed in the range.
       fetchAll<AssignedRow>("assigned_tasks", (from, to) =>
         select("assigned_tasks", "id,branch_id,completed_by,completed_at").eq("status", "completed").gte("completed_at", start).lt("completed_at", end).order("id").range(from, to)),

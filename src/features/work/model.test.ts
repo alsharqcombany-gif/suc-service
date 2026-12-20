@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   detectVoiceType, durationMinutes, isWashTaskType, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoRuleText, needsVehicle, parseDecision, parseFinishInput, parseTaskEdit, parseReviewNote, parseReviewRating, parseStartInput,
-  sortForReview, sortWorkers, summarizeToday, TASK_TYPES, taskTypeName, type WorkReport,
+  isFinished, isSubmitted, sortForReview, sortWorkers, summarizeToday, TASK_TYPES, taskTypeName, type WorkReport,
 } from "./model";
 import { NO_HOLDS } from "./holds";
 
@@ -182,6 +182,13 @@ test("summarizeToday: in progress first, each task once, cancelled hidden; only 
   assert.deepEqual(result.today.map((item) => item.id), ["active", "done", "yesterday"]);
   assert.equal(result.completedToday, 1);
   assert.equal(result.minutesToday, 30);
+});
+
+test("a task recorded without review counts as finished but is not submitted to Follow-up", () => {
+  assert.equal(isFinished("recorded"), true);
+  assert.equal(isSubmitted("recorded"), false);
+  assert.equal(isFinished("pending"), true);
+  assert.equal(isFinished("in_progress"), false);
 });
 
 test("groupByDay: Saudi days by finish (else start), today and yesterday labelled, no duplicates", () => {

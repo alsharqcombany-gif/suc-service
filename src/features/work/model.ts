@@ -132,9 +132,9 @@ export type ConditionItem = (typeof CONDITION_ITEMS)[number];
 export type ConditionValue = "ok" | "issue";
 export type Inspection = Readonly<{ odometerKm: number; fuelLevel: FuelLevel; condition: Readonly<Record<ConditionItem, ConditionValue>>; damageNotes: string | null }>;
 
-export const WORK_STATUSES = ["in_progress", "pending", "approved", "rejected", "cancelled"] as const;
+export const WORK_STATUSES = ["in_progress", "pending", "approved", "rejected", "recorded", "cancelled"] as const;
 export type WorkStatus = (typeof WORK_STATUSES)[number];
-/** Finished tasks: the ones Follow-up sees and that count as done. */
+/** Tasks sent to Follow-up for review. */
 export const SUBMITTED_STATUSES = ["pending", "approved", "rejected"] as const satisfies readonly WorkStatus[];
 
 export type WorkDecision = "approved" | "rejected";
@@ -379,6 +379,11 @@ export function isSubmitted(status: WorkStatus): boolean {
   return (SUBMITTED_STATUSES as readonly string[]).includes(status);
 }
 
+/** A finished task, including one recorded directly because its type needs no Follow-up review. */
+export function isFinished(status: WorkStatus): boolean {
+  return isSubmitted(status) || status === "recorded";
+}
+
 /** Tasks per batch on the Worker dashboard's "My tasks" card: the first batch and each "Load more" (2026-12-16). */
 export const OWN_TASKS_PAGE = 5;
 
@@ -402,7 +407,7 @@ export function summarizeToday(reports: readonly WorkReport[], now: number): { t
   const todayKey = riyadhDateKey(now);
   const unique = [...new Map(reports.filter((report) => report.status !== "cancelled").map((report) => [report.id, report])).values()]
     .sort((a, b) => Number(b.status === "in_progress") - Number(a.status === "in_progress") || Date.parse(taskTime(b)) - Date.parse(taskTime(a)));
-  const finished = unique.filter((report) => isSubmitted(report.status) && report.completedAt && riyadhDateKey(Date.parse(report.completedAt)) === todayKey);
+  const finished = unique.filter((report) => isFinished(report.status) && report.completedAt && riyadhDateKey(Date.parse(report.completedAt)) === todayKey);
   return { today: unique, completedToday: finished.length, minutesToday: finished.reduce((sum, report) => sum + (report.durationMinutes ?? 0), 0) };
 }
 

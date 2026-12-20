@@ -206,9 +206,9 @@ export type MonthlyLeader = Readonly<{
 
 export type ExcellenceBoard = Readonly<{ daily: DailyRow[]; topMonthly: MonthlyLeader[] }>;
 
-/** Rejected work does not count as done; in-progress and cancelled tasks are not finished. */
+/** Rejected work does not count as done; recorded unevaluated tasks count without a rating. */
 function countsAsDone(status: WorkStatus): boolean {
-  return status === "pending" || status === "approved";
+  return status === "pending" || status === "approved" || status === "recorded";
 }
 
 function average(values: readonly number[]): number | null {

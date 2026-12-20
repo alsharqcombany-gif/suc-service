@@ -167,7 +167,7 @@ export async function loadBranchExcellence(branchId: string, now: number, locale
   const finishedRows: Row[] = [];
   for (let from = 0; from < MAX_MONTH_TASKS; from += PAGE) {
     const page = await client.from("worker_work_reports").select("worker_id,status,completed_at,rating").in("worker_id", ids)
-      .in("status", ["pending", "approved", "rejected"])
+      .in("status", ["pending", "approved", "rejected", "recorded"])
       .gte("completed_at", new Date(month.start).toISOString()).lt("completed_at", new Date(month.end).toISOString())
       .order("id").range(from, from + PAGE - 1);
     if (page.error) throw new ExcellenceStoreError("finished", page.error.code);
@@ -182,7 +182,7 @@ export async function loadBranchExcellence(branchId: string, now: number, locale
   const creditedRows: Credited[] = [];
   for (let from = 0; from < MAX_MONTH_TASKS; from += PAGE) {
     const page = await client.from("worker_work_reports").select("worker_id,status,completed_at,rating,participant_ids").eq("credit_participants", true).overlaps("participant_ids", ids)
-      .or(`status.eq.in_progress,and(status.in.(pending,approved,rejected),completed_at.gte.${new Date(month.start).toISOString()},completed_at.lt.${new Date(month.end).toISOString()})`)
+      .or(`status.eq.in_progress,and(status.in.(pending,approved,rejected,recorded),completed_at.gte.${new Date(month.start).toISOString()},completed_at.lt.${new Date(month.end).toISOString()})`)
       .order("id").range(from, from + PAGE - 1);
     if (page.error) throw new ExcellenceStoreError("credited", page.error.code);
     creditedRows.push(...((page.data ?? []) as Credited[]));

@@ -9,7 +9,7 @@ import { CONDITION_ITEMS, DAMAGE_NOTES_MAX, FUEL_LEVELS, isHandover, NOTES_MAX, 
 import type { Messages } from "@/i18n/types";
 import { TaskPhotoField, useTaskPhotos } from "./task-photos";
 
-type Props = Readonly<{ messages: Messages; report: WorkReport | null; onClose: () => void; onFinished: () => void }>;
+type Props = Readonly<{ messages: Messages; report: WorkReport | null; onClose: () => void; onFinished: (status: "pending" | "recorded") => void }>;
 
 /**
  * "Finish task": the "after" photos, plus any "before" photos still missing
@@ -37,7 +37,7 @@ export function FinishTaskDialog({ messages, report, onClose, onFinished }: Prop
   );
 }
 
-function FinishTaskForm({ messages, report, onBusyChange, onFinished, onCancel }: Readonly<{ messages: Messages; report: WorkReport; onBusyChange: (busy: boolean) => void; onFinished: () => void; onCancel: () => void }>) {
+function FinishTaskForm({ messages, report, onBusyChange, onFinished, onCancel }: Readonly<{ messages: Messages; report: WorkReport; onBusyChange: (busy: boolean) => void; onFinished: (status: "pending" | "recorded") => void; onCancel: () => void }>) {
   const copy = messages.monitor.work;
   const inspection = copy.inspection;
   // The minimums the task started with (per side).
@@ -69,7 +69,7 @@ function FinishTaskForm({ messages, report, onBusyChange, onFinished, onCancel }
     const result = await finishWorkTask(report.id, input).catch(() => ({ ok: false as const, error: "failed" as const }));
     setSaving(false);
     if (!result.ok) return setError(copy.errors[result.error]);
-    onFinished();
+    onFinished(result.status);
   }
 
   return (

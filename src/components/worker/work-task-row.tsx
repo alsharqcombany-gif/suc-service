@@ -22,6 +22,7 @@ const STATUS_TONE: Readonly<Record<WorkStatus, string>> = {
   pending: "tone-warning",
   approved: "tone-success",
   rejected: "tone-danger",
+  recorded: "tone-success",
   cancelled: "tone-neutral",
 };
 
@@ -117,9 +118,9 @@ export function useTaskActions(messages: Messages, onPaused?: () => void) {
         messages={messages}
         report={finishing}
         onClose={() => setFinishing(null)}
-        onFinished={() => {
+        onFinished={(status) => {
           setFinishing(null);
-          toast.show(copy.finished);
+          toast.show(status === "recorded" ? copy.recorded : copy.finished);
           router.refresh();
         }}
       />
