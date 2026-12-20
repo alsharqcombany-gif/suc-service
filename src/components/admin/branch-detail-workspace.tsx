@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { AssignTaskDialog, BranchAssignmentsList } from "@/components/assignments/assignments";
-import { ShiftDialog } from "@/components/availability/shift-dialog";
 import { fill, formatters } from "@/components/fleet/format";
 import { TeamMemberCard, VehicleCard } from "@/components/admin/branch-people";
 import { fetchBranchDetail } from "@/features/branches/detail-actions";
@@ -16,6 +15,8 @@ import { BranchCompletionTrend, signedChange } from "@/components/admin/branch-c
 import { FleetStatusPanel } from "@/components/dashboard/admin-dashboard-charts";
 import { useCardTabs } from "@/components/layout/card-tabs";
 import { Card } from "@/components/layout/card";
+
+const STATUS_REFRESH_MS = 60_000;
 
 type Props = Readonly<{
   branch: BranchDirectoryRow;
@@ -36,12 +37,15 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
       (result) => { if (!cancelled) setDetail(result.ok ? result.detail : "error"); },
       () => { if (!cancelled) setDetail("error"); },
     );
-    return () => { cancelled = true; };
+    // The team's statuses are live: read again every minute while the page is visible; a failed read keeps what is shown.
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      fetchBranchDetail(branch.id).then((result) => { if (!cancelled && result.ok) setDetail(result.detail); }, () => undefined);
+    }, STATUS_REFRESH_MS);
+    return () => { cancelled = true; clearInterval(timer); };
   }, [branch.id, branch.vehicles, branch.openCards, attempt]);
   const retry = () => { setDetail(null); setAttempt((value) => value + 1); };
   const [assigning, setAssigning] = useState(false);
-  const [scheduling, setScheduling] = useState(false);
-  const [shiftSaved, setShiftSaved] = useState<string | null>(null);
   const [assigned, setAssigned] = useState<string | null>(null);
   const assignCopy = messages.assignments;
   const summaryTabs = useCardTabs(copy.cardTabs.label, [copy.cardTabs.overview, copy.cardTabs.fleet, copy.cardTabs.finance]);
@@ -125,12 +129,9 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
       </section>
       <section className="branch-detail-grid" aria-label={copy.detailTitle}>
         <Card as="article" className="branch-detail-panel" headClassName="branch-team-head" title={copy.teamTitle} description={copy.teamDescription} actions={loaded?.canAssign ? (
-              <>
-              <button type="button" className="btn secondary" onClick={() => { setAssigned(null); setShiftSaved(null); setScheduling(true); }}>{messages.operations.shifts.button}</button>
-              <button type="button" className="btn primary" onClick={() => { setAssigned(null); setShiftSaved(null); setAssigning(true); }} disabled={!loaded.team.some((member) => member.role !== null)} title={loaded.team.some((member) => member.role !== null) ? undefined : assignCopy.noEligible}>
+              <button type="button" className="btn primary" onClick={() => { setAssigned(null); setAssigning(true); }} disabled={!loaded.team.some((member) => member.role !== null)} title={loaded.team.some((member) => member.role !== null) ? undefined : assignCopy.noEligible}>
                 ＋ {assignCopy.assign}
               </button>
-              </>
             ) : null}>{panelState(copy.teamEmpty, typeof detail === "object" && detail !== null && detail.team.length > 0) ?? (
             <ul className="branch-entity-list">
               {(detail as BranchDetail).team.map((member) => (
@@ -150,8 +151,7 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
                 </li>
               ))}
             </ul>
-          )}{assigned ? <p className="notice tone-success branch-assign-done" role="status">{fill(assignCopy.form.done, { name: assigned })}</p> : null}
-          {shiftSaved ? <p className="notice tone-success branch-assign-done" role="status">{shiftSaved}</p> : null}</Card>
+          )}{assigned ? <p className="notice tone-success branch-assign-done" role="status">{fill(assignCopy.form.done, { name: assigned })}</p> : null}</Card>
         <Card as="article" className="branch-detail-panel" title={copy.vehiclesTitle} description={copy.vehiclesDescription}>{panelState(copy.vehiclesEmpty, typeof detail === "object" && detail !== null && detail.vehicles.length > 0) ?? (
             <ul className="branch-entity-list">
               {(detail as BranchDetail).vehicles.map((vehicle) => (
@@ -169,10 +169,6 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
               <button type="button" className="btn" onClick={retry}>{copy.retry}</button>
             </div>
           ) : <BranchAssignmentsList tasks={loaded.assignments} locale={locale} messages={messages} />}</Card>
-      ) : null}
-      {loaded?.canAssign ? (
-        <ShiftDialog open={scheduling} team={loaded.team} locale={locale} messages={messages} onClose={() => setScheduling(false)}
-          onSaved={(message) => { setScheduling(false); setShiftSaved(message); setAttempt((value) => value + 1); }} />
       ) : null}
       {loaded?.canAssign ? (
         <AssignTaskDialog

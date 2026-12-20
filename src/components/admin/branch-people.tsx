@@ -2,6 +2,7 @@ import Link from "next/link";
 import { fill, formatters } from "@/components/fleet/format";
 import type { BranchTeamMember, BranchVehicle } from "@/features/branches/detail";
 import type { PersonRating } from "@/features/branches/profiles";
+import type { Availability } from "@/features/availability/model";
 import { cardCode } from "@/features/maintenance/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -33,6 +34,18 @@ export function RatingChip({ rating, messages, locale }: Readonly<{ rating: Pers
   );
 }
 
+/** The two live statuses beside a person's rating: available or not (tasks and trips), working or not (their shift). */
+function StatusChips({ status, messages, locale }: Readonly<{ status: Availability; messages: Messages; locale: Locale }>) {
+  const copy = messages.operations.availability;
+  const next = status.nextShiftAt ? fill(copy.nextShift, { time: formatters(locale).dateTime(status.nextShiftAt) }) : copy.noShiftPicked;
+  return (
+    <span className="branch-person-status">
+      {status.working ? <span className={`status sm ${status.available ? "tone-success" : "tone-warning"}`}>{status.available ? copy.available : copy.busy}</span> : null}
+      <span className={`status sm ${status.working ? "tone-success" : "tone-neutral"}`} title={status.working ? undefined : next}>{status.working ? copy.working : copy.notWorking}</span>
+    </span>
+  );
+}
+
 type Shared = Readonly<{ branchId: string; locale: Locale; messages: Messages }>;
 
 export function TeamMemberCard({ branchId, locale, messages, member, rating, roleLabel }: Shared & Readonly<{ member: BranchTeamMember; rating: PersonRating | null; roleLabel: string }>) {
@@ -43,6 +56,7 @@ export function TeamMemberCard({ branchId, locale, messages, member, rating, rol
         <strong>{member.name}</strong>
         <small>{roleLabel || "—"}</small>
       </span>
+      {member.availability ? <StatusChips status={member.availability} messages={messages} locale={locale} /> : null}
       {member.role === "worker" ? <RatingChip rating={rating} messages={messages} locale={locale} /> : null}
     </Link>
   );

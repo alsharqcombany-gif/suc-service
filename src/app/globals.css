@@ -527,6 +527,9 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .branch-person-copy { display: grid; gap: 4px; flex: 1; min-width: 0; }
 .suc-ds .branch-person-copy strong { color: var(--suc-color-text-emphasis); font: var(--suc-weight-extrabold) 15px var(--suc-font-display); overflow-wrap: anywhere; }
 .suc-ds .branch-person-copy small { color: var(--suc-color-text-secondary); font-size: 12px; }
+/* Live statuses beside the rating (2026-12-20); on phones they wrap under the name. */
+.suc-ds .branch-person-status { display: inline-flex; flex-wrap: wrap; gap: 6px; flex: none; }
+@media (max-width: 600px) { .suc-ds .branch-person-card { flex-wrap: wrap; } .suc-ds .branch-person-card .branch-person-copy { flex-basis: calc(100% - 58px); } }
 .suc-ds .branch-rating-chip { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-inline-start: auto; padding: 6px 10px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-sm); background: var(--suc-color-surface-subtle); direction: ltr; white-space: nowrap; }
 .suc-ds .branch-rating-chip svg { width: 16px; height: 16px; fill: var(--suc-color-rating); flex: none; }
 .suc-ds .branch-rating-chip strong { color: var(--suc-color-text-emphasis); font-size: 13px; font-weight: var(--suc-weight-extrabold); }
@@ -555,7 +558,7 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .shift-status p { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
 .suc-ds .shift-status small { color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); }
 @media (max-width: 720px) { .suc-ds .shift-status { grid-template-columns: minmax(0, 1fr); } }
-/* Shift schedule dialog (Admin), the active-task cards, and each hold's line in Follow-up's review (2026-12-20). */
+/* Shift form (Admin profile), the active-task cards, and each hold's line in Follow-up's review (2026-12-20). */
 .suc-ds .shift-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
 .suc-ds .shift-days label, .suc-ds .shift-split { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 .suc-ds .shift-hours { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

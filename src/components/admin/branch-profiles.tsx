@@ -76,7 +76,7 @@ function PersonProfile({ locale, messages, person }: Readonly<{ locale: Locale; 
     [copy.facts.age, person.age === null ? missing : fill(copy.ageValue, { age: format.number(person.age) })],
     [copy.facts.phone, person.phone ? <span dir="ltr">{person.phone}</span> : missing],
     [copy.facts.email, person.email ? <span dir="ltr">{person.email}</span> : missing],
-    [copy.facts.shift, person.shift ?? missing],
+    [copy.facts.shift, person.shiftNames?.[locale] ?? person.shift ?? missing],
     ...(isWorker ? [[copy.facts.rating, person.rating ? fill(copy.ratingValue, { value: format.number(Math.round(person.rating.average * 10) / 10), count: format.number(person.rating.count) }) : profiles.noRating] as [string, ReactNode]] : []),
   ];
   const vehicleStatus = (status: string) => messages.fleet.vehicleStatuses[status as keyof typeof messages.fleet.vehicleStatuses] ?? status;

@@ -1,4 +1,4 @@
-type AuthNoticeProps = Readonly<{ tone: "danger" | "success"; children: string; id?: string }>;
+type AuthNoticeProps = Readonly<{ tone: "danger" | "success" | "warning"; children: string; id?: string }>;
 
 /** Inline form message using the design system's `.notice` tones. */
 export function AuthNotice({ tone, children, id }: AuthNoticeProps) {

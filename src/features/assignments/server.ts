@@ -11,8 +11,8 @@ import { accountLabel } from "@/features/auth/display-name";
 import { loadAccounts } from "@/features/auth/account-directory";
 import { readAll } from "@/lib/supabase/read-all";
 import { inChunks } from "@/lib/supabase/in-chunks";
-import type { Availability, ShiftSchedule } from "@/features/availability/model";
-import { isActiveTaskRefusal, loadAvailability, loadShifts } from "@/features/availability/server";
+import type { Availability } from "@/features/availability/model";
+import { isActiveTaskRefusal, loadAvailability } from "@/features/availability/server";
 
 /**
  * Assigned tasks (server-only table `assigned_tasks`, migration
@@ -49,10 +49,8 @@ export type BranchTeamMember = Readonly<{
   role: AssignableRole | null;
   branchSupervisor: boolean;
   vehicles: number;
-  /** Workers and Drivers: available (no task or trip) and on shift; null for others or when it could not be read. */
+  /** Available (no task or trip) and working (their shift is under way); null when it could not be read. */
   availability: Availability | null;
-  /** Their assigned schedule; null when none (or not a Worker or Driver). */
-  shift: ShiftSchedule | null;
 }>;
 
 function nameOf(user: AuthUser): string {
@@ -80,11 +78,7 @@ export async function loadBranchTeam(client: Client, branchId: string, superviso
   for (const user of users) if (assignableRole(user) && serverBranchId(user.app_metadata) === branchId) ids.add(user.id);
   const byId = new Map(users.map((user) => [user.id, user]));
   const order: Record<string, number> = { supervisor: 0, worker: 1, driver: 2 };
-  const fieldStaff = [...ids].filter((id) => mustAccept(byId.has(id) ? assignableRole(byId.get(id)!) : null));
-  const [availability, shifts] = await Promise.all([
-    loadAvailability(fieldStaff).catch((error: unknown) => { reportAssignmentError("availability", error); return new Map<string, Availability>(); }),
-    loadShifts(fieldStaff).catch((error: unknown) => { reportAssignmentError("shifts", error); return new Map<string, ShiftSchedule>(); }),
-  ]);
+  const availability = await loadAvailability([...ids]).catch((error: unknown) => { reportAssignmentError("availability", error); return new Map<string, Availability>(); });
   return [...ids].map((id) => {
     const user = byId.get(id);
     return {
@@ -94,7 +88,6 @@ export async function loadBranchTeam(client: Client, branchId: string, superviso
       branchSupervisor: id === supervisorIds.branch,
       vehicles: vehicleCount.get(id) ?? 0,
       availability: availability.get(id) ?? null,
-      shift: shifts.get(id) ?? null,
     };
   }).sort((a, b) => Number(b.branchSupervisor) - Number(a.branchSupervisor) || (order[a.role ?? ""] ?? 3) - (order[b.role ?? ""] ?? 3) || b.vehicles - a.vehicles || a.name.localeCompare(b.name, "ar"));
 }

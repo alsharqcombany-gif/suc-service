@@ -3,6 +3,8 @@ import { authorize } from "@/features/auth/session";
 import { hasPermission, resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { readAccountProfile } from "@/features/auth/profile";
 import { loadBranchTeam, type BranchTeamMember } from "@/features/assignments/server";
+import type { ShiftNames } from "@/features/availability/model";
+import { loadPersonShift, reportAvailabilityError } from "@/features/availability/server";
 import { loadVehicleDetail, type VehicleDetail } from "@/features/monitor/server";
 import { isInternalEmail } from "@/features/registration/model";
 import type { TaskType, TaskTypeNames, WorkStatus } from "@/features/work/model";
@@ -86,6 +88,8 @@ export type BranchPerson = Readonly<{
   age: number | null;
   phone: string | null;
   email: string | null;
+  /** The shift they picked; null when none. `shift` is the text saved in their profile. */
+  shiftNames: ShiftNames | null;
   shift: string | null;
   /** Only Workers receive ratings. */
   rating: PersonRating | null;
@@ -116,8 +120,9 @@ export async function loadBranchPerson(branchParam: string, userParam: string): 
     const member = team.find((item) => item.id === userId);
     if (!member) return { ok: true, value: null };
 
-    const [account, vehicles, trips, tasks] = await Promise.all([
+    const [account, picked, vehicles, trips, tasks] = await Promise.all([
       client.auth.admin.getUserById(userId),
+      loadPersonShift(userId).catch((error: unknown) => { reportAvailabilityError("branchPerson", error); return null; }),
       client.from("vehicles").select("id,plate_number,description,status,branch_id,branch:branches(name)").eq("supervisor_id", userId).order("plate_number").limit(HISTORY_LIMIT),
       client.from("trips").select("id,trip_number,destination,started_at,ended_at,vehicle:vehicles(plate_number)").eq("driver_id", userId).order("created_at", { ascending: false }).limit(HISTORY_LIMIT),
       client.from("worker_work_reports").select("id,title,task_type,task_type_names,status,rating,completed_at,created_at,vehicle:vehicles(plate_number)").eq("worker_id", userId).order("created_at", { ascending: false }).limit(HISTORY_LIMIT),
@@ -143,6 +148,7 @@ export async function loadBranchPerson(branchParam: string, userParam: string): 
         age: profile?.age ?? null,
         phone,
         email: user?.email && !isInternalEmail(user.email) ? user.email : null,
+        shiftNames: picked?.names ?? null,
         shift: profile?.shift ?? null,
         rating,
         vehicles: ((vehicles.data ?? []) as unknown as { id: string; plate_number: string; description: string | null; status: string; branch_id: string | null; branch: { name: string } | null }[])

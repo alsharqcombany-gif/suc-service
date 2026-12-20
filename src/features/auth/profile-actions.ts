@@ -8,6 +8,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getRoleHomePath } from "./routes";
 import { authorize, effectiveRoleOf, serverBranchId } from "./session";
 import { parseAccountProfile, readAccountProfile, type ProfileError } from "./profile";
+import { listWorkShifts, pickShift, reportAvailabilityError } from "@/features/availability/server";
 import { loadBranchOptions } from "@/features/branches/server";
 import { isInternalEmail } from "@/features/registration/model";
 import { isSakakaBranchName, SAKAKA_ALL_BRANCHES_LABEL } from "@/lib/roles";
@@ -41,6 +42,24 @@ async function carWashBranch(heldBranchId: string | null): Promise<{ id: string;
   const sakaka = ((data ?? []) as { id: string; name: string }[]).filter((branch) => isSakakaBranchName(branch.name));
   const anchor = sakaka.find((branch) => branch.id === heldBranchId) ?? sakaka[0];
   return anchor ? { id: anchor.id, name: SAKAKA_ALL_BRANCHES_LABEL } : undefined;
+}
+
+/**
+ * The form sends the id of one of the Admin's shifts (user request 2026-12-20): the person is put on
+ * it, which decides when they are Working. Text is accepted only when it is the shift already saved
+ * (nothing changes), or when it matches a shift currently defined by the Admin.
+ */
+async function resolveShift(userId: string, value: string, saved: string | undefined): Promise<{ name: string } | { error: ProfileError }> {
+  if (value === saved) return { name: value };
+  try {
+    const shifts = await listWorkShifts();
+    const shift = shifts.find((item) => item.id === value);
+    if (!shift || !(await pickShift(userId, shift.id))) return { error: "invalidShift" };
+    return { name: shift.names[defaultLocale] };
+  } catch (error) {
+    reportAvailabilityError("profile", error);
+    return { error: "failed" };
+  }
 }
 
 /**
@@ -97,7 +116,10 @@ async function persistProfile(formData: FormData): Promise<ProfileFormState> {
     branch = branches.options.find((option) => option.id === parsed.profile.branch);
   }
   if (!branch) return { error: "invalidBranch" };
-  const profile = { ...parsed.profile, branch: branch.name, branchId: branch.id };
+
+  const shift = await resolveShift(user.id, parsed.profile.shift, readAccountProfile(user.user_metadata)?.shift);
+  if ("error" in shift) return shift;
+  const profile = { ...parsed.profile, branch: branch.name, branchId: branch.id, shift: shift.name };
 
   try {
     const existingMetadata = user.user_metadata && typeof user.user_metadata === "object"
@@ -139,7 +161,7 @@ export async function saveAccountProfile(_state: ProfileFormState, formData: For
 /**
  * Profile page "Edit": updates a completed profile with the same validation as
  * first-time completion. The values live in the user's own Auth metadata and
- * are not used for authorization.
+ * are not used for authorization; the shift also sets when the person is Working.
  */
 export async function updateAccountProfile(_state: ProfileFormState, formData: FormData): Promise<ProfileFormState> {
   const auth = await authorize();

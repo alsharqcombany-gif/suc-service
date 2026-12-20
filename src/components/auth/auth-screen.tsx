@@ -13,10 +13,11 @@ type AuthScreenProps = Readonly<{
   description: string;
   cardClassName?: string;
   children: ReactNode;
+  afterCard?: ReactNode;
 }>;
 
 /** Shared shell for sign-in and password screens (brand, language picker, card). */
-export function AuthScreen({ locale, messages, title, description, cardClassName, children }: AuthScreenProps) {
+export function AuthScreen({ locale, messages, title, description, cardClassName, children, afterCard }: AuthScreenProps) {
   return (
     <main className="suc-ds auth-page" data-locale={locale}>
       <header className="auth-toolbar">
@@ -32,6 +33,7 @@ export function AuthScreen({ locale, messages, title, description, cardClassName
           {children}
         </div>
       </section>
+      {afterCard}
     </main>
   );
 }

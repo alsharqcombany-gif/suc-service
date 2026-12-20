@@ -6,7 +6,7 @@ import { loginPath } from "@/features/auth/routes";
 import { getLocalizedPath, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { SystemRoleKey } from "@/lib/roles";
-import { AccountProfileForm, type BranchOptionsResult } from "./account-profile-form";
+import { AccountProfileForm, type BranchOptionsResult, type ShiftOptionsResult } from "./account-profile-form";
 import { AuthNotice } from "./auth-notice";
 import { RegistrationDeviceWatcher } from "./registration-device-watcher";
 import { dismissRegistrationNotice } from "@/features/registration/device-actions";
@@ -63,6 +63,9 @@ type AccountProfileScreenProps = OnboardingScreenProps & Readonly<{
   email: string | null;
   phone: string | null;
   branchOptions?: BranchOptionsResult;
+  shiftOptions?: ShiftOptionsResult;
+  /** Completed profile: the name of the shift the person picked, in this language. */
+  shiftName?: string | null;
   /** Completed profile: show the edit form instead of the details. */
   editing?: boolean;
   /** Completed profile: confirm a successful save. */
@@ -71,14 +74,16 @@ type AccountProfileScreenProps = OnboardingScreenProps & Readonly<{
   branchLocked?: boolean;
   /** Admin: the "Performance evaluations" section (evaluation cards), rendered by the page. */
   evaluations?: ReactNode;
+  /** Admin: shift setup stays available while completing a first profile. */
+  shiftManagement?: ReactNode;
 }>;
 
-export function AccountProfileScreen({ locale, messages, role, profile, name, email, phone, branchOptions, editing = false, saved = false, branchLocked = false, evaluations }: AccountProfileScreenProps) {
+export function AccountProfileScreen({ locale, messages, role, profile, name, email, phone, branchOptions, shiftOptions, shiftName, editing = false, saved = false, branchLocked = false, evaluations, shiftManagement }: AccountProfileScreenProps) {
   const copy = messages.onboarding;
   if (!profile) {
     return (
-      <AuthScreen locale={locale} messages={messages} title={copy.profileTitle} description={copy.profileDescription} cardClassName="account-profile-completion-card">
-        <AccountProfileForm locale={locale} messages={messages} initialPhone={phone} branchOptions={branchOptions ?? { ok: false }} allSakakaBranches={role === "carwash"} />
+      <AuthScreen locale={locale} messages={messages} title={copy.profileTitle} description={copy.profileDescription} cardClassName="account-profile-completion-card" afterCard={shiftManagement}>
+        <AccountProfileForm locale={locale} messages={messages} initialPhone={phone} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} allSakakaBranches={role === "carwash"} />
       </AuthScreen>
     );
   }
@@ -93,7 +98,7 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
     { label: copy.address, value: profile.address, icon: "pin" },
     { label: copy.city, value: profile.city, icon: "pin" },
     { label: copy.branch, value: profile?.branch ?? placeholder, icon: "globe" },
-    { label: copy.shift, value: profile?.shift ?? placeholder, icon: "briefcase" },
+    { label: copy.shift, value: shiftName ?? profile?.shift ?? placeholder, icon: "briefcase" },
   ];
 
   return (
@@ -115,7 +120,7 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
         {editing ? (
           <Card kind="content" className="account-profile-info account-profile-edit" aria-labelledby="profile-edit-title"><header className="panel-head">
               <span className="panel-title-group"><h2 className="panel-title" id="profile-edit-title">{copy.profileEditTitle}</h2><span className="panel-subtitle">{copy.profileEditDescription}</span></span>
-            </header><AccountProfileForm locale={locale} messages={messages} branchOptions={branchOptions ?? { ok: false }} edit={{ profile, cancelHref: profilePath, lockedBranch: branchLocked }} allSakakaBranches={role === "carwash"} /></Card>
+            </header><AccountProfileForm locale={locale} messages={messages} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} edit={{ profile, cancelHref: profilePath, lockedBranch: branchLocked }} allSakakaBranches={role === "carwash"} /></Card>
         ) : (
         <details className="panel account-profile-info" open>
           <summary className="panel-head"><span><span className="panel-title">{copy.personalInformation}</span><span className="panel-subtitle">{copy.profileViewDescription}</span></span><span className="account-profile-disclosure" aria-hidden="true">⌄</span></summary>

@@ -2,7 +2,11 @@ import { notFound } from "next/navigation";
 import { AccountProfileScreen } from "@/components/auth/onboarding-screens";
 import { AppShell } from "@/components/layout/app-shell";
 import { requireUser } from "@/features/auth/session";
-import { getLocalizedPath, isLocale } from "@/i18n/config";
+import type { ShiftOptionsResult } from "@/components/auth/account-profile-form";
+import { WorkShiftsCard } from "@/components/availability/work-shifts-card";
+import { shiftHours } from "@/features/availability/model";
+import { listWorkShifts, loadPersonShift, reportAvailabilityError } from "@/features/availability/server";
+import { getLocalizedPath, isLocale, type Locale } from "@/i18n/config";
 import { getMessages } from "@/i18n/dictionaries";
 import { loadBranchOptions } from "@/features/branches/server";
 import { hasPermission } from "@/features/auth/permissions";
@@ -12,6 +16,19 @@ import { listEvaluations, listEvaluationWorkerChoices, loadStarValues } from "@/
 import { listBranchChoices, reportWorkError } from "@/features/work/server";
 import { FaultCategoryCards } from "@/components/maintenance/fault-category-cards";
 import { listFaultCategories, reportFaultTypeError } from "@/features/maintenance/fault-types-server";
+
+type ShiftChoice = Awaited<ReturnType<typeof loadPersonShift>>;
+
+/** The shifts the profile form offers, each with its hours; `current`: the one the person is on. */
+async function shiftOptionsFor(locale: Locale, current: ShiftChoice): Promise<ShiftOptionsResult> {
+  try {
+    const shifts = await listWorkShifts();
+    return { ok: true, current: current?.id ?? null, options: shifts.map((shift) => ({ id: shift.id, label: `${shift.names[locale]} · ${shiftHours(shift.schedule)}` })) };
+  } catch (error) {
+    reportAvailabilityError("profileOptions", error);
+    return { ok: false };
+  }
+}
 
 export default async function AccountProfilePage({ params, searchParams }: { params: Promise<{ locale: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { locale: localeParam } = await params;
@@ -25,13 +42,20 @@ export default async function AccountProfilePage({ params, searchParams }: { par
   const messages = await getMessages(localeParam);
 
   if (!user.profile) {
-    const branchOptions = await loadBranchOptions();
-    return <AccountProfileScreen locale={localeParam} messages={messages} role={user.role} profile={null} name={user.name} email={user.email} phone={user.phone} branchOptions={branchOptions.ok ? branchOptions : { ok: false }} />;
+    const canManageShifts = user.role === "admin" && hasPermission(user.role, "branches:manage");
+    const [branchOptions, shiftOptions, workShifts] = await Promise.all([
+      loadBranchOptions(),
+      shiftOptionsFor(localeParam, null),
+      canManageShifts ? listWorkShifts().catch((error: unknown) => { reportAvailabilityError("adminShifts", error); return null; }) : Promise.resolve(undefined),
+    ]);
+    return <AccountProfileScreen locale={localeParam} messages={messages} role={user.role} profile={null} name={user.name} email={user.email} phone={user.phone} branchOptions={branchOptions.ok ? branchOptions : { ok: false }} shiftOptions={shiftOptions}
+      shiftManagement={workShifts !== undefined ? <WorkShiftsCard locale={localeParam} messages={messages} shifts={workShifts} /> : undefined} />;
   }
 
   // `?edit=1` opens the edit form (with the active branch list); `?saved=1` confirms a save.
   const editing = query.edit === "1";
-  const branchOptions = editing ? await loadBranchOptions() : undefined;
+  const pickedShift = await loadPersonShift(user.id).catch((error: unknown) => { reportAvailabilityError("profileShift", error); return null; });
+  const [branchOptions, shiftOptions] = editing ? await Promise.all([loadBranchOptions(), shiftOptionsFor(localeParam, pickedShift)]) : [];
   // Every role except Admin keeps its branch once set (user decision 2026-12-09); the server enforces it.
   const branchLocked = user.role !== "admin" && Boolean(user.branchId ?? user.profile.branchId);
   // Admin profile → Tasks and Evaluations: every task type, its 1–5 rating, and whether Workers can choose it.
@@ -53,6 +77,11 @@ export default async function AccountProfilePage({ params, searchParams }: { par
   const faultCategories = canManageFaultTypes
     ? await listFaultCategories().catch((error: unknown) => { reportFaultTypeError("profile", error); return null; })
     : undefined;
+  // Admin profile → Shift schedules (2026-12-20): the shifts every employee picks from in their own profile.
+  const canManageShifts = user.role === "admin" && hasPermission(user.role, "branches:manage");
+  const workShifts = canManageShifts
+    ? await listWorkShifts().catch((error: unknown) => { reportAvailabilityError("adminShifts", error); return null; })
+    : undefined;
 
   return (
     <AppShell locale={localeParam} messages={messages} activeRole={user.role} activeProfile activeAdminPage={null} user={user}>
@@ -67,13 +96,16 @@ export default async function AccountProfilePage({ params, searchParams }: { par
         editing={editing}
         saved={query.saved === "1"}
         branchLocked={branchLocked}
-        evaluations={evaluations !== undefined || faultCategories !== undefined ? (
+        evaluations={evaluations !== undefined || faultCategories !== undefined || workShifts !== undefined ? (
           <>
+            {workShifts !== undefined ? <WorkShiftsCard locale={localeParam} messages={messages} shifts={workShifts} /> : null}
             {faultCategories !== undefined ? <FaultCategoryCards locale={localeParam} messages={messages} categories={faultCategories} /> : null}
             {evaluations !== undefined ? <TaskEvaluationAdmin locale={localeParam} messages={messages} types={evaluations} branches={typeBranches} evaluations={branchEvaluations} stars={starValues} workers={evaluationWorkers} /> : null}
           </>
         ) : undefined}
         branchOptions={branchOptions ? (branchOptions.ok ? branchOptions : { ok: false }) : undefined}
+        shiftOptions={shiftOptions}
+        shiftName={pickedShift?.names[localeParam] ?? null}
       />
     </AppShell>
   );

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { limitedByActiveTask, parseShift } from "./model";
+import { limitedByActiveTask, parseShift, parseShiftNames, shiftHours } from "./model";
 
 test("a shift needs at least one valid day and real hours", () => {
   const base = { days: [4, 0, 0], starts: "08:00", ends: "16:00" };
@@ -16,6 +16,18 @@ test("a split shift has both times of its second period or neither", () => {
   assert.equal(parseShift({ ...base, secondStarts: "16:00", secondEnds: "20:00" }).ok, true);
   assert.deepEqual(parseShift({ ...base, secondStarts: "16:00" }), { ok: false, error: "invalidHours" });
   assert.deepEqual(parseShift({ ...base, secondStarts: "16:00", secondEnds: "16:00" }), { ok: false, error: "invalidHours" });
+});
+
+test("a shift has a name in every language", () => {
+  const names = { ar: " وردية  الصباح ", en: "Morning", hi: "सुबह", ur: "صبح" };
+  assert.deepEqual(parseShiftNames(names), { ok: true, value: { ...names, ar: "وردية الصباح" } });
+  for (const bad of [null, {}, { ...names, hi: " " }, { ...names, en: "x".repeat(61) }, { ...names, ur: 5 }]) assert.deepEqual(parseShiftNames(bad), { ok: false, error: "invalidNames" });
+});
+
+test("the hours of a shift show both periods", () => {
+  const shift = { days: [0], starts: "08:00", ends: "12:00", secondStarts: null, secondEnds: null };
+  assert.equal(shiftHours(shift), "08:00–12:00");
+  assert.equal(shiftHours({ ...shift, secondStarts: "16:00", secondEnds: "20:00" }), "08:00–12:00 · 16:00–20:00");
 });
 
 test("only Workers and Drivers are limited by an active task", () => {

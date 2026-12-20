@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { saveAccountProfile, updateAccountProfile } from "@/features/auth/profile-actions";
 import { isAcceptedAge, MAX_ACCOUNT_AGE, MIN_ACCOUNT_AGE, type AccountProfile } from "@/features/auth/profile";
+import type { ShiftOption } from "@/features/availability/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { BranchOption } from "@/data/branch-directory";
@@ -13,11 +14,15 @@ import { AuthNotice } from "./auth-notice";
 /** Active branches loaded on the server, or a load failure. */
 export type BranchOptionsResult = Readonly<{ ok: true; options: readonly BranchOption[] } | { ok: false }>;
 
+/** The Admin's shifts (empty: none defined yet) and the one this person is on, or a load failure. */
+export type ShiftOptionsResult = Readonly<{ ok: true; options: readonly ShiftOption[]; current: string | null } | { ok: false }>;
+
 type Props = Readonly<{
   locale: Locale;
   messages: Messages;
   initialPhone?: string | null;
   branchOptions: BranchOptionsResult;
+  shiftOptions: ShiftOptionsResult;
   /** Edit mode (profile page): prefilled from the saved profile, with Save and Cancel. */
   /** `lockedBranch`: the branch cannot be changed (every role except Admin); shown read-only, ignored by the server. */
   edit?: Readonly<{ profile: AccountProfile; cancelHref: string; lockedBranch?: boolean }>;
@@ -33,7 +38,7 @@ function initialBranchId(profile: AccountProfile | undefined, branchOptions: Bra
   return branchOptions.options.find((option) => option.name === profile.branch)?.id ?? "";
 }
 
-export function AccountProfileForm({ locale, messages, initialPhone, branchOptions, edit, allSakakaBranches = false }: Props) {
+export function AccountProfileForm({ locale, messages, initialPhone, branchOptions, shiftOptions, edit, allSakakaBranches = false }: Props) {
   const copy = messages.onboarding;
   const saved = edit?.profile;
   const [state, action, pending] = useActionState(edit ? updateAccountProfile : saveAccountProfile, undefined);
@@ -44,12 +49,14 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
   const [city, setCity] = useState(saved?.city ?? "");
   const locked = edit?.lockedBranch === true || allSakakaBranches;
   const [branch, setBranch] = useState(() => (locked ? "locked" : initialBranchId(saved, branchOptions)));
-  const [shift, setShift] = useState(saved?.shift ?? "");
+  const [shift, setShift] = useState((shiftOptions.ok && shiftOptions.current) || (saved?.shift ?? ""));
   // An older profile whose branch is no longer an active branch must pick its current branch again.
   const staleBranch = !locked && saved && branchOptions.ok && !initialBranchId(saved, branchOptions) ? saved.branch : null;
-  const shiftChoices = [copy.shiftOptions.morning, copy.shiftOptions.evening, copy.shiftOptions.both];
-  // A shift saved in another language stays selectable so editing other fields does not lose it.
-  const savedShiftChoice = saved && !shiftChoices.includes(saved.shift) ? saved.shift : null;
+  // Users choose only from the shifts the Admin defined. Keep a legacy saved label
+  // available while editing an older profile until its owner selects a new shift.
+  const shiftChoices: readonly ShiftOption[] = shiftOptions.ok ? shiftOptions.options : [];
+  // A shift saved before that (or in another language) stays selectable so editing other fields does not lose it.
+  const savedShiftChoice = saved && !(shiftOptions.ok && shiftOptions.current) && !shiftChoices.some((choice) => choice.id === saved.shift) ? saved.shift : null;
   const error = state?.error;
   const hasBranchOptions = branchOptions.ok && branchOptions.options.length > 0;
   const branchNotice = locked ? "" : !branchOptions.ok ? copy.branchesUnavailable : branchOptions.options.length === 0 ? copy.noBranches : "";
@@ -105,12 +112,14 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
       {branchNotice ? <AuthNotice tone="danger" id="profile-branch-notice">{branchNotice}</AuthNotice> : null}
       <label className="field">
         <span className="field-label">{copy.shift}</span>
-        <select className="input" name="shift" value={shift} onChange={(event) => setShift(event.currentTarget.value)} required>
+        <select className="input" name="shift" value={shift} onChange={(event) => setShift(event.currentTarget.value)} required disabled={!shiftChoices.length && !savedShiftChoice}>
           <option value="" disabled>{copy.shiftPlaceholder}</option>
           {savedShiftChoice ? <option value={savedShiftChoice}>{savedShiftChoice}</option> : null}
-          {shiftChoices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+          {shiftChoices.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
         </select>
       </label>
+      {shiftOptions.ok ? null : <AuthNotice tone="danger">{copy.shiftsUnavailable}</AuthNotice>}
+      {shiftOptions.ok && !shiftChoices.length && !savedShiftChoice ? <AuthNotice tone="warning">{copy.noShifts}</AuthNotice> : null}
       {edit ? (
         <div className="account-profile-edit-actions">
           <button className="btn primary" type="submit" disabled={pending || !canContinue} aria-busy={pending || undefined}>

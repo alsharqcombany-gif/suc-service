@@ -1,21 +1,40 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { authorize } from "@/features/auth/session";
 import { isUuid } from "@/features/maintenance/model";
-import { parseShift, type ShiftError } from "./model";
-import { reportAvailabilityError, saveShift } from "./server";
+import { parseShift, parseShiftNames, type ShiftError } from "./model";
+import { createWorkShift, deleteWorkShift, reportAvailabilityError, updateWorkShift } from "./server";
 
-/** Assigns the shift schedule of a Worker or Driver, or removes it (`shift` null): Admin, branch page (`branches:manage`). */
-export async function assignShift(userId: unknown, shift: unknown): Promise<{ ok: true } | { ok: false; error: ShiftError }> {
-  if (!isUuid(userId)) return { ok: false, error: "notFound" };
-  const parsed = shift === null ? null : parseShift(shift);
-  if (parsed && !parsed.ok) return parsed;
+/** "Shift schedules" (Admin profile): the shifts employees pick from. Every action authorizes `branches:manage`. */
+
+type Result = { ok: true } | { ok: false; error: ShiftError };
+
+async function run(source: string, operation: (adminId: string) => Promise<Result>): Promise<Result> {
   const auth = await authorize("branches:manage");
   if (!auth.ok) return { ok: false, error: "forbidden" };
   try {
-    return await saveShift(auth.user.id, userId, parsed?.value ?? null);
+    const result = await operation(auth.user.id);
+    if (!result.ok) return result;
   } catch (error) {
-    reportAvailabilityError("assignShift", error);
+    reportAvailabilityError(source, error);
     return { ok: false, error: "failed" };
   }
+  revalidatePath("/[locale]/account/profile", "page");
+  return { ok: true };
+}
+
+/** Adds a shift (`id` null) or changes one; a change applies to everybody on it. */
+export async function saveWorkShift(id: unknown, names: unknown, shift: unknown): Promise<Result> {
+  if (id !== null && !isUuid(id)) return { ok: false, error: "notFound" };
+  const parsedNames = parseShiftNames(names);
+  if (!parsedNames.ok) return parsedNames;
+  const parsed = parseShift(shift);
+  if (!parsed.ok) return parsed;
+  return run("saveShift", (adminId) => id === null ? createWorkShift(adminId, parsedNames.value, parsed.value) : updateWorkShift(adminId, id, parsedNames.value, parsed.value));
+}
+
+export async function removeWorkShift(id: unknown): Promise<Result> {
+  if (!isUuid(id)) return { ok: false, error: "notFound" };
+  return run("deleteShift", () => deleteWorkShift(id));
 }

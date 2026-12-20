@@ -359,6 +359,8 @@ export type Messages = {
     saveProfile: string;
     profileErrors: Record<ProfileError, string>;
     branchesUnavailable: string;
+    shiftsUnavailable: string;
+    noShifts: string;
     noBranches: string;
     backToRegister: string;
   };

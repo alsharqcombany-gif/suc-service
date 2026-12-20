@@ -19,7 +19,7 @@ export function isAcceptedAge(age: number): boolean {
   return Number.isSafeInteger(age) && age >= MIN_ACCOUNT_AGE && age <= MAX_ACCOUNT_AGE;
 }
 
-export type ProfileError = "missingFields" | "invalidAge" | "invalidPhone" | "invalidBranch" | "failed" | "forbidden";
+export type ProfileError = "missingFields" | "invalidAge" | "invalidPhone" | "invalidBranch" | "invalidShift" | "failed" | "forbidden";
 
 export function readAccountProfile(userMetadata: unknown): AccountProfile | null {
   if (!userMetadata || typeof userMetadata !== "object") return null;

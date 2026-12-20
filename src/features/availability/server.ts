@@ -1,12 +1,11 @@
 import "server-only";
 import { cache } from "react";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { inChunks } from "@/lib/supabase/in-chunks";
-import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
-import { limitedByActiveTask, type ActiveTask, type Availability, type ShiftError, type ShiftSchedule } from "./model";
+import type { ActiveTask, Availability, ShiftError, ShiftNames, ShiftSchedule, WorkShift } from "./model";
 
 /**
- * Shift schedules (`person_shifts`), the statuses derived from them and from the person's work, and
+ * The Admin's shifts (`work_shifts`, migration 20261220210000), the one each person picked
+ * (`person_shifts`), the statuses derived from them and from the person's work, and
  * the active-task lock (migration 20261220150000). Server-only; callers authorize first.
  */
 
@@ -35,35 +34,61 @@ export async function loadAvailability(userIds: readonly string[]): Promise<Map<
     .map((row) => [row.user_id, { available: row.available, working: row.working, scheduled: row.scheduled, nextShiftAt: row.next_shift_at }]));
 }
 
-// ── Schedules ───────────────────────────────────────────────────────────────
+// ── Shifts ──────────────────────────────────────────────────────────────────
 
-type ShiftRow = { user_id: string; work_days: number[]; starts_at: string; ends_at: string; second_starts_at: string | null; second_ends_at: string | null };
+type Result = { ok: true } | { ok: false; error: ShiftError };
+type ShiftRow = { id: string; names: ShiftNames; work_days: number[]; starts_at: string; ends_at: string; second_starts_at: string | null; second_ends_at: string | null };
 
-/** The assigned schedules of these people; somebody without one is missing. */
-export async function loadShifts(userIds: readonly string[]): Promise<Map<string, ShiftSchedule>> {
-  if (userIds.length === 0) return new Map();
-  const { data, error } = await inChunks(userIds, (chunk) => createSupabaseAdminClient().from("person_shifts")
-    .select("user_id,work_days,starts_at,ends_at,second_starts_at,second_ends_at").in("user_id", chunk));
+const scheduleColumns = (shift: ShiftSchedule) => ({ work_days: [...shift.days], starts_at: shift.starts, ends_at: shift.ends, second_starts_at: shift.secondStarts, second_ends_at: shift.secondEnds });
+
+/** Every shift the Admin defined, oldest first. */
+export async function listWorkShifts(): Promise<WorkShift[]> {
+  const { data, error } = await createSupabaseAdminClient().from("work_shifts")
+    .select("id,names,work_days,starts_at,ends_at,second_starts_at,second_ends_at").order("created_at").order("id").limit(500);
   if (error) throw new AvailabilityStoreError("shifts", error.code);
   const clock = (value: string | null) => value?.slice(0, 5) ?? null;
-  return new Map(((data ?? []) as ShiftRow[]).map((row) => [row.user_id, {
-    days: row.work_days, starts: clock(row.starts_at)!, ends: clock(row.ends_at)!, secondStarts: clock(row.second_starts_at), secondEnds: clock(row.second_ends_at),
-  }]));
+  return ((data ?? []) as ShiftRow[]).map((row) => ({
+    id: row.id, names: row.names,
+    schedule: { days: row.work_days, starts: clock(row.starts_at)!, ends: clock(row.ends_at)!, secondStarts: clock(row.second_starts_at), secondEnds: clock(row.second_ends_at) },
+  }));
 }
 
-/** Assigns a Worker's or Driver's schedule, or removes it (`shift` null). */
-export async function saveShift(adminId: string, userId: string, shift: ShiftSchedule | null): Promise<{ ok: true } | { ok: false; error: ShiftError }> {
-  const client = createSupabaseAdminClient();
-  const account = await client.auth.admin.getUserById(userId);
-  if (account.error || !account.data.user || !limitedByActiveTask(resolveRoleFromAppMetadata(account.data.user.app_metadata))) return { ok: false, error: "notFound" };
-  const { error } = shift === null
-    ? await client.from("person_shifts").delete().eq("user_id", userId)
-    : await client.from("person_shifts").upsert({
-      user_id: userId, work_days: [...shift.days], starts_at: shift.starts, ends_at: shift.ends, second_starts_at: shift.secondStarts, second_ends_at: shift.secondEnds,
-      updated_by: adminId, updated_at: new Date().toISOString(),
-    }, { onConflict: "user_id" });
-  if (error) throw new AvailabilityStoreError("saveShift", error.code);
+export async function createWorkShift(adminId: string, names: ShiftNames, shift: ShiftSchedule): Promise<Result> {
+  const { error } = await createSupabaseAdminClient().from("work_shifts").insert({ names, ...scheduleColumns(shift), created_by: adminId, updated_by: adminId });
+  if (error) throw new AvailabilityStoreError("createShift", error.code);
   return { ok: true };
+}
+
+/** Changes a shift; the database applies the new days and hours to everybody on it. */
+export async function updateWorkShift(adminId: string, id: string, names: ShiftNames, shift: ShiftSchedule): Promise<Result> {
+  const { data, error } = await createSupabaseAdminClient().from("work_shifts")
+    .update({ names, ...scheduleColumns(shift), updated_by: adminId, updated_at: new Date().toISOString() }).eq("id", id).select("id");
+  if (error) throw new AvailabilityStoreError("updateShift", error.code);
+  return (data ?? []).length > 0 ? { ok: true } : { ok: false, error: "notFound" };
+}
+
+/** Deletes a shift nobody is on (the database refuses otherwise). */
+export async function deleteWorkShift(id: string): Promise<Result> {
+  const { data, error } = await createSupabaseAdminClient().from("work_shifts").delete().eq("id", id).select("id");
+  if (error?.code === "23503") return { ok: false, error: "inUse" };
+  if (error) throw new AvailabilityStoreError("deleteShift", error.code);
+  return (data ?? []).length > 0 ? { ok: true } : { ok: false, error: "notFound" };
+}
+
+/** The shift this person picked; null when they picked none. */
+export async function loadPersonShift(userId: string): Promise<{ id: string; names: ShiftNames } | null> {
+  const { data, error } = await createSupabaseAdminClient().from("person_shifts").select("shift:work_shifts(id,names)").eq("user_id", userId).maybeSingle();
+  if (error) throw new AvailabilityStoreError("personShift", error.code);
+  return (data as { shift: { id: string; names: ShiftNames } | null } | null)?.shift ?? null;
+}
+
+/** Puts a person on the shift they picked; the database copies its days and hours. False: the shift no longer exists. */
+export async function pickShift(userId: string, shiftId: string): Promise<boolean> {
+  const { error } = await createSupabaseAdminClient().from("person_shifts")
+    .upsert({ user_id: userId, shift_id: shiftId, updated_by: userId, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+  if (error?.code === "23503") return false;
+  if (error) throw new AvailabilityStoreError("pickShift", error.code);
+  return true;
 }
 
 // ── Active-task lock ────────────────────────────────────────────────────────

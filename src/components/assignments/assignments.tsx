@@ -8,7 +8,7 @@ import { CancelIcon, NextIcon, SendIcon } from "@/components/fleet/modal-icons";
 import { fill, formatters, toLocalInput } from "@/components/fleet/format";
 import { isTaskLate } from "@/features/notifications/alerts";
 import { acceptMyTask, advanceMyTask, assignTask } from "@/features/assignments/actions";
-import { awaitsAcceptance, canAccept, canAdvance, countByStatus, DESCRIPTION_MAX, sortAssignments, TASK_MINUTES_MAX, TASK_MINUTES_MIN, waitsForShift, ASSIGNMENT_STATUSES, type AssignedTask, type AssignmentError, type AssignmentStatus } from "@/features/assignments/model";
+import { awaitsAcceptance, canAccept, canAdvance, countByStatus, DESCRIPTION_MAX, mustAccept, sortAssignments, TASK_MINUTES_MAX, TASK_MINUTES_MIN, waitsForShift, ASSIGNMENT_STATUSES, type AssignedTask, type AssignmentError, type AssignmentStatus } from "@/features/assignments/model";
 import type { BranchTeamMember } from "@/features/assignments/server";
 import { taskTypeName, type TaskTypeOption } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
@@ -99,12 +99,12 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
   const eligible = team.filter((person) => person.role !== null);
   const forDriver = eligible.find((person) => person.id === assigneeId)?.role === "driver";
   const assigneeRole = eligible.find((person) => person.id === assigneeId)?.role ?? null;
-  // Off shift: the task waits for their next shift, and only then do the 10 minutes to accept begin.
+  // Off shift, a Worker's or Driver's task waits for their next shift, and only then do the 10 minutes to accept begin.
   const shift = eligible.find((person) => person.id === assigneeId)?.availability ?? null;
-  const shiftNote = !shift || shift.working ? null
+  const shiftNote = !shift || shift.working || !mustAccept(assigneeRole) ? null
     : shift.nextShiftAt ? fill(messages.operations.accept.dialogStarts, { time: formatters(locale).dateTime(shift.nextShiftAt) }) : messages.operations.accept.dialogNoShift;
   const status = messages.operations.availability;
-  // Workers and Drivers: whether they are available and on shift, the two things a task needs to reach them in time.
+  // Whether they are available and on shift, the two things a task needs to reach them in time.
   const option = (person: BranchTeamMember) => [
     person.name,
     person.role ? copy.roles[person.role] : null,
