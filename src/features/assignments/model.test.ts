@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canAdvance, countByStatus, dueCounts, nextStatus, parseAssignmentInput, parseDueAt, parseTransportInput, sortAssignments, type AssignedTask } from "./model";
+import { waitsForShift, awaitsAcceptance, canAccept, canAdvance, countByStatus, dueCounts, mustAccept, nextStatus, parseAssignmentInput, parseDueAt, parseTransportInput, sortAssignments, type AssignedTask } from "./model";
 
 const BRANCH = "11111111-1111-4111-8111-111111111111";
 const ALI = "22222222-2222-4222-8222-222222222222";
@@ -9,7 +9,7 @@ const OTHER = "44444444-4444-4444-8444-444444444444";
 
 test("parseAssignmentInput accepts a description with optional type and backup", () => {
   const minimal = parseAssignmentInput({ branchId: BRANCH, assigneeId: ALI, description: "  نظّف   المستودع  " });
-  assert.deepEqual(minimal, { ok: true, value: { branchId: BRANCH, assigneeId: ALI, backupId: null, taskType: null, description: "نظّف المستودع", vehicleId: null, dueAt: null } });
+  assert.deepEqual(minimal, { ok: true, value: { branchId: BRANCH, assigneeId: ALI, backupId: null, taskType: null, description: "نظّف المستودع", vehicleId: null, dueAt: null, multiDay: false, durationMinutes: null } });
 
   const full = parseAssignmentInput({ branchId: BRANCH.toUpperCase(), assigneeId: ALI, backupId: SARA, taskType: "standard_wash", description: "Wash the van" });
   assert.equal(full.ok, true);
@@ -55,7 +55,7 @@ function task(id: string, status: AssignedTask["status"], createdAt: string, com
   return {
     id, branchId: BRANCH, branch: "الدمام", taskType: null, taskTypeNames: null, description: id,
     assigneeId: ALI, assignee: "Ali", backupId: SARA, backup: "Sara", status, createdBy: "Admin", createdAt,
-    startedAt: null, startedBy: null, completedAt, completedBy: null, dueAt: null, vehicleId: null, plate: null, cardNumber: null,
+    startedAt: null, startedBy: null, completedAt, completedBy: null, dueAt: null, vehicleId: null, plate: null, cardNumber: null, acceptBy: null, acceptedAt: null, awaitsShift: false, startsAt: null, multiDay: false, durationMinutes: null,
   };
 }
 
@@ -69,6 +69,16 @@ test("statuses move one step forward, only by the responsible or backup person",
   assert.equal(canAdvance(open, OTHER), false);
   assert.equal(canAdvance({ ...open, status: "completed" }, ALI), false);
   assert.equal(canAdvance({ ...open, backupId: null }, SARA), false);
+});
+
+test("a Worker or Driver accepts a task the Admin assigned; a Supervisor does not have to (2026-12-20)", () => {
+  assert.deepEqual([mustAccept("worker"), mustAccept("driver"), mustAccept("supervisor"), mustAccept(null)], [true, true, false, false]);
+  const offered = { ...task("a", "new", "2026-12-20T08:00:00Z"), acceptBy: "2026-12-20T08:10:00Z" };
+  assert.equal(canAccept(offered, ALI), true);
+  assert.equal(canAccept(offered, SARA), false, "the backup person accepts by starting it");
+  assert.equal(awaitsAcceptance({ ...offered, acceptedAt: "2026-12-20T08:02:00Z" }), false);
+  assert.equal(awaitsAcceptance({ ...offered, status: "in_progress" }), false);
+  assert.equal(awaitsAcceptance({ ...offered, acceptBy: null }), false, "tasks from before need no acceptance");
 });
 
 test("sortAssignments lists open tasks oldest first, then completed newest first; countByStatus counts", () => {
@@ -111,4 +121,26 @@ test("Worker due-today counts open tasks due on today's Saudi day, and overdue o
     task("new", null),
   ], now);
   assert.deepEqual(counts, { dueToday: 2, overdue: 2 });
+});
+
+test("a multi-day maintenance task is marked only by an explicit choice", () => {
+  const base = { branchId: BRANCH, assigneeId: ALI, description: "Rebuild the engine" };
+  for (const [multiDay, expected] of [[true, true], ["true", false], [undefined, false]] as const) {
+    const parsed = parseAssignmentInput({ ...base, multiDay });
+    assert.equal(parsed.ok && parsed.value.multiDay, expected);
+  }
+});
+
+test("only the responsible person waits for their shift; the backup may step in", () => {
+  const waiting = { ...task("a", "new", "2026-12-20T08:00:00Z"), awaitsShift: true };
+  assert.deepEqual([waitsForShift(waiting, ALI), waitsForShift(waiting, SARA), waitsForShift({ ...waiting, awaitsShift: false }, ALI)], [true, false, false]);
+});
+
+test("the Admin's time for a task is optional, 5 to 1440 whole minutes", () => {
+  const base = { branchId: BRANCH, assigneeId: ALI, description: "Deliver the van" };
+  for (const [durationMinutes, expected] of [["", null], [undefined, null], ["30", 30], [45, 45], ["1440", 1440]] as const) {
+    const parsed = parseAssignmentInput({ ...base, durationMinutes });
+    assert.equal(parsed.ok && parsed.value.durationMinutes, expected);
+  }
+  for (const durationMinutes of ["4", "1441", "10.5", "abc", -5]) assert.deepEqual(parseAssignmentInput({ ...base, durationMinutes }), { ok: false, error: "invalidDuration" });
 });

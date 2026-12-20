@@ -26,6 +26,8 @@ import { SavedWorkspace, type SavedVariant } from "./saved-workspace";
 import { VehicleDetailView } from "./vehicle-detail";
 import { VehiclesWorkspace } from "./vehicles-workspace";
 import { WorkerDirectory, WorkerJobs } from "./worker-review";
+import { HoldRequestsCard } from "./hold-requests";
+import { listHoldRequests, reportHoldError } from "@/features/work/holds-server";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { Card } from "@/components/layout/card";
 
@@ -96,7 +98,7 @@ export async function FollowupDashboardPage({ locale, messages, user, branch, pe
   const canNotify = role !== null && allowed(user, "notifications:operational");
   // The activity card's first page only (2026-12-17); "Load more" and other filters read the rest on demand.
   const activityFilter = { branchId: isUuid(branch) ? branch.toLowerCase() : "", period: parsePeriod(period) };
-  const [result, feed, activity] = await Promise.all([
+  const [result, feed, activity, holds] = await Promise.all([
     attempt((error) => reportMonitorError("dashboard", error), () => loadFollowupDashboard(viewerOf(user))),
     canNotify && role !== null
       ? loadFeedFor({ id: user.id, role }).then(
@@ -105,6 +107,7 @@ export async function FollowupDashboardPage({ locale, messages, user, branch, pe
       )
       : Promise.resolve(null),
     loadActivityPage(activityFilter, ACTIVITY_PAGE_SIZE).catch((error: unknown) => { reportMonitorError("events", error); return null; }),
+    allowed(user, "work:hold-decide") ? listHoldRequests(user.id).catch((error: unknown) => { reportHoldError("dashboard", error); return null; }) : Promise.resolve(undefined),
   ]);
   if (!result) return <LoadError messages={messages} href={"/"} />;
   // "Support requests": the late cards Follow-up must act on; fails on its own (the card shows an error).
@@ -119,6 +122,7 @@ export async function FollowupDashboardPage({ locale, messages, user, branch, pe
       activityFilter={activityFilter}
       decisions={{ viewerId: user.id, canDecide: allowed(user, "maintenance:extension-decide") }}
       feed={feed}
+      holdRequests={holds === undefined ? null : <HoldRequestsCard locale={locale} messages={messages} requests={holds} />}
       initialBranch={branch ?? ""}
       initialPeriod={parsePeriod(period)}
       links={{

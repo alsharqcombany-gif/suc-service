@@ -6,7 +6,7 @@ import { activeZones, displayNames, endTrip, fetchZoneRecords, startTrip, Tracki
 import { distanceM, isInServiceRegion, type LatLng } from "@/features/tracking/geo";
 import { findOrRegisterVehicle } from "@/features/vehicles/register";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
-import { advanceAssignment } from "@/features/assignments/server";
+import { acceptAssignment, advanceAssignment } from "@/features/assignments/server";
 import { estimateArrival, needsTripScan, NO_TRIP_FILTERS, TRIP_CURSOR, TRIP_PAGE_SIZE, tripMatches, tripStatsOf, tripStatus, type MyTrip, type TripAssignment, type TripFilters, type TripPurpose, type TripScopeKind, type TripStats } from "./model";
 import { readAll } from "@/lib/supabase/read-all";
 
@@ -571,18 +571,22 @@ async function startDriverTrip(client: Client, actor: Actor, destination: TripDe
   let vehicleId = links.vehicleId;
   let cardId: string | null = null;
   let startTask = false;
+  let acceptTask = false;
   if (links.assignedTaskId) {
     const { data, error } = await client.from("assigned_tasks")
-      .select("status,assignee_id,backup_id,vehicle_id,maintenance_card_id,card:maintenance_cards(status)")
+      .select("status,assignee_id,backup_id,accept_by,accepted_at,awaits_shift,vehicle_id,maintenance_card_id,card:maintenance_cards(status)")
       .eq("id", links.assignedTaskId).maybeSingle();
     if (error) throw new TripsStoreError("task", error.code);
-    const task = data as unknown as { status: string; assignee_id: string; backup_id: string | null; vehicle_id: string | null; maintenance_card_id: string | null; card: { status: string } | null } | null;
+    const task = data as unknown as { status: string; assignee_id: string; backup_id: string | null; accept_by: string | null; accepted_at: string | null; awaits_shift: boolean; vehicle_id: string | null; maintenance_card_id: string | null; card: { status: string } | null } | null;
     if (!task || (task.assignee_id !== actor.id && task.backup_id !== actor.id) || task.status === "completed" || !task.vehicle_id) return { ok: false as const, error: "task" as const };
+    // Their shift has not begun: the task is not theirs to start yet (the backup person may step in).
+    if (task.awaits_shift && task.assignee_id === actor.id) return { ok: false as const, error: "task" as const };
     if (vehicleId !== null && vehicleId !== task.vehicle_id) return { ok: false as const, error: "vehicle" as const };
     vehicleId = task.vehicle_id;
     // The card is linked only while it is still open.
     cardId = task.maintenance_card_id && task.card?.status === "open" ? task.maintenance_card_id : null;
     startTask = task.status === "new";
+    acceptTask = startTask && task.accept_by !== null && task.accepted_at === null && task.assignee_id === actor.id;
   } else if (links.plate) {
     // Typed plate: the registered vehicle of the Driver's own branch, else registered now in that branch.
     // A plate of another branch is refused (branch isolation, user decision 2026-12-15).
@@ -598,6 +602,9 @@ async function startDriverTrip(client: Client, actor: Actor, destination: TripDe
 
   const last = await lastVehicleOdometer(client, vehicleId as string);
   if (last !== null && odometer < last) return { ok: false as const, error: "odometerBelowLast" as const, lastOdometerKm: last };
+
+  // Starting the trip of a task offered to this Driver accepts it; refused when it already went to someone else.
+  if (acceptTask && links.assignedTaskId && !(await acceptAssignment(actor.id, links.assignedTaskId)).ok) return { ok: false as const, error: "task" as const };
 
   const result = await insertTrip(actor, destination, origin, {
     vehicleId,

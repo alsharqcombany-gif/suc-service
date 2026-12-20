@@ -8,8 +8,9 @@ import { loadTicketFeed } from "@/features/support/server";
 import type { NotificationCategory, NotificationPriority } from "@/i18n/types";
 import { delayAudienceLevel, type Delay } from "@/features/delays/model";
 import { listDecidedExtensions, listOpenDelays, listPendingExtensions, loadDelaySettings } from "@/features/delays/server";
-import { DAY_MS, EARLIER_PAGE_SIZE, STALE_TICKET_DAYS, delayItemId, extensionItemId, feedDayStart, feedPage, idleDays, isAfterCursor, messagePreview, sortFeed, staleItemId, taskItemId, tripItemId, type Feed, type FeedCursor, type FeedItem, type FeedParts } from "./model";
+import { DAY_MS, EARLIER_PAGE_SIZE, STALE_TICKET_DAYS, delayItemId, extensionItemId, feedDayStart, feedPage, holdItemId, idleDays, isAfterCursor, messagePreview, sortFeed, staleItemId, taskItemId, tripItemId, type Feed, type FeedCursor, type FeedItem, type FeedParts } from "./model";
 import { taskAlertsFor } from "./alerts";
+import { TRACKING_CONFIG } from "@/features/tracking/config";
 
 /**
  * Operational notifications (Admin, Follow-up) and own notifications
@@ -224,37 +225,50 @@ type AlertTaskRow = {
   id: string; branch_id: string; description: string; status: "new" | "in_progress" | "completed";
   created_by: string; assignee_id: string; backup_id: string | null;
   started_at: string | null; started_by: string | null; completed_at: string | null; completed_by: string | null; due_at: string | null;
-  maintenance_card_id: string | null;
+  maintenance_card_id: string | null; accept_by: string | null; accepted_at: string | null;
 };
-const TASK_ALERT_COLUMNS = "id,branch_id,description,status,created_by,assignee_id,backup_id,started_at,started_by,completed_at,completed_by,due_at,maintenance_card_id";
+const TASK_ALERT_COLUMNS = "id,branch_id,description,status,created_by,assignee_id,backup_id,started_at,started_by,completed_at,completed_by,due_at,maintenance_card_id,accept_by,accepted_at";
 
 /**
  * Assigned tasks (`taskAlertsFor`): for the person who assigned them, tasks
  * started or completed in the window; for them and the responsible and backup
- * person, open tasks past their due date.
+ * person, open tasks past their due date; for the person asked to accept one, the
+ * offer; for each person who did not accept in time, that the task moved on.
  */
 async function taskItems(client: Client, readerId: string, now: number): Promise<FeedItem[]> {
   const since = now - MESSAGE_WINDOW_DAYS * DAY_MS;
-  const [assigned, late] = await Promise.all([
+  const [assigned, late, offered, missed] = await Promise.all([
     client.from("assigned_tasks").select(TASK_ALERT_COLUMNS).eq("created_by", readerId).neq("status", "new")
       .gte("updated_at", new Date(since).toISOString()).order("updated_at", { ascending: false }).limit(LIMIT),
     client.from("assigned_tasks").select(TASK_ALERT_COLUMNS).or(`created_by.eq.${readerId},assignee_id.eq.${readerId},backup_id.eq.${readerId}`)
       .neq("status", "completed").lte("due_at", new Date(now).toISOString()).order("due_at", { ascending: true }).limit(LIMIT),
+    client.from("assigned_tasks").select(TASK_ALERT_COLUMNS).eq("assignee_id", readerId).eq("status", "new").not("accept_by", "is", null)
+      .order("accept_by", { ascending: false }).limit(LIMIT),
+    client.from("assigned_task_offers").select(`resolved_at,penalty_stars,task:assigned_tasks!inner(${TASK_ALERT_COLUMNS})`).eq("user_id", readerId).eq("status", "expired")
+      .gte("resolved_at", new Date(since).toISOString()).order("resolved_at", { ascending: false }).limit(LIMIT),
   ]);
   if (assigned.error) throw new NotificationStoreError("tasks", assigned.error.code);
   if (late.error) throw new NotificationStoreError("lateTasks", late.error.code);
+  if (offered.error) throw new NotificationStoreError("offeredTasks", offered.error.code);
+  if (missed.error) throw new NotificationStoreError("missedTasks", missed.error.code);
   const rows = new Map<string, AlertTaskRow>();
-  for (const row of [...(assigned.data ?? []), ...(late.data ?? [])] as AlertTaskRow[]) rows.set(row.id, row);
-  if (rows.size === 0) return [];
+  for (const row of [...(assigned.data ?? []), ...(late.data ?? []), ...(offered.data ?? [])] as AlertTaskRow[]) rows.set(row.id, row);
+  const missedRows = (missed.data ?? []) as unknown as { resolved_at: string; penalty_stars: number; task: AlertTaskRow }[];
+  const missedItems = missedRows.map((row): FeedItem => ({
+    id: taskItemId(row.task.id, "missed", Date.parse(row.resolved_at)), source: "task", category: "tasks", priority: "normal",
+    occurredAt: new Date(row.resolved_at).toISOString(), read: false, taskId: row.task.id, branchId: row.task.branch_id, cardId: row.task.maintenance_card_id,
+    alert: "missed", description: messagePreview(row.task.description), person: null, dueAt: null, mine: true, starLost: row.penalty_stars > 0,
+  }));
+  if (rows.size === 0) return missedItems;
 
   const people = new Set<string>();
   for (const row of rows.values()) for (const id of [row.assignee_id, row.started_by, row.completed_by]) if (id) people.add(id);
   const names = await displayNames(client, [...people]);
   const name = (id: string | null) => (id ? names.get(id)?.name ?? null : null);
 
-  return [...rows.values()].flatMap((row) => taskAlertsFor(readerId, {
+  return [...missedItems, ...[...rows.values()].flatMap((row) => taskAlertsFor(readerId, {
     status: row.status, createdBy: row.created_by, assigneeId: row.assignee_id, backupId: row.backup_id,
-    startedAt: row.started_at, completedAt: row.completed_at, dueAt: row.due_at,
+    startedAt: row.started_at, completedAt: row.completed_at, dueAt: row.due_at, acceptBy: row.accept_by, acceptedAt: row.accepted_at,
   }, now, since).map((alert): FeedItem => ({
     id: taskItemId(row.id, alert.kind, alert.at),
     source: "task",
@@ -269,8 +283,38 @@ async function taskItems(client: Client, readerId: string, now: number): Promise
     description: messagePreview(row.description),
     person: name(alert.kind === "started" ? row.started_by : alert.kind === "completed" ? row.completed_by : row.assignee_id),
     dueAt: row.due_at,
-    mine: row.created_by !== readerId,
-  })));
+    mine: alert.kind === "offer" || row.created_by !== readerId,
+    ...(alert.kind === "offer" ? { acceptBy: row.accepted_at === null ? row.accept_by : null } : {}),
+  })))];
+}
+
+type HoldItemRow = {
+  id: string; report_id: string; worker_id: string; status: string; requested_at: string; decided_at: string | null;
+  report: { title: string | null; vehicle: { plate_number: string } | null } | null;
+};
+const HOLD_ITEM_COLUMNS = "id,report_id,worker_id,status,requested_at,decided_at,report:worker_work_reports!work_task_holds_report_id_fkey(title,vehicle:vehicles(plate_number))";
+
+/** Requests for a further hold (2026-12-20): pending ones for whoever decides them, and the decisions on the reader's own in the window. */
+async function holdItems(client: Client, readerId: string, decides: boolean, now: number): Promise<FeedItem[]> {
+  const since = new Date(now - MESSAGE_WINDOW_DAYS * DAY_MS).toISOString();
+  const [pending, decided] = await Promise.all([
+    decides ? client.from("work_task_holds").select(HOLD_ITEM_COLUMNS).eq("status", "requested").neq("worker_id", readerId).order("requested_at", { ascending: false }).limit(LIMIT) : Promise.resolve({ data: [], error: null }),
+    client.from("work_task_holds").select(HOLD_ITEM_COLUMNS).eq("worker_id", readerId).gte("decided_at", since).order("decided_at", { ascending: false }).limit(50),
+  ]);
+  const error = pending.error ?? decided.error;
+  if (error) throw new NotificationStoreError("holds", error.code);
+  const rows = [...(pending.data ?? []), ...(decided.data ?? [])] as unknown as HoldItemRow[];
+  if (rows.length === 0) return [];
+  const names = await displayNames(client, [...new Set(rows.map((row) => row.worker_id))]);
+  return rows.map((row): FeedItem => {
+    const state = row.status === "requested" ? "pending" : row.status === "rejected" ? "rejected" : "approved";
+    return {
+      id: holdItemId(row.id, state), source: "hold", category: "approvals", priority: "normal",
+      occurredAt: new Date(state === "pending" ? row.requested_at : row.decided_at ?? row.requested_at).toISOString(), read: false,
+      holdId: row.id, reportId: row.report_id, state, worker: names.get(row.worker_id)?.name ?? "—",
+      task: row.report?.title ? messagePreview(row.report.title) : null, vehicle: row.report?.vehicle?.plate_number ?? null, mine: row.worker_id === readerId,
+    };
+  });
 }
 
 type DirectRow = { id: string; category: NotificationCategory; priority: NotificationPriority; title: string; body: string | null; entity_type: string | null; entity_id: string | null; read_at: string | null; created_at: string };
@@ -349,7 +393,9 @@ type TripAlertRow = {
  * Trip starts (user decision 2026-12-17): every trip that started in the last
  * TRIP_ALERT_WINDOW_MS, whatever the vehicle, is an urgent item (tone and
  * 15-second pop-up) for readers with `trips:start-alerts`. A vehicle under
- * maintenance or flagged "needs follow-up" is named as one to track.
+ * maintenance or flagged "needs follow-up" is named as one to track. A trip
+ * still open after 3 hours raises a second urgent item (2026-12-20): Follow-up
+ * reviews it and may close it.
  */
 async function tripStartItems(client: Client, now: number): Promise<FeedItem[]> {
   const { data, error } = await client.from("trips")
@@ -360,13 +406,19 @@ async function tripStartItems(client: Client, now: number): Promise<FeedItem[]> 
   const rows = (data ?? []) as unknown as TripAlertRow[];
   if (rows.length === 0) return [];
   const names = await displayNames(client, [...new Set(rows.map((row) => row.driver_id).filter((id): id is string => typeof id === "string"))]);
-  return rows.map((row): FeedItem => ({
-    id: tripItemId(row.id),
+  const longAfter = TRACKING_CONFIG.staleTripHours * HOUR_MS;
+  const entries = rows.flatMap((row) => [
+    { row, long: false, at: Date.parse(row.started_at) },
+    ...(row.ended_at === null && Date.parse(row.started_at) + longAfter <= now ? [{ row, long: true, at: Date.parse(row.started_at) + longAfter }] : []),
+  ]);
+  return entries.map(({ row, long, at }): FeedItem => ({
+    id: tripItemId(row.id, long),
     source: "trip",
     category: "trips",
     priority: "urgent",
-    occurredAt: new Date(Date.parse(row.started_at)).toISOString(),
+    occurredAt: new Date(at).toISOString(),
     read: false,
+    ...(long ? { long: true } : {}),
     tripId: row.id,
     vehicle: row.vehicle?.plate_number ?? null,
     driver: row.driver_id ? names.get(row.driver_id)?.name ?? null : null,
@@ -385,10 +437,12 @@ type FeedOptions = Readonly<{
   tasks?: boolean;
   /** Every trip start (monitoring department). */
   tripStarts?: boolean;
+  /** Requests for a further hold: shown to whoever decides them; the Worker's own decisions are always shown. */
+  holds?: Readonly<{ decides: boolean }>;
   now?: number;
 }>;
 
-const DERIVED_SOURCES: ReadonlySet<FeedItem["source"]> = new Set(["delay", "extension", "support", "task", "trip"]);
+const DERIVED_SOURCES: ReadonlySet<FeedItem["source"]> = new Set(["delay", "extension", "support", "task", "trip", "hold"]);
 
 /** Every source but the stored notifications, before read marks: live sets, each already bounded. */
 async function collectSources(client: Client, readerId: string, withMessages: boolean, options: FeedOptions, now: number): Promise<FeedItem[]> {
@@ -402,6 +456,7 @@ async function collectSources(client: Client, readerId: string, withMessages: bo
     options.tasks ? taskItems(client, readerId, now) : Promise.resolve([]),
     support ? supportItems({ id: readerId, manage: support.manage }, now) : Promise.resolve([]),
     options.tripStarts ? tripStartItems(client, now).catch((error: unknown) => { reportNotificationError("trips", error); return [] as FeedItem[]; }) : Promise.resolve([]),
+    options.holds ? holdItems(client, readerId, options.holds.decides, now).catch((error: unknown) => { reportNotificationError("holds", error); return [] as FeedItem[]; }) : Promise.resolve([]),
   ]);
   return parts.flat();
 }
@@ -495,6 +550,7 @@ function feedOptionsFor(reader: { id: string; role: SystemRoleKey }): { withMess
       extensions: overrides ? "admin" : hasPermission(reader.role, "maintenance:extension-decide") ? "followup" : null,
       tasks: hasPermission(reader.role, "tasks:assign") || hasPermission(reader.role, "tasks:assigned") || hasPermission(reader.role, "tasks:assign-transport"),
       tripStarts: hasPermission(reader.role, "trips:start-alerts"),
+      holds: hasPermission(reader.role, "work:hold-decide") || hasPermission(reader.role, "work:submit") ? { decides: hasPermission(reader.role, "work:hold-decide") } : undefined,
     },
   };
 }
@@ -519,12 +575,21 @@ export function loadNotificationsPageFor(reader: { id: string; role: SystemRoleK
 /**
  * Marks a derived notification (delay, extension request, stalled support
  * ticket, assigned task alert) read for this reader (idempotent). False when
- * the record is unknown, or the task is not one of the reader's. The caller
+ * the record is unknown, or the task (or hold) is not one of the reader's. The caller
  * checks the reader may see a delay or request.
  */
-export async function markStalledRead(readerId: string, source: "delay" | "extension" | "support" | "task" | "trip", id: string, key: string): Promise<boolean> {
+export async function markStalledRead(readerId: string, source: "delay" | "extension" | "support" | "task" | "trip" | "hold", id: string, key: string, decidesHolds = false): Promise<boolean> {
   const client = createSupabaseAdminClient();
-  const found = source === "task"
+  // A person who did not accept a task in time hears of it, but is no longer one of its people.
+  if (source === "task" && key.includes(":m:")) {
+    const asked = await client.from("assigned_task_offers").select("id").eq("task_id", id).eq("user_id", readerId).limit(1);
+    if (asked.error) throw new NotificationStoreError("markOffer", asked.error.code);
+    if ((asked.data ?? []).length === 0) return false;
+    return markItemRead(client, readerId, key);
+  }
+  const found = source === "hold"
+    ? await (decidesHolds ? client.from("work_task_holds").select("id").eq("id", id) : client.from("work_task_holds").select("id").eq("id", id).eq("worker_id", readerId)).maybeSingle()
+    : source === "task"
     ? await client.from("assigned_tasks").select("id").eq("id", id).or(`created_by.eq.${readerId},assignee_id.eq.${readerId},backup_id.eq.${readerId}`).maybeSingle()
     : source === "delay" ? await client.from("delays").select("id").eq("id", id).maybeSingle()
     : source === "trip" ? await client.from("trips").select("id").eq("id", id).maybeSingle()
@@ -532,6 +597,10 @@ export async function markStalledRead(readerId: string, source: "delay" | "exten
     : await client.from("support_tickets").select("id").eq("id", id).in("status", [...ACTIVE_SUPPORT_STATUSES]).maybeSingle();
   if (found.error) throw new NotificationStoreError("markTicket", found.error.code);
   if (!found.data) return false;
+  return markItemRead(client, readerId, key);
+}
+
+async function markItemRead(client: Client, readerId: string, key: string): Promise<boolean> {
   const insert = await client.from("notification_item_reads").upsert({ user_id: readerId, item_key: key }, { onConflict: "user_id,item_key", ignoreDuplicates: true });
   if (insert.error) throw new NotificationStoreError("markRead", insert.error.code);
   return true;

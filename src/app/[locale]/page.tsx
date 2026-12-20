@@ -17,8 +17,9 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
 
+  // The task card of a Worker or Driver with an active task is here too (`duringTask`).
   // Unauthenticated → sign-in; no approved role → sign-in notice; incomplete profile → profile form.
-  const user = await requireUser(locale, { returnTo: "/" });
+  const user = await requireUser(locale, { returnTo: "/", duringTask: true });
 
   if (user.role === "developer") {
     const developer = await requireDeveloper(locale, "/");

@@ -5,11 +5,14 @@ import type { NotificationPriority } from "@/i18n/types";
  * by the Admin when assigning):
  *   - the person who assigned the task: started, completed, and late;
  *   - the responsible and backup person: late.
+ * User request 2026-12-20 (a Worker or Driver must accept a task within 10 minutes):
+ *   - the person being asked: the offer, urgent, until they accept or it goes to someone else;
+ *   - each person who did not accept in time: that the task moved on (`missedOfferAlert`).
  * Maintenance card alerts are delay records since 2026-12-13 (see
  * `features/delays/model.ts` and the database monitor).
  */
 
-export type TaskAlertKind = "started" | "completed" | "late";
+export type TaskAlertKind = "started" | "completed" | "late" | "offer" | "missed";
 
 export type TaskAlertInput = Readonly<{
   status: "new" | "in_progress" | "completed";
@@ -19,7 +22,12 @@ export type TaskAlertInput = Readonly<{
   startedAt: string | null;
   completedAt: string | null;
   dueAt: string | null;
+  acceptBy: string | null;
+  acceptedAt: string | null;
 }>;
+
+/** Time to accept (the database's limit): an offer began this long before its deadline. */
+export const OFFER_MS = 10 * 60_000;
 
 export type TaskAlert = Readonly<{ kind: TaskAlertKind; priority: NotificationPriority; at: number }>;
 
@@ -41,6 +49,11 @@ export function taskAlertsFor(readerId: string, task: TaskAlertInput, now: numbe
   if (assigner && !doer) {
     if (recent(task.startedAt)) alerts.push({ kind: "started", priority: "normal", at: Date.parse(task.startedAt!) });
     if (recent(task.completedAt)) alerts.push({ kind: "completed", priority: "normal", at: Date.parse(task.completedAt!) });
+  }
+  if (task.status === "new" && task.assigneeId === readerId && task.acceptBy !== null) {
+    // Kept (as normal) once accepted: it is also how the person first heard of the task.
+    const at = Date.parse(task.acceptBy) - OFFER_MS;
+    if (at >= since || task.acceptedAt === null) alerts.push({ kind: "offer", priority: task.acceptedAt === null ? "urgent" : "normal", at });
   }
   if ((assigner || doer) && isTaskLate(task, now)) alerts.push({ kind: "late", priority: "urgent", at: Date.parse(task.dueAt!) });
   return alerts;

@@ -15,6 +15,8 @@ import { readAccountProfile, type AccountProfile } from "./profile";
 import { isInternalEmail } from "../registration/model";
 import { decodeViewAs, isBannedUntil, isViewAsRole, isViewReferer, VIEW_AS_COOKIE, VIEW_AS_EXIT_PATH, VIEW_AS_HEADER } from "../view-as/model";
 import { accountDisplayName } from "./display-name";
+import { limitedByActiveTask } from "../availability/model";
+import { loadTaskLock } from "../availability/server";
 
 /**
  * Server-side authentication and authorization (data access layer).
@@ -31,6 +33,11 @@ import { accountDisplayName } from "./display-name";
  * `authorize()` rejects Server Actions and `authorizeRequest()` rejects route
  * handlers unless the caller declares itself `readOnly`.
  * `getSignedInUser()` is always the real signed-in account.
+ *
+ * Active task (user request 2026-12-20): while a Worker or Driver has one,
+ * `authorize()` refuses them everything except callers that declare
+ * `duringTask` (their task card and the actions on it), so a new page, action
+ * or route is closed to them by default. Pages send them to their task card.
  */
 
 
@@ -60,11 +67,16 @@ export type AuthorizeOptions = Readonly<{
    * else is refused, so a new action is view-safe by default.
    */
   readOnly?: boolean;
+  /**
+   * The caller serves the task card itself (finish, hold, accept, the task's trip, location). Only these
+   * answer a Worker or Driver who has an active task.
+   */
+  duringTask?: boolean;
 }>;
 
 export type AuthorizationResult =
   | { ok: true; user: CurrentUser & { role: SystemRoleKey } }
-  | { ok: false; reason: "unauthenticated" | "forbidden" };
+  | { ok: false; reason: "unauthenticated" | "forbidden" | "activeTask" };
 
 /**
  * The role a Supabase user effectively holds. The protected Developer role is
@@ -154,6 +166,12 @@ export async function isViewingAs(): Promise<boolean> {
   return Boolean((await getCurrentUser())?.viewedBy);
 }
 
+/** Whether an active task limits this account to its task card (also when that could not be checked). Never while it is viewed by another account. */
+export async function isLimitedToTask(user: Pick<CurrentUser, "id" | "role" | "viewedBy">): Promise<boolean> {
+  if (user.viewedBy || !limitedByActiveTask(user.role)) return false;
+  return (await loadTaskLock(user.id))?.length !== 0;
+}
+
 export async function getCurrentRole(): Promise<SystemRoleKey | null> {
   return (await getCurrentUser())?.role ?? null;
 }
@@ -171,6 +189,7 @@ export async function authorize(permission?: Permission, options?: AuthorizeOpti
   // The view tab never changes anything, even when its view is no longer valid.
   if (!options?.readOnly && (user.viewedBy || (await isViewTabRequest())) && (await headers()).has("next-action")) return { ok: false, reason: "forbidden" };
   if (permission && !hasPermission(user.role, permission)) return { ok: false, reason: "forbidden" };
+  if (!options?.duringTask && (await isLimitedToTask(user))) return { ok: false, reason: "activeTask" };
   if (user.role === "developer") await recordDeveloperActivity(user.id, { kind: "authorization", permission: permission ?? null });
   return { ok: true, user: { ...user, role: user.role } };
 }
@@ -179,14 +198,17 @@ export async function authorize(permission?: Permission, options?: AuthorizeOpti
  * For pages and layouts: returns the user or redirects.
  * Unauthenticated → login (with a safe return path). Signed in without an
  * approved role → login with an explanatory notice. Missing permission → the
- * user's own dashboard, so a role can never open another role's page.
+ * user's own dashboard, so a role can never open another role's page. An
+ * active task → `/`, which shows only the task card (`duringTask`).
  */
-export async function requireUser(locale: Locale, options?: { permission?: Permission; returnTo?: string; allowIncompleteProfile?: boolean }) {
+export async function requireUser(locale: Locale, options?: { permission?: Permission; returnTo?: string; allowIncompleteProfile?: boolean; duringTask?: boolean }) {
   // Rendering a page only reads.
-  const result = await authorize(options?.permission, { readOnly: true });
+  const result = await authorize(options?.permission, { readOnly: true, duringTask: options?.duringTask });
   if (result.ok) {
     // A viewed account without a profile is shown as is; the profile form is its owner's to fill.
-    if (result.user.role !== "developer" && !result.user.profile && !result.user.viewedBy && !options?.allowIncompleteProfile) {
+    if (result.user.role !== "developer" && !result.user.profile && !result.user.viewedBy && !options?.allowIncompleteProfile
+      // The profile page is closed during an active task too: the task card comes first.
+      && !(options?.duringTask && (await isLimitedToTask(result.user)))) {
       redirect(getLocalizedPath(locale, "account-profile"));
     }
     return result.user;
@@ -217,7 +239,7 @@ export async function authorizeRequest(permission?: Permission, options?: Author
   return {
     ok: false,
     response: NextResponse.json(
-      { error: result.reason === "unauthenticated" ? "Authentication required" : "Forbidden" },
+      { error: result.reason === "unauthenticated" ? "Authentication required" : result.reason === "activeTask" ? "activeTask" : "Forbidden" },
       { status, headers: { "Cache-Control": "private, no-store" } },
     ),
   };

@@ -1,9 +1,10 @@
 "use client";
 
-import { useId, useState, type ChangeEvent, type DragEvent } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { fill } from "@/components/fleet/format";
 import { PHOTO_MAX_BYTES } from "@/features/photos/model";
-import { MAX_PHOTOS, type PhotoPhase, type WorkError } from "@/features/work/model";
+import { MAX_PHOTOS, type PhotoPhase, type WorkError, type WorkReport } from "@/features/work/model";
+import { compressImage } from "@/components/media/compress-image";
 import type { Messages } from "@/i18n/types";
 import { CameraIcon, CloseIcon, EyeIcon, PlusIcon } from "./task-icons";
 
@@ -21,6 +22,46 @@ export async function uploadTaskPhoto(reportId: string, phase: PhotoPhase, photo
   } catch {
     return { ok: false, error: "failed" };
   }
+}
+
+/**
+ * Photos of a task in progress, uploaded one by one as soon as they are chosen (the finish dialog and
+ * the active task card). `setError` receives the message to show, or null.
+ */
+export function useTaskPhotos(report: WorkReport, messages: Messages, setError: (message: string | null) => void) {
+  const copy = messages.monitor.work;
+  const [counts, setCounts] = useState<Record<PhotoPhase, number>>({ before: report.beforePhotoUrls.length, after: report.afterPhotoUrls.length });
+  const [previews, setPreviews] = useState<Record<PhotoPhase, string[]>>({ before: report.beforePhotoUrls, after: report.afterPhotoUrls });
+  const [uploading, setUploading] = useState<{ phase: PhotoPhase; done: number; total: number } | null>(null);
+  const localUrls = useRef<string[]>([]);
+  useEffect(() => () => localUrls.current.forEach((url) => URL.revokeObjectURL(url)), []);
+
+  async function addPhotos(phase: PhotoPhase, files: File[]) {
+    setError(null);
+    setUploading({ phase, done: 0, total: files.length });
+    for (const [index, file] of files.entries()) {
+      const blob = await compressImage(file).catch(() => null);
+      if (!blob) {
+        setError(copy.errors.invalidFile);
+        setUploading({ phase, done: index + 1, total: files.length });
+        continue;
+      }
+      const result = await uploadTaskPhoto(report.id, phase, blob);
+      if (!result.ok) {
+        setError(copy.errors[result.error]);
+        if (result.error === "notActive" || result.error === "tooManyPhotos") break;
+      } else {
+        const url = URL.createObjectURL(blob);
+        localUrls.current.push(url);
+        setCounts((current) => ({ ...current, [phase]: result.count }));
+        setPreviews((current) => ({ ...current, [phase]: [...current[phase], url] }));
+      }
+      setUploading({ phase, done: index + 1, total: files.length });
+    }
+    setUploading(null);
+  }
+
+  return { counts, previews, uploading, addPhotos };
 }
 
 type FieldProps = Readonly<{

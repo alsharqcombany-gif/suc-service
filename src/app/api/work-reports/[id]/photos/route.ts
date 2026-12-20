@@ -10,7 +10,7 @@ const noStore = { "Cache-Control": "private, no-store" };
 /** Multipart: adds one photo (`photo`) to the "before" or "after" side (`phase`) of the Worker's own task in progress (`work:submit`). */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: "forbidden" }, { status: 403, headers: noStore });
-  const auth = await authorizeRequest("work:submit");
+  const auth = await authorizeRequest("work:submit", { duringTask: true });
   if (!auth.ok) return auth.response;
   const { id } = await params;
   if (!isUuid(id)) return NextResponse.json({ error: "notFound" }, { status: 404, headers: noStore });

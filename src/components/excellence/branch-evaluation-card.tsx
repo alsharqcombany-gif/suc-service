@@ -72,7 +72,7 @@ function fromDraft(draft: Draft) {
   return {
     name, scope, period,
     branchIds: scope === "branches" ? branchIds : [],
-    workerIds: scope === "workers" ? workerIds : [],
+    workerIds: scope !== "branches" ? workerIds : [],
     // No branch calculation choice (removed 2026-12-19): a branch is scored on all its Workers' tasks together.
     aggregate: "total",
     periodStart: period === "custom" ? periodStart : null,
@@ -113,23 +113,27 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
   const loaded = evaluations !== null && stars !== null;
   const list = evaluations ?? [];
   const branchName = (id: string | null) => id === null ? copy.fields.allBranches : (branches ?? []).find((branch) => branch.id === id)?.name ?? messages.excellence.cards.unknownBranch;
-  const workerName = (id: string) => (workers ?? []).find((worker) => worker.id === id)?.name ?? copy.fields.unknownWorker;
+  const unknownPerson = (scope: EvaluationScope) => (scope === "drivers" ? copy.fields.unknownDriver : copy.fields.unknownWorker);
+  const personName = (scope: EvaluationScope) => (id: string) => (workers ?? []).find((worker) => worker.id === id)?.name ?? unknownPerson(scope);
   /** Up to three names, then "+N". */
   const listFormat = useMemo(() => new Intl.ListFormat(locale, { style: "narrow", type: "unit" }), [locale]);
   const names = (list: readonly string[]) => list.length <= 3 ? listFormat.format(list) : fill(copy.fields.andMore, { names: listFormat.format(list.slice(0, 3)), count: format.number(list.length - 3) });
-  const scopeSummary = (evaluation: BranchEvaluation) => evaluation.scope === "workers"
-    ? `${fill(copy.fields.workersCount, { count: format.number(evaluation.workerIds.length) })}: ${names(evaluation.workerIds.map(workerName))}`
+  const scopeSummary = (evaluation: BranchEvaluation) => evaluation.scope !== "branches"
+    ? `${fill(evaluation.scope === "drivers" ? copy.fields.driversCount : copy.fields.workersCount, { count: format.number(evaluation.workerIds.length) })}: ${names(evaluation.workerIds.map(personName(evaluation.scope)))}`
     : evaluation.branchIds.length === 0 ? copy.fields.allBranches : names(evaluation.branchIds.map(branchName));
   // Choices keep entries already saved that are no longer offered (removed branch / account), so the Admin can see and remove them.
   const branchChoices: MultiSelectChoice[] = [
     ...(branches ?? []).map((branch) => ({ id: branch.id, label: branch.name })),
     ...draft.branchIds.filter((id) => !(branches ?? []).some((branch) => branch.id === id)).map((id) => ({ id, label: branchName(id) })),
   ];
+  const forDrivers = draft.scope === "drivers";
   const workerChoices: MultiSelectChoice[] = [
-    ...(workers ?? []).map((worker) => ({ id: worker.id, label: worker.name, group: worker.branchId === null ? copy.fields.noBranch : branchName(worker.branchId) }))
+    ...(workers ?? []).filter((worker) => worker.role === (forDrivers ? "driver" : "worker")).map((worker) => ({ id: worker.id, label: worker.name, group: worker.branchId === null ? copy.fields.noBranch : branchName(worker.branchId) }))
       .sort((a, b) => a.group.localeCompare(b.group, locale)),
-    ...draft.workerIds.filter((id) => !(workers ?? []).some((worker) => worker.id === id)).map((id) => ({ id, label: copy.fields.unknownWorker })),
+    ...draft.workerIds.filter((id) => !(workers ?? []).some((worker) => worker.id === id)).map((id) => ({ id, label: unknownPerson(draft.scope) })),
   ];
+  /** Why a Worker's total is lower than their criteria add up to. */
+  const penaltyNote = (stars: number) => (stars > 0 ? <small className="evaluation-penalty">{fill(messages.operations.penalty.note, { stars: format.number(stars) })}</small> : null);
   const starsText = (value: number) => fill(copy.results.starsValue, { value: decimal.format(value) });
   const current = editing?.mode === "edit" ? list.find((evaluation) => evaluation.id === editing.id) : undefined;
 
@@ -165,7 +169,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
       invalid.reportValidity();
       return;
     }
-    if (draft.scope === "workers" && draft.workerIds.length === 0) {
+    if (draft.scope !== "branches" && draft.workerIds.length === 0) {
       setError(copy.errors.invalidWorkers);
       return;
     }
@@ -290,7 +294,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
   const daily = (value: number | null) => (value === null ? "—" : decimal.format(value));
   const pointStarsText = (value: number | null) => (value === null ? "—" : fill(copy.results.pointStarsValue, { value: decimal.format(value), max: format.number(STAR_SCALE) }));
   // Daily points history (user request 2026-12-19): every Worker with tasks in the period, one at a time.
-  const historyChoices = !viewing || !showDaily || results === null ? [] : viewing.evaluation.scope === "workers"
+  const historyChoices = !viewing || !showDaily || results === null ? [] : viewing.evaluation.scope !== "branches"
     ? viewing.workers.filter((worker) => worker.score.days.length > 0).map((worker) => ({ id: worker.id, label: worker.branchName ? `${worker.name} · ${worker.branchName}` : worker.name, days: worker.score.days, score: worker.score }))
     : results.flatMap((row) => row.workers.filter((worker) => worker.score.days.length > 0).map((worker) => ({ id: worker.id, label: `${worker.name} · ${row.branchName}`, days: worker.score.days, score: worker.score })));
   const history = historyChoices.find((choice) => choice.id === viewing?.historyWorker) ?? historyChoices[0] ?? null;
@@ -361,22 +365,22 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
               </label>
               <label className="field">
                 <span className="field-label">{copy.fields.scope}</span>
-                <select className="select" value={draft.scope} onChange={(event) => set("scope", event.target.value as EvaluationScope)}>
+                <select className="select" value={draft.scope} onChange={(event) => { set("workerIds", []); set("scope", event.target.value as EvaluationScope); }}>
                   {EVALUATION_SCOPES.map((scope) => <option key={scope} value={scope}>{copy.scopes[scope]}</option>)}
                 </select>
               </label>
               <div className="field span-all">
-                <span className="field-label" id={scopeLabelId}>{draft.scope === "workers" ? copy.fields.workers : copy.fields.branch}</span>
-                {draft.scope === "workers" ? (
+                <span className="field-label" id={scopeLabelId}>{draft.scope === "branches" ? copy.fields.branch : forDrivers ? copy.fields.drivers : copy.fields.workers}</span>
+                {draft.scope !== "branches" ? (
                   <MultiSelect
-                    key="workers"
+                    key={draft.scope}
                     labelledBy={scopeLabelId}
                     choices={workers === null ? null : workerChoices}
                     chosen={draft.workerIds}
                     onChange={(ids) => set("workerIds", ids)}
                     max={EVALUATION_WORKERS_MAX}
-                    placeholder={copy.fields.workersPlaceholder}
-                    emptyText={workers === null ? copy.fields.workersLoadError : copy.fields.noWorkers}
+                    placeholder={forDrivers ? copy.fields.driversPlaceholder : copy.fields.workersPlaceholder}
+                    emptyText={workers === null ? copy.fields.workersLoadError : forDrivers ? copy.fields.noDrivers : copy.fields.noWorkers}
                     removeLabel={(name) => fill(copy.fields.remove, { name })}
                     searchLabel={copy.fields.search}
                     noMatches={copy.fields.noMatches}
@@ -398,8 +402,8 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
                     disabled={pending}
                   />
                 )}
-                <small className="field-hint">{draft.scope === "workers"
-                  ? fill(copy.fields.workersChosen, { count: format.number(draft.workerIds.length) })
+                <small className="field-hint">{draft.scope !== "branches"
+                  ? fill(forDrivers ? copy.fields.driversChosen : copy.fields.workersChosen, { count: format.number(draft.workerIds.length) })
                   : draft.branchIds.length === 0 ? copy.fields.allBranchesHint : fill(copy.fields.branchesChosen, { count: format.number(draft.branchIds.length) })}</small>
               </div>
               {/* Every row full (user request 2026-12-19, symmetry): name | scope, the picker, the period, then From | To. */}
@@ -443,16 +447,17 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
                     {weightInput("volume")}
                   </div>
                   <small id="branch-evaluation-volume-scale" className="evaluation-card-hint">{pointsPreview ?? copy.pointsScaleHint}</small>
-                  <label className="branch-evaluation-toggle">
+                  {forDrivers ? null : <label className="branch-evaluation-toggle">
                     <input type="checkbox" checked={draft.volume.followupPoints} onChange={(event) => patch("volume", { followupPoints: event.target.checked })} />
                     <span>
                       <strong>{copy.followupPoints}</strong>
                       <small>{copy.followupPointsHint}</small>
                     </span>
-                  </label>
+                  </label>}
                 </>
               ))}
-              {criterion("stars", (
+              {/* Nobody reviews a Driver's work, so what needs a review is not offered. */}
+              {forDrivers ? null : criterion("stars", (
                 <div className="branch-evaluation-row">
                   {weightInput("stars")}
                 </div>
@@ -460,11 +465,11 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
               {criterion("timeQuality", (
                 <div className="branch-evaluation-row">
                   {starsInput(copy.onTimeStars, draft.timeQuality.onTimeStars, (value) => patch("timeQuality", { onTimeStars: value }))}
-                  {starsInput(copy.approvalStars, draft.timeQuality.approvalStars, (value) => patch("timeQuality", { approvalStars: value }))}
+                  {forDrivers ? null : starsInput(copy.approvalStars, draft.timeQuality.approvalStars, (value) => patch("timeQuality", { approvalStars: value }))}
                   {weightInput("timeQuality")}
                 </div>
               ))}
-              {criterion("comparison")}
+              {forDrivers ? null : criterion("comparison")}
             </div>
             </ModalTabPanel>
             </div>
@@ -494,19 +499,19 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
               </label>
             </div>
             <p className="evaluation-card-hint">
-              {viewing.evaluation.scope === "workers" ? copy.results.workersNote : fill(copy.results.aggregateNote, { aggregate: copy.aggregates[viewing.evaluation.aggregate] })}
+              {viewing.evaluation.scope === "drivers" ? copy.results.driversNote : viewing.evaluation.scope === "workers" ? copy.results.workersNote : fill(copy.results.aggregateNote, { aggregate: copy.aggregates[viewing.evaluation.aggregate] })}
               {viewing.evaluation.scope === "branches" && showDaily ? ` ${copy.results.pointsBranchNote}` : null}
             </p>
             {viewing.error ? <p className="notice tone-danger" role="alert">{viewing.error}</p> : null}
             {loadingResults || (results === null && !viewing.error) ? <p className="notice" role="status">{copy.results.loading}</p> : null}
             {!loadingResults && results !== null && viewing.evaluation.scope === "branches" && results.length === 0 ? <p className="empty-state centered">{copy.results.empty}</p> : null}
-            {!loadingResults && results !== null && viewing.evaluation.scope === "workers" ? (viewing.workers.length === 0 ? <p className="empty-state centered">{copy.results.emptyWorkers}</p> : (
+            {!loadingResults && results !== null && viewing.evaluation.scope !== "branches" ? (viewing.workers.length === 0 ? <p className="empty-state centered">{copy.results.emptyWorkers}</p> : (
               <div className="branch-evaluation-table-wrap">
                 <table className="branch-evaluation-table">
                   <thead>
                     <tr>
                       <th scope="col">{copy.results.rank}</th>
-                      <th scope="col">{copy.results.worker}</th>
+                      <th scope="col">{viewing.evaluation.scope === "drivers" ? copy.results.driver : copy.results.worker}</th>
                       <th scope="col">{copy.results.branch}</th>
                       <th scope="col">{copy.results.total}</th>
                       {shownParts.map((key) => <th key={key} scope="col">{copy.criteria[key].label}</th>)}
@@ -524,7 +529,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
                         <td>{worker.rank === null ? copy.results.noRank : format.number(worker.rank)}</td>
                         <th scope="row">{worker.name}</th>
                         <td>{worker.branchName ?? copy.fields.noBranch}</td>
-                        <td><strong>{starsText(worker.score.total)}</strong></td>
+                        <td><strong>{starsText(worker.score.total)}</strong>{penaltyNote(worker.penalty)}</td>
                         {shownParts.map((key) => <td key={key}>{decimal.format(worker.score.parts[key] ?? 0)}</td>)}
                         <td>{format.number(worker.score.facts.finished)}</td>
                         <td>{format.number(worker.score.facts.approved)}</td>
@@ -635,7 +640,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
                           <tr key={worker.id}>
                             <td>{worker.rank === null ? copy.results.noRank : format.number(worker.rank)}</td>
                             <th scope="row">{worker.name}</th>
-                            <td><strong>{starsText(worker.score.total)}</strong></td>
+                            <td><strong>{starsText(worker.score.total)}</strong>{penaltyNote(worker.penalty)}</td>
                             {shownParts.map((key) => <td key={key}>{decimal.format(worker.score.parts[key] ?? 0)}</td>)}
                             <td>{format.number(worker.score.facts.finished)}</td>
                             <td>{format.number(worker.score.facts.approved)}</td>

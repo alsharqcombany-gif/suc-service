@@ -7,6 +7,7 @@ import { assignments } from "@/i18n/messages/assignments/ar";
 import { viewAs } from "@/i18n/messages/view-as/ar";
 import { vault } from "@/i18n/messages/vault/ar";
 import { delays } from "@/i18n/messages/delays/ar";
+import { operations } from "@/i18n/messages/operations/ar";
 import { driver } from "@/i18n/messages/driver/ar";
 import { branchProfiles } from "@/i18n/messages/branch-profiles/ar";
 
@@ -20,6 +21,7 @@ export const messages: Messages = {
   viewAs,
   vault,
   delays,
+  operations,
   driver,
   branchProfiles,
   adminDashboardMetrics: [
@@ -511,7 +513,7 @@ export const messages: Messages = {
   gpsTracking: {
     staleTrips: {
       title: "رحلات مفتوحة لم تُنهَ",
-      description: "رحلات ما زالت مفتوحة بعد أكثر من {hours} ساعة من بدايتها. لا تُغلق تلقائيًا: تواصل مع السائق لينهي الرحلة.",
+      description: "رحلات ما زالت مفتوحة بعد أكثر من {hours} ساعات من بدايتها. راجعها مع السائق أو أغلقها؛ وتُغلق تلقائيًا بعد {auto} ساعات.",
       started: "بدأت {time}",
       lastSeen: "آخر إرسال GPS {time}",
       neverSeen: "لا يوجد إرسال GPS محفوظ",
@@ -836,6 +838,7 @@ export const messages: Messages = {
       invalid: "بيانات الرحلة غير صحيحة.",
       noGeofence: "الوجهة ليس لها سياج جغرافي.",
       alreadyActive: "لديك رحلة جارية بالفعل.",
+      activeTask: "لديك مهمة نشطة. أكملها أولًا.",
       outsideRegion: "موقعك الحالي خارج المملكة العربية السعودية.",
       failed: "تعذّر حفظ الرحلة. حاول مرة أخرى.",
       forbidden: "ليست لديك صلاحية لهذه العملية.",

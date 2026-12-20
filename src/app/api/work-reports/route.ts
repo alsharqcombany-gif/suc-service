@@ -11,11 +11,12 @@ const noStore = { "Cache-Control": "private, no-store" };
  * (or a new one: `vehicleId=new` with `newPlate` and `newBranchId`),
  * participants (Workers of the task's branches; typed car-wash names were removed 2026-12-19), and a written description or a voice recording
  * (`voice` file). "Before" photos are uploaded right after, one by one.
- * The start time is the server's.
+ * The start time is the server's. Allowed during an active task only to start the one task of higher
+ * priority a paused task makes room for (`startTask`, and the database again).
  */
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: "forbidden" }, { status: 403, headers: noStore });
-  const auth = await authorizeRequest("work:submit");
+  const auth = await authorizeRequest("work:submit", { duringTask: true });
   if (!auth.ok) return auth.response;
 
   const declared = Number(request.headers.get("content-length") ?? "0");

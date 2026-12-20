@@ -81,8 +81,13 @@ export const QUARTER_CHOICES = 8;
 
 export const EVALUATION_PERIODS = ["month", "quarter", "custom"] as const;
 export type EvaluationPeriod = (typeof EVALUATION_PERIODS)[number];
-/** Who an evaluation covers: branches (all, or chosen ones) or chosen Workers. */
-export const EVALUATION_SCOPES = ["branches", "workers"] as const;
+/**
+ * Who an evaluation covers: branches (all, or chosen ones), chosen Workers, or chosen Drivers (user
+ * request 2026-12-20). A Driver's finished work is the assigned tasks they completed and the trips they
+ * ended that served no task. Follow-up does not review it, so every finished one counts as approved
+ * and the criteria that need a review (Follow-up's points and stars, approval rate) do not apply.
+ */
+export const EVALUATION_SCOPES = ["branches", "workers", "drivers"] as const;
 export type EvaluationScope = (typeof EVALUATION_SCOPES)[number];
 export const EVALUATION_AGGREGATES = ["total", "per_worker"] as const;
 export type EvaluationAggregate = (typeof EVALUATION_AGGREGATES)[number];
@@ -115,7 +120,7 @@ export type EvaluationConfig = Readonly<{
   scope: EvaluationScope;
   /** Scope "branches": the chosen branches; empty = every branch. Empty for scope "workers". */
   branchIds: readonly string[];
-  /** Scope "workers": the chosen Workers (at least one). Empty for scope "branches". */
+  /** Scope "workers" or "drivers": the chosen people (at least one). Empty for scope "branches". */
   workerIds: readonly string[];
   period: EvaluationPeriod;
   /** Fixed range (period "custom" only), Riyadh day keys, both inclusive. */
@@ -235,6 +240,12 @@ export function parseCriteria(raw: unknown): Parsed<EvaluationCriteria> {
   };
 }
 
+/** Criteria without the parts that need Follow-up's review, which Drivers' work does not get. */
+function driverCriteria(raw: unknown): Record<string, unknown> {
+  const source = record(raw);
+  return { ...source, stars: { enabled: false }, comparison: { enabled: false }, volume: { ...record(source.volume), followupPoints: false }, timeQuality: { ...record(source.timeQuality), approvalStars: 0 } };
+}
+
 /** Validates a whole evaluation as the Admin submits it. */
 export function parseEvaluation(raw: unknown): Parsed<EvaluationConfig> {
   const source = record(raw);
@@ -243,8 +254,8 @@ export function parseEvaluation(raw: unknown): Parsed<EvaluationConfig> {
   const scope = EVALUATION_SCOPES.find((value) => value === source.scope) ?? "branches";
   const branchIds = scope === "branches" ? parseIds(source.branchIds, EVALUATION_BRANCHES_MAX) : [];
   if (branchIds === null) return { ok: false, error: "invalidBranch" };
-  const workerIds = scope === "workers" ? parseIds(source.workerIds, EVALUATION_WORKERS_MAX) : [];
-  if (workerIds === null || (scope === "workers" && workerIds.length === 0)) return { ok: false, error: "invalidWorkers" };
+  const workerIds = scope !== "branches" ? parseIds(source.workerIds, EVALUATION_WORKERS_MAX) : [];
+  if (workerIds === null || (scope !== "branches" && workerIds.length === 0)) return { ok: false, error: "invalidWorkers" };
   const period = EVALUATION_PERIODS.find((value) => value === source.period);
   if (!period) return { ok: false, error: "invalidPeriod" };
   let periodStart: string | null = null;
@@ -260,7 +271,7 @@ export function parseEvaluation(raw: unknown): Parsed<EvaluationConfig> {
   // evaluations score a branch on all its Workers' tasks together ("total").
   const aggregate = source.aggregate === undefined ? "total" : EVALUATION_AGGREGATES.find((value) => value === source.aggregate);
   if (!aggregate) return { ok: false, error: "invalidAggregate" };
-  const criteria = parseCriteria(source.criteria);
+  const criteria = parseCriteria(scope === "drivers" ? driverCriteria(source.criteria) : source.criteria);
   if (!criteria.ok) return criteria;
   return { ok: true, value: { name, scope, branchIds, workerIds, period, periodStart, periodEnd, aggregate, criteria: criteria.value } };
 }
@@ -506,7 +517,8 @@ function averageScores(scores: readonly Score[], facts: ScoreFacts, criteria: Ev
 }
 
 export type EvaluatedWorker = Readonly<{ id: string; name: string; branchId: string | null }>;
-export type WorkerResult = Readonly<{ id: string; name: string; rank: number | null; score: Score }>;
+/** `penalty`: stars taken off the Worker's total (already out of `score.total`) for tasks not accepted in time. */
+export type WorkerResult = Readonly<{ id: string; name: string; rank: number | null; score: Score; penalty: number }>;
 /** A Worker of a "workers" evaluation, ranked with the whole group. */
 export type GroupWorkerResult = WorkerResult & Readonly<{ branchName: string | null }>;
 export type BranchResult = Readonly<{
@@ -532,15 +544,25 @@ function rankRows<T extends { score: Score; active: boolean }>(rows: readonly T[
   });
 }
 
+/** Stars to take off each Worker's total in the period (user request 2026-12-20: one per task they were free for but did not accept in time). */
+export type StarPenalties = ReadonlyMap<string, number>;
+
+/** A Worker's score without the penalty's stars, never below zero; the criteria and facts stay as earned. */
+export function withPenalty(score: Score, penalty: number): Score {
+  return penalty > 0 ? { ...score, total: Math.max(0, round2(score.total - penalty)) } : score;
+}
+
 /**
  * Scores every branch the evaluation covers (the chosen ones, or all) from the
  * period's task buckets. Tasks of Workers outside those branches are ignored.
+ * Penalties lower the Workers' own totals and ranks, never their branch's score.
  */
 export function buildEvaluationResults(input: Readonly<{
   evaluation: Pick<EvaluationConfig, "branchIds" | "aggregate" | "criteria">;
   branches: readonly Readonly<{ id: string; name: string }>[];
   workers: readonly EvaluatedWorker[];
   buckets: readonly TaskBucket[];
+  penalties?: StarPenalties;
   locale: string;
 }>): BranchResult[] {
   const { criteria } = input.evaluation;
@@ -553,14 +575,15 @@ export function buildEvaluationResults(input: Readonly<{
     const workers = rankRows(
       members.map((worker) => {
         const own = byWorker.get(worker.id) ?? [];
-        return { id: worker.id, name: worker.name, active: own.length > 0, score: scoreBuckets(own, criteria) };
+        const penalty = input.penalties?.get(worker.id) ?? 0;
+        return { id: worker.id, name: worker.name, active: own.length > 0, score: withPenalty(scoreBuckets(own, criteria), penalty), penalty };
       }),
       (a, b) => a.name.localeCompare(b.name, input.locale) || a.id.localeCompare(b.id),
-    ).map((worker): WorkerResult => ({ id: worker.id, name: worker.name, rank: worker.rank, score: worker.score }));
+    ).map((worker): WorkerResult => ({ id: worker.id, name: worker.name, rank: worker.rank, score: worker.score, penalty: worker.penalty }));
     const pooled = members.flatMap((worker) => byWorker.get(worker.id) ?? []);
     const branchTotal = { ...scoreBuckets(pooled, criteria), days: [] };
     const active = workers.filter((worker) => worker.rank !== null);
-    const score = input.evaluation.aggregate === "total" ? branchTotal : averageScores(active.map((worker) => worker.score), branchTotal.facts, criteria);
+    const score = input.evaluation.aggregate === "total" ? branchTotal : averageScores(active.map((worker) => scoreBuckets(byWorker.get(worker.id) ?? [], criteria)), branchTotal.facts, criteria);
     return { branchId: branch.id, branchName: branch.name, score, activeWorkers: active.length, workers, active: pooled.length > 0 };
   });
   return rankRows(rows, (a, b) => a.branchName.localeCompare(b.branchName, input.locale) || a.branchId.localeCompare(b.branchId))
@@ -587,6 +610,7 @@ export function buildWorkerGroupResults(input: Readonly<{
   branches: readonly Readonly<{ id: string; name: string }>[];
   workers: readonly EvaluatedWorker[];
   buckets: readonly TaskBucket[];
+  penalties?: StarPenalties;
   locale: string;
 }>): GroupWorkerResult[] {
   const chosen = new Set(input.evaluation.workerIds);
@@ -595,11 +619,12 @@ export function buildWorkerGroupResults(input: Readonly<{
   return rankRows(
     input.workers.filter((worker) => chosen.has(worker.id)).map((worker) => {
       const own = byWorker.get(worker.id) ?? [];
-      return { ...worker, active: own.length > 0, score: scoreBuckets(own, input.evaluation.criteria) };
+      const penalty = input.penalties?.get(worker.id) ?? 0;
+      return { ...worker, active: own.length > 0, score: withPenalty(scoreBuckets(own, input.evaluation.criteria), penalty), penalty };
     }),
     (a, b) => a.name.localeCompare(b.name, input.locale) || a.id.localeCompare(b.id),
   ).map((worker): GroupWorkerResult => ({
-    id: worker.id, name: worker.name, rank: worker.rank, score: worker.score,
+    id: worker.id, name: worker.name, rank: worker.rank, score: worker.score, penalty: worker.penalty,
     branchName: worker.branchId === null ? null : branchNames.get(worker.branchId) ?? null,
   }));
 }
@@ -625,7 +650,7 @@ export function followupInputs(
   evaluations: readonly Pick<BranchEvaluation, "active" | "scope" | "branchIds" | "workerIds" | "criteria">[],
   workers: readonly Readonly<{ id: string; branchId: string | null }>[],
 ): FollowupInputs {
-  const covering = evaluations.filter((evaluation) => evaluation.active && workers.some((worker) => evaluation.scope === "workers"
+  const covering = evaluations.filter((evaluation) => evaluation.active && evaluation.scope !== "drivers" && workers.some((worker) => evaluation.scope === "workers"
     ? evaluation.workerIds.includes(worker.id)
     : worker.branchId !== null && (evaluation.branchIds.length === 0 || evaluation.branchIds.includes(worker.branchId))));
   return {

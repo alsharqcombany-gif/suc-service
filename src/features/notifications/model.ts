@@ -14,7 +14,9 @@ import type { DelayKind, DelayLevel, DelayType, ExtensionStatus } from "@/featur
  *     overdue for a decision), decisions for the person who asked,
  *   - support tickets open without any update for `STALE_TICKET_DAYS`
  *     (support desk only),
- *   - assigned tasks: started, completed, or late (see `alerts.ts`),
+ *   - assigned tasks: started, completed, late, offered, or not accepted in time (see `alerts.ts`),
+ *   - requests for a further hold on a Worker's task, and their decisions (2026-12-20),
+ *   - for Follow-up: trips that started, and trips open for more than 3 hours,
  *   - notifications addressed to the reader,
  *   - support tickets with activity the reader has not seen (new tickets and
  *     replies; for support: every ticket, as there is one support person).
@@ -50,6 +52,14 @@ export type FeedItem =
     source: "task"; taskId: string; branchId: string; alert: TaskAlertKind; description: string; person: string | null; dueAt: string | null; mine: boolean;
     /** A driver task set from a maintenance card (its supervisor follows it there). Optional for items kept from before 2026-12-17. */
     cardId?: string | null;
+    /** Alert "offer": accept before this time; null once accepted. */
+    acceptBy?: string | null;
+    /** Alert "missed": a star was taken off the reader's evaluation. */
+    starLost?: boolean;
+  }>)
+  | (Base & Readonly<{
+    /** A Worker's request for a further 15-minute hold (2026-12-20): pending for whoever decides it, the decision for the Worker. */
+    source: "hold"; holdId: string; reportId: string; state: "pending" | "approved" | "rejected"; worker: string; task: string | null; vehicle: string | null; mine: boolean;
   }>)
   | (Base & Readonly<{ source: "support"; subject: string; idleDays: number }>)
   | (Base & Readonly<{ source: "direct"; title: string; body: string | null; /** What it is about (for example "maintenance_card"), and its id; null for general notices. */ entityType?: string | null; entityId?: string | null }>)
@@ -59,6 +69,8 @@ export type FeedItem =
     source: "trip"; tripId: string; vehicle: string | null; driver: string | null; branch: string | null; destination: string | null;
     /** The traveling account (its tracking page), and whether the trip has ended (then its history opens on that trip). */
     driverId?: string | null; ended?: boolean;
+    /** Open for more than 3 hours (2026-12-20): Follow-up reviews and may close it. Absent: the trip started. */
+    long?: boolean;
     /** What makes it worth tracking: the vehicle is under maintenance or flagged "needs follow-up". */
     vehicleState: "maintenance" | "flagged" | null;
   }>);
@@ -82,7 +94,7 @@ const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 export type FeedRef =
   | Readonly<{ source: "message"; contactId: string }>
   | Readonly<{ source: "support"; id: string; key: string }>
-  | Readonly<{ source: "delay" | "extension"; id: string; key: string }>
+  | Readonly<{ source: "delay" | "extension" | "hold"; id: string; key: string }>
   | Readonly<{ source: "direct"; id: string }>
   | Readonly<{ source: "ticket"; id: string }>
   | Readonly<{ source: "task"; id: string; key: string }>
@@ -90,7 +102,8 @@ export type FeedRef =
 
 /**
  * Feed ids: "m:<contact>", "d:<delay>:<level>", "x:<extension request>:<p|a|r>", "s:<ticket>:<last activity ms>",
- * "n:<notification>", "t:<support ticket>", "a:<assigned task>:<s|c|l>:<event ms>" (started, completed, late), "r:<trip>" (trip started).
+ * "n:<notification>", "t:<support ticket>", "a:<assigned task>:<s|c|l|o|m>:<event ms>" (started, completed, late, offered, missed),
+ * "r:<trip>" (trip started), "r:<trip>:l" (open for more than 3 hours), "h:<hold request>:<p|a|r>".
  * A delay's id carries its level, so each escalation is unread again; an extension request's id carries its state
  * (pending, approved, rejected); a stalled support ticket's id carries its last activity.
  */
@@ -105,9 +118,11 @@ export function parseFeedId(value: unknown): FeedRef | null {
   if (match) return { source: "delay", id: match[1], key: lower };
   match = new RegExp(`^x:(${UUID}):[par]$`).exec(lower);
   if (match) return { source: "extension", id: match[1], key: lower };
-  match = new RegExp(`^a:(${UUID}):[scl]:([1-9][0-9]{0,15})$`).exec(lower);
+  match = new RegExp(`^h:(${UUID}):[par]$`).exec(lower);
+  if (match) return { source: "hold", id: match[1], key: lower };
+  match = new RegExp(`^a:(${UUID}):[sclom]:([1-9][0-9]{0,15})$`).exec(lower);
   if (match && Number.isSafeInteger(Number(match[2]))) return { source: "task", id: match[1], key: lower };
-  match = new RegExp(`^r:(${UUID})$`).exec(lower);
+  match = new RegExp(`^r:(${UUID})(?::l)?$`).exec(lower);
   if (match) return { source: "trip", id: match[1], key: lower };
   match = new RegExp(`^t:(${UUID})$`).exec(lower);
   if (match) return { source: "ticket", id: match[1] };
@@ -129,11 +144,15 @@ export function extensionItemId(id: string, state: ExtensionStatus): string {
   return `x:${id.toLowerCase()}:${EXTENSION_CODES[state]}`;
 }
 
-export function tripItemId(id: string): string {
-  return `r:${id.toLowerCase()}`;
+export function holdItemId(id: string, state: ExtensionStatus): string {
+  return `h:${id.toLowerCase()}:${EXTENSION_CODES[state]}`;
 }
 
-const TASK_ALERT_CODES: Record<TaskAlertKind, "s" | "c" | "l"> = { started: "s", completed: "c", late: "l" };
+export function tripItemId(id: string, long = false): string {
+  return `r:${id.toLowerCase()}${long ? ":l" : ""}`;
+}
+
+const TASK_ALERT_CODES: Record<TaskAlertKind, "s" | "c" | "l" | "o" | "m"> = { started: "s", completed: "c", late: "l", offer: "o", missed: "m" };
 
 export function taskItemId(id: string, alert: TaskAlertKind, at: number): string {
   return `a:${id.toLowerCase()}:${TASK_ALERT_CODES[alert]}:${at}`;

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { TabbedCard } from "@/components/layout/tabs";
 import { DASHBOARD_PAGE_SIZE } from "@/components/layout/load-more";
 import { ActivityFeed } from "@/components/dashboard/activity-feed";
@@ -27,9 +28,11 @@ type AdminDashboardReportsProps = Readonly<{
   /** Pending and recently decided extension requests; null when unavailable. */
   extensions: ExtensionRequest[] | null;
   decisions: AdminDashboardData["decisions"] | null;
+  /** Workers' requests for a further hold, above the activity card. */
+  holdRequests?: ReactNode;
 }>;
 
-export function AdminDashboardReports({ locale, messages, summary, events, filter, generatedAt, escalations, extensions, decisions }: AdminDashboardReportsProps) {
+export function AdminDashboardReports({ locale, messages, summary, events, filter, generatedAt, escalations, extensions, decisions, holdRequests }: AdminDashboardReportsProps) {
   const format = formatters(locale);
   const activity = messages.adminDashboardActivity;
   const delays = messages.delays;
@@ -41,6 +44,7 @@ export function AdminDashboardReports({ locale, messages, summary, events, filte
       <AdminDashboardCharts locale={locale} messages={messages} summary={summary} />
 
       <section className="content-grid admin-dashboard-activity" aria-label={`${activity.activitiesTitle} ${activity.supportTitle}`}>
+        {holdRequests}
         {/* One card (user request 2026-12-13), two tabs (user request 2026-12-15): Activities and Extension requests. */}
         <TabbedCard
           id="admin-activity"

@@ -1,6 +1,8 @@
 import "server-only";
 import { fill, formatters } from "@/components/fleet/format";
 import { authorize } from "@/features/auth/session";
+import { hasPermission } from "@/features/auth/permissions";
+import { CloseTripButton } from "@/components/admin/close-trip-button";
 import { riyadhDateKey } from "@/features/reports/model";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
 import { loadStaleTrips, reportTrackingError } from "@/features/tracking/server";
@@ -10,8 +12,9 @@ import { Card } from "@/components/layout/card";
 
 /**
  * Trips still open long after they started (Admin, Follow-up: `tracking:manage`).
- * Shown so someone follows up with the driver; never closed automatically,
- * because a long trip can be real. Renders nothing when there are none (or
+ * Shown so someone follows up with the driver; Follow-up may close them
+ * (`trips:close`), and the database closes a trip at 5 hours (user decision
+ * 2026-12-20). Renders nothing when there are none (or
  * they could not be read: logged).
  */
 export async function StaleTripsSection({ locale, messages, tripsPath }: Readonly<{ locale: Locale; messages: Messages; tripsPath: string }>) {
@@ -27,8 +30,9 @@ export async function StaleTripsSection({ locale, messages, tripsPath }: Readonl
   if (loaded.trips.length === 0) return null;
   const copy = messages.gpsTracking.staleTrips;
   const format = formatters(locale);
+  const canClose = hasPermission(auth.user.role, "trips:close");
   return (
-    <Card span compact titleId="stale-trips-title" title={<>{copy.title}<span className="status tone-warning no-dot">{loaded.total}</span></>} description={fill(copy.description, { hours: TRACKING_CONFIG.staleTripHours })} aria-labelledby="stale-trips-title"><ul className="admin-escalation-list">
+    <Card span compact titleId="stale-trips-title" title={<>{copy.title}<span className="status tone-warning no-dot">{loaded.total}</span></>} description={fill(copy.description, { hours: TRACKING_CONFIG.staleTripHours, auto: TRACKING_CONFIG.autoCloseTripHours })} aria-labelledby="stale-trips-title"><ul className="admin-escalation-list">
         {loaded.trips.map((trip) => (
           <li key={trip.id}>
             <div>
@@ -38,9 +42,12 @@ export async function StaleTripsSection({ locale, messages, tripsPath }: Readonl
                 {fill(copy.started, { time: format.dateTime(trip.startedAt) })} · {trip.lastSeenAt ? fill(copy.lastSeen, { time: format.dateTime(trip.lastSeenAt) }) : copy.neverSeen}
               </small>
             </div>
+            <span className="assignment-actions">
+            {canClose ? <CloseTripButton messages={messages} tripId={trip.id} /> : null}
             <a className="btn secondary sm" href={`${tripsPath}/${encodeURIComponent(trip.userId)}/history?month=${riyadhDateKey(Date.parse(trip.startedAt)).slice(0, 7)}&trip=${encodeURIComponent(trip.id)}`}>
               {copy.openHistory}
             </a>
+            </span>
           </li>
         ))}
       </ul>{loaded.total > loaded.trips.length ? <p className="hint">{fill(copy.more, { shown: loaded.trips.length, total: loaded.total })}</p> : null}</Card>

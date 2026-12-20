@@ -296,6 +296,8 @@ export const monitor: MonitorMessages = {
       invalidVoice: "The voice recording could not be read. Please record again.",
       voiceTooLarge: "The voice recording is larger than 5 MB.",
       alreadyActive: "You already have a task in progress. Finish or cancel it before starting another.",
+      activeTask: "You have an active task. Complete it first.",
+      onHold: "This task is paused. It resumes by itself, or resume it first.",
       invalidParticipants: "Choose participants from the list of workers.",
       invalidCarWash: "Car-wash staff names are 2 to 80 characters, at most 10 names.",
       duplicateTask: "This vehicle already has a task of this type today. The same task cannot be created twice for one vehicle in a day.",

@@ -14,13 +14,15 @@ import type { Messages } from "@/i18n/types";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { fill } from "@/components/fleet/format";
 import { Card } from "@/components/layout/card";
+import { CloseTripButton } from "@/components/admin/close-trip-button";
+import { TRACKING_CONFIG } from "@/features/tracking/config";
 
 /**
  * Admin trip detail for one tracked supervisor (opened from "Contact" on Trips),
  * laid out like the trip detail page of the Admin prototype. Refreshes every 15 s.
  */
 
-type Props = Readonly<{ messages: Messages; locale: Locale; userId: string; initial: TripDetail; photos: UploadedPhoto[] | null; /** Trips list path, e.g. `/ar/admin/trips`. */ tripsPath: string }>;
+type Props = Readonly<{ messages: Messages; locale: Locale; userId: string; initial: TripDetail; photos: UploadedPhoto[] | null; /** Trips list path, e.g. `/ar/admin/trips`. */ tripsPath: string; /** The viewer may close a trip open for more than 3 hours (`trips:close`). */ canCloseTrip?: boolean }>;
 
 const REFRESH_MS = 15_000;
 const noSubscription = () => () => undefined;
@@ -75,7 +77,7 @@ function StoredPathStats({ stats, copy }: Readonly<{ stats: TrackStats; copy: Me
   );
 }
 
-export function TripDetailWorkspace({ messages, locale, userId, initial, photos, tripsPath }: Props) {
+export function TripDetailWorkspace({ messages, locale, userId, initial, photos, tripsPath, canCloseTrip = false }: Props) {
   const copy = messages.tripDetail;
   const live = messages.gpsTrackingLive;
   const [data, setData] = useState<TripDetail>(initial);
@@ -112,6 +114,7 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
 
   const { person } = data;
   const now = Date.parse(data.generatedAt);
+  const longTripId = data.tripId && data.tripStartedAt && now - Date.parse(data.tripStartedAt) >= TRACKING_CONFIG.staleTripHours * 3_600_000 ? data.tripId : null;
   const current = person.lat !== null && person.lng !== null ? { lat: person.lat, lng: person.lng } : null;
   const route = person.tripRoute;
   const total = route ? distanceM(route.start, route.end) : null;
@@ -155,6 +158,12 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
         <a className="btn primary sm" href={`${tripsPath}/${encodeURIComponent(userId)}/history`}>{copy.history}</a>
       </div>
       <h1 className="sr-only">{copy.heading.replace("{name}", person.name)}</h1>
+      {longTripId ? (
+        <div className="notice tone-warning trip-detail-long" role="status">
+          <span>{fill(messages.operations.closeTrip.late, { hours: TRACKING_CONFIG.staleTripHours, auto: TRACKING_CONFIG.autoCloseTripHours })}</span>
+          {canCloseTrip ? <CloseTripButton messages={messages} tripId={longTripId} onClosed={() => void refresh()} /> : null}
+        </div>
+      ) : null}
       {refreshFailed ? <p className="notice tone-warning" role="status">{copy.loadError}</p> : null}
 
       <Card className="trip-detail-summary" aria-label={copy.heading.replace("{name}", person.name)}><div className="trip-detail-row">

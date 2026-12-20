@@ -253,6 +253,10 @@ test("evaluation: scope of chosen branches or chosen Workers", () => {
   const workers = parseEvaluation({ ...base, scope: "workers", workerIds: [worker], branchIds: [BRANCH_A] });
   assert.ok(workers.ok);
   assert.deepEqual([workers.value.scope, workers.value.workerIds, workers.value.branchIds], ["workers", [worker], []]);
+  const drivers = parseEvaluation({ ...base, scope: "drivers", workerIds: [worker], criteria: { ...base.criteria, stars: { enabled: true, weight: 1 }, comparison: { enabled: true, weight: 1 } } });
+  assert.ok(drivers.ok);
+  assert.deepEqual([drivers.value.scope, drivers.value.criteria.stars.enabled, drivers.value.criteria.comparison.enabled], ["drivers", false, false], "nobody reviews a Driver's work");
+  assert.deepEqual(parseEvaluation({ ...base, scope: "drivers", workerIds: [] }), { ok: false, error: "invalidWorkers" });
   assert.deepEqual(parseEvaluation({ ...base, scope: "workers", workerIds: [] }), { ok: false, error: "invalidWorkers" });
   assert.deepEqual(parseEvaluation({ ...base, scope: "workers" }), { ok: false, error: "invalidWorkers" });
   assert.deepEqual(parseEvaluation({ ...base, scope: "workers", workerIds: ["x"] }), { ok: false, error: "invalidWorkers" });
@@ -280,4 +284,18 @@ test("results: equal scores share a rank", () => {
   const buckets = [bucket({ workerId: "a", tasks: 2 }), bucket({ workerId: "b", tasks: 2 }), bucket({ workerId: "c", tasks: 1 })];
   const [branch] = buildEvaluationResults({ evaluation: { branchIds: [], aggregate: "total", criteria: ONE }, branches: [{ id: BRANCH_A, name: "A" }], workers, buckets, locale: "ar" });
   assert.deepEqual(branch.workers.map((worker) => worker.rank), [1, 1, 3]);
+});
+
+test("a task not accepted in time takes a star off the Worker's total and rank, not the branch's (2026-12-20)", () => {
+  const criteria = { ...DEFAULT_CRITERIA, volume: { ...DEFAULT_CRITERIA.volume, enabled: false }, stars: { enabled: true, weight: 1 }, timeQuality: { ...DEFAULT_CRITERIA.timeQuality, enabled: false } };
+  const branches = [{ id: "b", name: "B" }];
+  const workers = [{ id: "w1", name: "A", branchId: "b" }, { id: "w2", name: "Z", branchId: "b" }];
+  const buckets = [bucket({ workerId: "w1", followupStars: 8 }), bucket({ workerId: "w2", followupStars: 8 })];
+  const evaluation = { branchIds: [], workerIds: ["w1", "w2"], aggregate: "total" as const, criteria };
+  const without = buildEvaluationResults({ evaluation, branches, workers, buckets, locale: "en" });
+  const result = buildEvaluationResults({ evaluation, branches, workers, buckets, penalties: new Map([["w1", 1]]), locale: "en" });
+  assert.equal(result[0].score.total, without[0].score.total);
+  assert.deepEqual(result[0].workers.map((worker) => [worker.id, worker.rank, worker.score.total, worker.penalty]), [["w2", 1, 8, 0], ["w1", 2, 7, 1]]);
+  const group = buildWorkerGroupResults({ evaluation, branches, workers, buckets, penalties: new Map([["w1", 20]]), locale: "en" });
+  assert.deepEqual(group.map((worker) => [worker.id, worker.score.total]), [["w2", 8], ["w1", 0]], "never below zero");
 });

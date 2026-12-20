@@ -4,8 +4,9 @@ import type { TaskType } from "@/features/work/model";
 import { listBranchChoices } from "@/features/work/server";
 import {
   buildEvaluationResults, buildWorkerGroupResults, EVALUATIONS_MAX, followupInputs, parseCriteria, type FollowupInputs, type BranchEvaluation, type BranchResult, type EvaluationAggregate,
-  type EvaluationConfig, type EvaluationScope, type GroupWorkerResult, type EvaluationError, type EvaluationPeriod, type EvaluationWindow, type StarValues, type TaskBucket,
+  type EvaluationConfig, type EvaluationScope, type GroupWorkerResult, type EvaluationError, type EvaluationPeriod, type EvaluationWindow, type StarPenalties, type StarValues, type TaskBucket,
 } from "./evaluation";
+import { readAll } from "@/lib/supabase/read-all";
 import { ExcellenceStoreError, listRoleAccounts } from "./server";
 
 /**
@@ -55,7 +56,7 @@ function toEvaluation(row: EvaluationRow): BranchEvaluation | null {
     return null;
   }
   return {
-    id: row.id, name: row.name, scope: row.scope === "workers" ? "workers" : "branches", branchIds: row.branch_ids ?? [], workerIds: row.worker_ids ?? [], period: row.period, periodStart: row.period_start, periodEnd: row.period_end,
+    id: row.id, name: row.name, scope: row.scope ?? "branches", branchIds: row.branch_ids ?? [], workerIds: row.worker_ids ?? [], period: row.period, periodStart: row.period_start, periodEnd: row.period_end,
     aggregate: row.aggregate, criteria: criteria.value, active: row.active, updatedAt: row.updated_at,
   };
 }
@@ -89,8 +90,11 @@ function writeError(code: string | undefined): EvaluationError | null {
   return null;
 }
 
+/** The people an evaluation scores. */
+const roleOf = (scope: EvaluationScope) => (scope === "drivers" ? "driver" : "worker");
+
 /**
- * The chosen branches must exist and the chosen people must be Worker
+ * The chosen branches must exist and the chosen people must be Worker (or Driver)
  * accounts (arrays carry no foreign keys). An evaluation already naming a
  * branch or Worker that was removed later still loads; that entry is skipped.
  */
@@ -100,7 +104,7 @@ async function checkScope(config: EvaluationConfig): Promise<Result> {
     if (config.branchIds.some((id) => !known.has(id))) return { ok: false, error: "invalidBranch" };
   }
   if (config.workerIds.length > 0) {
-    const known = new Set((await listRoleAccounts()).filter((account) => account.role === "worker").map((account) => account.id));
+    const known = new Set((await listRoleAccounts()).filter((account) => account.role === roleOf(config.scope)).map((account) => account.id));
     if (config.workerIds.some((id) => !known.has(id))) return { ok: false, error: "invalidWorkers" };
   }
   return { ok: true };
@@ -172,15 +176,36 @@ async function loadBuckets(window: EvaluationWindow): Promise<TaskBucket[]> {
   return buckets;
 }
 
+/** What Drivers finished in the window (`evaluation_driver_buckets`), as approved work: nobody reviews it. */
+async function loadDriverBuckets(window: EvaluationWindow): Promise<TaskBucket[]> {
+  const client = createSupabaseAdminClient();
+  const { data, error } = await readAll((from, to) => client.rpc("evaluation_driver_buckets", { p_from: new Date(window.start).toISOString(), p_to: new Date(window.end).toISOString() }).range(from, to));
+  if (error) throw new ExcellenceStoreError("driverBuckets", error.code);
+  return ((data ?? []) as { driver_id: string; day: string; task_type: TaskType | null; on_time: boolean | null; tasks: number }[]).map((row) => ({
+    workerId: row.driver_id, day: row.day, taskType: row.task_type, status: "approved", rating: null, followupRating: null, followupStars: null, onTime: row.on_time, tasks: row.tasks, stars: 0, starred: 0,
+  }));
+}
+
+/** Stars taken off in the window for tasks not accepted in time (`assigned_task_offers`, migration 20261220150000), by person. */
+async function loadPenalties(window: EvaluationWindow): Promise<StarPenalties> {
+  const client = createSupabaseAdminClient();
+  const { data, error } = await readAll((from, to) => client.from("assigned_task_offers").select("user_id,penalty_stars").gt("penalty_stars", 0)
+    .gte("resolved_at", new Date(window.start).toISOString()).lt("resolved_at", new Date(window.end).toISOString()).order("id").range(from, to));
+  if (error) throw new ExcellenceStoreError("penalties", error.code);
+  const penalties = new Map<string, number>();
+  for (const row of (data ?? []) as { user_id: string; penalty_stars: number }[]) penalties.set(row.user_id, (penalties.get(row.user_id) ?? 0) + row.penalty_stars);
+  return penalties;
+}
+
 export type EvaluationOutcome = Readonly<{ branches: BranchResult[]; workers: GroupWorkerResult[] }>;
 
-/** One period's scores: every branch covered (scope "branches") or the chosen Workers ranked together (scope "workers"). */
+/** One period's scores: every branch covered (scope "branches") or the chosen Workers or Drivers ranked together. */
 export async function loadEvaluationResults(evaluation: BranchEvaluation, window: EvaluationWindow, locale: string): Promise<EvaluationOutcome> {
-  const [branches, accounts, buckets] = await Promise.all([listBranchChoices(), listRoleAccounts(), loadBuckets(window)]);
-  const workers = accounts.filter((account) => account.role === "worker").map(({ id, name, branchId }) => ({ id, name, branchId }));
-  return evaluation.scope === "workers"
-    ? { branches: [], workers: buildWorkerGroupResults({ evaluation, branches, workers, buckets, locale }) }
-    : { branches: buildEvaluationResults({ evaluation, branches, workers, buckets, locale }), workers: [] };
+  const [branches, accounts, buckets, penalties] = await Promise.all([listBranchChoices(), listRoleAccounts(), evaluation.scope === "drivers" ? loadDriverBuckets(window) : loadBuckets(window), loadPenalties(window)]);
+  const workers = accounts.filter((account) => account.role === roleOf(evaluation.scope)).map(({ id, name, branchId }) => ({ id, name, branchId }));
+  return evaluation.scope !== "branches"
+    ? { branches: [], workers: buildWorkerGroupResults({ evaluation, branches, workers, buckets, penalties, locale }) }
+    : { branches: buildEvaluationResults({ evaluation, branches, workers, buckets, penalties, locale }), workers: [] };
 }
 
 /**
@@ -198,12 +223,11 @@ export async function loadFollowupInputs(credited: ReadonlyMap<string, readonly 
   ]));
 }
 
-export type EvaluationWorkerChoice = Readonly<{ id: string; name: string; branchId: string | null }>;
+export type EvaluationWorkerChoice = Readonly<{ id: string; name: string; branchId: string | null; role: "worker" | "driver" }>;
 
-/** Every Worker account, by name, for the "chosen Workers" picker. */
+/** Every Worker and Driver account, by name, for the pickers. */
 export async function listEvaluationWorkerChoices(locale: string): Promise<EvaluationWorkerChoice[]> {
   return (await listRoleAccounts())
-    .filter((account) => account.role === "worker")
-    .map(({ id, name, branchId }) => ({ id, name, branchId }))
+    .flatMap(({ id, name, branchId, role }) => (role === "worker" || role === "driver" ? [{ id, name, branchId, role } as const] : []))
     .sort((a, b) => a.name.localeCompare(b.name, locale) || a.id.localeCompare(b.id));
 }

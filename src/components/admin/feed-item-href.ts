@@ -37,6 +37,9 @@ export function feedItemHref(item: FeedItem, linkSection: FeedLinkSection): stri
       return tracks(linkSection) && item.driverId ? tripHref(item.driverId, item.tripId, item.ended === true) : "/trips";
     case "extension":
       return cardHref(item.cardId, linkSection);
+    case "hold":
+      // The request on the decider's dashboard; the decision on the Worker's task.
+      return item.mine ? `/?work=${encodeURIComponent(item.reportId)}` : `/?hold=${encodeURIComponent(item.holdId)}`;
     case "task":
       if (item.mine) return taskHref(item.taskId);
       if (linkSection === "admin") return `/branches?branch=${encodeURIComponent(item.branchId)}&task=${encodeURIComponent(item.taskId)}`;

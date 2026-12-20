@@ -27,6 +27,13 @@ describe("notification destinations", () => {
     assert.equal(feedItemHref({ ...base, id: "n:3", source: "direct", title: "تنبيه", body: null }, "field"), null);
   });
 
+  it("opens a hold request on the decider's dashboard, and the decision on the Worker's task (2026-12-20)", () => {
+    const hold: FeedItem = { ...base, category: "approvals", id: `h:${CARD}:p`, source: "hold", holdId: CARD, reportId: TASK, state: "pending", worker: "س", task: null, vehicle: null, mine: false };
+    assert.equal(feedItemHref(hold, "admin"), `/?hold=${CARD}`);
+    assert.equal(feedItemHref(hold, "followup"), `/?hold=${CARD}`);
+    assert.equal(feedItemHref({ ...hold, state: "approved", mine: true }, "field"), `/?work=${TASK}`);
+  });
+
   it("opens a task alert on the branch page for the Admin who assigned it, on the card for a supervisor's driver task", () => {
     const item: FeedItem = { ...base, category: "tasks", id: "a:x", source: "task", taskId: TASK, branchId: BRANCH, alert: "started", description: "d", person: null, dueAt: null, mine: false };
     assert.equal(feedItemHref(item, "admin"), `/branches?branch=${BRANCH}&task=${TASK}`);

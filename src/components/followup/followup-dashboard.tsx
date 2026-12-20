@@ -55,6 +55,8 @@ type Props = Readonly<{
   initialPeriod: DashboardPeriod;
   /** Links the viewer may open; omitted when their permissions do not allow the page. */
   links: Readonly<{ vehicles?: string; cards?: string; notifications?: string; centers?: string; trips?: string }>;
+  /** Workers' requests for a further hold on their task. */
+  holdRequests?: ReactNode;
 }>;
 
 /** First batch and each "Load more" (2026-12-16) of the vehicles table and the support queue (the activity: ACTIVITY_PAGE_SIZE, from the server). */
@@ -70,7 +72,7 @@ function Dots() {
 type Metric = Readonly<{ key: string; label: string; value: ReactNode; notes: [string, string][]; href?: string; title?: string }>;
 
 /** Follow-up dashboard (design: prime-branch-design/new dash, #dashboard-view). Every figure comes from `data`; no costs are received. */
-export function FollowupDashboard({ locale, messages, data, queue, activity, activityFilter, decisions, feed, initialBranch, initialPeriod, links }: Props) {
+export function FollowupDashboard({ locale, messages, data, queue, activity, activityFilter, decisions, feed, initialBranch, initialPeriod, links, holdRequests = null }: Props) {
   const copy = messages.monitor.dashboard;
   const fleet = messages.fleet;
   const router = useRouter();
@@ -254,6 +256,7 @@ export function FollowupDashboard({ locale, messages, data, queue, activity, act
       </section>
 
       <section className="content-grid">
+        {holdRequests}
         <Card as="article" span className="followup-vehicles-panel" id="followup-vehicles" aria-busy={refreshing} title={copy.table.title} description={<>{copy.table.description}{allRows.length ? ` · ${fill(copy.table.shown, { count: n(rows.length) })}` : ""}</>} actions={<div className="followup-table-tools">
               {allRows.length > 0 ? (
                 <div className="followup-table-filters" role="group" aria-label={copy.table.filters.label}>

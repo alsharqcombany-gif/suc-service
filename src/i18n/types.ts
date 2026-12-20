@@ -18,6 +18,7 @@ import type { driver as driverSource } from "@/i18n/messages/driver/ar";
 import type { viewAs as viewAsSource } from "@/i18n/messages/view-as/ar";
 import type { vault as vaultSource } from "@/i18n/messages/vault/ar";
 import type { delays as delaysSource } from "@/i18n/messages/delays/ar";
+import type { operations as operationsSource } from "@/i18n/messages/operations/ar";
 
 /** Car Washes (Workers, 2026-12-15); the Arabic dictionary defines the keys. */
 /** Maintenance cards, workshops, and My Trips strings; the Arabic dictionary defines the keys. */
@@ -37,6 +38,8 @@ export type VaultMessages = typeof vaultSource;
 
 /** Delay monitoring: types come from the Arabic source dictionary. */
 export type DelayMessages = typeof delaysSource;
+/** Task holds, availability, task acceptance, trip closing, notes; the Arabic dictionary defines the keys. */
+export type OperationsMessages = typeof operationsSource;
 /** Driver dashboard, trips, and vehicle pages; the Arabic dictionary defines the keys. */
 export type DriverMessages = typeof driverSource;
 /** Admin branch page cards and team member / vehicle profiles; the Arabic dictionary defines the keys. */
@@ -63,6 +66,7 @@ export type Messages = {
   viewAs: ViewAsMessages;
   vault: VaultMessages;
   delays: DelayMessages;
+  operations: OperationsMessages;
   adminDashboardMetrics: readonly {
     /** Which live figure the card shows (see `components/dashboard/admin-dashboard.tsx`). */
     id: AdminDashboardMetricId;
@@ -714,6 +718,7 @@ export type Messages = {
       noGeofence: string;
       alreadyActive: string;
       outsideRegion: string;
+      activeTask: string;
       failed: string;
       forbidden: string;
     };

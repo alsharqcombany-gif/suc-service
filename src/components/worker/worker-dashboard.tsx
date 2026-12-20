@@ -8,7 +8,9 @@ import type { BranchChoice, ParticipantChoice, VehicleChoice } from "@/features/
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { useStartTaskDialog } from "./start-task-dialog";
-import { useTaskActions, WorkTaskRow } from "./work-task-row";
+import { useHoldRefresh, useTaskActions, WorkTaskRow } from "./work-task-row";
+import { useAddNote } from "@/components/notes/add-note";
+import { useFocusTarget } from "@/components/layout/focus-target";
 import { MyAssignmentsPanel } from "@/components/assignments/assignments";
 import { countByStatus, type AssignedTask } from "@/features/assignments/model";
 import { loadMoreOwnTasks } from "@/features/work/actions";
@@ -32,6 +34,8 @@ type Props = Readonly<{
   assignments?: AssignedTask[] | null;
   /** Open assigned tasks due today and past due (server time); null when the assignments could not be loaded. */
   due?: Readonly<{ dueToday: number; overdue: number }> | null;
+  /** "My status" (available, on shift); omitted for accounts without one (Car Wash). */
+  shiftCard?: ReactNode;
 }>;
 
 function Dots() {
@@ -41,7 +45,7 @@ function Dots() {
 /**
  * Worker dashboard: six summary cards, "My tasks" (the Worker's own tasks,
  * newest first, the same list as "My work", loaded page by page), and "Tasks
- * assigned to me". "+ Add new task" starts a task; the task in progress is finished
+ * assigned to me". "+ Add new task" starts a task, "Add note" beside it keeps a personal note; the task in progress is finished
  * (photos, inspection) or cancelled from its row, then goes to Follow-up review. Every figure comes
  * from the Worker's own `worker_work_reports` rows; "assigned" counts the
  * open tasks assigned from the branch page (إسناد مهمة); "due today" counts
@@ -52,16 +56,20 @@ const NO_TASKS: WorkReport[] = [];
 // The first page comes with the dashboard; the hook asks only for the pages after it.
 const nextOwnTasks = (after: WorkReport | null) => (after ? loadMoreOwnTasks({ createdAt: after.createdAt, id: after.id }) : Promise.resolve({ ok: false } as const));
 
-export function WorkerDashboard({ locale, messages, vehicles, participants, branches, taskTypes, data, tasks, userId, assignments, due }: Props) {
+export function WorkerDashboard({ locale, messages, vehicles, participants, branches, taskTypes, data, tasks, userId, assignments, due, shiftCard = null }: Props) {
   const copy = messages.monitor.workerDashboard;
   const roleName = messages.navigation.roles.worker;
   const addTask = useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes });
-  const taskActions = useTaskActions(messages);
+  const addNote = useAddNote({ locale, messages });
+  const taskActions = useTaskActions(messages, addTask.show);
   const format = formatters(locale);
   const n = (value: number) => format.number(value);
   const unavailable = <span aria-label={messages.common.unavailable}>—</span>;
   const assignedCounts = assignments ? countByStatus(assignments) : null;
   const ownTasks = usePagedList({ initial: tasks?.reports ?? NO_TASKS, initialHasMore: tasks?.hasMore ?? false, fetchPage: nextOwnTasks });
+  useHoldRefresh(ownTasks.items);
+  // A direct link (`?work=`, from the decision on a hold request) shows that task, highlighted.
+  const focusId = useFocusTarget("work", ownTasks.items);
 
   const metrics: { key: string; label: string; value: ReactNode; note: string }[] = [
     {
@@ -85,7 +93,7 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
         messages={messages}
         showControls={false}
         compact={false}
-        action={addTask.button}
+        action={<>{addNote.button}{addTask.button}</>}
       />
 
       <section className="metrics" aria-label={copy.metricsLabel}>
@@ -101,6 +109,7 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
       </section>
 
       <section className="content-grid" aria-label={roleName}>
+        {shiftCard}
         <Card as="article" titleId="worker-tasks-title" title={copy.tasksTitle} description={copy.tasksDescription} aria-labelledby="worker-tasks-title">{tasks === null ? (
             <p className="notice tone-warning" role="status">{copy.loadError}</p>
           ) : ownTasks.items.length === 0 ? (
@@ -109,7 +118,7 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
             <>
               <div className="row-list" id="worker-tasks-list">
                 {ownTasks.items.map((report) => (
-                  <WorkTaskRow key={report.id} report={report} locale={locale} messages={messages} actions={taskActions.actions(report)} />
+                  <WorkTaskRow key={report.id} report={report} locale={locale} messages={messages} actions={taskActions.actions(report)} focused={report.id === focusId} />
                 ))}
               </div>
               {ownTasks.hasMore ? <LoadMoreButton messages={messages} onClick={ownTasks.more} fit={ownTasks.fit} pending={ownTasks.pending} failed={ownTasks.failed} controls="worker-tasks-list" /> : null}
@@ -127,6 +136,7 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
       </section>
 
       {addTask.node}
+      {addNote.node}
       {taskActions.node}
     </>
   );

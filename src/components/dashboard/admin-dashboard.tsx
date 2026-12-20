@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { fill } from "@/components/fleet/format";
 import { AdminDashboardFilters } from "@/components/dashboard/admin-dashboard-filters";
@@ -21,6 +22,8 @@ type AdminDashboardProps = Readonly<{
   notificationCount?: number;
   /** "Switch account" choices: omitted without `accounts:view-as`; null when they could not be loaded. */
   viewAs?: ViewAsOptions | null;
+  /** Workers' requests for a further hold, above the reports. */
+  holdRequests?: ReactNode;
 }>;
 
 /**
@@ -78,7 +81,7 @@ function figures(locale: Locale, data: AdminDashboardData | null, feed: FeedSumm
  * The Admin dashboard. Follow-up and Maintenance Supervisor have their own
  * dashboards; Worker and Driver share `FieldDashboard`.
  */
-export function AdminDashboard({ locale, messages, data, feed, notificationsHref, notificationCount, viewAs }: AdminDashboardProps) {
+export function AdminDashboard({ locale, messages, data, feed, notificationsHref, notificationCount, viewAs, holdRequests }: AdminDashboardProps) {
   const copy = messages.roleDashboards.admin;
   const reports = messages.adminDashboardReports;
   const values = figures(locale, data, feed);
@@ -160,6 +163,7 @@ export function AdminDashboard({ locale, messages, data, feed, notificationsHref
         escalations={data?.escalations ?? null}
         extensions={data?.extensions ?? null}
         decisions={data?.decisions ?? null}
+        holdRequests={holdRequests}
       />
     </>
   );

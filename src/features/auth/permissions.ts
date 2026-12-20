@@ -166,6 +166,16 @@ export const PERMISSIONS = [
    * urgent notification (sound and pop-up) for the monitoring department (Follow-up Department).
    */
   "trips:start-alerts",
+  /**
+   * Decide a Worker's request for a further 15-minute hold on their task (user decision
+   * 2026-12-20): Admin and Follow-up. The first hold of a task needs no approval.
+   */
+  "work:hold-decide",
+  /**
+   * Close another account's trip that has been open for more than 3 hours (monitoring department,
+   * user decision 2026-12-20). The database closes every trip still open after 5 hours.
+   */
+  "trips:close",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -187,8 +197,8 @@ export type Permission = (typeof PERMISSIONS)[number];
 export const DEVELOPER_EXCLUDED_PERMISSIONS: readonly Permission[] = [];
 
 export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permission[]>> = {
-  admin: ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage"],
-  followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "fleet:view", "maintenance:request-update", "maintenance:extension-decide", "saved:use", "notifications:operational", "work:review", "trips:start-alerts"],
+  admin: ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide"],
+  followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "fleet:view", "maintenance:request-update", "maintenance:extension-decide", "saved:use", "notifications:operational", "work:review", "trips:start-alerts", "work:hold-decide", "trips:close"],
   supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own", "notifications:own", "tasks:assigned", "tasks:assign-transport"],
   worker: ["dashboard:worker", "support:use", "work:submit", "trips:own", "tracking:report", "excellence:view", "notifications:own", "tasks:assigned", "communications:manage"],
   // Driver trips (user decision 2026-12-10): same concept as Worker, plus required odometer readings and a vehicle.

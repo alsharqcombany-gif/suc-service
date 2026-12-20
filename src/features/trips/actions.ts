@@ -1,6 +1,7 @@
 "use server";
 
-import { authorize } from "@/features/auth/session";
+import { authorize, isLimitedToTask } from "@/features/auth/session";
+import { loadTaskLock } from "@/features/availability/server";
 import { isUuid, normalizePlate } from "@/features/maintenance/model";
 import { noteDriverTripStarted, noteTripStarted, reportMaintenanceError } from "@/features/maintenance/server";
 import { DASHBOARD_TRIPS } from "@/features/driver/model";
@@ -48,7 +49,7 @@ export async function loadMoreTrips(filters: unknown, cursor: unknown, size: unk
  * maintenance card moves that card to "on the way to the workshop".
  */
 export async function startOwnTrip(input: unknown): Promise<MyTripActionResult> {
-  const auth = await authorize("trips:own");
+  const auth = await authorize("trips:own", { duringTask: true });
   if (!auth.ok || !auth.user.permissions.includes("tracking:report")) return { ok: false, error: "forbidden" };
   const source = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const destination = parseTripDestination(source.destination);
@@ -59,6 +60,8 @@ export async function startOwnTrip(input: unknown): Promise<MyTripActionResult> 
   const cardId = source.cardId === "" || source.cardId === undefined ? null : source.cardId;
   const taskId = source.taskId === "" || source.taskId === undefined ? null : source.taskId;
   if ((vehicleId !== null && !isUuid(vehicleId)) || (cardId !== null && !isUuid(cardId)) || (taskId !== null && !isUuid(taskId))) return { ok: false, error: "invalid" };
+  // During an active task only that task's own trip may start (also refused by the database).
+  if ((await isLimitedToTask(auth.user)) && !(await loadTaskLock(auth.user.id))?.some((active) => active.taskId !== null && active.taskId === taskId?.toLowerCase())) return { ok: false, error: "activeTask" };
   // Driver: a typed plate instead of a vehicle id (ignored when a task gives the vehicle).
   const plate = source.plate === "" || source.plate === undefined ? null : normalizePlate(source.plate);
   if (plate !== null && (plate.length < 2 || plate.length > 20)) return { ok: false, error: "plate" };
@@ -103,7 +106,7 @@ export async function startOwnTrip(input: unknown): Promise<MyTripActionResult> 
 
 /** Ends the caller's open trip; Drivers send the arrival odometer (required, not lower than the departure reading). */
 export async function endOwnTrip(input?: unknown): Promise<MyTripActionResult> {
-  const auth = await authorize("trips:own");
+  const auth = await authorize("trips:own", { duringTask: true });
   if (!auth.ok || !auth.user.permissions.includes("tracking:report")) return { ok: false, error: "forbidden" };
   const source = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const endOdometerKm = parseOdometer(source.odometer);

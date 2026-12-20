@@ -5,7 +5,7 @@ import { isUuid } from "@/features/maintenance/model";
 import { loadFollowupInputs } from "@/features/excellence/evaluation-server";
 import { parseDecision, parseReviewNote, parseReviewRating, parseReviewStars, type ReviewError, type WorkError } from "./model";
 import { OWN_TASKS_PAGE, type WorkReport } from "./model";
-import { cancelTask, creditedWorkerIds, decideReport, finishTask, listOwnReports, reportWorkError } from "./server";
+import { cancelTask, creditedWorkerIds, decideReport, editTask, finishTask, listOwnReports, reportWorkError } from "./server";
 
 /**
  * Follow-up's final decision on a Worker's report (`work:review`). An
@@ -45,7 +45,7 @@ export async function reviewWorkReport(reportId: unknown, decision: unknown, not
  */
 export async function finishWorkTask(reportId: unknown, input: unknown): Promise<{ ok: true } | { ok: false; error: WorkError }> {
   if (!isUuid(reportId)) return { ok: false, error: "notFound" };
-  const auth = await authorize("work:submit");
+  const auth = await authorize("work:submit", { duringTask: true });
   if (!auth.ok) return { ok: false, error: "forbidden" };
   try {
     return await finishTask(auth.user.id, reportId, (input && typeof input === "object" ? input : {}) as Record<string, unknown>);
@@ -55,10 +55,23 @@ export async function finishWorkTask(reportId: unknown, input: unknown): Promise
   }
 }
 
+/** Corrects the description and notes of the Worker's own task in progress (`work:submit`). */
+export async function editWorkTask(reportId: unknown, input: unknown): Promise<{ ok: true } | { ok: false; error: WorkError }> {
+  if (!isUuid(reportId)) return { ok: false, error: "notFound" };
+  const auth = await authorize("work:submit", { duringTask: true });
+  if (!auth.ok) return { ok: false, error: "forbidden" };
+  try {
+    return await editTask(auth.user.id, reportId, (input && typeof input === "object" ? input : {}) as Record<string, unknown>);
+  } catch (error) {
+    reportWorkError("edit", error);
+    return { ok: false, error: "failed" };
+  }
+}
+
 /** Cancels the Worker's own task in progress (`work:submit`). */
 export async function cancelWorkTask(reportId: unknown): Promise<{ ok: true } | { ok: false; error: WorkError }> {
   if (!isUuid(reportId)) return { ok: false, error: "notFound" };
-  const auth = await authorize("work:submit");
+  const auth = await authorize("work:submit", { duringTask: true });
   if (!auth.ok) return { ok: false, error: "forbidden" };
   try {
     return await cancelTask(auth.user.id, reportId);

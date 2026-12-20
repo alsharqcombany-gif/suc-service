@@ -125,7 +125,7 @@ async function markOne(feedId: unknown): Promise<{ ok: true } | { ok: false; err
       const decides = hasPermission(auth.user.role, "maintenance:extension-decide");
       if (!request || !(request.requestedBy === auth.user.id || decides)) return { ok: false, error: "invalid" };
     }
-    const found = ref.source === "direct" ? await markDirectRead(auth.user.id, ref.id) : await markStalledRead(auth.user.id, ref.source, ref.id, ref.key);
+    const found = ref.source === "direct" ? await markDirectRead(auth.user.id, ref.id) : await markStalledRead(auth.user.id, ref.source, ref.id, ref.key, hasPermission(auth.user.role, "work:hold-decide"));
     return found ? { ok: true } : { ok: false, error: "invalid" };
   } catch (error) {
     reportNotificationError("markRead", error);

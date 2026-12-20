@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DAY_MS, POPUP_MS, STALE_TICKET_DAYS, URGENT_REPEAT_MS, cursorAfter, isCritical, popupLevel, readOnView, feedDayStart, feedPage, feedPeriod, isAfterCursor, parseFeedCursor, feedPulse, idleDays, isAlarming, urgentRepeatDue, pulseTone, messagePreview, parseFeedId, sortFeed, staleItemId, taskItemId, tripItemId, type FeedItem, delayItemId, extensionItemId } from "./model";
+import { DAY_MS, POPUP_MS, STALE_TICKET_DAYS, URGENT_REPEAT_MS, cursorAfter, isCritical, popupLevel, readOnView, feedDayStart, feedPage, feedPeriod, isAfterCursor, parseFeedCursor, feedPulse, idleDays, isAlarming, urgentRepeatDue, pulseTone, messagePreview, parseFeedId, sortFeed, staleItemId, taskItemId, tripItemId, holdItemId, type FeedItem, delayItemId, extensionItemId } from "./model";
 
 const HOUR = 60 * 60_000;
 const ID = "4f6c1e1a-1c2b-4c3d-8e9f-0a1b2c3d4e5f";
@@ -227,4 +227,13 @@ test("trip start: urgent with a tone and a 15-second pop-up, never critical", ()
   assert.ok(arrival);
   assert.equal(popupLevel(arrival), "urgent");
   assert.equal(POPUP_MS[popupLevel(arrival)], 15_000);
+});
+
+test("offers, missed offers, long trips and hold requests have their own ids (2026-12-20)", () => {
+  const id = "0b6e3c8a-6d1f-4c1e-9a0e-2f9d4c3b2a10";
+  for (const [key, source] of [[taskItemId(id, "offer", 5), "task"], [taskItemId(id, "missed", 5), "task"], [tripItemId(id), "trip"], [tripItemId(id, true), "trip"], [holdItemId(id, "pending"), "hold"], [holdItemId(id, "rejected"), "hold"]] as const) {
+    assert.deepEqual(parseFeedId(key), { source, id, key });
+  }
+  assert.notEqual(tripItemId(id), tripItemId(id, true));
+  for (const bad of [`r:${id}:x`, `h:${id}`, `h:${id}:z`, `a:${id}:z:5`]) assert.equal(parseFeedId(bad), null, bad);
 });

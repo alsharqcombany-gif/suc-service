@@ -67,11 +67,13 @@ export const TRACKING_CONFIG = {
   retentionDays: 30,
 
   /**
-   * An open trip older than this is listed for Admin and Follow-up as possibly
-   * forgotten (Trips page). It is never closed automatically: the trip may be
-   * real, and only its driver ends it.
+   * A trip open longer than this is listed for Admin and Follow-up (Trips page), raises an urgent
+   * notification for Follow-up, and may be closed by them (`trips:close`, user decision 2026-12-20;
+   * it was 12 hours and never closed before).
    */
-  staleTripHours: 12,
+  staleTripHours: 3,
+  /** The database closes a trip still open after this long, whatever anybody did (`trip_monitor_run`, which holds the actual limit). Display only. */
+  autoCloseTripHours: 5,
 
   /** How many months back the movement history lists trips (trips are permanent; their routes expire). */
   historyMonths: 24,

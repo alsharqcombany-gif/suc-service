@@ -7,6 +7,7 @@ import { listOwnBranchChoice, listOwnReports, listParticipantChoices, listTaskTy
 import type { SystemRoleKey } from "@/lib/roles";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import type { ReactNode } from "react";
 
 /** Loads the "My work" page (Worker, Car Wash): every own task, grouped by day, and the vehicles and Workers a task may involve for the add-task form. */
 export async function WorkerWorkContent({ locale, messages, userId, role, branchId }: Readonly<{ locale: Locale; messages: Messages; userId: string; role: SystemRoleKey | null; branchId: string | null }>) {
@@ -27,7 +28,7 @@ export async function WorkerWorkContent({ locale, messages, userId, role, branch
  * Loads the Worker dashboard: vehicles and fellow Workers of the same branch for the add-task form, today's figures, exact status
  * counts, and the first page of the Worker's own tasks for the "My tasks" card (the same list as "My work"; more pages on demand).
  */
-export async function WorkerDashboardContent({ locale, messages, userId, role, branchId, assignments }: Readonly<{ locale: Locale; messages: Messages; userId: string; role: SystemRoleKey | null; branchId: string | null; assignments?: AssignedTask[] | null }>) {
+export async function WorkerDashboardContent({ locale, messages, userId, role, branchId, assignments, shiftCard }: Readonly<{ locale: Locale; messages: Messages; userId: string; role: SystemRoleKey | null; branchId: string | null; assignments?: AssignedTask[] | null; shiftCard?: ReactNode }>) {
   const generatedAt = new Date().toISOString();
   const branchIds = await workBranchIds(role, branchId).catch((error: unknown) => { reportWorkError("branches", error); return []; });
   const [vehicles, participants, branches, taskTypes, data, tasks] = await Promise.all([
@@ -40,5 +41,5 @@ export async function WorkerDashboardContent({ locale, messages, userId, role, b
   ]);
 
   const due = assignments ? dueCounts(assignments, Date.parse(generatedAt)) : null;
-  return <WorkerDashboard locale={locale} messages={messages} vehicles={vehicles} participants={participants} branches={branches} taskTypes={taskTypes} data={data} tasks={tasks ? { reports: tasks.reports, hasMore: tasks.truncated } : null} userId={userId} assignments={assignments} due={due} />;
+  return <WorkerDashboard locale={locale} messages={messages} vehicles={vehicles} participants={participants} branches={branches} taskTypes={taskTypes} data={data} tasks={tasks ? { reports: tasks.reports, hasMore: tasks.truncated } : null} userId={userId} assignments={assignments} due={due} shiftCard={shiftCard} />;
 }

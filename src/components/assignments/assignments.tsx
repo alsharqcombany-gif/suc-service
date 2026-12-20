@@ -1,14 +1,14 @@
 "use client";
 
-import { useMemo, useState, useTransition, type FormEvent } from "react";
+import { useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FleetModal, ModalActions, ModalTabPanel, ModalTabs } from "@/components/fleet/modal";
 import { CancelIcon, NextIcon, SendIcon } from "@/components/fleet/modal-icons";
 import { fill, formatters, toLocalInput } from "@/components/fleet/format";
 import { isTaskLate } from "@/features/notifications/alerts";
-import { advanceMyTask, assignTask } from "@/features/assignments/actions";
-import { canAdvance, countByStatus, DESCRIPTION_MAX, sortAssignments, ASSIGNMENT_STATUSES, type AssignedTask, type AssignmentError, type AssignmentStatus } from "@/features/assignments/model";
+import { acceptMyTask, advanceMyTask, assignTask } from "@/features/assignments/actions";
+import { awaitsAcceptance, canAccept, canAdvance, countByStatus, DESCRIPTION_MAX, sortAssignments, TASK_MINUTES_MAX, TASK_MINUTES_MIN, waitsForShift, ASSIGNMENT_STATUSES, type AssignedTask, type AssignmentError, type AssignmentStatus } from "@/features/assignments/model";
 import type { BranchTeamMember } from "@/features/assignments/server";
 import { taskTypeName, type TaskTypeOption } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
@@ -17,6 +17,9 @@ import { DASHBOARD_PAGE_SIZE, LoadMoreButton, useLoadMore } from "@/components/l
 import { useFocusTarget } from "@/components/layout/focus-target";
 import { refreshNavBadges } from "@/components/layout/nav-badges";
 import { Card } from "@/components/layout/card";
+import { useClock } from "@/components/layout/use-clock";
+import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
+import { useToast } from "@/components/fleet/toast";
 
 export const STATUS_TONE: Record<AssignmentStatus, string> = { new: "tone-info", in_progress: "tone-warning", completed: "tone-success" };
 
@@ -39,6 +42,21 @@ function dueLine(task: AssignedTask, messages: Messages, format: ReturnType<type
 /** "Overdue" next to a late task's status; `now` is the time the list was shown. */
 function LateBadge({ task, now, messages }: Readonly<{ task: AssignedTask; now: number; messages: Messages }>) {
   return isTaskLate(task, now) ? <span className="status sm tone-danger">{messages.assignments.overdue}</span> : null;
+}
+
+/** "Time: 30 min", when the Admin gave the task one. */
+function minutesLine(task: AssignedTask, messages: Messages, format: ReturnType<typeof formatters>): string | null {
+  return task.durationMinutes === null ? null : fill(messages.operations.lock.minutesLine, { minutes: format.number(task.durationMinutes) });
+}
+
+/** For the Admin: whether a task was accepted, until when it waits, and who did not accept it in time. */
+function acceptanceLine(task: AssignedTask, now: number, locale: Locale, messages: Messages, format: ReturnType<typeof formatters>): string | null {
+  const copy = messages.operations.accept;
+  const missed = (task.missed ?? []).map((person) => (person.starLost ? fill(copy.starLost, { name: person.name }) : person.name));
+  const state = task.awaitsShift ? (task.startsAt ? fill(copy.adminStarts, { time: format.dateTime(task.startsAt) }) : copy.adminNoShift) : awaitsAcceptance(task) && task.acceptBy
+    ? Date.parse(task.acceptBy) > now ? fill(copy.waiting, { time: format.time(task.acceptBy) }) : copy.waitingLate
+    : task.status === "new" && task.acceptedAt ? fill(copy.acceptedAt, { time: format.dateTime(task.acceptedAt) }) : null;
+  return [state, missed.length > 0 ? fill(copy.missed, { names: new Intl.ListFormat(locale, { type: "unit", style: "narrow" }).format(missed) }) : null].filter(Boolean).join(" · ") || null;
 }
 
 /** The latest step of a task, for its meta line. */
@@ -76,9 +94,23 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
   const [taskType, setTaskType] = useState("");
   const [vehicleId, setVehicleId] = useState("");
   const [dueAt, setDueAt] = useState("");
+  const [multiDay, setMultiDay] = useState(false);
+  const [minutes, setMinutes] = useState("");
   const eligible = team.filter((person) => person.role !== null);
   const forDriver = eligible.find((person) => person.id === assigneeId)?.role === "driver";
-  const option = (person: BranchTeamMember) => `${person.name}${person.role ? ` · ${copy.roles[person.role]}` : ""}`;
+  const assigneeRole = eligible.find((person) => person.id === assigneeId)?.role ?? null;
+  // Off shift: the task waits for their next shift, and only then do the 10 minutes to accept begin.
+  const shift = eligible.find((person) => person.id === assigneeId)?.availability ?? null;
+  const shiftNote = !shift || shift.working ? null
+    : shift.nextShiftAt ? fill(messages.operations.accept.dialogStarts, { time: formatters(locale).dateTime(shift.nextShiftAt) }) : messages.operations.accept.dialogNoShift;
+  const status = messages.operations.availability;
+  // Workers and Drivers: whether they are available and on shift, the two things a task needs to reach them in time.
+  const option = (person: BranchTeamMember) => [
+    person.name,
+    person.role ? copy.roles[person.role] : null,
+    person.availability ? (person.availability.available ? status.available : status.busy) : null,
+    person.availability ? (person.availability.working ? status.working : status.notWorking) : null,
+  ].filter(Boolean).join(" · ");
 
   function reset() {
     setError(null);
@@ -89,6 +121,8 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
     setTaskType("");
     setVehicleId("");
     setDueAt("");
+    setMultiDay(false);
+    setMinutes("");
   }
 
   function close() {
@@ -118,7 +152,7 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
     setBusy(true);
     setError(null);
     try {
-      const result = await assignTask({ branchId, assigneeId, backupId, taskType: data.get("taskType"), description, vehicleId: forDriver ? vehicleId : "", dueAt });
+      const result = await assignTask({ branchId, assigneeId, backupId, taskType: data.get("taskType"), description, vehicleId: forDriver ? vehicleId : "", dueAt, multiDay: multiDay && assigneeRole !== "supervisor", durationMinutes: assigneeRole === "worker" ? minutes : "" });
       if (result.ok) {
         reset();
         onAssigned(assignee.name);
@@ -181,6 +215,7 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
                       </select>
                     </span>
                   </label>
+                  {shiftNote ? <p className="notice tone-warning" role="status">{shiftNote}</p> : null}
                   <label className="field">
                     <span className="field-label">{copy.form.backup}</span>
                     <span className="assign-select">
@@ -235,6 +270,19 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
                     />
                     <small id="assign-due-hint" className="field-hint">{copy.form.dueHint}</small>
                   </label>
+                  {assigneeRole === "worker" ? (
+                    <label className="field">
+                      <span className="field-label">{messages.operations.lock.minutes}</span>
+                      <input className="input" type="number" inputMode="numeric" min={TASK_MINUTES_MIN} max={TASK_MINUTES_MAX} step={1} value={minutes} onChange={(event) => setMinutes(event.currentTarget.value)} aria-describedby="assign-minutes-hint" aria-invalid={error === "invalidDuration" || undefined} />
+                      <small id="assign-minutes-hint" className="field-hint">{messages.operations.lock.minutesHint}</small>
+                    </label>
+                  ) : null}
+                  {assigneeRole === "worker" || assigneeRole === "driver" ? (
+                    <label className="branch-evaluation-toggle">
+                      <input type="checkbox" checked={multiDay} onChange={(event) => setMultiDay(event.currentTarget.checked)} />
+                      <span><strong>{messages.operations.lock.multiDay}</strong><small>{messages.operations.lock.multiDayHint}</small></span>
+                    </label>
+                  ) : null}
                   <label className="field">
                     <span className="field-label">{copy.form.description} <span className="required">*</span></span>
                     <textarea
@@ -311,8 +359,9 @@ export function BranchAssignmentsList({ tasks, locale, messages }: Readonly<{ ta
             <span className={`icon-tile ${STATUS_TONE[task.status]}`} aria-hidden="true"><ClipboardIcon /></span>
             <div>
               <strong className="assignment-description" dir="auto">{task.description}</strong>
-              <small>{[typeLabel(task, locale, messages), fill(copy.branch.responsible, { name: task.assignee }), task.backup ? fill(copy.branch.backup, { name: task.backup }) : null, vehicleLine(task, messages)].filter(Boolean).join(" · ")}</small>
+              <small>{[typeLabel(task, locale, messages), task.multiDay ? messages.operations.lock.multiDay : null, minutesLine(task, messages, format), fill(copy.branch.responsible, { name: task.assignee }), task.backup ? fill(copy.branch.backup, { name: task.backup }) : null, vehicleLine(task, messages)].filter(Boolean).join(" · ")}</small>
               <small>{[timeline(task, messages, format), dueLine(task, messages, format)].filter(Boolean).join(" · ")}</small>
+              {acceptanceLine(task, now, locale, messages, format) ? <small>{acceptanceLine(task, now, locale, messages, format)}</small> : null}
             </div>
             <span className="assignment-actions">
               <LateBadge task={task} now={now} messages={messages} />
@@ -331,7 +380,7 @@ export function BranchAssignmentsList({ tasks, locale, messages }: Readonly<{ ta
  * Complete. The status the person saw is sent, so a task the other person
  * already moved is never moved twice; the page is refreshed either way.
  */
-export function MyAssignmentsPanel({ tasks, userId, locale, messages, className, tripStartPath, activeTripTaskId = null }: Readonly<{
+export function MyAssignmentsPanel({ tasks, userId, locale, messages, className, tripStartPath, activeTripTaskId = null, tripAction }: Readonly<{
   tasks: readonly AssignedTask[] | null;
   userId: string;
   locale: Locale;
@@ -344,11 +393,20 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
   tripStartPath?: string;
   /** Driver: the task the ongoing trip serves; it shows "Trip in progress" (link to My trips) instead of "Start trip". */
   activeTripTaskId?: string | null;
+  /** Driver, on the active-task card: starts the trip of a task with a vehicle there, instead of the links to My trips (null: its trip is under way). */
+  tripAction?: (task: AssignedTask) => ReactNode;
 }>) {
   const copy = messages.assignments;
+  const accept = messages.operations.accept;
   const format = formatters(locale);
-  const [now] = useState(() => Date.now());
   const router = useRouter();
+  const toast = useToast();
+  // While a task waits for this person's acceptance the deadline runs, and the task may go to someone else.
+  const offered = (tasks ?? []).some((task) => canAccept(task, userId));
+  const now = useClock(15_000, offered);
+  // A waiting task is offered when the shift begins: the page shows it then.
+  const waiting = (tasks ?? []).some((task) => waitsForShift(task, userId));
+  useSafeRefresh(30_000, { enabled: offered || waiting, onVisible: true });
   const [pending, startTransition] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<AssignmentError | null>(null);
@@ -356,6 +414,19 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
   // A direct link (`?task=`, from a notification or alert) shows that task, scrolled to and highlighted.
   const focusId = useFocusTarget("task", sorted);
   const list = useLoadMore(sorted, DASHBOARD_PAGE_SIZE, null, focusId ? sorted.findIndex((task) => task.id === focusId) : -1);
+
+  function acceptTask(task: AssignedTask) {
+    setBusyId(task.id);
+    setError(null);
+    startTransition(async () => {
+      const result = await acceptMyTask(task.id).catch(() => ({ ok: false as const, error: "failed" as const }));
+      if (result.ok) toast.show(accept.accepted);
+      else setError(result.error);
+      refreshNavBadges();
+      router.refresh();
+      setBusyId(null);
+    });
+  }
 
   function advance(task: AssignedTask) {
     setBusyId(task.id);
@@ -384,27 +455,36 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
           {list.visible.map((task) => {
             const busy = pending && busyId === task.id;
             const asBackup = task.assigneeId !== userId;
-            const tripTask = Boolean(tripStartPath && task.vehicleId);
+            const tripTask = Boolean((tripStartPath || tripAction) && task.vehicleId);
+            // Accepting comes first: until then the task cannot be started.
+            const toAccept = canAccept(task, userId);
+            const waits = waitsForShift(task, userId);
+            const advances = canAdvance(task, userId) && !toAccept && !waits;
             return (
               <li key={task.id} data-focus={`task:${task.id}`} className={task.id === focusId ? "is-focused" : undefined}>
                 <span className={`icon-tile ${STATUS_TONE[task.status]}`} aria-hidden="true"><ClipboardIcon /></span>
                 <div>
                   <strong className="assignment-description" dir="auto">{task.description}</strong>
-                  <small>{[typeLabel(task, locale, messages), task.branch, asBackup ? fill(copy.mine.asBackup, { name: task.assignee }) : task.backup ? fill(copy.mine.backup, { name: task.backup }) : null].filter(Boolean).join(" · ")}</small>
+                  <small>{[typeLabel(task, locale, messages), task.multiDay ? messages.operations.lock.multiDay : null, minutesLine(task, messages, format), task.branch, asBackup ? fill(copy.mine.asBackup, { name: task.assignee }) : task.backup ? fill(copy.mine.backup, { name: task.backup }) : null].filter(Boolean).join(" · ")}</small>
                   {vehicleLine(task, messages) ? <small>{vehicleLine(task, messages)}</small> : null}
                   <small>{[timeline(task, messages, format), dueLine(task, messages, format)].filter(Boolean).join(" · ")}</small>
-                  {tripTask && canAdvance(task, userId) ? <small className="field-hint">{copy.mine.vehicleTaskHint}</small> : null}
+                  {toAccept && task.acceptBy ? <small role="status">{Date.parse(task.acceptBy) > now ? fill(accept.before, { time: format.time(task.acceptBy) }) : accept.late}</small> : null}
+                  {waits ? <small role="status">{task.startsAt ? fill(accept.startsAtShift, { time: format.dateTime(task.startsAt) }) : accept.startsNoShift}</small> : null}
+                  {tripTask && advances ? <small className="field-hint">{copy.mine.vehicleTaskHint}</small> : null}
                 </div>
                 <span className="assignment-actions">
                   <LateBadge task={task} now={now} messages={messages} />
                   <span className={`status sm ${STATUS_TONE[task.status]}`}>{copy.statuses[task.status]}</span>
+                  {toAccept ? (
+                    <button type="button" className="btn compact primary" onClick={() => acceptTask(task)} disabled={pending} aria-busy={busy || undefined}>{busy ? accept.accepting : accept.button}</button>
+                  ) : null}
                   {/* Driver vehicle tasks: the trip action and the task action are separate; ending a trip never completes the task. */}
-                  {tripTask && canAdvance(task, userId) ? (
+                  {tripTask && advances ? tripAction ? tripAction(task) : (
                     task.id === activeTripTaskId
                       ? <Link className="btn compact secondary" href="/trips">{copy.mine.tripInProgress}</Link>
                       : <Link className={`btn compact ${task.status === "new" ? "primary" : "secondary"}`} href={`${tripStartPath}${task.id}`}>{copy.mine.startTrip}</Link>
                   ) : null}
-                  {canAdvance(task, userId) && !(tripTask && task.status === "new") ? (
+                  {advances && !(tripTask && task.status === "new") ? (
                     <button type="button" className={`btn compact ${task.status === "new" ? "primary" : "secondary"}`} onClick={() => advance(task)} disabled={pending} aria-busy={busy || undefined}>
                       {busy ? copy.mine.saving : task.status === "new" ? copy.mine.start : tripTask ? copy.mine.completeTask : copy.mine.complete}
                     </button>
@@ -417,6 +497,7 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
         {list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} fit={list.fit} shown={format.number(list.visible.length)} total={format.number(list.total)} controls="my-assignments-list" /> : null}
         </>
       )}
+      {toast.node}
     </Card>
   );
 }

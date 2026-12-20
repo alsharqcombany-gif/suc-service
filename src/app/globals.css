@@ -550,6 +550,34 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .branch-profile-overview ~ .panel { margin-block-end: var(--suc-layout-stack-gap); }
 /* Assigned tasks (إسناد مهمة, 2026-12-09): branch team button, branch list, assignee panel. */
 .suc-ds .assignment-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
+/* "My status" (available / on shift) on the Worker and Driver dashboards, and the notes under the "Add note" form (2026-12-20). */
+.suc-ds .shift-status { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--suc-layout-stack-gap); padding: 14px 20px; }
+.suc-ds .shift-status p { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
+.suc-ds .shift-status small { color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); }
+@media (max-width: 720px) { .suc-ds .shift-status { grid-template-columns: minmax(0, 1fr); } }
+/* Shift schedule dialog (Admin), the active-task cards, and each hold's line in Follow-up's review (2026-12-20). */
+.suc-ds .shift-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+.suc-ds .shift-days label, .suc-ds .shift-split { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.suc-ds .shift-hours { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.suc-ds .active-task-cards { display: grid; gap: var(--suc-layout-stack-gap); }
+/* The active task: the "Add new task" dialog's card, on the page. */
+.suc-ds .active-task-card.fleet-modal { width: min(900px, 100%); max-height: none; margin-inline: auto; overflow: hidden; border: 1px solid var(--suc-color-border-subtle); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-card); }
+.suc-ds .active-task-card .notice { margin-block-end: 14px; }
+.suc-ds .active-task-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+/* Phones: an assigned task's buttons go under its text instead of squeezing it. */
+@media (max-width: 560px) {
+  .suc-ds .assignment-list li { grid-template-columns: auto minmax(0, 1fr); }
+  .suc-ds .assignment-list .assignment-actions { grid-column: 1 / -1; }
+}
+.suc-ds .hold-entry { display: block; color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); overflow-wrap: anywhere; }
+.suc-ds .personal-notes { display: grid; gap: 8px; margin-block-start: var(--suc-layout-stack-gap); }
+.suc-ds .personal-notes h3 { margin: 0; font-size: 14px; }
+.suc-ds .personal-notes ol { display: grid; gap: 8px; max-height: 240px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.suc-ds .personal-notes li { padding: 10px 12px; border: 1px solid var(--suc-color-border-subtle); border-radius: 10px; }
+.suc-ds .personal-notes li p { margin: 0; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.suc-ds .personal-notes small { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-small); }
+.suc-ds .trip-detail-long { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.suc-ds .evaluation-penalty { display: block; color: var(--suc-color-danger); font-size: var(--suc-text-caption); }
 .suc-ds .branch-assign-done { margin: 12px 20px; }
 .suc-ds .branch-assignments-panel { min-height: 0; margin-block-start: var(--suc-layout-stack-gap); }
 .suc-ds .branch-assignments-panel .branch-detail-list { max-height: 60vh; }
@@ -1377,7 +1405,7 @@ form.developer-toolbar { justify-content: flex-start; }
   .suc-ds .fleet-modal .modal-body { padding: 18px 16px 18px; }
   .suc-ds .fleet-modal .modal-footer { margin: 18px -16px -18px; padding: 14px 16px; }
   .suc-ds .fleet-modal .modal-body > .modal-footer:only-child { margin-top: -18px; }
-  .suc-ds .fleet-modal .modal-footer .btn { flex: 1; min-width: 0; padding-inline: 16px; }
+  .suc-ds .fleet-modal .modal-footer .btn { flex: 1 1 auto; min-width: 0; padding-inline: 16px; }
 }
 .suc-ds .driver-trip-modal { width: min(560px, 100%); }
 /* The same footer outside a dialog (the Driver's inline start-trip form). */

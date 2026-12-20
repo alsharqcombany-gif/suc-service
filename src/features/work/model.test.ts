@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  detectVoiceType, durationMinutes, isWashTaskType, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoRuleText, needsVehicle, parseDecision, parseFinishInput, parseReviewNote, parseReviewRating, parseStartInput,
+  detectVoiceType, durationMinutes, isWashTaskType, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoRuleText, needsVehicle, parseDecision, parseFinishInput, parseTaskEdit, parseReviewNote, parseReviewRating, parseStartInput,
   sortForReview, sortWorkers, summarizeToday, TASK_TYPES, taskTypeName, type WorkReport,
 } from "./model";
+import { NO_HOLDS } from "./holds";
 
 // 2026-12-07 12:00 Saudi time.
 const NOW = Date.parse("2026-12-07T09:00:00Z");
@@ -14,7 +15,7 @@ function report(patch: Partial<WorkReport> & Pick<WorkReport, "id">): WorkReport
   return {
     workerId: "w", title: patch.id, taskType: "standard_wash", taskTypeNames: null, minPhotos: { before: 5, after: 5 }, startedAt: "2026-12-07T06:00:00Z", durationMinutes: 10, allottedMinutes: null,
     completedAt: "2026-12-07T06:10:00Z", notes: null, vehicle: null, status: "pending", reviewNote: null, followupRating: null, followupStars: null, reviewedBy: null, reviewedAt: null,
-    createdAt: "2026-12-07T06:00:00Z", beforePhotoUrls: [], afterPhotoUrls: [], participants: [], carWashParticipants: [], voiceUrl: null, inspection: null, ...patch,
+    createdAt: "2026-12-07T06:00:00Z", beforePhotoUrls: [], afterPhotoUrls: [], participants: [], carWashParticipants: [], voiceUrl: null, inspection: null, interrupts: null, holds: NO_HOLDS, ...patch,
   };
 }
 
@@ -221,4 +222,19 @@ test("wash types: built-in washes and Admin-added types named as a wash, in any 
   assert.equal(isWashTaskType("custom_b", { ...names("فحص"), en: "Interior cleaning" }), true);
   assert.equal(isWashTaskType("custom_c", names("فحص الإطارات")), false);
   assert.equal(isWashTaskType("custom_d", null), false);
+});
+
+test("time on hold is not part of a task's duration (2026-12-20)", () => {
+  const started = "2026-12-20T08:00:00Z";
+  const end = Date.parse("2026-12-20T09:00:00Z");
+  assert.equal(durationMinutes(started, end), 60);
+  assert.equal(durationMinutes(started, end, 15 * 60_000), 45);
+  assert.equal(durationMinutes(started, end, 60 * 60_000), 1, "never below one minute");
+});
+
+test("a task in progress: description and notes can be corrected within the limits", () => {
+  assert.deepEqual(parseTaskEdit({ title: "  Deep   wash ", notes: " a\nb " }), { ok: true, value: { title: "Deep wash", notes: "a\nb" } });
+  assert.deepEqual(parseTaskEdit({ title: "", notes: "" }), { ok: true, value: { title: null, notes: null } }, "the server asks for a description unless there is a voice note");
+  assert.deepEqual(parseTaskEdit({ title: "x" }), { ok: false, error: "invalidTitle" });
+  assert.deepEqual(parseTaskEdit({ title: "ok", notes: "x".repeat(1001) }), { ok: false, error: "invalidNotes" });
 });

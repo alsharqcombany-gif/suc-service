@@ -4,7 +4,7 @@ import { authorize } from "@/features/auth/session";
 import { listCardPhotos, reportPhotoError } from "@/features/photos/server";
 import type { UploadedPhoto } from "@/features/photos/model";
 import { isUuid, parseZoneInput } from "./model";
-import { addTripNote, endTrip, hasActiveTrip, loadHistoryRoute, loadLiveTracking, loadTripDetail, parseNoteBody, reportTrackingError, saveZone, startTrip, type HistoryRoute, type LiveTracking, type TripDetail, type TripError } from "./server";
+import { addTripNote, closeTrip, endTrip, hasActiveTrip, loadHistoryRoute, loadLiveTracking, loadTripDetail, parseNoteBody, reportTrackingError, saveZone, startTrip, type CloseTripError, type HistoryRoute, type LiveTracking, type TripDetail, type TripError } from "./server";
 
 export type TripActionResult = Readonly<{ ok: true } | { ok: false; error: TripError | "forbidden" }>;
 
@@ -28,7 +28,7 @@ export async function startFieldTrip(destination: unknown, origin: unknown): Pro
 }
 
 export async function endFieldTrip(): Promise<TripActionResult> {
-  const auth = await authorize("tracking:report");
+  const auth = await authorize("tracking:report", { duringTask: true });
   if (!auth.ok || auth.user.role === "driver") return { ok: false, error: "forbidden" };
   try {
     await endTrip(auth.user.id);
@@ -39,9 +39,22 @@ export async function endFieldTrip(): Promise<TripActionResult> {
   }
 }
 
+/** Closes another account's trip open for more than 3 hours (`trips:close`, Follow-up). */
+export async function closeLongTrip(tripId: unknown): Promise<{ ok: true } | { ok: false; error: CloseTripError | "forbidden" }> {
+  if (!isUuid(tripId)) return { ok: false, error: "invalid" };
+  const auth = await authorize("trips:close");
+  if (!auth.ok) return { ok: false, error: "forbidden" };
+  try {
+    return await closeTrip(auth.user.id, tripId);
+  } catch (error) {
+    reportTrackingError("closeTrip", error);
+    return { ok: false, error: "failed" };
+  }
+}
+
 /** Whether the signed-in supervisor has an open trip; false when unknown. */
 export async function fetchOwnTripActive(): Promise<boolean> {
-  const auth = await authorize("tracking:report", { readOnly: true });
+  const auth = await authorize("tracking:report", { readOnly: true, duringTask: true });
   if (!auth.ok) return false;
   try {
     return await hasActiveTrip(auth.user.id);

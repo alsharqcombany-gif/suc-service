@@ -25,14 +25,28 @@ export type AssignmentStatus = (typeof ASSIGNMENT_STATUSES)[number];
 export const ASSIGNABLE_ROLES = ["supervisor", "worker", "driver"] as const;
 export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number];
 
+/**
+ * Roles that must accept a task the Admin assigns to them (user decision 2026-12-20) within
+ * ACCEPT_MINUTES; otherwise the database hands it to the backup person, then to others who are
+ * Available and Working (migration 20261220150000, which holds the actual limit). Off shift, the
+ * minutes start when their next shift begins.
+ */
+export function mustAccept(role: AssignableRole | null | undefined): boolean {
+  return role === "worker" || role === "driver";
+}
+export const ACCEPT_MINUTES = 10;
+
 export const DESCRIPTION_MIN = 2;
 export const DESCRIPTION_MAX = 1000;
 
-export type AssignmentError = "invalidDescription" | "invalidDueDate" | "invalidTaskType" | "invalidAssignee" | "invalidBackup" | "invalidVehicle" | "cardClosed" | "noBranch" | "notTeamMember" | "notFound" | "notAllowed" | "alreadyMoved" | "forbidden" | "failed";
+export type AssignmentError = "invalidDescription" | "invalidDueDate" | "invalidDuration" | "invalidTaskType" | "invalidAssignee" | "invalidBackup" | "invalidVehicle" | "cardClosed" | "noBranch" | "notTeamMember" | "notFound" | "notAllowed" | "alreadyMoved" | "offerExpired" | "shiftNotStarted" | "activeTask" | "acceptFirst" | "forbidden" | "failed";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type AssignmentInput = Readonly<{ branchId: string; assigneeId: string; backupId: string | null; taskType: TaskType | null; description: string; vehicleId: string | null; dueAt: string | null }>;
+export type AssignmentInput = Readonly<{ branchId: string; assigneeId: string; backupId: string | null; taskType: TaskType | null; description: string; vehicleId: string | null; dueAt: string | null; /** A maintenance task of more than one day: it does not limit the person to the task card. */ multiDay: boolean; /** Minutes the Admin gives the task (Workers): a busy Worker may accept it, and their own task pauses that long. */ durationMinutes: number | null }>;
+
+export const TASK_MINUTES_MIN = 5;
+export const TASK_MINUTES_MAX = 1440;
 
 /** A due date (user decision 2026-12-12) is optional, at least this far ahead, and at most a year ahead. */
 export const DUE_MIN_LEAD_MS = 5 * 60_000;
@@ -64,7 +78,10 @@ export function parseAssignmentInput(raw: Readonly<Record<string, unknown>>, now
   if (description === null) return { ok: false, error: "invalidDescription" };
   const dueAt = parseDueAt(raw.dueAt, now);
   if (dueAt === undefined) return { ok: false, error: "invalidDueDate" };
-  return { ok: true, value: { branchId, assigneeId, backupId: backupRaw || null, taskType: typeRaw || null, description, vehicleId: vehicleRaw || null, dueAt } };
+  const minutes = text(typeof raw.durationMinutes === "number" ? String(raw.durationMinutes) : raw.durationMinutes);
+  const durationMinutes = minutes ? Number(minutes) : null;
+  if (durationMinutes !== null && (!Number.isInteger(durationMinutes) || durationMinutes < TASK_MINUTES_MIN || durationMinutes > TASK_MINUTES_MAX)) return { ok: false, error: "invalidDuration" };
+  return { ok: true, value: { branchId, assigneeId, backupId: backupRaw || null, taskType: typeRaw || null, description, vehicleId: vehicleRaw || null, dueAt, multiDay: raw.multiDay === true, durationMinutes } };
 }
 
 /** A task description: trimmed, inner spaces collapsed, 2–1000 characters; null when invalid. */
@@ -123,7 +140,34 @@ export type AssignedTask = Readonly<{
   plate: string | null;
   /** The maintenance card behind a Supervisor's transport task. */
   cardNumber: number | null;
+  /** Deadline for the responsible person to accept; null when the task needs no acceptance. */
+  acceptBy: string | null;
+  acceptedAt: string | null;
+  /** Assigned while the responsible person was off shift: their 10 minutes start with their next shift, at `startsAt` (null: no shift assigned). */
+  awaitsShift: boolean;
+  startsAt: string | null;
+  /** A maintenance task of more than one day, as the Admin marked it. */
+  multiDay: boolean;
+  /** Minutes the Admin gave the task; accepting it pauses the Worker's own task that long. null: none. */
+  durationMinutes: number | null;
+  /** People who did not accept in time, oldest first (read for the Admin's list only). */
+  missed?: readonly Readonly<{ name: string; starLost: boolean }>[];
 }>;
+
+/** Whether the task still waits for its responsible person to accept it. */
+export function awaitsAcceptance(task: Pick<AssignedTask, "status" | "acceptBy" | "acceptedAt">): boolean {
+  return task.status === "new" && task.acceptBy !== null && task.acceptedAt === null;
+}
+
+/** Whether this person must accept the task before anything else. The backup person accepts by starting it. */
+export function canAccept(task: Pick<AssignedTask, "status" | "acceptBy" | "acceptedAt" | "assigneeId">, userId: string): boolean {
+  return awaitsAcceptance(task) && task.assigneeId === userId;
+}
+
+/** Whether this person must wait for their shift before anything else. The backup person may still step in. */
+export function waitsForShift(task: Pick<AssignedTask, "awaitsShift" | "assigneeId">, userId: string): boolean {
+  return task.awaitsShift && task.assigneeId === userId;
+}
 
 /** Open tasks first (new, then in progress), each oldest first; completed tasks after, newest first. */
 export function sortAssignments(tasks: readonly AssignedTask[]): AssignedTask[] {

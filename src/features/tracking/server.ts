@@ -1,4 +1,5 @@
 import type { TripPurpose } from "@/features/trips/model";
+import { isActiveTaskRefusal } from "@/features/availability/server";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -271,7 +272,7 @@ export async function ingestReport(userId: string, payload: ReportPayload, recei
 
 // ── Trips ───────────────────────────────────────────────────────────────────
 
-export type TripError = "invalid" | "noGeofence" | "alreadyActive" | "outsideRegion" | "failed";
+export type TripError = "invalid" | "noGeofence" | "alreadyActive" | "activeTask" | "outsideRegion" | "failed";
 
 /** Where a started trip goes: a geofenced branch or workshop, or (Driver) a named place picked on the map. */
 export type TripDestination =
@@ -331,6 +332,8 @@ export async function startTrip(userId: string, destination: TripDestination, or
     destination_center_id: target.centerId,
   }).select("trip_number").single();
   if (error?.code === "23505") return { ok: false, error: "alreadyActive" };
+  // Another task is active (Worker, Driver): the database allows only the trip of that task.
+  if (isActiveTaskRefusal(error)) return { ok: false, error: "activeTask" };
   if (error) throw new TrackingStoreError("startTrip", error.code);
   const tripNumber = (data as { trip_number: number | string | null } | null)?.trip_number;
   return { ok: true, tripNumber: tripNumber === null || tripNumber === undefined ? null : Number(tripNumber) };
@@ -404,6 +407,30 @@ export async function endTrip(userId: string, endOdometerKm: number | null = nul
   if (stateError) reportTrackingError("endTripState", new TrackingStoreError("endTripState", stateError.code));
 }
 
+export type CloseTripError = "invalid" | "tooEarly" | "ended" | "failed";
+
+/**
+ * Follow-up closes somebody's trip open for more than `staleTripHours` (user decision
+ * 2026-12-20). The conditional update makes a close racing the traveler's own end, or the
+ * automatic close at 5 hours, safe: only one wins. Caller authorizes `trips:close`.
+ */
+export async function closeTrip(actorId: string, tripId: string, now: number = Date.now()): Promise<{ ok: true } | { ok: false; error: CloseTripError }> {
+  const client = createSupabaseAdminClient();
+  const before = new Date(now - TRACKING_CONFIG.staleTripHours * 60 * 60_000).toISOString();
+  const { data, error } = await client.from("trips").update({ ended_at: new Date(now).toISOString(), close_reason: "monitoring", closed_by: actorId })
+    .eq("id", tripId).is("ended_at", null).lte("started_at", before).select("driver_id");
+  if (error) throw new TrackingStoreError("closeTrip", error.code);
+  const closed = (data ?? [])[0] as { driver_id: string } | undefined;
+  if (!closed) {
+    const current = await client.from("trips").select("ended_at").eq("id", tripId).maybeSingle();
+    if (current.error) throw new TrackingStoreError("closeTripCheck", current.error.code);
+    return { ok: false, error: !current.data ? "invalid" : (current.data as { ended_at: string | null }).ended_at ? "ended" : "tooEarly" };
+  }
+  const { error: stateError } = await client.from("tracking_state").update({ deviated: false }).eq("user_id", closed.driver_id);
+  if (stateError) reportTrackingError("closeTripState", new TrackingStoreError("closeTripState", stateError.code));
+  return { ok: true };
+}
+
 export type StaleTrip = Readonly<{
   id: string;
   number: number | null;
@@ -418,8 +445,7 @@ export type StaleTrip = Readonly<{
 
 /**
  * Trips still open `staleTripHours` after they started, oldest first, with
- * the total. Read only: they are shown to Admin and Follow-up, never closed
- * here. Caller authorizes `tracking:manage`.
+ * the total. Read only (see `closeTrip`). Caller authorizes `tracking:manage`.
  */
 export async function loadStaleTrips(now: number = Date.now(), limit = 50): Promise<{ trips: StaleTrip[]; total: number }> {
   const client = createSupabaseAdminClient();
@@ -671,6 +697,8 @@ export type TripDetail = Readonly<{
   phone: string | null;
   vehicle: string | null;
   tripStartedAt: string | null;
+  /** The open trip; null without one. */
+  tripId: string | null;
   /** Reason of the active trip (Driver trips since 2026-12-12) and the written reason for "other"; null when none. */
   tripPurpose: TripPurpose | null;
   tripPurposeNote: string | null;
@@ -754,6 +782,7 @@ export async function loadTripDetail(userId: string, now: number = Date.now()): 
     phone,
     vehicle,
     tripStartedAt: trip?.startedAt ?? null,
+    tripId: trip?.id ?? null,
     tripPurpose: tripData?.purpose ?? null,
     tripPurposeNote: tripData?.purpose_note ?? null,
     path: track.path,

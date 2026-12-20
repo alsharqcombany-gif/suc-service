@@ -7,6 +7,7 @@ import { assignments } from "@/i18n/messages/assignments/en";
 import { viewAs } from "@/i18n/messages/view-as/en";
 import { vault } from "@/i18n/messages/vault/en";
 import { delays } from "@/i18n/messages/delays/en";
+import { operations } from "@/i18n/messages/operations/en";
 import { driver } from "@/i18n/messages/driver/en";
 import { branchProfiles } from "@/i18n/messages/branch-profiles/en";
 
@@ -20,6 +21,7 @@ export const messages: Messages = {
   viewAs,
   vault,
   delays,
+  operations,
   driver,
   branchProfiles,
   adminDashboardMetrics: [
@@ -511,7 +513,7 @@ export const messages: Messages = {
   gpsTracking: {
     staleTrips: {
       title: "Open trips not ended",
-      description: "Trips still open more than {hours} hours after they started. They are not closed automatically: check with the driver, who ends the trip.",
+      description: "Trips still open more than {hours} hours after they started. Check with the driver or close them; they close automatically after {auto} hours.",
       started: "Started {time}",
       lastSeen: "Last GPS report {time}",
       neverSeen: "No GPS report stored",
@@ -836,6 +838,7 @@ export const messages: Messages = {
       invalid: "Trip details are invalid.",
       noGeofence: "The destination has no geofence.",
       alreadyActive: "You already have a trip in progress.",
+      activeTask: "You have an active task. Complete it first.",
       outsideRegion: "Your current location is outside Saudi Arabia.",
       failed: "The trip could not be saved. Try again.",
       forbidden: "You do not have permission for this action.",

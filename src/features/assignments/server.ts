@@ -6,10 +6,13 @@ import { displayNames } from "@/features/tracking/server";
 import type { TaskType, TaskTypeNames } from "@/features/work/model";
 import { typeAvailableInBranch } from "@/features/excellence/model";
 import { cardInScope, type Actor } from "@/features/maintenance/server";
-import { ASSIGNABLE_ROLES, nextStatus, sortAssignments, type AssignableRole, type AssignedTask, type AssignmentError, type AssignmentInput, type AssignmentStatus, type TransportInput } from "./model";
+import { ASSIGNABLE_ROLES, mustAccept, nextStatus, sortAssignments, type AssignableRole, type AssignedTask, type AssignmentError, type AssignmentInput, type AssignmentStatus, type TransportInput } from "./model";
 import { accountLabel } from "@/features/auth/display-name";
 import { loadAccounts } from "@/features/auth/account-directory";
 import { readAll } from "@/lib/supabase/read-all";
+import { inChunks } from "@/lib/supabase/in-chunks";
+import type { Availability, ShiftSchedule } from "@/features/availability/model";
+import { isActiveTaskRefusal, loadAvailability, loadShifts } from "@/features/availability/server";
 
 /**
  * Assigned tasks (server-only table `assigned_tasks`, migration
@@ -46,6 +49,10 @@ export type BranchTeamMember = Readonly<{
   role: AssignableRole | null;
   branchSupervisor: boolean;
   vehicles: number;
+  /** Workers and Drivers: available (no task or trip) and on shift; null for others or when it could not be read. */
+  availability: Availability | null;
+  /** Their assigned schedule; null when none (or not a Worker or Driver). */
+  shift: ShiftSchedule | null;
 }>;
 
 function nameOf(user: AuthUser): string {
@@ -73,6 +80,11 @@ export async function loadBranchTeam(client: Client, branchId: string, superviso
   for (const user of users) if (assignableRole(user) && serverBranchId(user.app_metadata) === branchId) ids.add(user.id);
   const byId = new Map(users.map((user) => [user.id, user]));
   const order: Record<string, number> = { supervisor: 0, worker: 1, driver: 2 };
+  const fieldStaff = [...ids].filter((id) => mustAccept(byId.has(id) ? assignableRole(byId.get(id)!) : null));
+  const [availability, shifts] = await Promise.all([
+    loadAvailability(fieldStaff).catch((error: unknown) => { reportAssignmentError("availability", error); return new Map<string, Availability>(); }),
+    loadShifts(fieldStaff).catch((error: unknown) => { reportAssignmentError("shifts", error); return new Map<string, ShiftSchedule>(); }),
+  ]);
   return [...ids].map((id) => {
     const user = byId.get(id);
     return {
@@ -81,6 +93,8 @@ export async function loadBranchTeam(client: Client, branchId: string, superviso
       role: user ? assignableRole(user) : null,
       branchSupervisor: id === supervisorIds.branch,
       vehicles: vehicleCount.get(id) ?? 0,
+      availability: availability.get(id) ?? null,
+      shift: shifts.get(id) ?? null,
     };
   }).sort((a, b) => Number(b.branchSupervisor) - Number(a.branchSupervisor) || (order[a.role ?? ""] ?? 3) - (order[b.role ?? ""] ?? 3) || b.vehicles - a.vehicles || a.name.localeCompare(b.name, "ar"));
 }
@@ -106,16 +120,25 @@ type TaskRow = {
   started_at: string | null; started_by: string | null; completed_at: string | null; completed_by: string | null;
   vehicle_id: string | null;
   due_at: string | null;
+  accept_by: string | null;
+  accepted_at: string | null;
+  awaits_shift: boolean;
+  multi_day_maintenance: boolean;
+  duration_minutes: number | null;
   branch: { name: string } | null;
   vehicle: { plate_number: string } | null;
   card: { card_number: number | string } | null;
 };
-const TASK_COLUMNS = "id,branch_id,task_type,task_type_names,description,assignee_id,backup_id,status,created_by,created_at,started_at,started_by,completed_at,completed_by,vehicle_id,due_at,branch:branches(name),vehicle:vehicles(plate_number),card:maintenance_cards(card_number)";
+const TASK_COLUMNS = "id,branch_id,task_type,task_type_names,description,assignee_id,backup_id,status,created_by,created_at,started_at,started_by,completed_at,completed_by,vehicle_id,due_at,accept_by,accepted_at,awaits_shift,multi_day_maintenance,duration_minutes,branch:branches(name),vehicle:vehicles(plate_number),card:maintenance_cards(card_number)";
 
 async function toTasks(client: Client, rows: readonly TaskRow[]): Promise<AssignedTask[]> {
   const people = new Set<string>();
   for (const row of rows) for (const id of [row.assignee_id, row.backup_id, row.created_by, row.started_by, row.completed_by]) if (id) people.add(id);
-  const names = await displayNames(client, [...people]);
+  const waiting = rows.filter((row) => row.awaits_shift).map((row) => row.assignee_id);
+  const [names, shifts] = await Promise.all([
+    displayNames(client, [...people]),
+    loadAvailability(waiting).catch((error: unknown) => { reportAssignmentError("nextShift", error); return new Map<string, Availability>(); }),
+  ]);
   const name = (id: string | null) => (id ? names.get(id)?.name ?? "—" : null);
   return sortAssignments(rows.map((row) => ({
     id: row.id,
@@ -139,7 +162,26 @@ async function toTasks(client: Client, rows: readonly TaskRow[]): Promise<Assign
     vehicleId: row.vehicle_id,
     plate: row.vehicle?.plate_number ?? null,
     cardNumber: row.card ? Number(row.card.card_number) : null,
+    acceptBy: row.accept_by,
+    acceptedAt: row.accepted_at,
+    awaitsShift: row.awaits_shift,
+    startsAt: row.awaits_shift ? shifts.get(row.assignee_id)?.nextShiftAt ?? null : null,
+    multiDay: row.multi_day_maintenance,
+    durationMinutes: row.duration_minutes,
   })));
+}
+
+/** Adds, per task, the people who did not accept it in time. */
+async function withMissedOffers(client: Client, tasks: readonly AssignedTask[]): Promise<AssignedTask[]> {
+  const asked = tasks.filter((task) => task.acceptBy !== null).map((task) => task.id);
+  if (asked.length === 0) return [...tasks];
+  const { data, error } = await inChunks(asked, (chunk) => client.from("assigned_task_offers").select("task_id,user_id,position,penalty_stars").eq("status", "expired").in("task_id", chunk).order("position").limit(1000));
+  if (error) throw new AssignmentStoreError("offers", error.code);
+  const rows = (data ?? []) as { task_id: string; user_id: string; position: number; penalty_stars: number }[];
+  const names = await displayNames(client, [...new Set(rows.map((row) => row.user_id))]);
+  const missed = new Map<string, { name: string; starLost: boolean }[]>();
+  for (const row of rows) missed.set(row.task_id, [...(missed.get(row.task_id) ?? []), { name: names.get(row.user_id)?.name ?? "—", starLost: row.penalty_stars > 0 }]);
+  return tasks.map((task) => ({ ...task, missed: missed.get(task.id) ?? [] }));
 }
 
 const LIST_LIMIT = 200;
@@ -149,7 +191,7 @@ export async function listBranchAssignments(branchId: string): Promise<AssignedT
   const client = createSupabaseAdminClient();
   const { data, error } = await client.from("assigned_tasks").select(TASK_COLUMNS).eq("branch_id", branchId).order("created_at", { ascending: false }).limit(LIST_LIMIT);
   if (error) throw new AssignmentStoreError("branchList", error.code);
-  return toTasks(client, (data ?? []) as unknown as TaskRow[]);
+  return withMissedOffers(client, await toTasks(client, (data ?? []) as unknown as TaskRow[]));
 }
 
 /** Tasks where the person is responsible or backup: every open one, and those completed in the last 30 days. */
@@ -166,8 +208,12 @@ export async function listMyAssignments(userId: string, now: number = Date.now()
 
 /**
  * Assigns a task: both people must be on the branch team with a role that can
- * receive tasks; the type must exist and not be hidden. Then notifies the
- * responsible and backup person (a failed notification never undoes the task).
+ * receive tasks; the type must exist and not be hidden. A Worker or Driver must
+ * accept within 10 minutes (2026-12-20): the database sets the deadline, records
+ * the offer and hands the task on when it lapses; off shift, all of that starts with
+ * their next shift. Then notifies the backup person, and a responsible person who is
+ * a Supervisor or off shift; a person asked to accept is notified by the offer
+ * itself (`features/notifications`). A failed notification never undoes the task.
  */
 export async function createAssignment(adminId: string, input: AssignmentInput): Promise<{ ok: true; id: string } | { ok: false; error: AssignmentError }> {
   const client = createSupabaseAdminClient();
@@ -176,6 +222,7 @@ export async function createAssignment(adminId: string, input: AssignmentInput):
   const team = await loadBranchTeam(client, input.branchId, supervisors);
   const eligible = new Set(team.filter((member) => member.role !== null).map((member) => member.id));
   if (!eligible.has(input.assigneeId)) return { ok: false, error: "notTeamMember" };
+  const needsAcceptance = mustAccept(team.find((member) => member.id === input.assigneeId)?.role);
   if (input.backupId && !eligible.has(input.backupId)) return { ok: false, error: "invalidBackup" };
   if (input.vehicleId) {
     // A vehicle (2026-12-10) is for tasks whose responsible person is a Driver, and must belong to the branch.
@@ -200,19 +247,24 @@ export async function createAssignment(adminId: string, input: AssignmentInput):
     backup_id: input.backupId,
     vehicle_id: input.vehicleId,
     due_at: input.dueAt,
+    // Any value asks for acceptance; the database sets the deadline from its own clock.
+    accept_by: needsAcceptance ? new Date().toISOString() : null,
+    multi_day_maintenance: needsAcceptance && input.multiDay,
+    duration_minutes: team.find((member) => member.id === input.assigneeId)?.role === "worker" ? input.durationMinutes : null,
     created_by: adminId,
-  }).select("id").single();
+  }).select("id,awaits_shift").single();
   if (error || !data) {
     if (error?.code === "23514" || error?.code === "23503") return { ok: false, error: "failed" };
     throw new AssignmentStoreError("create", error?.code);
   }
-  const id = (data as { id: string }).id;
-  await notifyAssignees(client, id, input.description, [input.assigneeId, ...(input.backupId ? [input.backupId] : [])]);
+  const { id, awaits_shift: awaitsShift } = data as { id: string; awaits_shift: boolean };
+  await notifyAssignees(client, id, input.description, [...(needsAcceptance && !awaitsShift ? [] : [input.assigneeId]), ...(input.backupId ? [input.backupId] : [])]);
   return { ok: true, id };
 }
 
 /** Tells the responsible and backup person about a new task; a failed notification never undoes the task. */
 async function notifyAssignees(client: Client, id: string, description: string, recipients: readonly string[]) {
+  if (recipients.length === 0) return;
   const notify = await client.from("notifications").insert(recipients.map((recipient) => ({
     recipient_id: recipient,
     category: "tasks",
@@ -277,6 +329,18 @@ export async function createTransportAssignment(actor: Actor, actorBranchId: str
 }
 
 /**
+ * The responsible person accepts a task offered to them. The database decides (one
+ * transaction, its own clock): `offerExpired` when the time ran out and the task went
+ * to someone else. Accepting a task that needs no acceptance, or twice, succeeds.
+ */
+export async function acceptAssignment(userId: string, taskId: string): Promise<{ ok: true } | { ok: false; error: AssignmentError }> {
+  const { data, error } = await createSupabaseAdminClient().rpc("assigned_task_accept", { p_task: taskId, p_actor: userId });
+  if (error) throw new AssignmentStoreError("accept", error.code);
+  if (data === "accepted") return { ok: true };
+  return { ok: false, error: data === "waiting" ? "shiftNotStarted" : data === "busy" ? "activeTask" : data === "expired" ? "offerExpired" : data === "moved" ? "alreadyMoved" : "notFound" };
+}
+
+/**
  * Moves one of the person's tasks forward one step (new → in_progress →
  * completed). `from` is the status the person saw: a task already moved by
  * the other person is reported as `alreadyMoved`, never moved twice.
@@ -285,11 +349,14 @@ export async function advanceAssignment(userId: string, taskId: string, from: As
   const to = nextStatus(from);
   if (!to) return { ok: false, error: "alreadyMoved" };
   const client = createSupabaseAdminClient();
-  const current = await client.from("assigned_tasks").select("status,assignee_id,backup_id").eq("id", taskId).maybeSingle();
+  const current = await client.from("assigned_tasks").select("status,assignee_id,backup_id,accept_by,accepted_at,awaits_shift").eq("id", taskId).maybeSingle();
   if (current.error) throw new AssignmentStoreError("task", current.error.code);
-  const row = current.data as { status: AssignmentStatus; assignee_id: string; backup_id: string | null } | null;
+  const row = current.data as { status: AssignmentStatus; assignee_id: string; backup_id: string | null; accept_by: string | null; accepted_at: string | null; awaits_shift: boolean } | null;
   if (!row || (row.assignee_id !== userId && row.backup_id !== userId)) return { ok: false, error: "notFound" };
   if (row.status !== from) return { ok: false, error: "alreadyMoved" };
+  // The responsible person accepts first (also enforced by the database); the backup person accepts by starting.
+  if (from === "new" && row.awaits_shift && row.assignee_id === userId) return { ok: false, error: "shiftNotStarted" };
+  if (from === "new" && row.accept_by && !row.accepted_at && row.assignee_id === userId) return { ok: false, error: "acceptFirst" };
 
   const now = new Date().toISOString();
   const patch = to === "in_progress" ? { status: to, started_at: now, started_by: userId } : { status: to, completed_at: now, completed_by: userId };
@@ -297,6 +364,7 @@ export async function advanceAssignment(userId: string, taskId: string, from: As
     .or(`assignee_id.eq.${userId},backup_id.eq.${userId}`).select("id");
   if (error) {
     if (error.code === "23514") return { ok: false, error: "alreadyMoved" };
+    if (isActiveTaskRefusal(error)) return { ok: false, error: "activeTask" };
     throw new AssignmentStoreError("advance", error.code);
   }
   return (data ?? []).length === 1 ? { ok: true, status: to } : { ok: false, error: "alreadyMoved" };

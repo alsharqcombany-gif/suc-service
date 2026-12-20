@@ -40,12 +40,10 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
   const access = useFieldAccess();
   const format = formatters(locale);
   const [ending, setEnding] = useState(false);
-  const [endError, setEndError] = useState<string | null>(null);
   // Viewing another account: no "end trip" (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
   // Set after ending a trip that serves an assigned task: the task stays open and must be completed separately.
   const [endedTask, setEndedTask] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
   // Own trips only (scope "driver"), read page by page; the count is every trip, not the pages read.
   const list = useTripList(data, TRIP_PAGE_SIZE);
   const trips = list.items;
@@ -58,20 +56,6 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
 
   // Never while offline: a failed refresh would navigate away and stop tracking (QA-GPS-01).
   useSafeRefresh(REFRESH_MS);
-
-  function end(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const odometer = new FormData(event.currentTarget).get("odometer") ?? "";
-    startTransition(async () => {
-      const result = await endOwnTrip({ odometer }).catch(() => ({ ok: false as const, error: "failed" as const }));
-      if (!result.ok) return setEndError(fleet.errors[result.error]);
-      setEndError(null);
-      setEnding(false);
-      setEndedTask(activeTask);
-      toast.show(activeTask ? copy.endedTaskOpen : copy.ended);
-      router.refresh();
-    });
-  }
 
   const activeTask = active?.assignedTaskId ? data.start.assignments.find((task) => task.taskId === active.assignedTaskId)?.description ?? null : null;
 
@@ -89,7 +73,7 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
 
       {active ? (
         <Card as="article" titleId="driver-active-title" title={copy.activeTitle} description={format.dateTime(active.startedAt)} actions={<span className={`status sm ${TRIP_TONE[active.status]}`}>{fleet.statuses[active.status]}</span>} aria-labelledby="driver-active-title"><TripLines trip={active} messages={messages} format={format} task={activeTask} />{activeTask ? <p className="notice fleet-panel-note" role="note">{fill(copy.taskNotCompletedNote, { task: activeTask })}</p> : null}<div className="form-actions fleet-panel-note">
-            {viewOnly ? null : <button type="button" className="btn primary" onClick={() => { setEndError(null); setEnding(true); }} disabled={pending}>{copy.end}</button>}
+            {viewOnly ? null : <button type="button" className="btn primary" onClick={() => setEnding(true)}>{copy.end}</button>}
           </div></Card>
       ) : endedTask ? (
         <p className="notice tone-info" role="status">
@@ -118,29 +102,68 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
         )}</Card>
 
       {active ? (
-        <FleetModal open={ending} onClose={() => { if (!pending) setEnding(false); }} titleId="driver-end-title" title={copy.endTitle}
-          description={fill(copy.endDescription, { km: format.number(active.startOdometerKm ?? 0) })} busy={pending} icon={<StopIcon />}>
-          {ending ? (
-            <form className="fleet-form" onSubmit={end} aria-busy={pending || undefined}>
-              <fieldset className="fleet-fieldset" disabled={pending}>
-                <label className="field">
-                  <span className="field-label">{copy.odometerEnd} <span className="required">*</span></span>
-                  <input className="input" name="odometer" inputMode="numeric" maxLength={7} required autoComplete="off"
-                    defaultValue={active.startOdometerKm !== null ? String(active.startOdometerKm) : ""} />
-                </label>
-                {activeTask ? <p className="notice" role="note">{fill(copy.taskNotCompletedNote, { task: activeTask })}</p> : null}
-                {endError ? <p className="notice tone-danger" role="alert">{endError}</p> : null}
-                <ModalActions>
-                  <button className="btn primary" type="submit" aria-busy={pending || undefined}><StopIcon />{pending ? copy.ending : copy.end}</button>
-                  <button className="btn secondary" type="button" onClick={() => setEnding(false)} disabled={pending}><CancelIcon />{copy.cancel}</button>
-                </ModalActions>
-              </fieldset>
-            </form>
-          ) : null}
-        </FleetModal>
+        <EndDriverTripDialog open={ending} trip={active} task={activeTask} locale={locale} messages={messages} onClose={() => setEnding(false)}
+          onEnded={() => { setEnding(false); setEndedTask(activeTask); toast.show(activeTask ? copy.endedTaskOpen : copy.ended); router.refresh(); }} />
       ) : null}
       {toast.node}
     </>
+  );
+}
+
+/** Ends the Driver's ongoing trip with the arrival odometer (also used on the active-task card). The server enforces every rule again. */
+export function EndDriverTripDialog({ open, trip, task, locale, messages, onClose, onEnded }: Readonly<{
+  open: boolean;
+  trip: MyTrip;
+  /** The assigned task the trip serves: it stays open and is completed separately. */
+  task: string | null;
+  locale: Locale;
+  messages: Messages;
+  onClose: () => void;
+  onEnded: () => void;
+}>) {
+  const copy = messages.driver.trips;
+  const format = formatters(locale);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function close() {
+    if (pending) return;
+    setError(null);
+    onClose();
+  }
+
+  function end(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const odometer = new FormData(event.currentTarget).get("odometer") ?? "";
+    startTransition(async () => {
+      const result = await endOwnTrip({ odometer }).catch(() => ({ ok: false as const, error: "failed" as const }));
+      if (!result.ok) return setError(messages.fleet.trips.errors[result.error]);
+      setError(null);
+      onEnded();
+    });
+  }
+
+  return (
+    <FleetModal open={open} onClose={close} titleId="driver-end-title" title={copy.endTitle}
+      description={fill(copy.endDescription, { km: format.number(trip.startOdometerKm ?? 0) })} busy={pending} icon={<StopIcon />}>
+      {open ? (
+        <form className="fleet-form" onSubmit={end} aria-busy={pending || undefined}>
+          <fieldset className="fleet-fieldset" disabled={pending}>
+            <label className="field">
+              <span className="field-label">{copy.odometerEnd} <span className="required">*</span></span>
+              <input className="input" name="odometer" inputMode="numeric" maxLength={7} required autoComplete="off"
+                defaultValue={trip.startOdometerKm !== null ? String(trip.startOdometerKm) : ""} />
+            </label>
+            {task ? <p className="notice" role="note">{fill(copy.taskNotCompletedNote, { task })}</p> : null}
+            {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
+            <ModalActions>
+              <button className="btn primary" type="submit" aria-busy={pending || undefined}><StopIcon />{pending ? copy.ending : copy.end}</button>
+              <button className="btn secondary" type="button" onClick={close} disabled={pending}><CancelIcon />{copy.cancel}</button>
+            </ModalActions>
+          </fieldset>
+        </form>
+      ) : null}
+    </FleetModal>
   );
 }
 

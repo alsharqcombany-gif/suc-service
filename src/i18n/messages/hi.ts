@@ -7,6 +7,7 @@ import { assignments } from "@/i18n/messages/assignments/hi";
 import { viewAs } from "@/i18n/messages/view-as/hi";
 import { vault } from "@/i18n/messages/vault/hi";
 import { delays } from "@/i18n/messages/delays/hi";
+import { operations } from "@/i18n/messages/operations/hi";
 import { driver } from "@/i18n/messages/driver/hi";
 import { branchProfiles } from "@/i18n/messages/branch-profiles/hi";
 
@@ -20,6 +21,7 @@ export const messages: Messages = {
   viewAs,
   vault,
   delays,
+  operations,
   driver,
   branchProfiles,
   adminDashboardMetrics: [
@@ -511,7 +513,7 @@ export const messages: Messages = {
   gpsTracking: {
     staleTrips: {
       title: "खुली यात्राएँ जो समाप्त नहीं हुईं",
-      description: "शुरू होने के {hours} घंटे बाद भी खुली यात्राएँ। ये अपने आप बंद नहीं होतीं: चालक से संपर्क करें, यात्रा वही समाप्त करता है।",
+      description: "शुरू होने के {hours} घंटे बाद भी खुली यात्राएँ। चालक से संपर्क करें या उन्हें बंद करें; {auto} घंटे बाद ये अपने आप बंद हो जाती हैं।",
       started: "शुरू {time}",
       lastSeen: "अंतिम GPS रिपोर्ट {time}",
       neverSeen: "कोई GPS रिपोर्ट संग्रहीत नहीं",
@@ -836,6 +838,7 @@ export const messages: Messages = {
       invalid: "यात्रा का विवरण अमान्य है।",
       noGeofence: "गंतव्य का कोई जियोफ़ेंस नहीं है।",
       alreadyActive: "आपकी एक यात्रा पहले से जारी है।",
+      activeTask: "आपका एक काम जारी है। पहले उसे पूरा करें।",
       outsideRegion: "आपका वर्तमान स्थान सऊदी अरब से बाहर है।",
       failed: "यात्रा सहेजी नहीं जा सकी। फिर प्रयास करें।",
       forbidden: "आपको इस कार्य की अनुमति नहीं है।",

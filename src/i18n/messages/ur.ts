@@ -7,6 +7,7 @@ import { assignments } from "@/i18n/messages/assignments/ur";
 import { viewAs } from "@/i18n/messages/view-as/ur";
 import { vault } from "@/i18n/messages/vault/ur";
 import { delays } from "@/i18n/messages/delays/ur";
+import { operations } from "@/i18n/messages/operations/ur";
 import { driver } from "@/i18n/messages/driver/ur";
 import { branchProfiles } from "@/i18n/messages/branch-profiles/ur";
 
@@ -20,6 +21,7 @@ export const messages: Messages = {
   viewAs,
   vault,
   delays,
+  operations,
   driver,
   branchProfiles,
   adminDashboardMetrics: [
@@ -511,7 +513,7 @@ export const messages: Messages = {
   gpsTracking: {
     staleTrips: {
       title: "کھلے سفر جو ختم نہیں ہوئے",
-      description: "شروع ہونے کے {hours} گھنٹے بعد بھی کھلے سفر۔ یہ خود بخود بند نہیں ہوتے: ڈرائیور سے رابطہ کریں، سفر وہی ختم کرتا ہے۔",
+      description: "شروع ہونے کے {hours} گھنٹے بعد بھی کھلے سفر۔ ڈرائیور سے رابطہ کریں یا انہیں بند کریں؛ {auto} گھنٹے بعد یہ خود بخود بند ہو جاتے ہیں۔",
       started: "شروع {time}",
       lastSeen: "آخری GPS رپورٹ {time}",
       neverSeen: "کوئی GPS رپورٹ محفوظ نہیں",
@@ -836,6 +838,7 @@ export const messages: Messages = {
       invalid: "سفر کی تفصیلات درست نہیں۔",
       noGeofence: "منزل کا کوئی جیوفینس نہیں۔",
       alreadyActive: "آپ کا ایک سفر پہلے سے جاری ہے۔",
+      activeTask: "آپ کا ایک کام جاری ہے۔ پہلے اسے مکمل کریں۔",
       outsideRegion: "آپ کا موجودہ مقام سعودی عرب سے باہر ہے۔",
       failed: "سفر محفوظ نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
       forbidden: "آپ کو اس کارروائی کی اجازت نہیں۔",

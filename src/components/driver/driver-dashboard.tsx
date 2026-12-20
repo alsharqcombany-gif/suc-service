@@ -37,13 +37,15 @@ function Dots() {
  * "Add trip" opens the start-trip form in a dialog here. `summary` and
  * `tripsData` are null when loading failed (values show as dashes).
  */
-export function DriverDashboard({ locale, messages, summary, tripsData, assignedPanel, assignmentCounts }: Readonly<{
+export function DriverDashboard({ locale, messages, summary, tripsData, assignedPanel, assignmentCounts, shiftCard = null }: Readonly<{
   locale: Locale;
   messages: Messages;
   summary: DriverSummary | null;
   tripsData: MyTripsData | null;
   assignedPanel: ReactNode;
   assignmentCounts: Record<AssignmentStatus, number> | null;
+  /** "My status" (available, on shift). */
+  shiftCard?: ReactNode;
 }>) {
   const router = useRouter();
   const toast = useToast();
@@ -103,6 +105,7 @@ export function DriverDashboard({ locale, messages, summary, tripsData, assigned
 
       {/* First card: "My tasks and trips" (the ongoing trip); second: tasks assigned to me (user request 2026-12-12). */}
       <section className="content-grid" aria-label={roleName}>
+        {shiftCard}
         <Card as="article" titleId="driver-current-title" title={messages.driver.tripsPage} description={copy.currentDescription} actions={summary?.current ? <span className={`status sm ${TRIP_TONE[summary.current.status]}`}>{fleet.statuses[summary.current.status]}</span> : null} aria-labelledby="driver-current-title">{summary === null || tripsData === null ? (
             <p className="notice tone-warning" role="status">{messages.fleet.common.loadError}</p>
           ) : myTrips.length === 0 ? (

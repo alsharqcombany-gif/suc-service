@@ -507,6 +507,7 @@ export const fleet: FleetMessages = {
       invalid: "The trip details are not valid.",
       noGeofence: "The destination has no geofence.",
       alreadyActive: "You already have a trip in progress.",
+      activeTask: "You have an active task. Complete it first.",
       outsideRegion: "Your current location is outside the service area.",
       failed: "The trip could not be saved. Please try again.",
       forbidden: "You do not have permission for this action.",

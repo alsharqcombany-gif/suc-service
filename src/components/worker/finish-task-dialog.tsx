@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { fill } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, FlagIcon } from "@/components/fleet/modal-icons";
 import { finishWorkTask } from "@/features/work/actions";
-import { CONDITION_ITEMS, DAMAGE_NOTES_MAX, FUEL_LEVELS, isHandover, NOTES_MAX, photoRuleText, ODOMETER_MAX, PHOTO_PHASES, type PhotoPhase, type WorkReport } from "@/features/work/model";
+import { CONDITION_ITEMS, DAMAGE_NOTES_MAX, FUEL_LEVELS, isHandover, NOTES_MAX, photoRuleText, ODOMETER_MAX, PHOTO_PHASES, type WorkReport } from "@/features/work/model";
 import type { Messages } from "@/i18n/types";
-import { TaskPhotoField, uploadTaskPhoto } from "./task-photos";
-import { compressImage } from "@/components/media/compress-image";
+import { TaskPhotoField, useTaskPhotos } from "./task-photos";
 
 type Props = Readonly<{ messages: Messages; report: WorkReport | null; onClose: () => void; onFinished: () => void }>;
 
@@ -44,42 +43,13 @@ function FinishTaskForm({ messages, report, onBusyChange, onFinished, onCancel }
   // The minimums the task started with (per side).
   const min = report.minPhotos;
   const handover = isHandover(report.taskType);
-  const [counts, setCounts] = useState<Record<PhotoPhase, number>>({ before: report.beforePhotoUrls.length, after: report.afterPhotoUrls.length });
-  const [previews, setPreviews] = useState<Record<PhotoPhase, string[]>>({ before: report.beforePhotoUrls, after: report.afterPhotoUrls });
-  const [uploading, setUploading] = useState<{ phase: PhotoPhase; done: number; total: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const localUrls = useRef<string[]>([]);
+  const { counts, previews, uploading, addPhotos } = useTaskPhotos(report, messages, setError);
   const busy = saving || uploading !== null;
   const complete = counts.before >= min.before && counts.after >= min.after;
 
   useEffect(() => { onBusyChange(busy); }, [busy, onBusyChange]);
-  useEffect(() => () => localUrls.current.forEach((url) => URL.revokeObjectURL(url)), []);
-
-  async function addPhotos(phase: PhotoPhase, files: File[]) {
-    setError(null);
-    setUploading({ phase, done: 0, total: files.length });
-    for (const [index, file] of files.entries()) {
-      const blob = await compressImage(file).catch(() => null);
-      if (!blob) {
-        setError(copy.errors.invalidFile);
-        setUploading({ phase, done: index + 1, total: files.length });
-        continue;
-      }
-      const result = await uploadTaskPhoto(report.id, phase, blob);
-      if (!result.ok) {
-        setError(copy.errors[result.error]);
-        if (result.error === "notActive" || result.error === "tooManyPhotos") break;
-      } else {
-        const url = URL.createObjectURL(blob);
-        localUrls.current.push(url);
-        setCounts((current) => ({ ...current, [phase]: result.count }));
-        setPreviews((current) => ({ ...current, [phase]: [...current[phase], url] }));
-      }
-      setUploading({ phase, done: index + 1, total: files.length });
-    }
-    setUploading(null);
-  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -157,7 +127,7 @@ function FinishTaskForm({ messages, report, onBusyChange, onFinished, onCancel }
 
         <label className="field">
           <span className="field-label">{copy.fields.notes}</span>
-          <textarea className="textarea" name="notes" rows={2} maxLength={NOTES_MAX} />
+          <textarea className="textarea" name="notes" rows={2} maxLength={NOTES_MAX} defaultValue={report.notes ?? ""} />
         </label>
         {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
         <ModalActions>

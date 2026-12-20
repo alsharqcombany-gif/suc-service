@@ -12,11 +12,14 @@ import { todayWindow } from "@/features/tracking/model";
 import { typeAvailableInBranch } from "@/features/excellence/model";
 import { accountLabel } from "@/features/auth/display-name";
 import {
-  defaultPhotoMinimums, detectVoiceType, durationMinutes, isWashTaskType, MAX_PHOTOS, parseFinishInput, SUBMITTED_STATUSES, summarizeToday, TASK_TYPES, VOICE_MAX_BYTES, WORK_STATUSES,
+  defaultPhotoMinimums, detectVoiceType, durationMinutes, isWashTaskType, MAX_PHOTOS, parseFinishInput, parseTaskEdit, SUBMITTED_STATUSES, summarizeToday, TASK_TYPES, VOICE_MAX_BYTES, WORK_STATUSES,
   type ConditionItem, type ConditionValue, type FuelLevel, type ReviewError, type StartInput, type TaskType, type PhotoMinimums, type TaskTypeNames, type TaskTypeOption,
   type PhotoPhase, type WorkDecision, type WorkError, type WorkerDashboardData, type WorkerSummary, type WorkReport, type WorkStatus,
 } from "./model";
 import { loadAccounts } from "@/features/auth/account-directory";
+import { heldMs, holdErrorOf, summarizeHolds } from "./holds";
+import { loadHolds } from "./holds-server";
+import { isActiveTaskRefusal, loadTaskLock } from "@/features/availability/server";
 
 /**
  * Worker tasks: server-only tables `worker_work_reports` and
@@ -80,9 +83,10 @@ type ReportRow = {
   min_photos_before: number | null;
   min_photos_after: number | null;
   allotted_minutes: number | null;
+  interrupts: string | null;
 };
 
-const REPORT_COLUMNS = "id,worker_id,title,task_type,started_at,duration_minutes,completed_at,notes,photo_path,voice_path,odometer_km,fuel_level,condition_check,damage_notes,participant_ids,car_wash_participants,status,review_note,followup_rating,followup_stars,reviewed_by,reviewed_at,created_at,task_type_names,min_photos_before,min_photos_after,allotted_minutes,vehicle:vehicles(plate_number)";
+const REPORT_COLUMNS = "id,worker_id,title,task_type,started_at,duration_minutes,completed_at,notes,photo_path,voice_path,odometer_km,fuel_level,condition_check,damage_notes,participant_ids,car_wash_participants,status,review_note,followup_rating,followup_stars,reviewed_by,reviewed_at,created_at,task_type_names,min_photos_before,min_photos_after,allotted_minutes,interrupts,vehicle:vehicles(plate_number)";
 
 /** The task's own photo minimums; older reports use their type's defaults. */
 function taskMinimums(row: Pick<ReportRow, "task_type" | "min_photos_before" | "min_photos_after">): PhotoMinimums {
@@ -112,10 +116,12 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
     for (const id of row.participant_ids ?? []) people.add(id);
   }
 
-  const [signedPhotos, signedVoices, names] = await Promise.all([
+  const now = Date.now();
+  const [signedPhotos, signedVoices, names, holds] = await Promise.all([
     allPhotos.length ? client.storage.from(PHOTO_BUCKET).createSignedUrls(allPhotos, SIGNED_URL_SECONDS) : Promise.resolve({ data: [] }),
     voices.length ? client.storage.from(VOICE_BUCKET).createSignedUrls(voices, SIGNED_URL_SECONDS) : Promise.resolve({ data: [] }),
     displayNames(client, [...people]),
+    loadHolds(client, rows.map((row) => row.id)),
   ]);
   const urls = new Map([...(signedPhotos.data ?? []), ...(signedVoices.data ?? [])].map((entry) => [entry.path, entry.signedUrl]));
   const signed = (paths: readonly string[]) => paths.map((path) => urls.get(path)).filter((url): url is string => Boolean(url));
@@ -147,6 +153,8 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
     inspection: row.odometer_km !== null && row.fuel_level !== null && row.condition_check !== null
       ? { odometerKm: row.odometer_km, fuelLevel: row.fuel_level, condition: row.condition_check, damageNotes: row.damage_notes }
       : null,
+    interrupts: row.interrupts,
+    holds: summarizeHolds(holds.get(row.id) ?? [], now),
   }));
 }
 
@@ -254,6 +262,14 @@ export async function listOwnReports(workerId: string, limit = OWN_REPORTS_LIMIT
   return { reports: await toReports(client, rows.slice(0, limit)), truncated: rows.length > limit };
 }
 
+/** The Worker's own task in progress, for the task card shown during an active task. */
+export async function loadActiveReports(workerId: string): Promise<WorkReport[]> {
+  const client = createSupabaseAdminClient();
+  const { data, error } = await client.from("worker_work_reports").select(REPORT_COLUMNS).eq("worker_id", workerId).eq("status", "in_progress").order("created_at").limit(5);
+  if (error) throw new WorkStoreError("active", error.code);
+  return toReports(client, (data ?? []) as unknown as ReportRow[]);
+}
+
 /**
  * The Worker dashboard: today's tasks (in progress, started or finished today,
  * Saudi day) and exact all-time counts per status, counted in the database.
@@ -307,9 +323,17 @@ export async function startTask(workerId: string, branchId: string | null, input
     const allowed = new Set((await listParticipantChoices(workerId, branchIds)).map((choice) => choice.id));
     if (input.participantIds.some((id) => !allowed.has(id))) return { ok: false, error: "invalidParticipants" };
   }
-  const active = await client.from("worker_work_reports").select("id").eq("worker_id", workerId).eq("status", "in_progress").limit(1);
+  // Refused early, before a vehicle is registered or a recording stored; the database decides again at the insert.
+  const active = await client.from("worker_work_reports").select("id").eq("worker_id", workerId).eq("status", "in_progress").limit(2);
   if (active.error) throw new WorkStoreError("active", active.error.code);
-  if ((active.data ?? []).length > 0) return { ok: false, error: "alreadyActive" };
+  const open = (active.data ?? []) as { id: string }[];
+  const lock = await loadTaskLock(workerId);
+  if (!lock || lock.some((item) => item.kind !== "work")) return { ok: false, error: "activeTask" };
+  if (open.length > 0) {
+    // Only a paused task makes room, for one task of higher priority.
+    const pause = open.length === 1 ? summarizeHolds((await loadHolds(client, [open[0].id])).get(open[0].id) ?? [], Date.now()) : null;
+    if (!pause?.paused || pause.priorityOpen) return { ok: false, error: "alreadyActive" };
+  }
 
   let vehicleId = input.vehicleId;
   if (input.newVehicle) {
@@ -349,6 +373,7 @@ export async function startTask(workerId: string, branchId: string | null, input
   }).select("id").single();
   if (error || !data) {
     if (voicePath) await client.storage.from(VOICE_BUCKET).remove([voicePath]);
+    if (isActiveTaskRefusal(error)) return { ok: false, error: "activeTask" };
     if (error?.code === "23505") return { ok: false, error: error.message.includes(SAME_DAY_INDEX) ? "duplicateTask" : "alreadyActive" };
     if (error?.code === "23514" || error?.code === "22P02") return { ok: false, error: "failed" };
     throw new WorkStoreError("start", error?.code);
@@ -407,7 +432,7 @@ export async function addTaskPhoto(workerId: string, reportId: string, phase: Ph
 
 /**
  * "Finish": checks the task's photo minimums on each side (before and after), records the server's time and
- * the calculated duration, and sends the task to review. The conditional
+ * the calculated duration (without time on hold), and sends the task to review. The conditional
  * update (status = in_progress) makes a double finish or a finish racing a
  * cancel safe; the database re-checks the photo count and the inspection.
  */
@@ -424,11 +449,12 @@ export async function finishTask(workerId: string, reportId: string, raw: Readon
   if (before < min.before) return { ok: false, error: "beforePhotosRequired" };
   if (after < min.after) return { ok: false, error: "photosRequired" };
 
+  const holds = (await loadHolds(client, [reportId])).get(reportId) ?? [];
   const now = Date.now();
   const { data, error } = await client.from("worker_work_reports").update({
     status: "pending",
     completed_at: new Date(now).toISOString(),
-    duration_minutes: durationMinutes(task.started_at, now),
+    duration_minutes: durationMinutes(task.started_at, now, heldMs(holds, now)),
     notes: input.notes,
     odometer_km: input.inspection?.odometerKm ?? null,
     fuel_level: input.inspection?.fuelLevel ?? null,
@@ -436,6 +462,7 @@ export async function finishTask(workerId: string, reportId: string, raw: Readon
     damage_notes: input.inspection?.damageNotes ?? null,
   }).eq("id", reportId).eq("worker_id", workerId).eq("status", "in_progress").select("id");
   if (error) {
+    if (holdErrorOf(error.message) === "onHold") return { ok: false, error: "onHold" };
     if (error.code === "23514") return { ok: false, error: "photosRequired" };
     throw new WorkStoreError("finish", error.code);
   }
@@ -443,10 +470,27 @@ export async function finishTask(workerId: string, reportId: string, raw: Readon
 }
 
 /** Cancels the caller's task in progress (started by mistake). It is kept, marked cancelled. */
+/** Corrects the description and notes of the caller's own task while it is in progress (a paused one is locked, by the database). */
+export async function editTask(workerId: string, reportId: string, raw: Readonly<Record<string, unknown>>): Promise<{ ok: true } | { ok: false; error: WorkError }> {
+  const parsed = parseTaskEdit(raw);
+  if (!parsed.ok) return parsed;
+  const client = createSupabaseAdminClient();
+  const { data, error } = await client.from("worker_work_reports").update(parsed.value)
+    .eq("id", reportId).eq("worker_id", workerId).eq("status", "in_progress").select("id");
+  if (error) {
+    if (holdErrorOf(error.message) === "onHold") return { ok: false, error: "onHold" };
+    // Without a voice recording the description cannot be empty (worker_work_reports_new_task).
+    if (error.code === "23514") return { ok: false, error: parsed.value.title === null ? "descriptionRequired" : "failed" };
+    throw new WorkStoreError("edit", error.code);
+  }
+  return (data ?? []).length === 1 ? { ok: true } : { ok: false, error: "notActive" };
+}
+
 export async function cancelTask(workerId: string, reportId: string): Promise<{ ok: true } | { ok: false; error: WorkError }> {
   const client = createSupabaseAdminClient();
   const { data, error } = await client.from("worker_work_reports").update({ status: "cancelled" })
     .eq("id", reportId).eq("worker_id", workerId).eq("status", "in_progress").select("id");
+  if (error && holdErrorOf(error.message) === "onHold") return { ok: false, error: "onHold" };
   if (error) throw new WorkStoreError("cancel", error.code);
   return (data ?? []).length === 1 ? { ok: true } : { ok: false, error: "notActive" };
 }

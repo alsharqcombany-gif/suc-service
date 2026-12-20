@@ -4,6 +4,8 @@ import { TripDetailWorkspace } from "@/components/admin/trip-detail-workspace";
 import { listUserPhotos, reportPhotoError } from "@/features/photos/server";
 import { loadMovementHistory, loadTripDetail, reportTrackingError, type MovementHistory } from "@/features/tracking/server";
 import { isUuid } from "@/features/tracking/model";
+import { hasPermission } from "@/features/auth/permissions";
+import { getCurrentRole } from "@/features/auth/session";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
@@ -41,7 +43,7 @@ export async function TripDetailContent({ locale, messages, userId }: Base) {
   if (!detail) {
     return <Missing title={failed ? copy.loadError : copy.notFoundTitle} description={copy.notFoundDescription} failed={failed} backHref={tripsPath} backLabel={copy.back} />;
   }
-  return <TripDetailWorkspace locale={locale} messages={messages} userId={userId} initial={detail} photos={photos} tripsPath={tripsPath} />;
+  return <TripDetailWorkspace locale={locale} messages={messages} userId={userId} initial={detail} photos={photos} tripsPath={tripsPath} canCloseTrip={hasPermission(await getCurrentRole(), "trips:close")} />;
 }
 
 export async function MovementHistoryContent({ locale, messages, userId, month, trip }: Base & Readonly<{ month: string | undefined; trip: string | undefined }>) {

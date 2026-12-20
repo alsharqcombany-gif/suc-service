@@ -27,6 +27,8 @@ type FormProps = Readonly<{
   messages: Messages;
   data: MyTripsData;
   initialTaskId?: string | null;
+  /** Only the given task's trip may start (its Driver has no other choice during an active task). */
+  taskOnly?: boolean;
   /** Called after the server accepted the trip; the caller refreshes and confirms. */
   onStarted: () => void;
   onPendingChange?: (pending: boolean) => void;
@@ -43,7 +45,7 @@ const plateKey = (value: string) => value.trim().replace(/\s+/g, " ").toUpperCas
  * branch/workshop), and the departure odometer. Used on "My trips" and in the
  * dashboard "Add trip" dialog. The server enforces every rule again.
  */
-export function DriverStartTripForm({ locale, messages, data, initialTaskId = null, onStarted, onPendingChange, secondaryAction }: FormProps) {
+export function DriverStartTripForm({ locale, messages, data, initialTaskId = null, taskOnly = false, onStarted, onPendingChange, secondaryAction }: FormProps) {
   const copy = messages.driver.trips;
   const fleet = messages.fleet.trips;
   const access = useFieldAccess();
@@ -108,7 +110,7 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
   return (
     <form className="fleet-form fleet-panel-note" onSubmit={submit} aria-busy={pending || undefined}>
       <fieldset className="fleet-fieldset" disabled={pending}>
-        {assignments.length > 0 ? (
+        {assignments.length > 0 && !taskOnly ? (
           <div className="field">
             <span className="field-label" id="driver-source-label">{copy.source} <span className="required">*</span></span>
             <div className="work-condition-item" role="radiogroup" aria-labelledby="driver-source-label">
@@ -268,17 +270,19 @@ function DestinationPickerBody({ messages, zones, start, initial, onClose, onCon
  * the dashboard itself. Disabled while a trip is ongoing (one trip at a time)
  * or when the trip options could not be loaded.
  */
-export function DriverAddTripButton({ locale, messages, data, onStarted, initialTaskId = null }: Readonly<{
+export function DriverAddTripButton({ locale, messages, data, onStarted, initialTaskId = null, taskOnly = false, label = messages.driver.dashboard.addTrip }: Readonly<{
   locale: Locale;
   messages: Messages;
   data: MyTripsData | null;
   onStarted: () => void;
   /** An assigned task to start (from "Start trip" on the dashboard): the dialog opens with it selected. */
   initialTaskId?: string | null;
+  /** On the active-task card: the button starts this task's trip only, and the dialog waits for a press. */
+  taskOnly?: boolean;
+  label?: string;
 }>) {
   const copy = messages.driver.trips;
-  const label = messages.driver.dashboard.addTrip;
-  const [open, setOpen] = useState(() => initialTaskId !== null && data !== null && data.activeTripId == null);
+  const [open, setOpen] = useState(() => !taskOnly && initialTaskId !== null && data !== null && data.activeTripId == null);
   const [busy, setBusy] = useState(false);
   const ongoing = data?.activeTripId != null;
   // Viewing another account: no "add trip" (the server refuses writes there anyway).
@@ -296,7 +300,7 @@ export function DriverAddTripButton({ locale, messages, data, onStarted, initial
         <FleetModal open={open} onClose={() => { if (!busy) setOpen(false); }} titleId="driver-add-trip-title" title={copy.startTitle}
           description={copy.startDescription} busy={busy} icon={<RouteIcon />} className="driver-trip-modal">
           {open ? (
-            <DriverStartTripForm locale={locale} messages={messages} data={data} initialTaskId={initialTaskId} onPendingChange={setBusy}
+            <DriverStartTripForm locale={locale} messages={messages} data={data} initialTaskId={initialTaskId} taskOnly={taskOnly} onPendingChange={setBusy}
               onStarted={() => { setOpen(false); onStarted(); }}
               secondaryAction={<button className="btn secondary" type="button" onClick={() => setOpen(false)} disabled={busy}><CancelIcon />{copy.cancel}</button>} />
           ) : null}

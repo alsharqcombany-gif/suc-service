@@ -1,5 +1,6 @@
 import type { Locale } from "../../i18n/config";
 import { riyadhDateKey } from "../reports/model";
+import type { HoldSummary } from "./holds";
 
 /**
  * Worker tasks (work reports). User decisions 2026-12-07 (record work with a
@@ -150,7 +151,7 @@ export const VOICE_MAX_SECONDS = 180;
 
 export type WorkError =
   | "invalidTaskType" | "invalidVehicle" | "vehicleRequired" | "invalidTitle" | "descriptionRequired"
-  | "invalidVoice" | "voiceTooLarge" | "alreadyActive" | "invalidParticipants" | "invalidCarWash" | "duplicateTask" | "invalidPlate" | "invalidBranch" | "plateOtherBranch"
+  | "invalidVoice" | "voiceTooLarge" | "alreadyActive" | "activeTask" | "onHold" | "invalidParticipants" | "invalidCarWash" | "duplicateTask" | "invalidPlate" | "invalidBranch" | "plateOtherBranch"
   | "invalidFile" | "tooLarge" | "tooManyPhotos" | "beforePhotosRequired" | "photosRequired"
   | "invalidOdometer" | "invalidFuel" | "invalidCondition" | "invalidDamageNotes" | "invalidNotes"
   | "notFound" | "notActive" | "forbidden" | "failed";
@@ -251,10 +252,20 @@ export function finishedOnTime(report: Pick<WorkReport, "durationMinutes" | "all
   return report.durationMinutes <= report.allottedMinutes;
 }
 
-/** Whole minutes from start to finish, at least 1, at most DURATION_MAX_MINUTES. */
-export function durationMinutes(startedAt: string, finishedAt: number): number {
-  const minutes = Math.ceil((finishedAt - Date.parse(startedAt)) / 60_000);
+/** Whole minutes from start to finish without the time on hold, at least 1, at most DURATION_MAX_MINUTES. */
+export function durationMinutes(startedAt: string, finishedAt: number, heldMs = 0): number {
+  const minutes = Math.ceil((finishedAt - Date.parse(startedAt) - heldMs) / 60_000);
   return Math.min(DURATION_MAX_MINUTES, Math.max(1, Number.isFinite(minutes) ? minutes : 1));
+}
+
+/** The description and notes a Worker may correct while the task is in progress; whether a description is needed depends on the voice note (server). */
+export function parseTaskEdit(raw: Readonly<Record<string, unknown>>): { ok: true; value: { title: string | null; notes: string | null } } | { ok: false; error: WorkError } {
+  const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+  const title = text(raw.title).replace(/\s+/g, " ");
+  if (title && (title.length < 2 || title.length > TITLE_MAX)) return { ok: false, error: "invalidTitle" };
+  const notes = text(raw.notes);
+  if (notes.length > NOTES_MAX) return { ok: false, error: "invalidNotes" };
+  return { ok: true, value: { title: title || null, notes: notes || null } };
 }
 
 export function parseDecision(value: unknown): WorkDecision | null {
@@ -332,6 +343,10 @@ export type WorkReport = Readonly<{
   carWashParticipants: string[];
   voiceUrl: string | null;
   inspection: Inspection | null;
+  /** The paused task this one goes before (a higher-priority task, 2026-12-20); null otherwise. */
+  interrupts: string | null;
+  /** Pauses of the task: how many, how long, and what may happen next (2026-12-20). */
+  holds: HoldSummary;
 }>;
 
 export type WorkerSummary = Readonly<{ id: string; name: string; branch: string | null; pending: number; total: number }>;

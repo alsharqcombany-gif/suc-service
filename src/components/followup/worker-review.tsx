@@ -1,5 +1,6 @@
 "use client";
 
+import type { HoldSummary } from "@/features/work/holds";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -163,6 +164,9 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                       <div><dt>{copy.facts.vehicle}</dt><dd>{report.vehicle ?? "—"}</dd></div>
                       {report.startedAt ? <div><dt>{copy.facts.startedAt}</dt><dd>{format.dateTime(report.startedAt)}</dd></div> : null}
                       <div><dt>{copy.facts.duration}</dt><dd>{report.durationMinutes ? fill(messages.monitor.durationValue, { minutes: format.number(report.durationMinutes) }) : "—"}</dd></div>
+                      {report.holds.entries.length > 0 ? <div><dt>{messages.operations.hold.label}</dt><dd>{format.number(report.holds.count)} · {fill(messages.monitor.durationValue, { minutes: format.number(report.holds.minutes) })}
+                        {/* Each hold or request: reason, length and who decided it. */}
+                        {report.holds.entries.map((hold) => <small key={hold.at} className="hold-entry" dir="auto">{holdLine(hold, messages, format)}</small>)}</dd></div> : null}
                       {report.allottedMinutes !== null ? (
                         <div>
                           <dt>{copy.facts.allotted}</dt>
@@ -283,4 +287,12 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
       {toast.node}
     </>
   );
+}
+
+/** "Waiting for parts · 15 min · Approved by …" for one hold or request. */
+function holdLine(hold: HoldSummary["entries"][number], messages: Messages, format: ReturnType<typeof formatters>): string {
+  const copy = messages.operations.hold;
+  const decision = hold.status === "requested" ? copy.pending : hold.status === "cancelled" ? copy.cancelledEntry
+    : hold.decidedBy ? fill(hold.status === "rejected" ? copy.rejectedBy : copy.approvedBy, { name: hold.decidedBy }) : null;
+  return [format.dateTime(hold.at), hold.reason, hold.openEnded ? copy.openEnded : null, hold.minutes === null ? null : fill(messages.monitor.durationValue, { minutes: format.number(hold.minutes) }), decision].filter(Boolean).join(" · ");
 }

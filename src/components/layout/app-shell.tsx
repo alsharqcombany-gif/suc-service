@@ -71,6 +71,8 @@ type AppShellProps = Readonly<{
   activeFieldPage?: FieldPageKey;
   /** Server-verified user. Navigation only mirrors server permissions; it does not enforce them. */
   user: CurrentUser;
+  /** An active task is open (Worker, Driver): no navigation, search, inbox or pop-ups, only the page. */
+  taskOnly?: boolean;
 }>;
 
 function AdminNavigationIcon({ page }: Readonly<{ page: AdminPageKey }>) {
@@ -151,13 +153,13 @@ function NavCount({ value, label }: Readonly<{ value: number | null | undefined;
   return <span className="nav-badge alert" aria-label={label.replace("{count}", String(value))}>{text}</span>;
 }
 
-export function AppShell({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeFieldPage, user }: AppShellProps) {
+export function AppShell({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeFieldPage, user, taskOnly = false }: AppShellProps) {
   const currentRole = activeRole ?? user.role ?? "followup";
   // Every other sidebar badge (2026-12-17): one request for the role's counts, checked on the server.
-  const badges = useNavBadges(user.role !== null, user.id);
+  const badges = useNavBadges(user.role !== null && !taskOnly, user.id);
   const supportUnread = badges?.support ?? 0;
   // Unread notifications and messages for every role with a notifications feed, with the alert sound (not while viewing another account).
-  const feedEnabled = user.permissions.includes("notifications:operational") || user.permissions.includes("notifications:own");
+  const feedEnabled = !taskOnly && (user.permissions.includes("notifications:operational") || user.permissions.includes("notifications:own"));
   // New items also pop up (2026-12-14): urgent ones as a red banner that stays longer.
   const [arrival, setArrival] = useState<PulseArrival[] | null>(null);
   const pulse = useNotificationPulse(feedEnabled, user.id, !user.viewedBy, setArrival);
@@ -276,6 +278,17 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
     } else {
       setDesktopClosed((closed) => !closed);
     }
+  }
+
+  if (taskOnly) {
+    return (
+      <div className={`suc-ds locale-${locale} sidebar-closed`}>
+        <AuthSessionListener locale={locale} />
+        <div className="workspace">
+          <main><FieldAccessProvider messages={messages} userId={user.id}>{children}</FieldAccessProvider></main>
+        </div>
+      </div>
+    );
   }
 
   return (

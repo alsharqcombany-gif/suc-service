@@ -18,7 +18,7 @@ import { DescriptionComposer } from "./voice-recorder";
 import { useViewOnly } from "@/components/layout/view-only";
 
 /** `taskTypes`: the types the Admin has not hidden (built-in and added ones). */
-type Choices = Readonly<{ vehicles: VehicleChoice[] | null; participants: ParticipantChoice[] | null; branches: BranchChoice[] | null; taskTypes: TaskTypeOption[] | null }>;
+export type StartTaskChoices = Readonly<{ vehicles: VehicleChoice[] | null; participants: ParticipantChoice[] | null; branches: BranchChoice[] | null; taskTypes: TaskTypeOption[] | null }>;
 
 /**
  * "+ Add new task": describe the work (typed or a voice note), choose the
@@ -27,7 +27,7 @@ type Choices = Readonly<{ vehicles: VehicleChoice[] | null; participants: Partic
  * is finished later from its row with the "after" photos. Returns the
  * trigger button and the dialog and toast to render.
  */
-export function useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes }: Readonly<{ locale: Locale; messages: Messages } & Choices>) {
+export function useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes }: Readonly<{ locale: Locale; messages: Messages } & StartTaskChoices>) {
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -74,10 +74,13 @@ export function useStartTaskDialog({ locale, messages, vehicles, participants, b
     </>
   );
 
-  return { button, node };
+  /** Opens the dialog (a paused task just made room for a higher-priority one). */
+  const show = () => { if (!viewOnly) setOpen(true); };
+
+  return { button, node, show };
 }
 
-type FormProps = Readonly<{ locale: Locale; messages: Messages; onBusyChange: (busy: boolean) => void; onCancel: () => void; onStarted: (missingBefore: boolean) => void } & Choices>;
+type FormProps = Readonly<{ locale: Locale; messages: Messages; onBusyChange: (busy: boolean) => void; onCancel: () => void; onStarted: (missingBefore: boolean) => void } & StartTaskChoices>;
 
 function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, branches, onBusyChange, onCancel, onStarted }: FormProps) {
   const copy = messages.monitor.work;
