@@ -1,4 +1,4 @@
-import { locales, type Locale } from "@/i18n/config";
+import { locales, type Locale } from "../../i18n/config";
 
 /**
  * Two automatic statuses of every branch-team member (user request 2026-12-20, adjusted the same day):
