@@ -55,7 +55,7 @@ export async function finishWorkTask(reportId: unknown, input: unknown): Promise
   }
 }
 
-/** Corrects the description and notes of the Worker's own task in progress (`work:submit`). */
+/** Saves the notes of the Worker's own task in progress (`work:submit`). */
 export async function editWorkTask(reportId: unknown, input: unknown): Promise<{ ok: true } | { ok: false; error: WorkError }> {
   if (!isUuid(reportId)) return { ok: false, error: "notFound" };
   const auth = await authorize("work:submit", { duringTask: true });

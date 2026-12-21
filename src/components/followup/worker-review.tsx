@@ -16,6 +16,7 @@ import { reviewWorkReport } from "@/features/work/actions";
 import { CONDITION_ITEMS, finishedOnTime, participantNames, REVIEW_NOTE_MAX, REVIEW_POINTS_MAX, REVIEW_STARS_MAX, sortForReview, sortWorkers, taskTypeName, type WorkDecision, type WorkerSummary, type WorkReport, type WorkStatus } from "@/features/work/model";
 import type { WorkerReports } from "@/features/work/server";
 import type { Locale } from "@/i18n/config";
+import { TaskDescription } from "@/components/worker/task-description";
 import type { Messages } from "@/i18n/types";
 import { useViewOnly } from "@/components/layout/view-only";
 import { refreshNavBadges } from "@/components/layout/nav-badges";
@@ -122,7 +123,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
             return (
               <Card as="article" kind="content" className="worker-task-card" key={report.id}><header className="worker-task-card-head">
                   <div>
-                    <h2>{report.title ?? (report.taskType ? taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes) : work.voiceDescription)}</h2>
+                    <h2>{report.taskType ? taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes) : report.title ?? work.voiceDescription}</h2>
                     <small>{[data.worker.name, report.vehicle, data.worker.branch].filter(Boolean).join(" · ")}</small>
                   </div>
                   <div className="worker-task-card-controls">
@@ -182,7 +183,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                       <div><dt>{copy.facts.completedAt}</dt><dd>{format.dateTime(report.completedAt)}</dd></div>
                       <div><dt>{copy.facts.submittedAt}</dt><dd>{format.ago(report.createdAt, now)}</dd></div>
                     </dl>
-                    {report.voiceUrl ? <div className="fleet-note-box"><b>{copy.facts.voice}</b><audio className="work-voice" controls preload="none" src={report.voiceUrl} /></div> : null}
+                    <TaskDescription label={work.fields.description} text={report.taskType ? report.title : null} voiceUrl={report.voiceUrl} />
                     {report.inspection ? (
                       <div className="fleet-note-box">
                         <b>{work.inspection.title}</b>
@@ -196,7 +197,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                         {report.inspection.damageNotes ? <p><b>{work.inspection.damageNotes}:</b> {report.inspection.damageNotes}</p> : null}
                       </div>
                     ) : null}
-                    {report.notes ? <div className="fleet-note-box"><b>{copy.workerNotes}</b><p>{report.notes}</p></div> : null}
+                    <TaskDescription label={copy.workerNotes} text={report.notes} voiceUrl={report.notesVoiceUrl} />
                     {decided ? (
                       <div className="fleet-note-box">
                         <b>{fill(copy.decidedBy, { decision: work.statuses[report.status], name: report.reviewedBy ?? "—", time: format.dateTime(report.reviewedAt) })}</b>

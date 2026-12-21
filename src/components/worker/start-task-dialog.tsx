@@ -221,7 +221,7 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
         />
 
         <div className="field">
-          <span className="field-label task-label" id="work-performed-label">{copy.fields.workPerformed} <span className="required">*</span></span>
+          <span className="field-label task-label" id="work-performed-label">{copy.fields.description} <span className="required">*</span></span>
           <DescriptionComposer messages={messages} labelId="work-performed-label" disabled={busy} onVoiceChange={setVoice} />
         </div>
 

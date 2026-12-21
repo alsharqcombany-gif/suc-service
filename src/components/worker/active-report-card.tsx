@@ -1,20 +1,40 @@
 "use client";
 
-import { useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
 import { ModalActions, ModalHeader } from "@/components/fleet/modal";
-import { CancelIcon, ClipboardIcon, ClockIcon, FlagIcon, PlayIcon, SaveIcon } from "@/components/fleet/modal-icons";
+import { CancelIcon, ClipboardIcon, ClockIcon, FlagIcon, PlayIcon } from "@/components/fleet/modal-icons";
 import { editWorkTask } from "@/features/work/actions";
-import { NOTES_MAX, participantNames, photoRuleText, taskTypeName, TITLE_MAX, type WorkReport } from "@/features/work/model";
+import { NOTES_MAX, participantNames, photoRuleText, taskTypeName, VOICE_MAX_BYTES, type WorkError, type WorkReport } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { TaskDescription } from "./task-description";
 import { TaskPhotoField, useTaskPhotos } from "./task-photos";
+import { DescriptionComposer } from "./voice-recorder";
 import { pausedLabel, type useTaskActions } from "./work-task-row";
 
+/** Typing is saved after this pause (and when the field is left); a failed save is tried again after the longer one. */
+const SAVE_DELAY_MS = 800;
+const SAVE_RETRY_MS = 5_000;
+
+/** Stores the recorded notes, or deletes it (null). */
+async function sendNotesVoice(reportId: string, recording: Blob | null): Promise<{ ok: true; url: string | null } | { ok: false; error: WorkError }> {
+  const data = new FormData();
+  if (recording) data.set("voice", recording, "voice");
+  try {
+    const response = await fetch(`/api/work-reports/${reportId}/notes-voice`, { method: recording ? "POST" : "DELETE", body: recording ? data : undefined, credentials: "same-origin" });
+    const body = (await response.json().catch(() => ({}))) as { error?: WorkError; url?: string | null };
+    return response.ok ? { ok: true, url: body.url ?? null } : { ok: false, error: body.error ?? "failed" };
+  } catch {
+    return { ok: false, error: "failed" };
+  }
+}
+
 /**
- * The Worker's active task, as large as the "Add new task" card (user request 2026-12-20): its
- * description, notes and final photos can be completed while working, then "Finish". "Higher-priority
+ * The Worker's active task, as large as the "Add new task" card (user request 2026-12-20): named by its
+ * type, with the description read only (user request 2026-12-21); the notes (text or
+ * recording) and final photos are completed while working and saved by themselves, then "Finish". "Higher-priority
  * task" pauses it for another one; a paused task is locked and offers to add that task instead.
  * `behind`: the first task this one goes before.
  */
@@ -31,32 +51,117 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
   const format = formatters(locale);
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-  const [saving, startSaving] = useTransition();
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
+  const [finishing, setFinishing] = useState(false);
+  const [voiceUrl, setVoiceUrl] = useState(report.notesVoiceUrl);
+  const [recording, setRecording] = useState(false);
+  const [savingVoice, setSavingVoice] = useState(false);
+  const unsavedVoice = useRef<Blob | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const stored = useRef({ notes: report.notes ?? "" });
+  const saveTimer = useRef<number | undefined>(undefined);
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
+  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
   const photos = useTaskPhotos(report, messages, setError);
-  const nameOf = (task: WorkReport) => task.title ?? (task.taskType ? taskTypeName(task.taskType, task.taskTypeNames, locale, messages.monitor.taskTypes) : copy.voiceDescription);
+  const nameOf = (task: WorkReport) => task.taskType ? taskTypeName(task.taskType, task.taskTypeNames, locale, messages.monitor.taskTypes) : task.title ?? copy.voiceDescription;
   const people = participantNames(report, copy.carWashChip);
   const titleId = `active-task-${report.id}`;
-  const busy = saving || actions.pending || photos.uploading !== null;
+  const busy = finishing || savingVoice || actions.pending || photos.uploading !== null;
   // More time for a higher-priority task is asked on the task it goes before.
   const asks = behind ?? report;
   const actionError = actions.error && (actions.error.id === report.id || actions.error.id === behind?.id) ? actions.error.message : null;
 
-  /** Saves the description and notes, then runs `next` with the task as saved. */
-  function save(form: HTMLFormElement, next?: (task: WorkReport) => void) {
-    const data = new FormData(form);
-    const title = String(data.get("title") ?? "").trim();
-    const notes = String(data.get("notes") ?? "").trim();
-    if (next && title === (report.title ?? "") && notes === (report.notes ?? "")) return next(report);
-    setSaved(false);
-    startSaving(async () => {
-      const result = await editWorkTask(report.id, { title, notes }).catch(() => ({ ok: false as const, error: "failed" as const }));
-      if (!result.ok) return setError(copy.errors[result.error]);
-      setError(null);
-      setSaved(true);
-      next?.({ ...report, title: title || null, notes: notes || null });
-      router.refresh();
-    });
+  /**
+   * Saves the notes when they changed; one save at a time, in order. true: what is
+   * typed is stored.
+   */
+  function save(): Promise<boolean> {
+    window.clearTimeout(saveTimer.current);
+    const next = saveQueue.current.then(() => saveNow());
+    saveQueue.current = next;
+    return next;
+  }
+
+  async function saveNow(): Promise<boolean> {
+    const form = formRef.current;
+    if (!form) return false;
+    // There is no text field while a recording is shown.
+    const notes = (form.elements.namedItem("notes") as HTMLTextAreaElement | null)?.value.trim() ?? "";
+    if (notes === stored.current.notes) {
+      setSaveError(null);
+      return true;
+    }
+    setSaveState("saving");
+    const result = await editWorkTask(report.id, { notes }).catch(() => ({ ok: false as const, error: "failed" as const }));
+    if (!result.ok) {
+      setSaveState("idle");
+      setSaveError(copy.errors[result.error]);
+      // There is no save button to press again: a failed save (connection) is tried again by itself.
+      if (result.error === "failed") saveLater(SAVE_RETRY_MS);
+      return false;
+    }
+    stored.current = { notes };
+    setSaveError(null);
+    setSaveState("saved");
+    return true;
+  }
+
+  /** A new recording is stored at once, a deleted one removed; in order with the text saves. */
+  function changeVoice(recording: Blob | null) {
+    unsavedVoice.current = recording;
+    setSaveError(null);
+    if (recording || voiceUrl) void saveVoice();
+  }
+
+  function saveVoice(): Promise<boolean> {
+    window.clearTimeout(saveTimer.current);
+    const next = saveQueue.current.then(saveVoiceNow);
+    saveQueue.current = next;
+    return next;
+  }
+
+  async function saveVoiceNow(): Promise<boolean> {
+    const recording = unsavedVoice.current;
+    if (recording && recording.size > VOICE_MAX_BYTES) {
+      setSaveError(copy.errors.voiceTooLarge);
+      return false;
+    }
+    setSavingVoice(true);
+    setSaveState("saving");
+    const result = await sendNotesVoice(report.id, recording);
+    setSavingVoice(false);
+    if (!result.ok) {
+      setSaveState("idle");
+      setSaveError(copy.errors[result.error]);
+      return false;
+    }
+    unsavedVoice.current = null;
+    // The recording replaces the text.
+    if (recording) stored.current = { notes: "" };
+    setVoiceUrl(result.url);
+    setSaveError(null);
+    setSaveState("saved");
+    return true;
+  }
+
+  function saveLater(delay: number) {
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => { void save(); }, delay);
+  }
+
+  function edited() {
+    setSaveState("idle");
+    saveLater(SAVE_DELAY_MS);
+  }
+
+  /** Finishes only with the latest notes stored. */
+  async function finish() {
+    if (!formRef.current?.reportValidity()) return;
+    setFinishing(true);
+    const ok = (unsavedVoice.current ? await saveVoice() : true) && await save();
+    setFinishing(false);
+    if (ok) actions.finish({ ...report, notes: stored.current.notes || null, notesVoiceUrl: voiceUrl });
   }
 
   async function addPhotos(files: File[]) {
@@ -65,7 +170,7 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
   }
 
   const facts = [
-    report.title && report.taskType ? taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes) : null, report.vehicle,
+    report.vehicle,
     fill(copy.inProgressSince, { time: format.time(report.startedAt) }),
     report.holds.count > 0 ? fill(holds.summary, { count: format.number(report.holds.count), minutes: format.number(report.holds.minutes) }) : null,
   ].filter(Boolean).join(" · ");
@@ -81,6 +186,7 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
         ) : null}
         {asks.holds.requested ? <p className="notice tone-warning" role="status">{holds.pending} · {fill(holds.reasonLine, { reason: asks.holds.entries.at(-1)?.reason ?? "—" })}</p>
           : asks.holds.rejected ? <p className="notice tone-danger" role="status">{holds.rejected}</p> : null}
+        <TaskDescription label={copy.fields.description} text={report.title} voiceUrl={report.voiceUrl} />
         {report.holds.paused ? (
           <>
             <p className="notice tone-warning" role="status">{holds.locked} · {pausedLabel(report, messages, format)}. {holds.lockedHint}</p>
@@ -91,27 +197,21 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
             </ModalActions>
           </>
         ) : (
-          <form className="fleet-form" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); save(event.currentTarget); }} onChange={() => setSaved(false)} aria-busy={busy || undefined}>
-            <fieldset className="fleet-fieldset" disabled={saving}>
-              {report.voiceUrl ? <audio className="work-voice" controls preload="none" src={report.voiceUrl} aria-label={copy.voiceDescription} /> : null}
-              <label className="field">
-                <span className="field-label">{copy.fields.workPerformed}{report.voiceUrl ? null : <> <span className="required">*</span></>}</span>
-                <input className="input" name="title" defaultValue={report.title ?? ""} required={!report.voiceUrl} minLength={2} maxLength={TITLE_MAX} dir="auto" autoComplete="off" />
-              </label>
-              <label className="field">
-                <span className="field-label">{copy.fields.notes}</span>
-                <textarea className="textarea" name="notes" rows={2} defaultValue={report.notes ?? ""} maxLength={NOTES_MAX} dir="auto" />
-              </label>
-              <div className="form-actions">
-                <button type="submit" className="btn secondary compact" disabled={busy} aria-busy={saving || undefined}><SaveIcon />{holds.edit}</button>
-                {saved ? <small role="status">{holds.editSaved}</small> : null}
+          <form className="fleet-form" ref={formRef} onSubmit={(event) => { event.preventDefault(); void save(); }} aria-busy={busy || undefined}>
+            <fieldset className="fleet-fieldset">
+              <div className="field">
+                <span className="field-label" id={`task-notes-${report.id}`}>{copy.fields.notes}</span>
+                <DescriptionComposer messages={messages} labelId={`task-notes-${report.id}`} name="notes" required={false} maxLength={NOTES_MAX} placeholder={copy.notesPlaceholder}
+                  initialText={report.notes ?? ""} savedUrl={voiceUrl} disabled={finishing || savingVoice} onVoiceChange={changeVoice} onTextChange={edited} onTextBlur={() => void save()} onRecordingChange={setRecording} />
               </div>
+              <small className="field-hint work-save-status" role="status">{saveState === "saving" ? holds.editSaving : saveState === "saved" ? holds.editSaved : null}</small>
+              {saveError ? <p className="notice tone-danger" role="alert">{saveError}</p> : null}
               <TaskPhotoField messages={messages} title={copy.dropTitleAfter} min={report.minPhotos.after} count={photos.counts.after} previews={photos.previews.after} hint={photoRuleText(report.minPhotos, copy, fill)}
                 busyLabel={photos.uploading ? fill(copy.uploading, photos.uploading) : null} disabled={busy} onFiles={(files) => void addPhotos(files)} />
               {error ?? actionError ? <p className="notice tone-danger" role="alert">{error ?? actionError}</p> : null}
               <ModalActions>
-                <button type="button" className="btn primary" onClick={(event) => { const form = event.currentTarget.form; if (form?.reportValidity()) save(form, actions.finish); }} disabled={busy}><FlagIcon />{copy.finishAction}</button>
-                {asks.holds.requested || asks.interrupts ? null : <button type="button" className="btn secondary" onClick={() => actions.askPause(asks)} disabled={busy}><ClockIcon />{asks.holds.priorityOpen ? holds.request : holds.add}</button>}
+                <button type="button" className="btn primary" onClick={() => void finish()} disabled={busy || recording} aria-busy={finishing || undefined}><FlagIcon />{copy.finishAction}</button>
+                {asks.holds.requested || asks.interrupts ? null : <button type="button" className="btn secondary" onClick={() => actions.askPause(asks)} disabled={busy || recording}><ClockIcon />{asks.holds.priorityOpen ? holds.request : holds.add}</button>}
                 <button type="button" className="btn secondary" onClick={() => void actions.cancel(report)} disabled={busy}><CancelIcon />{copy.cancelAction}</button>
               </ModalActions>
             </fieldset>

@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { syncRegistrationDevice, type DeviceSyncResult } from "@/features/registration/device-actions";
-import { PENDING_POLL_INTERVAL_MS, type DeviceRegistrationStatus } from "@/features/registration/device";
+import { PENDING_POLL_INTERVAL_MS, type DeviceRegistrationStatus, type DeviceSyncResult } from "@/features/registration/device";
 import type { Messages } from "@/i18n/types";
 
 type Props = Readonly<{
@@ -12,6 +11,12 @@ type Props = Readonly<{
   messages: Messages;
   loginHref: string;
 }>;
+
+async function checkDevice(): Promise<DeviceSyncResult> {
+  const response = await fetch("/api/registration/device", { method: "POST", cache: "no-store", credentials: "same-origin" });
+  if (!response.ok) return "retry";
+  return ((await response.json()) as { result: DeviceSyncResult }).result;
+}
 
 /**
  * Keeps the pending page in step with the request. While pending it asks the
@@ -25,13 +30,17 @@ export function RegistrationDeviceWatcher({ initialStatus, messages, loginHref }
 
   useEffect(() => {
     let active = true;
+    let decided = false;
     const check = async () => {
-      if (busy.current || document.visibilityState !== "visible") return;
+      if (decided || busy.current || document.visibilityState !== "visible") return;
       busy.current = true;
       try {
-        const next = await syncRegistrationDevice();
+        const next = await checkDevice();
         if (!active) return;
         setResult(next);
+        // Decided: no more checks. The device is forgotten now, so another one would answer "none" and
+        // reload over the navigation (or hide the "sign in with your password" notice).
+        decided = next !== "pending" && next !== "retry";
         // Full navigations so the new session cookies (or their absence) apply everywhere.
         if (next === "signedIn") window.location.replace("/");
         else if (next === "rejected" || next === "none") window.location.reload();

@@ -9,7 +9,6 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { useStartTaskDialog } from "./start-task-dialog";
 import { useHoldRefresh, useTaskActions, WorkTaskRow } from "./work-task-row";
-import { useAddNote } from "@/components/notes/add-note";
 import { useFocusTarget } from "@/components/layout/focus-target";
 import { MyAssignmentsPanel } from "@/components/assignments/assignments";
 import { countByStatus, type AssignedTask } from "@/features/assignments/model";
@@ -45,7 +44,7 @@ function Dots() {
 /**
  * Worker dashboard: six summary cards, "My tasks" (the Worker's own tasks,
  * newest first, the same list as "My work", loaded page by page), and "Tasks
- * assigned to me". "+ Add new task" starts a task, "Add note" beside it keeps a personal note; the task in progress is finished
+ * assigned to me". "+ Add new task" starts a task; the task in progress is finished
  * (photos, inspection) or cancelled from its row, then goes to Follow-up review. Every figure comes
  * from the Worker's own `worker_work_reports` rows; "assigned" counts the
  * open tasks assigned from the branch page (إسناد مهمة); "due today" counts
@@ -60,7 +59,6 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
   const copy = messages.monitor.workerDashboard;
   const roleName = messages.navigation.roles.worker;
   const addTask = useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes });
-  const addNote = useAddNote({ locale, messages });
   const taskActions = useTaskActions(messages, addTask.show);
   const format = formatters(locale);
   const n = (value: number) => format.number(value);
@@ -93,7 +91,7 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
         messages={messages}
         showControls={false}
         compact={false}
-        action={<>{addNote.button}{addTask.button}</>}
+        action={addTask.button}
       />
 
       <section className="metrics" aria-label={copy.metricsLabel}>
@@ -136,7 +134,6 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
       </section>
 
       {addTask.node}
-      {addNote.node}
       {taskActions.node}
     </>
   );

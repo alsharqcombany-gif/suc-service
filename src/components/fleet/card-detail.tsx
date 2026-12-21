@@ -346,7 +346,6 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
               max={null}
               count={card.photos.length}
               previews={[]}
-              preview={false}
               hint={text.photosLimit}
               busyLabel={uploading ? text.uploading : null}
               disabled={uploading}

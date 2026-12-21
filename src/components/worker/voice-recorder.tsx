@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { TITLE_MAX, VOICE_MAX_SECONDS } from "@/features/work/model";
 import { fill } from "@/components/fleet/format";
 import { MicIcon, StopIcon, TrashIcon } from "@/components/media/voice-icons";
@@ -12,36 +12,52 @@ type Props = Readonly<{
   labelId: string;
   disabled?: boolean;
   onVoiceChange: (recording: Blob | null) => void;
+  /** Field name, "title" (the description) unless given. */
+  name?: string;
+  required?: boolean;
+  maxLength?: number;
+  placeholder?: string;
+  initialText?: string;
+  /** A recording already saved, played (and deleted) here until another one is made. */
+  savedUrl?: string | null;
+  onTextChange?: () => void;
+  onTextBlur?: () => void;
+  onRecordingChange?: (recording: boolean) => void;
 }>;
 
 /**
- * "Work performed", WhatsApp style: a text box with a microphone icon at its
+ * A task's description or notes, WhatsApp style: a text box with a microphone icon at its
  * inline end (far left in Arabic). Tap the mic to record (stops by itself at
  * VOICE_MAX_SECONDS), ■ to stop, then play it back or delete it with 🗑 to
  * type instead. While a recording exists the text is not sent. The box keeps
  * one height in every state so the fields below never move, and the
  * microphone is released as soon as recording stops or the form closes.
  */
-export function DescriptionComposer({ messages, labelId, disabled, onVoiceChange }: Props) {
+export function DescriptionComposer({ messages, labelId, disabled, onVoiceChange, name = "title", required = true, maxLength = TITLE_MAX, placeholder, initialText = "", savedUrl = null, onTextChange, onTextBlur, onRecordingChange }: Props) {
   const copy = messages.monitor.work;
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const { state, problem, seconds, url, start, stop, remove } = useVoiceRecorder({ maxSeconds: VOICE_MAX_SECONDS, onChange: onVoiceChange });
+  const recording = state === "recording";
+  useEffect(() => { onRecordingChange?.(recording); }, [recording, onRecordingChange]);
+  const playUrl = url ?? savedUrl;
 
   return (
     <div className="composer-wrap">
-      <div className={`composer is-${state}`}>
-        {state === "idle" ? (
+      <div className={`composer is-${state === "idle" && savedUrl ? "done" : state}`}>
+        {state === "idle" && !savedUrl ? (
           <>
             <textarea
               className="composer-input"
-              name="title"
+              name={name}
               rows={2}
-              required
-              minLength={2}
-              maxLength={TITLE_MAX}
+              required={required}
+              minLength={required ? 2 : undefined}
+              maxLength={maxLength}
               value={text}
-              onChange={(event) => setText(event.currentTarget.value)}
-              placeholder={copy.descriptionPlaceholder}
+              onChange={(event) => { setText(event.currentTarget.value); onTextChange?.(); }}
+              onBlur={onTextBlur}
+              dir={text ? "auto" : undefined}
+              placeholder={placeholder ?? copy.descriptionPlaceholder}
               aria-labelledby={labelId}
               disabled={disabled}
             />
@@ -60,7 +76,7 @@ export function DescriptionComposer({ messages, labelId, disabled, onVoiceChange
           </>
         ) : (
           <>
-            {url ? <audio className="composer-audio" controls src={url} aria-label={fill(copy.voice.recorded, { time: clock(seconds) })} /> : null}
+            {playUrl ? <audio className="composer-audio" controls src={playUrl} aria-label={url ? fill(copy.voice.recorded, { time: clock(seconds) }) : copy.voiceDescription} /> : null}
             <button type="button" className="composer-icon is-quiet" onClick={remove} disabled={disabled} aria-label={copy.voice.delete} title={copy.voice.delete}><TrashIcon /></button>
           </>
         )}

@@ -15,7 +15,7 @@ function report(patch: Partial<WorkReport> & Pick<WorkReport, "id">): WorkReport
   return {
     workerId: "w", title: patch.id, taskType: "standard_wash", taskTypeNames: null, minPhotos: { before: 5, after: 5 }, startedAt: "2026-12-07T06:00:00Z", durationMinutes: 10, allottedMinutes: null,
     completedAt: "2026-12-07T06:10:00Z", notes: null, vehicle: null, status: "pending", reviewNote: null, followupRating: null, followupStars: null, reviewedBy: null, reviewedAt: null,
-    createdAt: "2026-12-07T06:00:00Z", beforePhotoUrls: [], afterPhotoUrls: [], participants: [], carWashParticipants: [], voiceUrl: null, inspection: null, interrupts: null, holds: NO_HOLDS, ...patch,
+    createdAt: "2026-12-07T06:00:00Z", beforePhotoUrls: [], afterPhotoUrls: [], participants: [], carWashParticipants: [], voiceUrl: null, notesVoiceUrl: null, inspection: null, interrupts: null, holds: NO_HOLDS, ...patch,
   };
 }
 
@@ -240,8 +240,7 @@ test("time on hold is not part of a task's duration (2026-12-20)", () => {
 });
 
 test("a task in progress: description and notes can be corrected within the limits", () => {
-  assert.deepEqual(parseTaskEdit({ title: "  Deep   wash ", notes: " a\nb " }), { ok: true, value: { title: "Deep wash", notes: "a\nb" } });
-  assert.deepEqual(parseTaskEdit({ title: "", notes: "" }), { ok: true, value: { title: null, notes: null } }, "the server asks for a description unless there is a voice note");
-  assert.deepEqual(parseTaskEdit({ title: "x" }), { ok: false, error: "invalidTitle" });
-  assert.deepEqual(parseTaskEdit({ title: "ok", notes: "x".repeat(1001) }), { ok: false, error: "invalidNotes" });
+  assert.deepEqual(parseTaskEdit({ title: "changed", notes: " a\nb " }), { ok: true, value: { notes: "a\nb" } }, "the description is never taken from the form");
+  assert.deepEqual(parseTaskEdit({ notes: "" }), { ok: true, value: { notes: null } });
+  assert.deepEqual(parseTaskEdit({ notes: "x".repeat(1001) }), { ok: false, error: "invalidNotes" });
 });

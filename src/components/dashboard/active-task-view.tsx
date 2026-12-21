@@ -13,7 +13,6 @@ import { TRIP_TONE } from "@/components/fleet/tones";
 import { Card } from "@/components/layout/card";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
-import { useAddNote } from "@/components/notes/add-note";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import { ActiveReportCard } from "@/components/worker/active-report-card";
 import { useStartTaskDialog, type StartTaskChoices } from "@/components/worker/start-task-dialog";
@@ -50,7 +49,6 @@ export function ActiveTaskView({ locale, messages, role, userId, reports, assign
   const toast = useToast();
   const addTask = useStartTaskDialog({ locale, messages, ...choices });
   const taskActions = useTaskActions(messages, addTask.show);
-  const addNote = useAddNote({ locale, messages });
   const setTripActive = useFieldAccess()?.setTripActive;
   const activeTripId = trips?.activeTripId ?? null;
   const trip = trips?.open.find((item) => item.id === activeTripId) ?? null;
@@ -86,7 +84,6 @@ export function ActiveTaskView({ locale, messages, role, userId, reports, assign
       <DashboardHeader title={copy.title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false}
         action={(
           <div className="active-task-actions">
-            {role === "worker" ? addNote.button : null}
             <form action={signOut}><input type="hidden" name="locale" value={locale} /><button className="btn secondary" type="submit">{messages.auth.signOut}</button></form>
           </div>
         )} />
@@ -100,7 +97,6 @@ export function ActiveTaskView({ locale, messages, role, userId, reports, assign
       </section>
       {addTask.node}
       {taskActions.node}
-      {addNote.node}
       {toast.node}
     </>
   );

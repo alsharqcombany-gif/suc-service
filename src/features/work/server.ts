@@ -64,6 +64,8 @@ type ReportRow = {
   notes: string | null;
   photo_path: string | null;
   voice_path: string | null;
+  /** Recorded notes (migration 20261221120000; its final_description column is not used). */
+  final_voice_path: string | null;
   odometer_km: number | null;
   fuel_level: FuelLevel | null;
   condition_check: Record<ConditionItem, ConditionValue> | null;
@@ -86,7 +88,7 @@ type ReportRow = {
   interrupts: string | null;
 };
 
-const REPORT_COLUMNS = "id,worker_id,title,task_type,started_at,duration_minutes,completed_at,notes,photo_path,voice_path,odometer_km,fuel_level,condition_check,damage_notes,participant_ids,car_wash_participants,status,review_note,followup_rating,followup_stars,reviewed_by,reviewed_at,created_at,task_type_names,min_photos_before,min_photos_after,allotted_minutes,interrupts,vehicle:vehicles(plate_number)";
+const REPORT_COLUMNS = "id,worker_id,title,task_type,started_at,duration_minutes,completed_at,notes,photo_path,voice_path,final_voice_path,odometer_km,fuel_level,condition_check,damage_notes,participant_ids,car_wash_participants,status,review_note,followup_rating,followup_stars,reviewed_by,reviewed_at,created_at,task_type_names,min_photos_before,min_photos_after,allotted_minutes,interrupts,vehicle:vehicles(plate_number)";
 
 /** The task's own photo minimums; older reports use their type's defaults. */
 function taskMinimums(row: Pick<ReportRow, "task_type" | "min_photos_before" | "min_photos_after">): PhotoMinimums {
@@ -94,7 +96,7 @@ function taskMinimums(row: Pick<ReportRow, "task_type" | "min_photos_before" | "
   return { before: row.min_photos_before ?? fallback.before, after: row.min_photos_after ?? fallback.after };
 }
 
-/** Adds every report's photos (before / after; a legacy single photo counts as "after"), voice recording, and participant names. */
+/** Adds every report's photos (before / after; a legacy single photo counts as "after"), voice recordings, and participant names. */
 async function toReports(client: Client, rows: readonly ReportRow[]): Promise<WorkReport[]> {
   if (rows.length === 0) return [];
   // In chunks: one URL with every id overflows the HTTP header limit, and the database returns at
@@ -109,7 +111,7 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
   for (const row of rows) photoPaths.set(row.id, { before: [], after: row.photo_path ? [row.photo_path] : [] });
   for (const photo of (photos.data ?? []) as { report_id: string; phase: PhotoPhase; path: string }[]) photoPaths.get(photo.report_id)?.[photo.phase].push(photo.path);
   const allPhotos = [...photoPaths.values()].flatMap((sides) => [...sides.before, ...sides.after]);
-  const voices = rows.map((row) => row.voice_path).filter((path): path is string => path !== null);
+  const voices = rows.flatMap((row) => [row.voice_path, row.final_voice_path]).filter((path): path is string => path !== null);
   const people = new Set<string>();
   for (const row of rows) {
     if (row.reviewed_by) people.add(row.reviewed_by);
@@ -150,6 +152,7 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
     participants: (row.participant_ids ?? []).map((id) => names.get(id)?.name ?? "—"),
     carWashParticipants: row.car_wash_participants ?? [],
     voiceUrl: row.voice_path ? urls.get(row.voice_path) ?? null : null,
+    notesVoiceUrl: row.final_voice_path ? urls.get(row.final_voice_path) ?? null : null,
     inspection: row.odometer_km !== null && row.fuel_level !== null && row.condition_check !== null
       ? { odometerKm: row.odometer_km, fuelLevel: row.fuel_level, condition: row.condition_check, damageNotes: row.damage_notes }
       : null,
@@ -300,7 +303,7 @@ const SAME_DAY_INDEX = "worker_work_reports_vehicle_type_day_idx";
 
 /**
  * "Start": stores the optional voice recording, then the task in progress
- * with the server's time. One task in progress per Worker (unique index).
+ * with the server's time. Car Wash accounts may have more than one task in progress.
  * `branchIds`: the branches whose vehicles and Workers the task may involve (`workBranchIds`).
  * Nobody starts a task of a type on a vehicle that already has one of that type today
  * (Asia/Riyadh, cancelled tasks aside; user decision 2026-12-19). `washOnly`: a Car Wash account,
@@ -324,15 +327,17 @@ export async function startTask(workerId: string, branchId: string | null, input
     if (input.participantIds.some((id) => !allowed.has(id))) return { ok: false, error: "invalidParticipants" };
   }
   // Refused early, before a vehicle is registered or a recording stored; the database decides again at the insert.
-  const active = await client.from("worker_work_reports").select("id").eq("worker_id", workerId).eq("status", "in_progress").limit(2);
-  if (active.error) throw new WorkStoreError("active", active.error.code);
-  const open = (active.data ?? []) as { id: string }[];
-  const lock = await loadTaskLock(workerId);
-  if (!lock || lock.some((item) => item.kind !== "work")) return { ok: false, error: "activeTask" };
-  if (open.length > 0) {
-    // Only a paused task makes room, for one task of higher priority.
-    const pause = open.length === 1 ? summarizeHolds((await loadHolds(client, [open[0].id])).get(open[0].id) ?? [], Date.now()) : null;
-    if (!pause?.paused || pause.priorityOpen) return { ok: false, error: "alreadyActive" };
+  if (!washOnly) {
+    const active = await client.from("worker_work_reports").select("id").eq("worker_id", workerId).eq("status", "in_progress").limit(2);
+    if (active.error) throw new WorkStoreError("active", active.error.code);
+    const open = (active.data ?? []) as { id: string }[];
+    const lock = await loadTaskLock(workerId);
+    if (!lock || lock.some((item) => item.kind !== "work")) return { ok: false, error: "activeTask" };
+    if (open.length > 0) {
+      // Only a paused task makes room, for one task of higher priority.
+      const pause = open.length === 1 ? summarizeHolds((await loadHolds(client, [open[0].id])).get(open[0].id) ?? [], Date.now()) : null;
+      if (!pause?.paused || pause.priorityOpen) return { ok: false, error: "alreadyActive" };
+    }
   }
 
   let vehicleId = input.vehicleId;
@@ -347,15 +352,12 @@ export async function startTask(workerId: string, branchId: string | null, input
   if (vehicleId && await sameTaskToday(client, vehicleId, input.taskType)) return { ok: false, error: "duplicateTask" };
 
   let voicePath: string | null = null;
-  let voiceType: ReturnType<typeof detectVoiceType> = null;
+  let voiceContentType: string | null = null;
   if (voice) {
-    if (voice.bytes.byteLength === 0) return { ok: false, error: "invalidVoice" };
-    if (voice.bytes.byteLength > VOICE_MAX_BYTES) return { ok: false, error: "voiceTooLarge" };
-    voiceType = detectVoiceType(voice.bytes);
-    if (!voiceType) return { ok: false, error: "invalidVoice" };
-    voicePath = `${workerId}/${randomUUID()}.${voiceType.extension}`;
-    const upload = await client.storage.from(VOICE_BUCKET).upload(voicePath, voice.bytes, { contentType: voiceType.contentType, upsert: false });
-    if (upload.error) throw new WorkStoreError("voiceUpload", upload.error.name);
+    const stored = await storeVoice(client, workerId, voice);
+    if (!stored.ok) return stored;
+    voicePath = stored.path;
+    voiceContentType = stored.contentType;
   }
 
   const { data, error } = await client.from("worker_work_reports").insert({
@@ -368,7 +370,7 @@ export async function startTask(workerId: string, branchId: string | null, input
     status: "in_progress",
     started_at: new Date().toISOString(),
     voice_path: voicePath,
-    voice_content_type: voiceType?.contentType ?? null,
+    voice_content_type: voiceContentType,
     voice_size_bytes: voice ? voice.bytes.byteLength : null,
   }).select("id").single();
   if (error || !data) {
@@ -379,6 +381,18 @@ export async function startTask(workerId: string, branchId: string | null, input
     throw new WorkStoreError("start", error?.code);
   }
   return { ok: true, id: (data as { id: string }).id };
+}
+
+/** Checks a recording by its own bytes and stores it in the Worker's folder. */
+async function storeVoice(client: Client, workerId: string, voice: Voice): Promise<{ ok: true; path: string; contentType: string } | { ok: false; error: WorkError }> {
+  if (voice.bytes.byteLength === 0) return { ok: false, error: "invalidVoice" };
+  if (voice.bytes.byteLength > VOICE_MAX_BYTES) return { ok: false, error: "voiceTooLarge" };
+  const type = detectVoiceType(voice.bytes);
+  if (!type) return { ok: false, error: "invalidVoice" };
+  const path = `${workerId}/${randomUUID()}.${type.extension}`;
+  const upload = await client.storage.from(VOICE_BUCKET).upload(path, voice.bytes, { contentType: type.contentType, upsert: false });
+  if (upload.error) throw new WorkStoreError("voiceUpload", upload.error.name);
+  return { ok: true, path, contentType: type.contentType };
 }
 
 /** Whether the vehicle already has a task of this type today (Asia/Riyadh), cancelled tasks aside. */
@@ -470,8 +484,7 @@ export async function finishTask(workerId: string, reportId: string, raw: Readon
   return finished ? { ok: true, status: finished.status } : { ok: false, error: "notActive" };
 }
 
-/** Cancels the caller's task in progress (started by mistake). It is kept, marked cancelled. */
-/** Corrects the description and notes of the caller's own task while it is in progress (a paused one is locked, by the database). */
+/** Saves the notes of the caller's own task while it is in progress (a paused one is locked, by the database). */
 export async function editTask(workerId: string, reportId: string, raw: Readonly<Record<string, unknown>>): Promise<{ ok: true } | { ok: false; error: WorkError }> {
   const parsed = parseTaskEdit(raw);
   if (!parsed.ok) return parsed;
@@ -480,13 +493,44 @@ export async function editTask(workerId: string, reportId: string, raw: Readonly
     .eq("id", reportId).eq("worker_id", workerId).eq("status", "in_progress").select("id");
   if (error) {
     if (holdErrorOf(error.message) === "onHold") return { ok: false, error: "onHold" };
-    // Without a voice recording the description cannot be empty (worker_work_reports_new_task).
-    if (error.code === "23514") return { ok: false, error: parsed.value.title === null ? "descriptionRequired" : "failed" };
     throw new WorkStoreError("edit", error.code);
   }
   return (data ?? []).length === 1 ? { ok: true } : { ok: false, error: "notActive" };
 }
 
+/**
+ * Records (or, with null, deletes) the voice form of the notes of the caller's own task
+ * in progress. A recording replaces the written text. `url`: a short-lived link to play it.
+ */
+export async function setNotesVoice(workerId: string, reportId: string, voice: Voice | null): Promise<{ ok: true; url: string | null } | { ok: false; error: WorkError }> {
+  const client = createSupabaseAdminClient();
+  const current = await client.from("worker_work_reports").select("status,final_voice_path").eq("id", reportId).eq("worker_id", workerId).maybeSingle();
+  if (current.error) throw new WorkStoreError("task", current.error.code);
+  const task = current.data as { status: WorkStatus; final_voice_path: string | null } | null;
+  if (!task) return { ok: false, error: "notFound" };
+  if (task.status !== "in_progress") return { ok: false, error: "notActive" };
+
+  const stored = voice ? await storeVoice(client, workerId, voice) : null;
+  if (stored && !stored.ok) return stored;
+  const { data, error } = await client.from("worker_work_reports").update({
+    final_voice_path: stored?.path ?? null,
+    final_voice_content_type: stored?.contentType ?? null,
+    final_voice_size_bytes: voice?.bytes.byteLength ?? null,
+    ...(stored ? { notes: null } : {}),
+  }).eq("id", reportId).eq("worker_id", workerId).eq("status", "in_progress").select("id");
+  if (error || (data ?? []).length !== 1) {
+    if (stored) await client.storage.from(VOICE_BUCKET).remove([stored.path]);
+    if (error && holdErrorOf(error.message) === "onHold") return { ok: false, error: "onHold" };
+    if (error) throw new WorkStoreError("notesVoice", error.code);
+    return { ok: false, error: "notActive" };
+  }
+  if (task.final_voice_path) await client.storage.from(VOICE_BUCKET).remove([task.final_voice_path]);
+  if (!stored) return { ok: true, url: null };
+  const signed = await client.storage.from(VOICE_BUCKET).createSignedUrl(stored.path, SIGNED_URL_SECONDS);
+  return { ok: true, url: signed.data?.signedUrl ?? null };
+}
+
+/** Cancels the caller's task in progress (started by mistake). It is kept, marked cancelled. */
 export async function cancelTask(workerId: string, reportId: string): Promise<{ ok: true } | { ok: false; error: WorkError }> {
   const client = createSupabaseAdminClient();
   const { data, error } = await client.from("worker_work_reports").update({ status: "cancelled" })

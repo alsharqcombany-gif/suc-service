@@ -6,7 +6,7 @@ import { PHOTO_MAX_BYTES } from "@/features/photos/model";
 import { MAX_PHOTOS, type PhotoPhase, type WorkError, type WorkReport } from "@/features/work/model";
 import { compressImage } from "@/components/media/compress-image";
 import type { Messages } from "@/i18n/types";
-import { CameraIcon, CloseIcon, EyeIcon, PlusIcon } from "./task-icons";
+import { CameraIcon, CloseIcon, PlusIcon } from "./task-icons";
 
 /** Uploads one photo to a side of the Worker's task in progress. */
 export async function uploadTaskPhoto(reportId: string, phase: PhotoPhase, photo: Blob): Promise<{ ok: true; count: number } | { ok: false; error: WorkError }> {
@@ -76,8 +76,6 @@ type FieldProps = Readonly<{
   hint?: string;
   /** Most photos on this side; null = no limit. Defaults to the work-report limit. */
   max?: number | null;
-  /** Show the "Preview photos" toggle (off where the page already shows the photos). */
-  preview?: boolean;
   busyLabel: string | null;
   disabled?: boolean;
   onFiles: (files: File[]) => void;
@@ -91,13 +89,12 @@ const ACCEPTED = ["image/jpeg", "image/png", "image/webp"];
  * The app's one photo picker (user decision 2026-12-13: the Worker's design,
  * used by every photo upload): a dropzone where photos are dropped, or a tap
  * opens the camera or gallery. The requirement and count lines always keep
- * their space; thumbnails open below only on "Preview photos".
+ * their space; the chosen photos show below by themselves (user request 2026-12-21).
  */
-export function TaskPhotoField({ messages, title, min, count, previews, hint, max = MAX_PHOTOS, preview = true, busyLabel, disabled, onFiles, onRemove }: FieldProps) {
+export function TaskPhotoField({ messages, title, min, count, previews, hint, max = MAX_PHOTOS, busyLabel, disabled, onFiles, onRemove }: FieldProps) {
   const copy = messages.monitor.work;
   const inputId = useId();
   const [dragging, setDragging] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
   const required = min !== null && min > 0;
   const blocked = disabled || (max !== null && count >= max);
   const status = required ? fill(copy.photosProgress, { count, min: min ?? 0 }) : min === 0 ? `${fill(copy.photosCount, { count })} · ${copy.optional}` : fill(copy.photosCount, { count });
@@ -143,12 +140,9 @@ export function TaskPhotoField({ messages, title, min, count, previews, hint, ma
           <span className="task-drop-art-front"><span className="task-drop-sun" /><span className="task-drop-hill" /></span>
           <span className="task-drop-plus"><PlusIcon size={22} /></span>
         </label>
-        {preview ? <button type="button" className="task-drop-preview" onClick={() => setShowPreview((value) => !value)} disabled={previews.length === 0} aria-expanded={showPreview && previews.length > 0}>
-          <EyeIcon size={18} /> {showPreview && previews.length > 0 ? copy.hidePreview : copy.previewPhotos}{previews.length > 0 ? ` (${previews.length})` : ""}
-        </button> : null}
       </div>
-      {preview && showPreview && previews.length > 0 ? (
-        <div className="work-photo-grid">
+      {previews.length > 0 ? (
+        <div className="work-photo-grid" role="group" aria-label={`${title}: ${copy.previewPhotos}`}>
           {previews.map((src, index) => (
             <figure key={src} className="work-photo-thumb">
               {/* Signed Storage URLs and local previews; next/image optimization does not apply. */}

@@ -191,11 +191,13 @@ export function WorkTaskRow({ report, locale, messages, actions, focused = false
   return (
     <div className={`row-item${focused ? " is-focused" : ""}`} data-focus={`work:${report.id}`}>
       <div className="row-text">
-        <strong>{report.title ?? type ?? copy.voiceDescription}</strong>
-        <small>{[report.title ? type : null, report.vehicle, photos, timing].filter(Boolean).join(" · ")}</small>
+        <strong>{type ?? report.title ?? copy.voiceDescription}</strong>
+        <small>{[report.vehicle, photos, timing].filter(Boolean).join(" · ")}</small>
+        {type && report.title ? <small dir="auto">{copy.fields.description}: {report.title}</small> : null}
         {participants ? <small>{participants}</small> : null}
         {holdFacts ? <small>{holdFacts}</small> : null}
-        {report.voiceUrl ? <audio className="work-voice" controls preload="none" src={report.voiceUrl} aria-label={copy.voiceDescription} /> : null}
+        {report.voiceUrl ? <audio className="work-voice" controls preload="none" src={report.voiceUrl} aria-label={copy.fields.description} /> : null}
+        {report.notesVoiceUrl ? <audio className="work-voice" controls preload="none" src={report.notesVoiceUrl} aria-label={copy.fields.notes} /> : null}
         {report.reviewNote ? <small>{fill(copy.reviewNote, { note: report.reviewNote })}</small> : null}
         {actions}
       </div>

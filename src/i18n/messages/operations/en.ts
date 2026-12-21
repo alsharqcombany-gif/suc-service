@@ -137,7 +137,7 @@ export const operations: OperationsMessages = {
     lockedHint: "Add the higher-priority task now. If you do not need it, resume this task.",
     behind: "“{task}” is paused and resumes by itself.",
     over: "The time ran out and “{task}” is running again. Finish this task, or request more time.",
-    edit: "Save changes",
+    editSaving: "Saving…",
     editSaved: "Changes saved.",
     errors: {
       reason: "Choose the time and write the reason (2 to 500 characters).",

@@ -1059,6 +1059,8 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .worker-task-photo-sides { display: grid; gap: 10px; }
 .suc-ds .worker-task-photo-side { display: block; margin-bottom: 4px; color: var(--suc-color-text-secondary); font-weight: 600; }
 .suc-ds .tone-warning-text { color: var(--suc-tone-warning-text); }
+/* Keeps its line, so the form does not move when a save starts or ends. */
+.suc-ds .work-save-status { display: block; min-height: 1.5em; }
 .suc-ds .work-voice { max-width: 100%; height: 36px; }
 /* Worker "New task" form (user design, 2026-12-09): header icon, tinted cards, dropzone, WhatsApp-style description, centered actions. */
 .suc-ds .task-modal.fleet-modal-wide { width: min(900px, 100%); max-height: calc(100dvh - 24px); }
@@ -1095,7 +1097,7 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .task-combo-empty { margin: 0; padding: 9px 10px; color: var(--suc-color-text-secondary); font-size: 14px; }
 .suc-ds .task-pill { display: inline-flex; flex: none; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 999px; background: var(--suc-color-accent-soft); color: var(--suc-color-brand-deep); font-size: 15px; font-weight: 700; }
 .suc-ds .task-photos-field { display: grid; gap: 10px; }
-.suc-ds .task-drop { display: grid; grid-template-areas: "preview main art"; grid-template-columns: 1fr minmax(0, 2fr) 1fr; align-items: center; gap: 12px; min-height: 150px; padding: 12px 20px; border: 1.5px dashed var(--suc-color-border-accent-hover); border-radius: 14px; background: var(--suc-color-accent-wash); transition: background .15s, border-color .15s; }
+.suc-ds .task-drop { display: grid; grid-template-areas: ". main art"; grid-template-columns: 1fr minmax(0, 2fr) 1fr; align-items: center; gap: 12px; min-height: 150px; padding: 12px 20px; border: 1.5px dashed var(--suc-color-border-accent-hover); border-radius: 14px; background: var(--suc-color-accent-wash); transition: background .15s, border-color .15s; }
 .suc-ds .task-drop.is-dragging { border-color: var(--suc-color-brand); background: var(--suc-color-accent-soft); }
 .suc-ds .task-drop.is-disabled { opacity: .65; }
 .suc-ds .task-drop.is-disabled label { cursor: not-allowed; }
@@ -1106,8 +1108,6 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .task-drop-meta { min-height: 1.5em; color: var(--suc-color-text-secondary); font-size: 13px; }
 .suc-ds .task-drop-meta.is-short { color: var(--suc-tone-danger-text); }
 .suc-ds .task-drop:has(input:focus-visible) { outline: 2px solid var(--suc-color-focus-border); outline-offset: 2px; }
-.suc-ds .task-drop-preview { grid-area: preview; justify-self: start; display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border: 0; border-radius: 12px; background: var(--suc-color-accent-soft); color: var(--suc-color-brand-deep); font: inherit; font-weight: 700; cursor: pointer; }
-.suc-ds .task-drop-preview:disabled { opacity: .55; cursor: default; }
 .suc-ds .task-drop-art { grid-area: art; position: relative; justify-self: end; width: 150px; height: 120px; cursor: pointer; }
 .suc-ds .task-drop-art-back, .suc-ds .task-drop-art-front { position: absolute; width: 112px; height: 84px; border: 6px solid #fff; border-radius: 8px; box-shadow: 0 8px 18px rgb(24 34 53 / .16); }
 .suc-ds .task-drop-art-back { inset-inline-start: 6px; top: 10px; background: #bcd6f7; transform: rotate(-10deg); }
@@ -1127,9 +1127,8 @@ form.developer-toolbar { justify-content: flex-start; }
   .suc-ds .task-card-grid { grid-template-columns: 1fr; gap: 12px; }
   .suc-ds .task-participants-row { flex-direction: column; align-items: stretch; }
   .suc-ds .task-pill { align-self: flex-start; }
-  .suc-ds .task-drop { grid-template-areas: "main" "preview"; grid-template-columns: 1fr; min-height: 0; }
+  .suc-ds .task-drop { grid-template-areas: "main"; grid-template-columns: 1fr; min-height: 0; }
   .suc-ds .task-drop-art { display: none; }
-  .suc-ds .task-drop-preview { justify-self: center; }
 }
 .suc-ds .work-voice { display: block; margin-top: 6px; }
 .suc-ds .work-photo-count { color: var(--suc-color-text-secondary); font-weight: 500; }

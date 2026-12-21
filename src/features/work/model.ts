@@ -258,14 +258,11 @@ export function durationMinutes(startedAt: string, finishedAt: number, heldMs = 
   return Math.min(DURATION_MAX_MINUTES, Math.max(1, Number.isFinite(minutes) ? minutes : 1));
 }
 
-/** The description and notes a Worker may correct while the task is in progress; whether a description is needed depends on the voice note (server). */
-export function parseTaskEdit(raw: Readonly<Record<string, unknown>>): { ok: true; value: { title: string | null; notes: string | null } } | { ok: false; error: WorkError } {
-  const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
-  const title = text(raw.title).replace(/\s+/g, " ");
-  if (title && (title.length < 2 || title.length > TITLE_MAX)) return { ok: false, error: "invalidTitle" };
+/** What a Worker writes while the task is in progress: notes only. The description given at the start never changes (user request 2026-12-21). */
+export function parseTaskEdit(raw: Readonly<Record<string, unknown>>): { ok: true; value: { notes: string | null } } | { ok: false; error: WorkError } {
   const notes = text(raw.notes);
   if (notes.length > NOTES_MAX) return { ok: false, error: "invalidNotes" };
-  return { ok: true, value: { title: title || null, notes: notes || null } };
+  return { ok: true, value: { notes: notes || null } };
 }
 
 export function parseDecision(value: unknown): WorkDecision | null {
@@ -308,7 +305,7 @@ export function parseReviewNote(value: unknown): { ok: true; value: string | nul
 export type WorkReport = Readonly<{
   id: string;
   workerId: string;
-  /** Written description; null when the work was described by voice. */
+  /** Description, written at the start and never changed; null when it was recorded (`voiceUrl`). */
   title: string | null;
   /** null for reports recorded before task types existed. */
   taskType: TaskType | null;
@@ -342,6 +339,8 @@ export type WorkReport = Readonly<{
   /** Car-wash staff who took part, by name. */
   carWashParticipants: string[];
   voiceUrl: string | null;
+  /** Notes recorded instead of written (`notes`); null when none. */
+  notesVoiceUrl: string | null;
   inspection: Inspection | null;
   /** The paused task this one goes before (a higher-priority task, 2026-12-20); null otherwise. */
   interrupts: string | null;

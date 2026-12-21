@@ -7,6 +7,7 @@ import { CancelIcon, FlagIcon } from "@/components/fleet/modal-icons";
 import { finishWorkTask } from "@/features/work/actions";
 import { CONDITION_ITEMS, DAMAGE_NOTES_MAX, FUEL_LEVELS, isHandover, NOTES_MAX, photoRuleText, ODOMETER_MAX, PHOTO_PHASES, type WorkReport } from "@/features/work/model";
 import type { Messages } from "@/i18n/types";
+import { TaskDescription } from "./task-description";
 import { TaskPhotoField, useTaskPhotos } from "./task-photos";
 
 type Props = Readonly<{ messages: Messages; report: WorkReport | null; onClose: () => void; onFinished: (status: "pending" | "recorded") => void }>;
@@ -125,10 +126,13 @@ function FinishTaskForm({ messages, report, onBusyChange, onFinished, onCancel }
           </fieldset>
         ) : null}
 
-        <label className="field">
-          <span className="field-label">{copy.fields.notes}</span>
-          <textarea className="textarea" name="notes" rows={2} maxLength={NOTES_MAX} defaultValue={report.notes ?? ""} />
-        </label>
+        {/* Recorded notes are played; otherwise they are written. */}
+        {report.notesVoiceUrl ? <TaskDescription label={copy.fields.notes} text={null} voiceUrl={report.notesVoiceUrl} /> : (
+          <label className="field">
+            <span className="field-label">{copy.fields.notes}</span>
+            <textarea className="textarea" name="notes" rows={2} maxLength={NOTES_MAX} defaultValue={report.notes ?? ""} />
+          </label>
+        )}
         {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
         <ModalActions>
           <button className="btn primary" type="submit" disabled={busy || !complete} aria-busy={saving || undefined}><FlagIcon />{saving ? copy.finishing : copy.finish}</button>

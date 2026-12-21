@@ -47,3 +47,6 @@ export function deviceCookieOptions(secure: boolean) {
 
 /** What the pending page shows for the device's request. */
 export type DeviceRegistrationStatus = "pending" | "approved" | "rejected" | "none";
+
+/** Answer of `POST /api/registration/device`. `retry`: the status could not be read (try again later). `failed`: the approval was used but signing in failed (use the password). */
+export type DeviceSyncResult = "pending" | "signedIn" | "rejected" | "none" | "retry" | "failed";

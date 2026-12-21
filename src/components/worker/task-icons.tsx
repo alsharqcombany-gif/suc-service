@@ -17,9 +17,6 @@ export const PeopleIcon = ({ size }: IconProps) => (
 export const CameraIcon = ({ size }: IconProps) => (
   <Svg size={size}><path d="M9 3h6l1.8 2H20a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3.2L9 3Zm3 15a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm0-2.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5Z" /></Svg>
 );
-export const EyeIcon = ({ size }: IconProps) => (
-  <Svg size={size}><path d="M12 5c5 0 9 4.5 10 7-1 2.5-5 7-10 7S3 14.5 2 12c1-2.5 5-7 10-7Zm0 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0-2a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z" /></Svg>
-);
 export const CloseIcon = ({ size }: IconProps) => (
   <Svg size={size}><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z" /></Svg>
 );
