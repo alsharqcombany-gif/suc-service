@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { fetchNotificationPulse } from "@/features/notifications/actions";
-import { pulseTone, urgentRepeatDue, type AlertTone as Tone, type FeedPulse, type PulseArrival } from "@/features/notifications/model";
+import { lastChangeAt, liveState } from "@/components/layout/live-connection";
+import { useLiveUpdates } from "@/components/layout/live-updates";
+import { fetchValue, sharedParts } from "@/components/layout/shared-parts";
+import { FEED_AREAS, FEED_SOURCES, mergePulse, pulseTone, sourcesOf, touchesFeed, urgentRepeatDue, type AlertTone as Tone, type FeedPulse, type FeedSource, type PulseArrival } from "@/features/notifications/model";
+import type { LiveSignal } from "@/features/live/model";
 import type { Messages } from "@/i18n/types";
 
 /**
@@ -16,24 +19,24 @@ import type { Messages } from "@/i18n/types";
  * new tone cuts the one playing; `stopAlertSound` cuts it when its pop-up
  * ends or is opened.
  *
- * Every page of a role with a notifications feed polls the pulse while it is
- * visible. Ids already heard are kept for the tab session, so moving between
+ * Every page of a role with a notifications feed reads the pulse while it is
+ * visible: at once when something changed (live updates; only the sources
+ * concerned), and on a timer. Ids already heard are kept for the tab session, so moving between
  * pages or refreshing never repeats a sound; only new notifications sound.
  * Critical alarms waiting at sign-in are heard through the loop. Browsers only
  * allow sound after the user has interacted with the page; a tone due before
  * that plays at the first click or key press.
  */
 
+/** Without a live connection, as before. With one, for alerts that only time raises (a task past due, a trip over 3 hours). */
 const PULSE_REFRESH_MS = 30_000;
+const PULSE_LIVE_MS = 120_000;
 const SEEN_LIMIT = 300;
 const MUTE_KEY = "suc.alert-sound";
 const MUTE_EVENT = "suc:alert-sound";
 const PULSE_NOW_EVENT = "suc:pulse-now";
 const URGENT_LAST_KEY = "suc.urgent-last";
 const URGENT_CHECK_MS = 2_000;
-/** Pulse shared between this browser's tabs: one request per interval, whatever the number of open tabs. */
-const SHARED_PULSE_KEY = "suc.pulse";
-const SHARED_LOCK_MS = 10_000;
 
 // ── Conversation being viewed ─────────────────────────────────────────────────
 const CONVERSATION_ACTIVITY_EVENT = "suc:conversation-activity";
@@ -54,6 +57,14 @@ export function onConversationActivity(listener: () => void): () => void {
   return () => window.removeEventListener(CONVERSATION_ACTIVITY_EVENT, listener);
 }
 
+const MESSAGES_ARRIVED_EVENT = "suc:messages-arrived";
+
+/** Calls `listener` when messages arrived in any conversation (the contact list is then out of date). Returns the unsubscribe. */
+export function onMessagesArrived(listener: () => void): () => void {
+  window.addEventListener(MESSAGES_ARRIVED_EVENT, listener);
+  return () => window.removeEventListener(MESSAGES_ARRIVED_EVENT, listener);
+}
+
 /** Leaves out (and reports) new messages of the conversation the reader is looking at. */
 function withoutViewedConversation(fresh: PulseArrival[]): PulseArrival[] {
   const contact = viewingContact;
@@ -64,16 +75,18 @@ function withoutViewedConversation(fresh: PulseArrival[]): PulseArrival[] {
   return rest;
 }
 
+type PulseNow = Readonly<{ done: () => void; sources: readonly FeedSource[] }>;
+
 /**
  * Runs the pulse at once (sound and pop-ups included) and resolves once it has
  * run, or after `timeoutMs` when no pulse is listening. The notifications page
  * waits for it before marking newly arrived items read, so they are still heard.
  */
-export function pulseNow(timeoutMs = 10_000): Promise<void> {
+export function pulseNow(sources: readonly FeedSource[] = FEED_SOURCES, timeoutMs = 10_000): Promise<void> {
   return new Promise((resolve) => {
     const timer = window.setTimeout(resolve, timeoutMs);
     const done = () => { window.clearTimeout(timer); resolve(); };
-    window.dispatchEvent(new CustomEvent<() => void>(PULSE_NOW_EVENT, { detail: done }));
+    window.dispatchEvent(new CustomEvent<PulseNow>(PULSE_NOW_EVENT, { detail: { done, sources } }));
   });
 }
 
@@ -281,47 +294,37 @@ function saveSeen(userId: string, seen: Set<string>) {
 }
 
 // ── Shared pulse (per browser and account) ──────────────────────────────────
-type SharedPulse = { userId: string; at: number; value?: FeedPulse; lockAt?: number };
-
-function readShared(userId: string): SharedPulse | null {
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(SHARED_PULSE_KEY) ?? "null") as SharedPulse | null;
-    return parsed && parsed.userId === userId ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeShared(entry: SharedPulse) {
-  try {
-    window.localStorage.setItem(SHARED_PULSE_KEY, JSON.stringify(entry));
-  } catch {
-    // Without storage every tab polls on its own, as before.
-  }
-}
+const store = sharedParts<FeedPulse>({
+  key: "suc.pulse.v2",
+  parts: FEED_SOURCES,
+  fetch: (parts) => fetchValue(parts.length === FEED_SOURCES.length ? "/api/live/pulse" : `/api/live/pulse?sources=${parts.join(",")}`),
+  merge: (previous, next, parts) => mergePulse(previous, next, parts as readonly FeedSource[]),
+});
 
 /**
- * The reader's notification pulse (refreshed while the page is visible), with
- * the alerts: the sound, and `onArrival` with the items to show as pop-ups
- * (the mute switch silences the sound only). `sound` false: counts only, no
- * sound or pop-ups (for example while viewing another account). Null until
- * loaded.
+ * The reader's notification pulse, with the alerts: the sound, and `onArrival`
+ * with the items to show as pop-ups (the mute switch silences the sound only).
+ * `sound` false: counts only, no sound or pop-ups (for example while viewing
+ * another account). Null until loaded.
  */
 export function useNotificationPulse(enabled: boolean, userId: string, sound: boolean, onArrival?: (items: PulseArrival[]) => void): FeedPulse | null {
   const [pulse, setPulse] = useState<FeedPulse | null>(null);
   const arrival = useRef(onArrival);
   const alarm = useRef(0);
+  const applyRef = useRef<(value: FeedPulse) => void>(() => undefined);
   useEffect(() => { arrival.current = onArrival; }, [onArrival]);
   useAudioUnlock(enabled && sound);
   useEffect(() => {
     if (!enabled) return;
     let active = true;
     const apply = (value: FeedPulse) => {
+      if (!active) return;
       setPulse(value);
       if (!sound) return;
       alarm.current = value.alarm.length;
       const heard = pulseTone(value, loadSeen(userId));
       saveSeen(userId, heard.seen);
+      if (heard.fresh.some((item) => item.id.startsWith("m:"))) window.dispatchEvent(new Event(MESSAGES_ARRIVED_EVENT));
       const fresh = withoutViewedConversation(heard.fresh);
       const tone = fresh.length === heard.fresh.length ? heard.tone : fresh.some((item) => item.urgent) ? "urgent" : fresh.length > 0 ? "chime" : null;
       // A new critical item joins the shared alarm loop (at most one alarm per interval); a new urgent
@@ -330,54 +333,47 @@ export function useNotificationPulse(enabled: boolean, userId: string, sound: bo
       else if (tone) playTone(tone);
       if (fresh.length > 0) arrival.current?.(fresh);
     };
-    // `force`: after an action of this tab (mark read, ...), never served from the shared copy.
-    const refresh = (done?: () => void, force = false) => {
-      if (document.visibilityState !== "visible") return done?.();
-      const shared = readShared(userId);
-      const now = Date.now();
-      if (!force && shared) {
-        // Another tab fetched within the interval: use its result.
-        if (shared.value && now - shared.at < PULSE_REFRESH_MS - 1_000) {
-          apply(shared.value);
-          return done?.();
-        }
-        // Another tab is fetching right now: its result arrives through the storage event.
-        if (shared.lockAt && now - shared.lockAt < SHARED_LOCK_MS) return done?.();
-      }
-      writeShared({ userId, at: shared?.at ?? 0, value: shared?.value, lockAt: now });
-      void fetchNotificationPulse().then((value) => {
-        if (!value) {
-          writeShared({ userId, at: shared?.at ?? 0, value: shared?.value });
-          return;
-        }
-        writeShared({ userId, at: Date.now(), value });
-        if (active) apply(value);
-      }, () => writeShared({ userId, at: shared?.at ?? 0, value: shared?.value })).finally(() => done?.());
+    applyRef.current = apply;
+    // After an action of this tab (mark read, ...): read now, whatever is known.
+    const onNow = (event: Event) => {
+      const { done, sources } = (event as CustomEvent<PulseNow>).detail;
+      if (document.visibilityState !== "visible") return done();
+      void store.read(userId, sources, Date.now()).then((value) => { if (value) apply(value); }).finally(done);
     };
-    // A visible tab takes the pulse another tab just fetched (hidden tabs catch up when shown).
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== SHARED_PULSE_KEY || document.visibilityState !== "visible") return;
-      const shared = readShared(userId);
-      if (shared?.value && !shared.lockAt) apply(shared.value);
-    };
-    const onVisible = () => refresh();
-    const onNow = (event: Event) => refresh((event as CustomEvent<() => void>).detail, true);
-    refresh();
-    const timer = window.setInterval(onVisible, PULSE_REFRESH_MS);
+    // A visible tab takes what another tab just read (hidden tabs catch up when shown).
+    const stopOther = store.onOther(userId, apply);
     // The critical alarm loop also runs in a background tab: it must be heard until acknowledged.
     const loop = sound ? window.setInterval(() => ringUrgent(alarm.current), URGENT_CHECK_MS) : undefined;
-    document.addEventListener("visibilitychange", onVisible);
     window.addEventListener(PULSE_NOW_EVENT, onNow);
-    window.addEventListener("storage", onStorage);
     return () => {
       active = false;
+      applyRef.current = () => undefined;
       alarm.current = 0;
-      window.clearInterval(timer);
       if (loop !== undefined) window.clearInterval(loop);
-      document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener(PULSE_NOW_EVENT, onNow);
-      window.removeEventListener("storage", onStorage);
+      stopOther();
     };
   }, [enabled, userId, sound]);
+
+  useLiveUpdates(FEED_AREAS, async (signals) => {
+    const maxAge = liveState() === "live" ? PULSE_LIVE_MS : PULSE_REFRESH_MS;
+    // Known since the last change is known well enough: a new page or another window reads nothing.
+    const since = signals ? lastChangeAt(signals.map((signal) => signal.area)) : Math.max(Date.now() - maxAge + 1_000, lastChangeAt(FEED_AREAS));
+    const value = await store.read(userId, sourcesOf(signals), since);
+    if (value) applyRef.current(value);
+  }, {
+    enabled,
+    immediate: true,
+    baseMs: PULSE_REFRESH_MS,
+    liveMs: PULSE_LIVE_MS,
+    minGapMs: 500,
+    wideGapMs: 2_000,
+    match: (signal) => touchesFeed(signal, userId.toLowerCase()) && !readHere(signal),
+  });
   return pulse;
+}
+
+/** A message in the conversation being looked at: it is read there and then, so no count changes. */
+function readHere(signal: LiveSignal): boolean {
+  return signal.chat?.event === "new" && document.visibilityState === "visible" && viewingContact?.toLowerCase() === signal.chat.contact;
 }

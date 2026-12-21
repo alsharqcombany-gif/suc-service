@@ -4,9 +4,11 @@ import { useCallback, useEffect, useMemo, useState, useTransition, type FormEven
 import { fill, formatters } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, CheckIcon, LocationIcon, PlayIcon, PlusIcon, RouteIcon } from "@/components/fleet/modal-icons";
+import { PlateInput } from "@/components/fleet/plate-input";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import { startOwnTrip, type MyTripActionResult } from "@/features/trips/actions";
 import { DESTINATION_NAME_MAX, PURPOSE_NOTE_MAX, TRIP_PURPOSES, type TripPurpose } from "@/features/trips/model";
+import { plateKey } from "@/features/vehicles/plate";
 import type { LatLng } from "@/features/tracking/geo";
 import type { MyTripsData } from "@/features/trips/server";
 import type { Locale } from "@/i18n/config";
@@ -36,8 +38,6 @@ type FormProps = Readonly<{
   secondaryAction?: ReactNode;
 }>;
 
-const plateKey = (value: string) => value.trim().replace(/\s+/g, " ").toUpperCase();
-
 /**
  * Driver start-trip form (2026-12-10): the vehicle (from a task assigned to
  * the Driver, or a typed plate; an unknown plate is registered in the
@@ -55,6 +55,8 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
   const [source, setSource] = useState<Source>(presetTask ? "task" : "plate");
   const [taskId, setTaskId] = useState(presetTask ?? "");
   const [plate, setPlate] = useState("");
+  // A new key empties the plate slots after a trip starts.
+  const [plateForm, setPlateForm] = useState(0);
   const [destination, setDestination] = useState<Destination | null>(null);
   const [purpose, setPurpose] = useState<TripPurpose | "">("");
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +66,7 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
 
   const zones = data.start.destinations;
   const knownVehicles = useMemo(() => new Map(data.start.vehicles.map((vehicle) => [plateKey(vehicle.plate), vehicle.id])), [data.start.vehicles]);
+  const plateSuggestions = useMemo(() => data.start.vehicles.map((vehicle) => vehicle.plate), [data.start.vehicles]);
   const fixLat = access?.fix?.lat;
   const fixLng = access?.fix?.lng;
   const start = useMemo(() => (fixLat !== undefined && fixLng !== undefined ? { lat: fixLat, lng: fixLng } : null), [fixLat, fixLng]);
@@ -93,6 +96,7 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
       setError(null);
       setTaskId("");
       setPlate("");
+      setPlateForm((current) => current + 1);
       setDestination(null);
       setPurpose("");
       form.reset();
@@ -132,17 +136,13 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
             </select>
           </label>
         ) : (
-          <label className="field">
-            <span className="field-label">{copy.plate} <span className="required">*</span></span>
-            <input className="input" name="plate" required minLength={2} maxLength={20} autoComplete="off" list="driver-plate-options"
-              placeholder={copy.platePlaceholder} value={plate} onChange={(event) => setPlate(event.currentTarget.value)} aria-describedby="driver-plate-hint" />
-            <datalist id="driver-plate-options">
-              {data.start.vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.plate}>{vehicle.description ?? undefined}</option>)}
-            </datalist>
+          <div className="field">
+            <label className="field-label" htmlFor="driver-plate">{copy.plate} <span className="required">*</span></label>
+            <PlateInput key={plateForm} id="driver-plate" label={copy.plate} copy={messages.fleet.plateInput} defaultValue={plate} suggestions={plateSuggestions} onChange={setPlate} describedBy="driver-plate-hint" />
             <small className="field-hint" id="driver-plate-hint">
               {!data.branchSet ? copy.noBranch : typedKey.length >= 2 && !typedVehicle ? copy.plateNew : copy.plateHint}
             </small>
-          </label>
+          </div>
         )}
         {/* Trip reason (required for Driver trips, user decision 2026-12-12). */}
         <label className="field">

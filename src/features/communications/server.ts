@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { authorize } from "@/features/auth/session";
+import { loadAvatarUrls } from "@/features/avatars/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { detectStoredImage } from "@/features/photos/model";
@@ -78,9 +79,14 @@ type ContactRow = {
   last_message_at: string | null;
   last_message_mine: boolean | null;
   last_message_kind?: string | null;
+  /** Absent until migration 20261221180000 is applied. */
+  unread_count?: number;
 };
 
-export type MessageRow = { id: string; sender_id: string; body: string; created_at: string; attachment_kind?: string | null; attachment_path?: string | null };
+export type MessageRow = {
+  id: string; sender_id: string; body: string; created_at: string; attachment_kind?: string | null; attachment_path?: string | null;
+  forwarded?: boolean; read?: boolean; reply_id?: string | null; reply_sender_id?: string | null; reply_body?: string | null; reply_kind?: string | null;
+};
 
 /** Messages with signed URLs for their attachments (one storage call). A failed signing shows the message without its file. */
 export async function toMessages(rows: readonly MessageRow[]): Promise<CommunicationMessage[]> {
@@ -99,6 +105,11 @@ export async function toMessages(rows: readonly MessageRow[]): Promise<Communica
     attachment: row.attachment_path && isAttachmentKind(row.attachment_kind)
       ? { kind: row.attachment_kind, url: urls.get(row.attachment_path) ?? null }
       : null,
+    forwarded: row.forwarded === true,
+    read: row.read === true,
+    replyTo: row.reply_id && row.reply_sender_id
+      ? { id: row.reply_id, senderId: row.reply_sender_id, body: row.reply_body ?? "", kind: isAttachmentKind(row.reply_kind) ? row.reply_kind : null }
+      : null,
   }));
 }
 
@@ -113,62 +124,127 @@ export function detectAttachment(bytes: Uint8Array): { ok: true; kind: Attachmen
   return { ok: false, error: "invalid" };
 }
 
+type SendOptions = Readonly<{ replyTo?: string | null; forwarded?: boolean }>;
+
+/** Only what is used: a plain message also works before migration 20261221180000. */
+function sendArguments({ replyTo, forwarded }: SendOptions) {
+  return { ...(replyTo ? { p_reply_to: replyTo } : {}), ...(forwarded ? { p_forwarded: true } : {}) };
+}
+
+/** Sends text with the signed-in session (the database checks the contact is in reach). */
+export async function sendTextMessage(client: SupabaseClient, contactId: string, body: string, options: SendOptions = {}): Promise<CommunicationMessage> {
+  const { data, error } = await client.rpc("admin_communication_send", { p_contact: contactId, p_body: body, ...sendArguments(options) });
+  if (error) throw new CommunicationStoreError("send", error.code);
+  const row = ((data ?? []) as MessageRow[])[0];
+  if (!row) throw new CommunicationStoreError("send", undefined);
+  const [message] = await toMessages([{ ...row, forwarded: options.forwarded }]);
+  return message;
+}
+
+/** Sends a file already stored at `path` in the sender's folder; on failure the file is removed. */
+async function sendStoredAttachment(client: SupabaseClient, contactId: string, caption: string, path: string, options: SendOptions): Promise<CommunicationMessage> {
+  try {
+    const { data, error } = await client.rpc("admin_communication_send_attachment", { p_contact: contactId, p_body: caption, p_path: path, ...sendArguments(options) });
+    if (error) throw new CommunicationStoreError("sendAttachment", error.code);
+    const row = ((data ?? []) as MessageRow[])[0];
+    if (!row) throw new CommunicationStoreError("sendAttachment", undefined);
+    const [message] = await toMessages([{ ...row, forwarded: options.forwarded }]);
+    return message;
+  } catch (error) {
+    const removed = await createSupabaseAdminClient().storage.from(ATTACHMENT_BUCKET).remove([path]);
+    if (removed.error) reportCommunicationError("cleanup", new CommunicationStoreError("cleanup", removed.error.name));
+    throw error;
+  }
+}
+
+/**
+ * Forwards a message to other contacts. The original is read with the sender's
+ * own session, so it must be in a conversation they can open; its file is
+ * copied, so each message keeps a file of its own. One contact failing does not
+ * stop the others: the ones that were sent are returned.
+ */
+export async function forwardToContacts(senderId: string, fromContactId: string, messageId: string, targets: readonly string[]): Promise<{ contactId: string; message: CommunicationMessage }[] | null> {
+  const client = await createSupabaseServerClient();
+  const { data, error } = await client.rpc("admin_communication_messages", { p_contact: fromContactId });
+  if (error) throw new CommunicationStoreError("messages", error.code);
+  const original = ((data ?? []) as MessageRow[]).find((row) => row.id === messageId);
+  if (!original) return null;
+
+  const results = await Promise.all(targets.map(async (contactId) => {
+    try {
+      const source = original.attachment_path;
+      if (!source) return { contactId, message: await sendTextMessage(client, contactId, original.body, { forwarded: true }) };
+      const path = `${senderId}/${randomUUID()}.${source.slice(source.lastIndexOf(".") + 1)}`;
+      const copy = await createSupabaseAdminClient().storage.from(ATTACHMENT_BUCKET).copy(source, path);
+      if (copy.error) throw new CommunicationStoreError("copy", copy.error.name);
+      return { contactId, message: await sendStoredAttachment(client, contactId, original.body, path, { forwarded: true }) };
+    } catch (failure) {
+      reportCommunicationError("forward", failure);
+      return null;
+    }
+  }));
+  return results.filter((result) => result !== null);
+}
+
 /**
  * Stores the file under the sender's folder, then sends the message through
  * admin_communication_send_attachment with the signed-in session (which checks
  * the contact is in reach). On any failure the stored file is removed.
  */
-export async function sendAttachmentMessage(senderId: string, contactId: string, caption: string, bytes: Uint8Array): Promise<{ ok: true; message: CommunicationMessage } | { ok: false; error: CommunicationError }> {
+export async function sendAttachmentMessage(senderId: string, contactId: string, caption: string, bytes: Uint8Array, replyTo: string | null = null): Promise<{ ok: true; message: CommunicationMessage } | { ok: false; error: CommunicationError }> {
   const type = detectAttachment(bytes);
   if (!type.ok) return type;
   const storage = createSupabaseAdminClient().storage.from(ATTACHMENT_BUCKET);
   const path = `${senderId}/${randomUUID()}.${type.extension}`;
   const upload = await storage.upload(path, bytes, { contentType: type.contentType, upsert: false });
   if (upload.error) throw new CommunicationStoreError("upload", upload.error.name);
-  try {
-    const client = await createSupabaseServerClient();
-    const { data, error } = await client.rpc("admin_communication_send_attachment", { p_contact: contactId, p_body: caption, p_path: path });
-    if (error) throw new CommunicationStoreError("sendAttachment", error.code);
-    const row = ((data ?? []) as MessageRow[])[0];
-    if (!row) throw new CommunicationStoreError("sendAttachment", undefined);
-    const { error: readError } = await client.rpc("admin_communication_mark_read", { p_contact: contactId });
-    if (readError) reportCommunicationError("markRead", new CommunicationStoreError("markRead", readError.code));
-    const [message] = await toMessages([row]);
-    return { ok: true, message };
-  } catch (error) {
-    const removed = await storage.remove([path]);
-    if (removed.error) reportCommunicationError("cleanup", new CommunicationStoreError("cleanup", removed.error.name));
-    throw error;
-  }
+  const client = await createSupabaseServerClient();
+  const message = await sendStoredAttachment(client, contactId, caption, path, { replyTo });
+  const { error: readError } = await client.rpc("admin_communication_mark_read", { p_contact: contactId });
+  if (readError) reportCommunicationError("markRead", new CommunicationStoreError("markRead", readError.code));
+  return { ok: true, message };
 }
 
-async function fetchContacts(client: SupabaseClient): Promise<CommunicationContact[]> {
-  const { data, error } = await client.rpc("admin_communication_contacts");
+/** Every contact in reach, or just `contactId` (after a message in that conversation; without its picture, which the list already shows). */
+async function fetchContacts(client: SupabaseClient, contactId?: string): Promise<Pick<CommunicationsData, "contacts" | "threadFeatures">> {
+  const one = contactId ? await client.rpc("admin_communication_contact", { p_contact: contactId }) : null;
+  // Not there before migration 20261221210000: the whole list then.
+  const { data, error } = one && one.error?.code !== "PGRST202" ? one : await client.rpc("admin_communication_contacts");
   if (error) throw new CommunicationStoreError("contacts", error.code);
-  return eligibleContacts((data ?? []) as ContactRow[]).map((row) => ({
+  const rows = eligibleContacts((data ?? []) as ContactRow[]);
+  // Only for the contacts the database said are in the caller's reach.
+  const avatars = contactId ? new Map<string, string>() : await loadAvatarUrls(rows.map((row) => row.id));
+  const contacts = rows.map((row) => ({
     id: row.id,
     name: row.full_name,
     username: row.username,
+    avatarUrl: avatars.get(row.id) ?? null,
     role: row.role,
     lastMessage: row.last_message_body,
     lastMessageAt: row.last_message_at,
     lastMessageMine: row.last_message_mine === true,
     lastMessageKind: isAttachmentKind(row.last_message_kind) ? row.last_message_kind : null,
+    unreadCount: row.unread_count ?? 0,
   }));
+  return { contacts, threadFeatures: rows.length > 0 && rows[0].unread_count !== undefined };
 }
 
-export type CommunicationsData = Readonly<{ currentUserId: string; contacts: CommunicationContact[] }>;
+export type CommunicationsData = Readonly<{
+  currentUserId: string;
+  contacts: CommunicationContact[];
+  /** Replies, forwarding, and read ticks are available (migration 20261221180000 is applied). */
+  threadFeatures: boolean;
+}>;
 
-/** Eligible contacts with their latest message. Authorizes `communications:manage` itself. */
-export async function loadCommunications(): Promise<{ ok: true; data: CommunicationsData } | { ok: false; reason: CommunicationLoadFailure }> {
+/** Eligible contacts (or one of them) with their latest message. Authorizes `communications:manage` itself. */
+export async function loadCommunications(contactId?: string): Promise<{ ok: true; data: CommunicationsData } | { ok: false; reason: CommunicationLoadFailure }> {
   const auth = await authorize("communications:manage");
   if (!auth.ok) return { ok: false, reason: "forbidden" };
   // Conversations are read with the signed-in session (the database checks auth.uid()),
   // so while viewing another account they would be the viewer's own: not shown.
   if (auth.user.viewedBy) return { ok: false, reason: "viewOnly" };
   try {
-    const contacts = await fetchContacts(await createSupabaseServerClient());
-    return { ok: true, data: { currentUserId: auth.user.id, contacts } };
+    return { ok: true, data: { currentUserId: auth.user.id, ...await fetchContacts(await createSupabaseServerClient(), contactId) } };
   } catch (error) {
     reportCommunicationError("contacts", error);
     return { ok: false, reason: communicationFailureReason(error) };

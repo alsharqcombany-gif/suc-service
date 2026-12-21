@@ -13,6 +13,7 @@ import { TaskPhotoField } from "@/components/worker/task-photos";
 import type { Messages } from "@/i18n/types";
 import { fill, toDateInput, toLocalInput } from "./format";
 import { FleetModal, ModalActions, ModalTabPanel, ModalTabs } from "./modal";
+import { PlateInput } from "./plate-input";
 import { CancelIcon, CarIcon, ClockIcon, EditIcon, NextIcon, PlusIcon, SaveIcon, WrenchIcon } from "./modal-icons";
 
 const MAX_PHOTOS = 6;
@@ -234,11 +235,11 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, branche
                 </>
               ) : (
                 <>
-                  <label className="field">
-                    <span className="field-label">{form.plate} <span className="required">*</span></span>
-                    <input className="input" name="plate" required minLength={2} maxLength={20} placeholder={form.platePlaceholder} autoComplete="off" />
-                    <span className="hint">{form.plateHint}</span>
-                  </label>
+                  <div className="field">
+                    <label className="field-label" htmlFor="card-plate">{form.plate} <span className="required">*</span></label>
+                    <PlateInput id="card-plate" name="plate" label={form.plate} copy={messages.fleet.plateInput} describedBy="card-plate-hint" />
+                    <span className="hint" id="card-plate-hint">{form.plateHint}</span>
+                  </div>
                   <label className="field">
                     <span className="field-label">{form.branch} <span className="required">*</span></span>
                     <select className="select" name="branchId" required defaultValue="">

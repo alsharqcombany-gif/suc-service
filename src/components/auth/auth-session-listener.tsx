@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { loginPath } from "@/features/auth/routes";
+import { closeLiveConnection } from "@/components/layout/live-connection";
 import type { Locale } from "@/i18n/config";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -20,7 +21,9 @@ export function AuthSessionListener({ locale }: Readonly<{ locale: Locale }>) {
       return;
     }
     const { data } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_OUT") window.location.assign(loginPath(locale, { error: "sessionExpired" }));
+      if (event !== "SIGNED_OUT") return;
+      closeLiveConnection();
+      window.location.assign(loginPath(locale, { error: "sessionExpired" }));
     });
     return () => data.subscription.unsubscribe();
   }, [locale]);

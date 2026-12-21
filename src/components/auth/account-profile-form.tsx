@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useId, useState, type ReactNode } from "react";
 import { saveAccountProfile, updateAccountProfile } from "@/features/auth/profile-actions";
 import { isAcceptedAge, MAX_ACCOUNT_AGE, MIN_ACCOUNT_AGE, type AccountProfile } from "@/features/auth/profile";
 import type { ShiftOption } from "@/features/availability/model";
@@ -10,6 +10,7 @@ import type { Messages } from "@/i18n/types";
 import type { BranchOption } from "@/data/branch-directory";
 import { SAKAKA_ALL_BRANCHES_LABEL } from "@/lib/roles";
 import { AuthNotice } from "./auth-notice";
+import { ProfileCell, type ProfileCellIcon } from "./profile-cell";
 
 /** Active branches loaded on the server, or a load failure. */
 export type BranchOptionsResult = Readonly<{ ok: true; options: readonly BranchOption[] } | { ok: false }>;
@@ -23,9 +24,12 @@ type Props = Readonly<{
   initialPhone?: string | null;
   branchOptions: BranchOptionsResult;
   shiftOptions: ShiftOptionsResult;
-  /** Edit mode (profile page): prefilled from the saved profile, with Save and Cancel. */
+  /**
+   * Edit mode (profile page): prefilled from the saved profile, with Save and Cancel. The controls take the place
+   * of the values in the same grid (user request 2026-12-21); `fixed` are the details that are only shown.
+   */
   /** `lockedBranch`: the branch cannot be changed (every role except Admin); shown read-only, ignored by the server. */
-  edit?: Readonly<{ profile: AccountProfile; cancelHref: string; lockedBranch?: boolean }>;
+  edit?: Readonly<{ profile: AccountProfile; cancelHref: string; lockedBranch?: boolean; fixed: Readonly<Record<"name" | "email" | "role", Readonly<{ label: string; value: string }>>> }>;
   /** Car Wash: belongs to every Sakaka branch, so there is no branch to choose (user decision 2026-12-19). */
   allSakakaBranches?: boolean;
 }>;
@@ -40,6 +44,7 @@ function initialBranchId(profile: AccountProfile | undefined, branchOptions: Bra
 
 export function AccountProfileForm({ locale, messages, initialPhone, branchOptions, shiftOptions, edit, allSakakaBranches = false }: Props) {
   const copy = messages.onboarding;
+  const id = useId();
   const saved = edit?.profile;
   const [state, action, pending] = useActionState(edit ? updateAccountProfile : saveAccountProfile, undefined);
   const [age, setAge] = useState(saved ? String(saved.age) : "");
@@ -67,71 +72,100 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
     Boolean(nationality.trim()) && Boolean(address.trim()) && Boolean(city.trim()) && Boolean(branch.trim()) && Boolean(shift.trim());
   const continueLabel = locale === "ar" ? "أكمل" : locale === "hi" ? "आगे बढ़ें" : locale === "ur" ? "جاری رکھیں" : "Continue";
 
-  return (
-    <form className={edit ? "form-stack account-profile-edit-form account-profile-form" : "form-stack account-profile-form"} action={action} aria-describedby={error ? "profile-error" : undefined}>
-      {error && <AuthNotice tone="danger" id="profile-error">{copy.profileErrors[error]}</AuthNotice>}
-      <input type="hidden" name="locale" value={locale} />
-      <label className="field">
-        <span className="field-label">{copy.age}</span>
-        <input className="input" type="number" name="age" min={MIN_ACCOUNT_AGE} max={MAX_ACCOUNT_AGE} step="1" inputMode="numeric" autoComplete="off" placeholder={copy.agePlaceholder} value={age} onChange={(event) => setAge(event.currentTarget.value)} required />
-      </label>
-      <label className="field">
-        <span className="field-label">{copy.phone}</span>
-        <input className={initialPhone ? "input account-profile-phone-locked" : "input"} type="tel" name="phone" autoComplete={initialPhone ? "off" : "tel"} inputMode="tel" maxLength={24} placeholder={copy.phonePlaceholder} value={phone} onChange={(event) => setPhone(event.currentTarget.value)} readOnly={Boolean(initialPhone)} required />
-      </label>
-      <label className="field">
-        <span className="field-label">{copy.nationality}</span>
-        <input className="input" type="text" name="nationality" autoComplete="country-name" maxLength={80} placeholder={copy.nationalityPlaceholder} value={nationality} onChange={(event) => setNationality(event.currentTarget.value)} required />
-      </label>
-      <label className="field">
-        <span className="field-label">{copy.address}</span>
-        <input className="input" type="text" name="address" autoComplete="street-address" maxLength={200} placeholder={copy.addressPlaceholder} value={address} onChange={(event) => setAddress(event.currentTarget.value)} required />
-      </label>
-      <label className="field">
-        <span className="field-label">{copy.city}</span>
-        <input className="input" type="text" name="city" autoComplete="address-level2" maxLength={120} placeholder={copy.cityPlaceholder} value={city} onChange={(event) => setCity(event.currentTarget.value)} required />
-      </label>
-      <label className="field">
-        <span className="field-label">{copy.branch}</span>
+  const fields: readonly { key: string; icon: ProfileCellIcon; label: string; control: ReactNode }[] = [
+    { key: "age", icon: "calendar", label: copy.age, control: (
+        <input id={`${id}-age`} className="input" type="number" name="age" min={MIN_ACCOUNT_AGE} max={MAX_ACCOUNT_AGE} step="1" inputMode="numeric" autoComplete="off" placeholder={copy.agePlaceholder} value={age} onChange={(event) => setAge(event.currentTarget.value)} required />
+    ) },
+    { key: "phone", icon: "phone", label: copy.phone, control: (
+        <input id={`${id}-phone`} className={initialPhone ? "input account-profile-phone-locked" : "input"} type="tel" name="phone" autoComplete={initialPhone ? "off" : "tel"} inputMode="tel" maxLength={24} placeholder={copy.phonePlaceholder} value={phone} onChange={(event) => setPhone(event.currentTarget.value)} readOnly={Boolean(initialPhone)} required />
+    ) },
+    { key: "nationality", icon: "globe", label: copy.nationality, control: (
+        <input id={`${id}-nationality`} className="input" type="text" name="nationality" autoComplete="country-name" maxLength={80} placeholder={copy.nationalityPlaceholder} value={nationality} onChange={(event) => setNationality(event.currentTarget.value)} required />
+    ) },
+    { key: "address", icon: "pin", label: copy.address, control: (
+        <input id={`${id}-address`} className="input" type="text" name="address" autoComplete="street-address" maxLength={200} placeholder={copy.addressPlaceholder} value={address} onChange={(event) => setAddress(event.currentTarget.value)} required />
+    ) },
+    { key: "city", icon: "pin", label: copy.city, control: (
+        <input id={`${id}-city`} className="input" type="text" name="city" autoComplete="address-level2" maxLength={120} placeholder={copy.cityPlaceholder} value={city} onChange={(event) => setCity(event.currentTarget.value)} required />
+    ) },
+    { key: "branch", icon: "globe", label: copy.branch, control: (
+      <>
         {allSakakaBranches ? (
           <>
-            <input className="input" type="text" value={SAKAKA_ALL_BRANCHES_LABEL} readOnly aria-describedby="profile-branch-all-sakaka" />
+            <input id={`${id}-branch`} className="input" type="text" value={SAKAKA_ALL_BRANCHES_LABEL} readOnly aria-describedby="profile-branch-all-sakaka" />
             <span className="hint" id="profile-branch-all-sakaka">{copy.profileBranchAllSakaka}</span>
           </>
         ) : locked && saved ? (
           <>
-            <input className="input" type="text" value={saved.branch} readOnly aria-describedby="profile-branch-locked" />
+            <input id={`${id}-branch`} className="input" type="text" value={saved.branch} readOnly aria-describedby="profile-branch-locked" />
             <span className="hint" id="profile-branch-locked">{copy.profileBranchLocked}</span>
           </>
-        ) : <select className="input" name="branch" value={branch} onChange={(event) => setBranch(event.currentTarget.value)} required disabled={!hasBranchOptions} aria-describedby={[branchNotice && "profile-branch-notice", staleBranch && !branch && "profile-branch-reselect"].filter(Boolean).join(" ") || undefined}>
+        ) : <select id={`${id}-branch`} className="input" name="branch" value={branch} onChange={(event) => setBranch(event.currentTarget.value)} required disabled={!hasBranchOptions} aria-describedby={[branchNotice && "profile-branch-notice", staleBranch && !branch && "profile-branch-reselect"].filter(Boolean).join(" ") || undefined}>
           <option value="" disabled>{copy.branchPlaceholder}</option>
           {branchOptions.ok ? branchOptions.options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>) : null}
         </select>}
         {staleBranch && !branch ? <span className="hint" id="profile-branch-reselect">{copy.profileBranchReselect.replace("{branch}", staleBranch)}</span> : null}
-      </label>
-      {branchNotice ? <AuthNotice tone="danger" id="profile-branch-notice">{branchNotice}</AuthNotice> : null}
-      <label className="field">
-        <span className="field-label">{copy.shift}</span>
-        <select className="input" name="shift" value={shift} onChange={(event) => setShift(event.currentTarget.value)} required disabled={!shiftChoices.length && !savedShiftChoice}>
+      </>
+    ) },
+    { key: "shift", icon: "briefcase", label: copy.shift, control: (
+        <select id={`${id}-shift`} className="input" name="shift" value={shift} onChange={(event) => setShift(event.currentTarget.value)} required disabled={!shiftChoices.length && !savedShiftChoice}>
           <option value="" disabled>{copy.shiftPlaceholder}</option>
           {savedShiftChoice ? <option value={savedShiftChoice}>{savedShiftChoice}</option> : null}
           {shiftChoices.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
         </select>
-      </label>
+    ) },
+  ];
+  const notices = (
+    <>
+      {branchNotice ? <AuthNotice tone="danger" id="profile-branch-notice">{branchNotice}</AuthNotice> : null}
       {shiftOptions.ok ? null : <AuthNotice tone="danger">{copy.shiftsUnavailable}</AuthNotice>}
       {shiftOptions.ok && !shiftChoices.length && !savedShiftChoice ? <AuthNotice tone="warning">{copy.noShifts}</AuthNotice> : null}
-      {edit ? (
-        <div className="account-profile-edit-actions">
-          <button className="btn primary" type="submit" disabled={pending || !canContinue} aria-busy={pending || undefined}>
-            {pending ? messages.auth.pending : copy.profileSave}
-          </button>
-          <Link className="btn secondary" href={edit.cancelHref} aria-disabled={pending || undefined}>{copy.profileCancel}</Link>
+    </>
+  );
+  const errorNotice = error ? <AuthNotice tone="danger" id="profile-error">{copy.profileErrors[error]}</AuthNotice> : null;
+
+  if (edit) {
+    const { name, email, role } = edit.fixed;
+    const [ageCell, ...otherCells] = fields.map((field) => <ProfileCell key={field.key} icon={field.icon} label={field.label} htmlFor={`${id}-${field.key}`}>{field.control}</ProfileCell>);
+    return (
+      <form className="account-profile-form account-profile-edit-form" action={action} aria-describedby={error ? "profile-error" : undefined}>
+        <input type="hidden" name="locale" value={locale} />
+        {/* Same order as the details it replaces (`AccountProfileScreen`). */}
+        <dl>
+          <ProfileCell icon="person" label={name.label}>{name.value}</ProfileCell>
+          {ageCell}
+          <ProfileCell icon="mail" label={email.label}>{email.value}</ProfileCell>
+          {otherCells}
+          <ProfileCell icon="role" label={role.label}>{role.value}</ProfileCell>
+        </dl>
+        <div className="account-profile-edit-foot">
+          {errorNotice}
+          {notices}
+          <div className="account-profile-edit-actions">
+            <button className="btn primary" type="submit" disabled={pending || !canContinue} aria-busy={pending || undefined}>
+              {pending ? messages.auth.pending : copy.profileSave}
+            </button>
+            <Link className="btn secondary" href={edit.cancelHref} scroll={false} aria-disabled={pending || undefined}>{copy.profileCancel}</Link>
+          </div>
         </div>
-      ) : (
-        <button className="btn primary block" type="submit" disabled={pending || !canContinue} aria-busy={pending || undefined}>
-          {pending ? messages.auth.pending : continueLabel}
-        </button>
-      )}
+      </form>
+    );
+  }
+
+  return (
+    <form className="form-stack account-profile-form" action={action} aria-describedby={error ? "profile-error" : undefined}>
+      {errorNotice}
+      <input type="hidden" name="locale" value={locale} />
+      {fields.map((field) => (
+        <label className="field" key={field.key}>
+          <span className="field-label">{field.label}</span>
+          {field.control}
+        </label>
+      ))}
+      {notices}
+      <button className="btn primary block" type="submit" disabled={pending || !canContinue} aria-busy={pending || undefined}>
+        {pending ? messages.auth.pending : continueLabel}
+      </button>
     </form>
   );
 }

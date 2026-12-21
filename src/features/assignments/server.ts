@@ -8,6 +8,7 @@ import { typeAvailableInBranch } from "@/features/excellence/model";
 import { cardInScope, type Actor } from "@/features/maintenance/server";
 import { ASSIGNABLE_ROLES, mustAccept, nextStatus, sortAssignments, type AssignableRole, type AssignedTask, type AssignmentError, type AssignmentInput, type AssignmentStatus, type TransportInput } from "./model";
 import { accountLabel } from "@/features/auth/display-name";
+import { avatarUrlOf } from "@/features/avatars/model";
 import { loadAccounts } from "@/features/auth/account-directory";
 import { readAll } from "@/lib/supabase/read-all";
 import { inChunks } from "@/lib/supabase/in-chunks";
@@ -45,6 +46,8 @@ type AuthUser = { id: string; app_metadata?: Record<string, unknown>; user_metad
 export type BranchTeamMember = Readonly<{
   id: string;
   name: string;
+  /** Address of the profile picture; null = none. */
+  avatarUrl: string | null;
   /** null when the account's role cannot receive tasks (for example a vehicle supervisor without a business role). */
   role: AssignableRole | null;
   branchSupervisor: boolean;
@@ -84,6 +87,7 @@ export async function loadBranchTeam(client: Client, branchId: string, superviso
     return {
       id,
       name: user ? nameOf(user) : "—",
+      avatarUrl: user ? avatarUrlOf(user) : null,
       role: user ? assignableRole(user) : null,
       branchSupervisor: id === supervisorIds.branch,
       vehicles: vehicleCount.get(id) ?? 0,

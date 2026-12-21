@@ -1,11 +1,12 @@
 "use client";
 
+import { useLiveUpdates } from "@/components/layout/live-updates";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { LoadMoreButton, usePagedList, type PageResult } from "@/components/layout/load-more";
 import { acknowledgeAlarm, fetchEarlierFeed, fetchTodayFeed, markNotificationRead, markNotificationsRead } from "@/features/notifications/actions";
-import { cursorAfter, readOnView, type FeedItem, type FeedParts } from "@/features/notifications/model";
+import { cursorAfter, FEED_AREAS, readOnView, touchesFeed, type FeedItem, type FeedParts } from "@/features/notifications/model";
 import { feedItemHref, marksReadOnOpen } from "./feed-item-href";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -17,6 +18,8 @@ import { TabBar, tabId } from "@/components/layout/tabs";
 type TabKey = "urgent" | "operational" | "accounts";
 
 const REFRESH_MS = 30_000;
+/** With a live connection: only for alerts that time raises. */
+const LIVE_REFRESH_MS = 120_000;
 const NO_ITEMS: readonly FeedItem[] = [];
 
 /**
@@ -83,29 +86,19 @@ export function NotificationsTabs({
     { key: "accounts", label: accountRequestsLabel, icon: <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4" /><path d="M3 20a7 7 0 0 1 12.5-4.3M19 14v6M16 17h6" /></svg> },
   ];
   const tabs = allTabs.filter((tab) => tab.key !== "accounts" || showAccounts);
-  // Keep the feed current while the page is visible.
-  useEffect(() => {
-    if (!feedEnabled) return;
-    let cancelled = false;
-    const refresh = async () => {
-      if (document.visibilityState !== "visible") return;
-      const result = await fetchTodayFeed().catch(() => null);
-      if (cancelled) return;
-      if (result?.ok) {
-        setFeed(result.data);
-        setFeedFailed(false);
-      } else {
-        setFeedFailed(true);
-      }
-    };
-    const timer = window.setInterval(refresh, REFRESH_MS);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [feedEnabled]);
+  // Kept current while the page is visible: when a change touches the feed, and on a timer.
+  useLiveUpdates(FEED_AREAS, async () => {
+    const result = await fetchTodayFeed().catch(() => null);
+    if (result?.ok) setFeed(result.data);
+    setFeedFailed(!result?.ok);
+  }, {
+    enabled: feedEnabled,
+    match: (signal) => !viewerId || touchesFeed(signal, viewerId.toLowerCase()),
+    minGapMs: 1_000,
+    wideGapMs: 3_000,
+    baseMs: REFRESH_MS,
+    liveMs: LIVE_REFRESH_MS,
+  });
 
   const earlierPages = usePagedList<FeedItem>({
     initial: initialFeed?.earlier?.items ?? NO_ITEMS,

@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { Avatar } from "@/components/people/avatar";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type ClipboardEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
-import { loadCommunicationThread, sendCommunicationMessage } from "@/features/communications/actions";
-import { onConversationActivity, pulseNow, setViewingConversation } from "@/components/layout/notification-pulse";
+import { loadContacts, loadThread, loadThreadSince, sendTextTo } from "@/components/communications/chat-api";
+import { liveState } from "@/components/layout/live-connection";
+import { useLiveUpdates } from "@/components/layout/live-updates";
+import { onConversationActivity, onMessagesArrived, pulseNow, setViewingConversation } from "@/components/layout/notification-pulse";
 import {
-  ATTACHMENT_MAX_BYTES, matchesContactSearch, MESSAGE_MAX_LENGTH, VOICE_MESSAGE_MAX_SECONDS,
-  type AttachmentKind, type CommunicationContact, type CommunicationError, type CommunicationMessage,
+  addMessages, ATTACHMENT_MAX_BYTES, markReadUpTo, matchesContactSearch, MESSAGE_MAX_LENGTH, VOICE_MESSAGE_MAX_SECONDS,
+  type CommunicationContact, type CommunicationError, type CommunicationMessage, type QuotedMessage,
 } from "@/features/communications/model";
 import { useVoiceRecorder, voiceClock } from "@/components/media/use-voice-recorder";
 import { MicIcon, StopIcon, TrashIcon } from "@/components/media/voice-icons";
@@ -15,27 +18,37 @@ import { compressImage } from "@/components/media/compress-image";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
+import { useClock } from "@/components/layout/use-clock";
+import { useToast } from "@/components/fleet/toast";
+import { AttachIcon, BackArrowIcon, CloseIcon, PhotoIcon, PinIcon } from "@/components/communications/chat-icons";
+import { ForwardDialog } from "@/components/communications/forward-dialog";
+import { LocationDialog } from "@/components/communications/location-dialog";
+import { dayLabel, MessageList, QuoteText, summaryOf, type OutgoingMessage } from "@/components/communications/message-list";
+import { locationMessage } from "@/features/communications/text";
+import { FEED_TIME_ZONE, feedPeriod } from "@/features/notifications/model";
 
 export type CommunicationsState =
   | { kind: "loading" }
   | { kind: "error"; reason: "forbidden" | "notConfigured" | "unavailable" | "viewOnly" }
-  | { kind: "ready"; currentUserId: string; contacts: CommunicationContact[] };
+  | { kind: "ready"; currentUserId: string; contacts: CommunicationContact[]; threadFeatures: boolean };
 
 /** `initialContactId`: open this contact's conversation on load (e.g. from Admin Trips), if it is an eligible contact. */
 type Props = Readonly<{ messages: Messages; locale: Locale; state: CommunicationsState; retryHref?: string; initialContactId?: string; }>;
 
-/** How often the open conversation is re-read while the page is visible, so replies appear without reopening it. */
+/** The open conversation is read at once when it changes (live updates). Timer without a live connection, and with one. */
 const THREAD_REFRESH_MS = 10_000;
+const THREAD_LIVE_MS = 180_000;
 /** Attachment links are signed for an hour (server ATTACHMENT_URL_SECONDS): an open thread re-reads them well before that. */
 const ATTACHMENT_RESIGN_MS = 40 * 60_000;
 /** Image types the server accepts (checked again there from the file's bytes). */
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-/** Sends one image or voice recording with optional text (multipart route; text-only messages use the server action). */
-async function sendAttachment(contactId: string, body: string, file: Blob): Promise<{ ok: true; message: CommunicationMessage } | { ok: false; error: CommunicationError }> {
+/** Sends one image or voice recording with optional text (multipart route; text-only messages use `sendTextTo`). */
+async function sendAttachment(contactId: string, body: string, file: Blob, replyTo: string | null): Promise<{ ok: true; message: CommunicationMessage } | { ok: false; error: CommunicationError }> {
   const form = new FormData();
   form.set("contactId", contactId);
   form.set("body", body);
+  if (replyTo) form.set("replyTo", replyTo);
   form.set("attachment", file);
   try {
     const response = await fetch("/api/communications/messages", { method: "POST", body: form, credentials: "same-origin" });
@@ -52,6 +65,24 @@ type Thread =
   | { status: "loading" }
   | { status: "error" }
   | { status: "ready"; messages: CommunicationMessage[] };
+
+const currentTime = () => Date.now();
+
+/** What the reader would notice: new messages, and messages the contact has read since. */
+const threadState = (list: readonly CommunicationMessage[]) => `${list.length}:${list[list.length - 1]?.id}:${list.filter((message) => message.read).length}`;
+
+/** The newly read thread, keeping the file links already in use (no re-download) unless they are near their expiry. */
+function mergeThread(current: readonly CommunicationMessage[], next: readonly CommunicationMessage[], resign: boolean): CommunicationMessage[] {
+  if (resign) return [...next];
+  const known = new Map(current.map((message) => [message.id, message.attachment]));
+  return next.map((message) => {
+    const attachment = known.get(message.id);
+    return attachment?.url ? { ...message, attachment } : message;
+  });
+}
+
+/** Phones and tablets: Enter starts a new line and the send button sends. With a keyboard, Enter sends and Shift+Enter starts a line. */
+const touchKeyboard = () => window.matchMedia("(pointer: coarse)").matches;
 
 export function CommunicationsWorkspace({ messages, locale, state, retryHref, initialContactId }: Props) {
   const copy = messages.communicationsPage;
@@ -76,7 +107,27 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   const [photoNotice, setPhotoNotice] = useState<string | null>(null);
   const [preparingImage, setPreparingImage] = useState(false);
   const requestRef = useRef(0);
-  const endRef = useRef<HTMLDivElement>(null);
+  const contactsRequestRef = useRef(0);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  /** Unsent text of the other conversations, restored when they are opened again. */
+  const draftsRef = useRef(new Map<string, string>());
+  const [outgoing, setOutgoing] = useState<readonly OutgoingMessage[]>([]);
+  const outgoingRef = useRef(outgoing);
+  useEffect(() => { outgoingRef.current = outgoing; }, [outgoing]);
+  /** Text messages go out one after the other, in the order written. */
+  const sendQueue = useRef<Promise<void>>(Promise.resolve());
+  /** Messages this tab sent or already shows: a live update about one of them needs no read. */
+  const knownMessages = useRef(new Set<string>());
+  const threadRef = useRef(thread);
+  useEffect(() => {
+    threadRef.current = thread;
+    if (thread?.status === "ready") for (const message of thread.messages) knownMessages.current.add(message.id);
+  }, [thread]);
+  const [reply, setReply] = useState<QuotedMessage | null>(null);
+  const [forwarding, setForwarding] = useState<CommunicationMessage | null>(null);
+  const [locationOpen, setLocationOpen] = useState(false);
+  const { show: showToast, node: toast } = useToast();
+  const now = useClock(60_000);
   /** When the open thread (and its signed attachment links) was last read from the server. */
   const loadedAtRef = useRef(0);
 
@@ -145,8 +196,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   }, [photoMenuOpen]);
 
   const roleLabel = (contact: CommunicationContact) => messages.navigation.roles[contact.role];
-  const kindLabel = (kind: AttachmentKind) => (kind === "image" ? copy.imageLabel : copy.voiceLabel);
-  const preview = (contact: CommunicationContact) => [contact.lastMessageKind ? kindLabel(contact.lastMessageKind) : null, contact.lastMessage || null].filter(Boolean).join(" · ");
+  const preview = (contact: CommunicationContact) => summaryOf({ body: contact.lastMessage ?? "", kind: contact.lastMessageKind }, copy);
   const displayName = (contact: CommunicationContact) => contact.name ?? contact.username ?? copy.unnamedContact;
   const visible = useMemo(
     () => contacts.filter((contact) => (roleFilter === "all" || contact.role === roleFilter)
@@ -156,7 +206,9 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   const availableRoles = useMemo(() => [...new Set(contacts.map((contact) => contact.role))], [contacts]);
   const conversationCount = contacts.filter((contact) => contact.lastMessageAt !== null).length;
   const selected = contacts.find((contact) => contact.id === selectedId) ?? null;
-  const timeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }), [locale]);
+  const timeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: FEED_TIME_ZONE }), [locale]);
+  /** The time today, then "Yesterday", then the date. */
+  const listTime = (at: number) => (feedPeriod(at, now) === "today" ? timeFormat.format(at) : dayLabel(at, now, locale, "short"));
 
   // Opening Communications reads nothing (user decision 2026-12-17): a conversation is read, and the
   // Messages badge goes down, only when that conversation is opened.
@@ -168,26 +220,111 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
     selectedIdRef.current = selectedId;
   }, [selectedId]);
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [thread]);
+  // The field grows with its lines, up to the CSS maximum height.
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.style.height = "auto";
+    input.style.height = `${input.scrollHeight}px`;
+  }, [draft, selectedId, image, recorder.state]);
+
+  async function refreshContacts() {
+    const request = ++contactsRequestRef.current;
+    const next = await loadContacts();
+    // Only the newest answer counts.
+    if (next && request === contactsRequestRef.current) setContacts(next.map((contact) => (contact.id === selectedIdRef.current ? { ...contact, unreadCount: 0 } : contact)));
+  }
+
+  /** One contact read again (a message came or went): it moves to the top. */
+  async function refreshContact(contactId: string) {
+    if (!contacts.some((contact) => contact.id === contactId)) return refreshContacts();
+    const next = (await loadContacts(contactId))?.find((contact) => contact.id === contactId);
+    if (!next) return;
+    setContacts((current) => {
+      const avatarUrl = current.find((contact) => contact.id === contactId)?.avatarUrl ?? null;
+      return [{ ...next, avatarUrl, unreadCount: contactId === selectedIdRef.current ? 0 : next.unreadCount }, ...current.filter((contact) => contact.id !== contactId)];
+    });
+  }
+
+  // Messages in other conversations: the list shows them (order, preview, unread count) without a reload.
+  // (With a live connection, the change itself says which contact.)
+  useEffect(() => onMessagesArrived(() => { if (liveState() !== "live") void refreshContacts(); }), []);
+
+  /** Shows a message as its conversation's latest, at the top of the list. */
+  function showAsLatest(contactId: string, message: CommunicationMessage) {
+    setContacts((current) => {
+      const contact = current.find((entry) => entry.id === contactId);
+      if (!contact || contact.lastMessageAt === message.createdAt) return current;
+      const updated = { ...contact, lastMessage: message.body.slice(0, 200), lastMessageAt: message.createdAt, lastMessageMine: message.senderId === (ready ? state.currentUserId : null), lastMessageKind: message.attachment?.kind ?? null };
+      return [updated, ...current.filter((entry) => entry.id !== contactId)];
+    });
+  }
+
+  /** Adds a sent message to the open conversation (the periodic refresh may have brought it already). */
+  function addToThread(contactId: string, message: CommunicationMessage) {
+    knownMessages.current.add(message.id);
+    setThread((current) => (current?.status === "ready" && contactId === selectedIdRef.current && !current.messages.some((entry) => entry.id === message.id)
+      ? { status: "ready", messages: [...current.messages, message] }
+      : current));
+    showAsLatest(contactId, message);
+  }
+
+  /** Text shows in the conversation at once; it is marked as not sent if the server refuses it. */
+  function sendText(contactId: string, body: string, replyTo: QuotedMessage | null) {
+    deliver({ id: crypto.randomUUID(), contactId, body, createdAt: new Date().toISOString(), replyTo, failed: false });
+  }
+
+  function deliver(message: OutgoingMessage) {
+    setOutgoing((current) => [...current.filter((entry) => entry.id !== message.id), { ...message, failed: false }]);
+    sendQueue.current = sendQueue.current.then(async () => {
+      const result = await sendTextTo(message.contactId, message.body, message.replyTo?.id ?? null);
+      if (!result.ok) {
+        setOutgoing((current) => current.map((entry) => (entry.id === message.id ? { ...entry, failed: true } : entry)));
+        return;
+      }
+      setOutgoing((current) => current.filter((entry) => entry.id !== message.id));
+      addToThread(message.contactId, { ...result.message, replyTo: message.replyTo });
+    });
+  }
+
+  function startReply(message: CommunicationMessage) {
+    setReply({ id: message.id, senderId: message.senderId, body: message.body.slice(0, 200), kind: message.attachment?.kind ?? null });
+    inputRef.current?.focus();
+  }
+
+  function copyText(text: string) {
+    void navigator.clipboard?.writeText(text).then(() => showToast(copy.copied), () => {});
+  }
+
+  function closeContact() {
+    if (selectedId) draftsRef.current.set(selectedId, draft);
+    requestRef.current++;
+    setSelectedId(null);
+    setThread(null);
+    setReply(null);
+    setSendError(null);
+    clearAttachments();
+  }
 
   function openContact(contactId: string) {
     if (contactId === selectedId && thread?.status !== "error") return;
     const request = ++requestRef.current;
+    if (selectedId && selectedId !== contactId) draftsRef.current.set(selectedId, draft);
     setSelectedId(contactId);
+    setReply(null);
+    setContacts((current) => current.map((contact) => (contact.id === contactId && contact.unreadCount > 0 ? { ...contact, unreadCount: 0 } : contact)));
     setThread({ status: "loading" });
     setSendError(null);
-    setDraft("");
+    if (selectedId !== contactId) setDraft(draftsRef.current.get(contactId) ?? "");
     clearAttachments();
-    void loadCommunicationThread(contactId).then(
+    void loadThread(contactId).then(
       (result) => {
         if (request !== requestRef.current) return;
         loadedAtRef.current = Date.now();
         setThread(result.ok ? { status: "ready", messages: result.messages } : { status: "error" });
         // Opening the conversation read its messages (on the server): the badges update now, not at the next pulse.
         if (result.ok) lastSeenRef.current = result.messages[result.messages.length - 1]?.createdAt ?? null;
-        if (result.ok && result.messages.some((message) => message.senderId !== currentUserId)) void pulseNow();
+        if (result.ok && liveState() !== "live" && result.messages.some((message) => message.senderId !== currentUserId)) void pulseNow(["message"]);
       },
       () => {
         if (request === requestRef.current) setThread({ status: "error" });
@@ -209,81 +346,140 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
       return;
     }
     const contactId = selected.id;
+    if (!file) {
+      setSendError(null);
+      setDraft("");
+      setReply(null);
+      sendText(contactId, body, reply);
+      return;
+    }
     startSending(async () => {
-      const result = file
-        ? await sendAttachment(contactId, body, file)
-        : await sendCommunicationMessage(contactId, body).catch(() => ({ ok: false as const, error: "failed" as const }));
+      const result = await sendAttachment(contactId, body, file, reply?.id ?? null);
       if (!result.ok) {
         setSendError(result.error);
         return;
       }
       setSendError(null);
-      setDraft("");
-      if (contactId === selectedIdRef.current) clearAttachments();
-      setThread((current) => (current?.status === "ready" && contactId === selectedIdRef.current
-        ? { status: "ready", messages: [...current.messages, result.message] }
-        : current));
-      setContacts((current) => {
-        const updated = current.map((contact) => contact.id === contactId
-          ? { ...contact, lastMessage: result.message.body.slice(0, 200), lastMessageAt: result.message.createdAt, lastMessageMine: true, lastMessageKind: result.message.attachment?.kind ?? null }
-          : contact);
-        const moved = updated.find((contact) => contact.id === contactId);
-        return moved ? [moved, ...updated.filter((contact) => contact.id !== contactId)] : updated;
-      });
+      if (contactId === selectedIdRef.current) {
+        // A voice message leaves the text being written alone.
+        if (!voice) setDraft("");
+        setReply(null);
+        clearAttachments();
+      }
+      addToThread(contactId, { ...result.message, replyTo: reply });
     });
   }
 
-  // Re-read the open conversation while the page is visible, so the other person's replies appear.
+  function onComposerKey(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Escape" && reply) return setReply(null);
+    // An Enter that confirms a word in an input method is not a send.
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || touchKeyboard()) return;
+    event.preventDefault();
+    event.currentTarget.form?.requestSubmit();
+  }
+
+  function onComposerPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const file = [...event.clipboardData.files].find((entry) => IMAGE_TYPES.includes(entry.type));
+    if (!file) return;
+    event.preventDefault();
+    void pickImage(file);
+  }
+
+  // The open conversation: a change adds just the new messages; ticks come with the change itself.
   const threadReady = thread?.status === "ready";
   const currentUserId = ready ? state.currentUserId : null;
+  /** Reads what changed since the newest message shown; now and then the whole thread, for new file links. */
+  async function refreshThread() {
+    const contactId = selectedIdRef.current;
+    const shown = threadRef.current;
+    if (!contactId || shown?.status !== "ready" || !currentUserId) return;
+    const request = requestRef.current;
+    const stale = () => request !== requestRef.current || contactId !== selectedIdRef.current;
+    // File links are renewed well before they expire.
+    const startedAt = currentTime();
+    const resign = startedAt - loadedAtRef.current > ATTACHMENT_RESIGN_MS;
+    const last = shown.messages[shown.messages.length - 1];
+    const change = resign || !last ? null : await loadThreadSince(contactId, last.createdAt);
+    if (stale() || (change && !change.ok)) return;
+    let apply: (current: CommunicationMessage[]) => CommunicationMessage[];
+    let latest: CommunicationMessage | undefined;
+    if (change?.ok && change.update) {
+      const { contactReadAt } = change.update;
+      // A text still being sent is shown already; its own answer replaces it.
+      const arrived = change.update.messages.filter((message) => message.senderId !== currentUserId || !outgoingRef.current.some((sent) => sent.contactId === contactId && sent.body === message.body));
+      apply = (current) => markReadUpTo(addMessages(current, arrived), currentUserId, contactReadAt);
+      latest = arrived[arrived.length - 1];
+    } else {
+      const whole = await loadThread(contactId);
+      if (stale() || !whole.ok) return;
+      if (resign) loadedAtRef.current = startedAt;
+      apply = (current) => (!resign && threadState(current) === threadState(whole.messages) ? current : mergeThread(current, whole.messages, resign));
+      latest = whole.messages[whole.messages.length - 1];
+    }
+    setThread((current) => {
+      if (current?.status !== "ready") return current;
+      const next = apply(current.messages);
+      return next === current.messages ? current : { status: "ready", messages: next };
+    });
+    if (!latest) return;
+    // Read here because the conversation is open and visible. Without a live connection the badges are told by hand.
+    if (latest.senderId !== currentUserId && latest.createdAt !== lastSeenRef.current) {
+      lastSeenRef.current = latest.createdAt;
+      if (liveState() !== "live") void pulseNow(["message"]);
+    }
+    showAsLatest(contactId, latest);
+  }
+
+  // A new message here, seen by the notification pulse first (no live connection): load it now.
+  const refreshThreadRef = useRef<(() => Promise<void>) | null>(null);
+  useEffect(() => { refreshThreadRef.current = refreshThread; });
   useEffect(() => {
     if (!selectedId || !threadReady) return;
-    const contactId = selectedId;
-    let inFlight = false;
-    const refresh = () => {
-      if (inFlight || document.visibilityState !== "visible") return;
-      inFlight = true;
-      const request = requestRef.current;
-      void loadCommunicationThread(contactId).then(
-        (result) => {
-          inFlight = false;
-          if (!result.ok || request !== requestRef.current || contactId !== selectedIdRef.current) return;
-          const latest = result.messages[result.messages.length - 1];
-          // Unchanged threads keep their links (no re-download), until the links near their expiry.
-          const resign = Date.now() - loadedAtRef.current > ATTACHMENT_RESIGN_MS;
-          setThread((current) => {
-            if (current?.status !== "ready") return current;
-            const last = (list: CommunicationMessage[]) => list[list.length - 1]?.id;
-            if (!resign && current.messages.length === result.messages.length && last(current.messages) === last(result.messages)) return current;
-            loadedAtRef.current = Date.now();
-            return { status: "ready", messages: result.messages };
-          });
-          // A new message from the contact, read because the conversation is open and visible: update the badges.
-          if (latest && latest.senderId !== currentUserId && latest.createdAt !== lastSeenRef.current) {
-            lastSeenRef.current = latest.createdAt;
-            void pulseNow();
-          }
-          if (latest) {
-            setContacts((current) => current.map((contact) => contact.id === contactId && contact.lastMessageAt !== latest.createdAt
-              ? { ...contact, lastMessage: latest.body.slice(0, 200), lastMessageAt: latest.createdAt, lastMessageMine: latest.senderId === currentUserId, lastMessageKind: latest.attachment?.kind ?? null }
-              : contact));
-          }
-        },
-        () => { inFlight = false; },
-      );
-    };
-    const timer = window.setInterval(refresh, THREAD_REFRESH_MS);
-    document.addEventListener("visibilitychange", refresh);
-    // A new message here, seen by the notification pulse first: load it now (read at once, badge lowered).
-    setViewingConversation(contactId);
-    const stopListening = onConversationActivity(refresh);
+    setViewingConversation(selectedId);
+    const stop = onConversationActivity(() => { if (liveState() !== "live") void refreshThreadRef.current?.(); });
     return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
       setViewingConversation(null);
-      stopListening();
+      stop();
     };
-  }, [selectedId, threadReady, currentUserId]);
+  }, [selectedId, threadReady]);
+
+  useLiveUpdates(["messages"], async (signals) => {
+    if (signals === null) return refreshThread();
+    const news = signals.filter((signal) => signal.chat?.event === "new");
+    // A message of this tab is shown by its own answer; it is not asked for again.
+    if (news.some((signal) => signal.chat?.by === currentUserId?.toLowerCase())) await sendQueue.current;
+    if (news.some((signal) => !signal.chat?.message || !knownMessages.current.has(signal.chat.message))) await refreshThread();
+  }, {
+    enabled: ready && threadReady,
+    match: (signal) => !signal.chat || (signal.chat.event === "new" && signal.chat.contact === selectedId?.toLowerCase()),
+    minGapMs: 0,
+    baseMs: THREAD_REFRESH_MS,
+    liveMs: THREAD_LIVE_MS,
+  });
+
+  // The rest of the list, and read marks: from the change itself, or one contact read again.
+  useLiveUpdates(["messages"], async (signals) => {
+    if (signals === null || signals.some((signal) => !signal.chat)) return refreshContacts();
+    const news = new Set<string>();
+    for (const { chat } of signals) {
+      if (!chat) continue;
+      if (chat.event === "read" && chat.by === currentUserId?.toLowerCase()) {
+        // Read on another device or tab.
+        setContacts((current) => (current.some((contact) => contact.id === chat.contact && contact.unreadCount > 0)
+          ? current.map((contact) => (contact.id === chat.contact ? { ...contact, unreadCount: 0 } : contact)) : current));
+      } else if (chat.event === "read" && chat.contact === selectedIdRef.current && currentUserId) {
+        setThread((current) => {
+          if (current?.status !== "ready") return current;
+          const next = markReadUpTo(current.messages, currentUserId, chat.at);
+          return next === current.messages ? current : { status: "ready", messages: next };
+        });
+      } else if (chat.event === "new" && chat.contact !== selectedIdRef.current) news.add(chat.contact);
+    }
+    if (signals.some((signal) => signal.chat?.event === "new" && signal.chat.by === currentUserId?.toLowerCase())) await sendQueue.current;
+    for (const { chat } of signals) if (chat?.message && knownMessages.current.has(chat.message)) news.delete(chat.contact);
+    if (news.size > 3) return refreshContacts();
+    await Promise.all([...news].map(refreshContact));
+  }, { enabled: ready, minGapMs: 0 });
 
   // Open the requested conversation once, when that person is in the eligible list.
   const openedInitial = useRef(false);
@@ -294,6 +490,8 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once for the initial contact
   }, [initialContactId, contacts]);
 
+  const features = ready && state.threadFeatures;
+  const waiting = outgoing.filter((message) => message.contactId === selectedId);
   const canWrite = selected !== null && thread?.status === "ready";
 
   return (
@@ -306,7 +504,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
         showHeaderImage={false}
         action={state.kind === "error" && state.reason === "notConfigured" ? <span className="status tone-neutral">{copy.sourcePending}</span> : undefined}
       />
-      <section className="communications-layout" aria-label={copy.title}>
+      <section className={`communications-layout chat-layout${selected ? " has-thread" : ""}`} aria-label={copy.title}>
         <Card as="aside" kind="content" className="communications-list-panel" titleId="communications-list-title" title={copy.title} description={copy.listDescription} actions={<span className="status tone-brand communications-count" aria-label={copy.conversationCount.replace("{count}", String(conversationCount))}>{conversationCount}</span>} aria-labelledby="communications-list-title"><div className="communications-search-wrap communications-list-tools">
             <label className="search-control communications-search">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m16 16 4 4" /></svg>
@@ -343,15 +541,18 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                     aria-current={contact.id === selectedId ? "true" : undefined}
                     onClick={() => openContact(contact.id)}
                   >
-                    <span className="communications-contact-avatar" aria-hidden="true">{displayName(contact).trim().charAt(0)}</span>
+                    <Avatar className="communications-contact-avatar" url={contact.avatarUrl} fallback={displayName(contact).trim().charAt(0)} />
                     <span className="communications-contact-body">
                       <span className="communications-contact-line">
                         <strong>{displayName(contact)}</strong>
-                        {contact.lastMessageAt ? <time dateTime={contact.lastMessageAt} suppressHydrationWarning>{timeFormat.format(new Date(contact.lastMessageAt))}</time> : null}
+                        {contact.lastMessageAt ? <time dateTime={contact.lastMessageAt} suppressHydrationWarning>{listTime(Date.parse(contact.lastMessageAt))}</time> : null}
                       </span>
                       <span className="communications-contact-role">{roleLabel(contact)}</span>
-                      <span className="communications-contact-preview">
-                        {contact.lastMessageAt !== null ? `${contact.lastMessageMine ? copy.youPrefix : ""}${preview(contact)}` : copy.startConversation}
+                      <span className="communications-contact-line">
+                        <span className="communications-contact-preview">
+                          {contact.lastMessageAt !== null ? `${contact.lastMessageMine ? copy.youPrefix : ""}${preview(contact)}` : copy.startConversation}
+                        </span>
+                        {contact.unreadCount > 0 ? <span className="chat-unread" role="img" aria-label={copy.unreadCount.replace("{count}", String(contact.unreadCount))}>{contact.unreadCount > 99 ? "99+" : contact.unreadCount}</span> : null}
                       </span>
                     </span>
                   </button>
@@ -360,28 +561,28 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
             </ul>
           )}</Card>
 
-        <Card kind="content" className="communications-thread-panel" headClassName="communications-thread-head" titleId="communications-thread-title" title={selected ? displayName(selected) : copy.threadTitle} description={selected ? roleLabel(selected) : copy.threadDescription} aria-labelledby="communications-thread-title">{selected && thread?.status === "ready" && thread.messages.length > 0 ? (
-            <div className="communications-messages" role="log" aria-live="polite" aria-labelledby="communications-thread-title">
-              {thread.messages.map((message, index) => {
-                const mine = ready && message.senderId === state.currentUserId;
-                const isLast = index === thread.messages.length - 1;
-                return (
-                  <div key={message.id} className={`communications-message${mine ? " is-mine" : ""}${message.attachment ? " has-attachment" : ""}`}>
-                    {message.attachment ? (
-                      <MessageAttachment
-                        kind={message.attachment.kind}
-                        url={message.attachment.url}
-                        copy={copy}
-                        onImageLoad={isLast ? () => endRef.current?.scrollIntoView({ block: "end" }) : undefined}
-                      />
-                    ) : null}
-                    {message.body ? <p>{message.body}</p> : null}
-                    <time dateTime={message.createdAt} suppressHydrationWarning>{timeFormat.format(new Date(message.createdAt))}</time>
-                  </div>
-                );
-              })}
-              <div ref={endRef} />
-            </div>
+        <Card kind="content" className="communications-thread-panel" headClassName="communications-thread-head" lead={selected ? (
+            <>
+              <button type="button" className="communications-icon-button is-quiet chat-back" onClick={closeContact} aria-label={copy.backToList} title={copy.backToList}><BackArrowIcon /></button>
+              <Avatar className="communications-contact-avatar" url={selected.avatarUrl} fallback={displayName(selected).trim().charAt(0)} />
+            </>
+          ) : undefined} titleId="communications-thread-title" title={selected ? displayName(selected) : copy.threadTitle} description={selected ? roleLabel(selected) : copy.threadDescription} aria-labelledby="communications-thread-title">{selected && ready && thread?.status === "ready" && thread.messages.length + waiting.length > 0 ? (
+            <MessageList
+              key={selected.id}
+              messages={messages}
+              locale={locale}
+              currentUserId={state.currentUserId}
+              contactName={displayName(selected)}
+              thread={thread.messages}
+              outgoing={waiting}
+              now={now}
+              features={features}
+              onReply={startReply}
+              onForward={setForwarding}
+              onCopy={copyText}
+              onRetry={deliver}
+              onDiscard={(message) => setOutgoing((current) => current.filter((entry) => entry.id !== message.id))}
+            />
           ) : (
             <div className="communications-thread-empty" role={thread?.status === "error" ? "alert" : "status"} aria-busy={thread?.status === "loading" || undefined}>
               <span className="communications-empty-icon" aria-hidden="true">
@@ -415,6 +616,12 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                   <button type="button" className="communications-icon-button is-quiet" onClick={() => setImage(null)} disabled={sending} aria-label={copy.removeImage} title={copy.removeImage}><TrashIcon /></button>
                 </div>
               ) : null}
+              {reply ? (
+                <div className="chat-reply-bar">
+                  <div className="chat-quote"><QuoteText quoted={reply} name={reply.senderId === currentUserId ? copy.you : displayName(selected)} copy={copy} /></div>
+                  <button type="button" className="communications-icon-button is-quiet" onClick={() => setReply(null)} aria-label={copy.cancelReply} title={copy.cancelReply}><CloseIcon /></button>
+                </div>
+              ) : null}
               {photoNotice ? <p className="communications-send-error" role="status">{photoNotice}</p> : null}
               {recorder.problem ? (
                 <p className="communications-send-error" role="status">{recorder.problem === "denied" ? copy.voiceDenied : copy.voiceUnsupported}</p>
@@ -434,15 +641,20 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                     </>
                   ) : (
                     <>
-                      <input
+                      <textarea
+                        ref={inputRef}
                         className="communications-composer-input"
-                        type="text"
+                        rows={1}
+                        dir={draft ? "auto" : undefined}
+                        enterKeyHint="enter"
                         placeholder={image ? copy.captionPlaceholder : copy.composerPlaceholder}
                         disabled={!canWrite}
                         aria-label={copy.composerLabel}
                         value={draft}
                         maxLength={MESSAGE_MAX_LENGTH}
                         onChange={(event) => setDraft(event.target.value)}
+                        onKeyDown={onComposerKey}
+                        onPaste={onComposerPaste}
                       />
                       <input
                         ref={fileInputRef}
@@ -461,7 +673,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                         tabIndex={-1}
                         onChange={(event) => void pickImage(event.target.files?.[0])}
                       />
-                      {/* One camera button: choose a photo from the device, or take one with the camera. */}
+                      {/* One attach button: a photo from the device or the camera, or a location. */}
                       <div className="communications-photo-menu-wrap" ref={photoMenuRef}>
                         <button
                           type="button"
@@ -474,12 +686,13 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                           aria-label={copy.attachImage}
                           title={copy.attachImage}
                         >
-                          <CameraIcon />
+                          <AttachIcon />
                         </button>
                         {photoMenuOpen ? (
                           <div className="communications-photo-menu" role="menu" aria-label={copy.attachImage}>
-                            <button type="button" role="menuitem" onClick={chooseFromDevice} autoFocus><ImageIcon />{copy.photoFromDevice}</button>
+                            <button type="button" role="menuitem" onClick={chooseFromDevice} autoFocus><PhotoIcon />{copy.photoFromDevice}</button>
                             <button type="button" role="menuitem" onClick={takePhoto}><CameraIcon />{copy.photoFromCamera}</button>
+                            <button type="button" role="menuitem" onClick={() => { setPhotoMenuOpen(false); setLocationOpen(true); }}><PinIcon />{copy.locationShare}</button>
                           </div>
                         ) : null}
                       </div>
@@ -512,9 +725,36 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                 onClose={() => setCameraOpen(false)}
                 onProblem={onCameraProblem}
               />
+              <LocationDialog
+                open={locationOpen}
+                messages={messages}
+                onClose={() => setLocationOpen(false)}
+                onSend={(point) => {
+                  setLocationOpen(false);
+                  setReply(null);
+                  sendText(selected.id, locationMessage(point), reply);
+                }}
+              />
             </>
           ) : null}</Card>
       </section>
+      <ForwardDialog
+        messages={messages}
+        message={forwarding}
+        summary={forwarding ? summaryOf({ body: forwarding.body, kind: forwarding.attachment?.kind ?? null }, copy) : ""}
+        fromContactId={selectedId}
+        contacts={contacts}
+        displayName={displayName}
+        onClose={() => setForwarding(null)}
+        onForwarded={(sent, asked) => {
+          setForwarding(null);
+          for (const { contactId, message } of sent) addToThread(contactId, message);
+          showToast((sent.length === asked ? copy.forwarded : copy.forwardPartial).replace("{sent}", String(sent.length)).replace("{total}", String(asked)));
+          // One conversation: continue there, as WhatsApp does.
+          if (asked === 1 && sent.length === 1) openContact(sent[0].contactId);
+        }}
+      />
+      {toast}
     </>
   );
 }
@@ -537,19 +777,3 @@ const SendIcon = () => (
 const CameraIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
 );
-
-const ImageIcon = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m21 16-5-5-9 9" /></svg>
-);
-
-/** An image (opens full size in a new tab) or a voice recording; a notice when its link could not be made. */
-function MessageAttachment({ kind, url, copy, onImageLoad }: Readonly<{ kind: AttachmentKind; url: string | null; copy: Messages["communicationsPage"]; onImageLoad?: () => void }>) {
-  if (!url) return <span className="communications-attachment-missing">{copy.attachmentUnavailable}</span>;
-  if (kind === "voice") return <audio className="communications-message-audio" controls preload="metadata" src={url} aria-label={copy.voiceLabel} />;
-  return (
-    <a className="communications-message-image" href={url} target="_blank" rel="noopener noreferrer" aria-label={copy.openImage}>
-      {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed storage URL, not optimizable */}
-      <img src={url} alt={copy.imageLabel} loading="lazy" onLoad={onImageLoad} />
-    </a>
-  );
-}

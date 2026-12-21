@@ -21,6 +21,8 @@ export const fleet: FleetMessages = {
     optional: "اختیاری",
     updatedToast: "محفوظ ہو گیا",
   },
+  /** The slots of a plate number (`components/fleet/plate-input.tsx`). */
+  plateInput: { digit: "ہندسہ {n} از 4", letters: "حروف" },
   stages: {
     detected: "خرابی درج ہوئی",
     to_workshop: "ورکشاپ کے راستے میں",
@@ -189,7 +191,6 @@ export const fleet: FleetMessages = {
     editDescription: "خرابی، ورکشاپ اور تخمینوں کی تفصیلات اپڈیٹ کریں۔",
     infoSection: "کارڈ کی معلومات",
     plate: "گاڑی کا پلیٹ نمبر",
-    platePlaceholder: "مثال: 4321 د م ر",
     plateHint: "نیا پلیٹ نمبر منتخب برانچ میں گاڑی کے طور پر درج ہو کر آپ کے سپرد ہوتا ہے۔",
     branch: "منتخب برانچ",
     chooseBranch: "برانچ منتخب کریں",

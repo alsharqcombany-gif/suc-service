@@ -44,6 +44,9 @@ import { fieldPageTitle } from "@/components/layout/field-page-title";
 import { getRoleHomePath, getSupportPath } from "@/features/auth/routes";
 import { badgeText, type NavBadgeKey } from "@/features/navigation/model";
 import { useNavBadges } from "@/components/layout/nav-badges";
+import { useLiveConnection } from "@/components/layout/live-connection";
+import { useLivePage } from "@/components/layout/live-updates";
+import { livePageAreas } from "@/features/live/model";
 import type { CurrentUser } from "@/features/auth/session";
 import { AuthSessionListener } from "@/components/auth/auth-session-listener";
 import { ProfileMenu } from "@/components/layout/profile-menu";
@@ -155,8 +158,12 @@ function NavCount({ value, label }: Readonly<{ value: number | null | undefined;
 
 export function AppShell({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeFieldPage, user, taskOnly = false }: AppShellProps) {
   const currentRole = activeRole ?? user.role ?? "followup";
+  // Changes made by others show at once (user request 2026-12-21): the badges, the feed, and the page itself.
+  useLiveConnection({ id: user.id, role: user.role, branchId: user.branchId, viewed: Boolean(user.viewedBy) });
+  const livePage = currentRole === "admin" || currentRole === "developer" ? activeAdminPage : currentRole === "followup" ? activeFollowupPage : currentRole === "supervisor" ? activeSupervisorPage : activeFieldPage;
+  useLivePage(livePageAreas(currentRole, activeProfile || activeDeveloperPage || (activeFieldPage === "support") ? null : livePage));
   // Every other sidebar badge (2026-12-17): one request for the role's counts, checked on the server.
-  const badges = useNavBadges(user.role !== null && !taskOnly, user.id);
+  const badges = useNavBadges(user.role !== null && !taskOnly, user.id, user.role);
   const supportUnread = badges?.support ?? 0;
   // Unread notifications and messages for every role with a notifications feed, with the alert sound (not while viewing another account).
   const feedEnabled = !taskOnly && (user.permissions.includes("notifications:operational") || user.permissions.includes("notifications:own"));

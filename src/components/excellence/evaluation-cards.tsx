@@ -7,18 +7,20 @@ import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, ClipboardIcon, EditIcon, EyeOffIcon, PlusIcon, SaveIcon } from "@/components/fleet/modal-icons";
 import { addTaskType, removeTaskType, renameAddedTaskType, saveEvaluationCard, setTaskTypeVisibility } from "@/features/excellence/actions";
-import { ALLOTTED_MINUTES_MAX, TASK_EVALUATION_CHOICES, type RatingError, type TaskTypeCard } from "@/features/excellence/model";
+import { ALLOTTED_MINUTES_MAX, TASK_EVALUATION_CHOICES, type RatingError, type TaskTypeCard, type TaskTypeImageError } from "@/features/excellence/model";
 import type { BranchChoice } from "@/features/work/server";
 import { MAX_PHOTOS, TASK_TYPE_NAME_MAX, taskTypeName, type PhotoMinimums, type TaskType } from "@/features/work/model";
 import { locales, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { RecordGrid, RecordTile, SectionToolbar } from "@/components/layout/record-tile";
-import { MetaIcons, taskTypeIcon } from "@/components/excellence/task-type-icons";
+import { MetaIcons } from "@/components/excellence/task-type-icons";
+import { TaskTypeIcon } from "@/components/excellence/task-type-icon";
+import { saveTaskTypeImage, TaskTypeImageField, type TaskTypeImageChange } from "@/components/excellence/task-type-image-field";
 import { FormSection, InputWithUnit, LocalizedNameFields } from "@/components/fleet/form-layout";
 
 
 type Editing = { mode: "new" } | { mode: "edit"; key: TaskType };
-type Result = { ok: true } | { ok: false; error: RatingError };
+type Result = { ok: true } | { ok: false; error: RatingError | TaskTypeImageError };
 
 /**
  * Admin profile → "Task and evaluation management" › Task types tab (2026-12-19; was its own card): every task
@@ -28,13 +30,14 @@ type Result = { ok: true } | { ok: false; error: RatingError };
  * 0 = optional, an optional allotted time in minutes, and all branches or one
  * branch), edits added types (names, photos), the rating, time and branch of
  * any type, hides or shows any type, and deletes an added type that no task
- * uses. Server actions authorize `evaluations:manage`.
+ * uses. Any type can have an image, shown beside it wherever it is chosen (2026-12-21). Server actions authorize `evaluations:manage`.
  */
 export function TaskTypesSection({ locale, messages, types, branches }: Readonly<{ locale: Locale; messages: Messages; types: TaskTypeCard[] | null; branches: BranchChoice[] | null }>) {
   const copy = messages.excellence.cards;
   const router = useRouter();
   const format = formatters(locale);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [image, setImage] = useState<TaskTypeImageChange>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [confirm, confirmNode] = useConfirm();
@@ -54,6 +57,7 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
 
   function open(next: Editing) {
     setError(null);
+    setImage(undefined);
     setEditing(next);
   }
 
@@ -80,7 +84,17 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
     const evaluated = form.get("evaluated");
     const settings = { allottedMinutes: form.get("allotted-minutes"), branchId: form.get("branch") };
     if (editing.mode === "new") {
-      perform(() => addTaskType(names, evaluated, photos, settings), () => setEditing(null));
+      perform(async () => {
+        const added = await addTaskType(names, evaluated, photos, settings);
+        if (!added.ok || !image) return added;
+        const saved = await saveTaskTypeImage(added.key, image);
+        if (!saved.ok) {
+          // The type exists now: go on as an edit, so saving again retries the image and never adds a second type.
+          setEditing({ mode: "edit", key: added.key });
+          router.refresh();
+        }
+        return saved;
+      }, () => setEditing(null));
       return;
     }
     const key = editing.key;
@@ -89,7 +103,8 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
         const renamed = await renameAddedTaskType(key, names, photos);
         if (!renamed.ok) return renamed;
       }
-      return saveEvaluationCard(key, evaluated, settings);
+      const saved = await saveEvaluationCard(key, evaluated, settings);
+      return saved.ok && image !== undefined ? saveTaskTypeImage(key, image) : saved;
     }, () => setEditing(null));
   }
 
@@ -118,7 +133,7 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
           {cards.map((card) => (
             <RecordTile
               key={card.key}
-              icon={taskTypeIcon(card.key)}
+              icon={<TaskTypeIcon type={card.key} imageUrl={card.imageUrl} />}
               title={nameOf(card)}
               muted={card.hidden}
               badges={<>
@@ -153,6 +168,7 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
       >
         {editing && (editing.mode === "new" || current) ? (
           <form key={editing.mode === "edit" ? editing.key : "new"} className="evaluation-card-form" onSubmit={submit} aria-labelledby="evaluation-card-form-title">
+            <TaskTypeImageField messages={messages} type={current?.key ?? ""} imageUrl={current?.imageUrl ?? null} disabled={pending} onChange={setImage} />
             {askNames ? (
               <>
                 <LocalizedNameFields title={copy.names} labels={copy.nameIn} values={current?.names} maxLength={TASK_TYPE_NAME_MAX} focusLocale={locale} disabled={pending} />

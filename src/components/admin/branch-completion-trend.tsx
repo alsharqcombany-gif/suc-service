@@ -3,6 +3,7 @@ import type { BranchDirectoryRow } from "@/data/branch-directory";
 import { getDirection, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
+import { TrendBadge } from "./trend-badge";
 
 /**
  * The branch's rolling 30-day completion as it stood at the end of each of the
@@ -32,18 +33,14 @@ export function signedChange(locale: Locale, change: number): string {
   return `${change > 0 ? "+" : "−"}${pct}`;
 }
 
-/** The change against the previous 30 days as a status pill; null when either period has no cards. */
+/** The change against the previous 30 days as an arrow; null when either period has no cards. */
 export function CompletionChange({ locale, messages, branch }: Props) {
   const reports = messages.adminDashboardReports;
   const change = branch.completionChange;
   if (change == null) return null;
-  const tone = change > 0 ? "tone-success" : change < 0 ? "tone-danger" : "tone-neutral";
-  const text = change > 0 ? fill(reports.trendUp, { change: signedChange(locale, change) })
-    : change < 0 ? fill(reports.trendDown, { change: signedChange(locale, change) })
-    : reports.trendFlat;
   const pct = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
   const title = fill(messages.branchDirectory.completionPrevious, { rate: pct.format((branch.completionPrevious ?? 0) / 100) });
-  return <span className={`status sm ${tone}`} title={title}><bdi>{text}</bdi></span>;
+  return <TrendBadge reports={reports} change={change} text={signedChange(locale, change)} title={title} />;
 }
 
 export function BranchCompletionTrend({ locale, messages, branch }: Props) {

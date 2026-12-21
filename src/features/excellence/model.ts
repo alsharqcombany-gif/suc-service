@@ -38,10 +38,17 @@ export type TaskTypeCard = Readonly<{
   allottedMinutes: number | null;
   /** The only branch whose Workers see the type; null = every branch. */
   branchId: string | null;
+  /** Signed URL of the image the Admin uploaded; null = the built-in icon. */
+  imageUrl: string | null;
   updatedAt: string;
 }>;
 
 export type RatingError = "invalidTaskType" | "invalidRating" | "invalidNames" | "invalidPhotos" | "invalidTime" | "invalidBranch" | "inUse" | "builtin" | "notFound" | "forbidden" | "failed";
+
+/** Image of a task type (user request 2026-12-21): longest side sent by the device, and largest file accepted (mirror of the bucket's limit). */
+export const TASK_TYPE_IMAGE_EDGE = 256;
+export const TASK_TYPE_IMAGE_MAX_BYTES = 512 * 1024;
+export type TaskTypeImageError = "invalidImage" | "imageTooLarge" | "notFound" | "forbidden" | "failed";
 
 /** Largest allotted time: one day (mirror of SQL `worker_task_types_allotted_minutes`). */
 export const ALLOTTED_MINUTES_MAX = 1440;
@@ -171,7 +178,7 @@ export function riyadhMonthWindow(now: number): Window {
 
 // ── Rankings ────────────────────────────────────────────────────────────────
 
-export type BranchWorker = Readonly<{ id: string; name: string }>;
+export type BranchWorker = Readonly<{ id: string; name: string; /** Address of the profile picture; none when absent. */ avatarUrl?: string | null }>;
 
 /** A finished or active task, as the ranking needs it. */
 export type RankingTask = Readonly<{ workerId: string; status: WorkStatus; completedAt: string | null; rating: number | null }>;

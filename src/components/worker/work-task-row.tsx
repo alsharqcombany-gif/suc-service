@@ -31,7 +31,7 @@ const HOLD_REFRESH_MS = 30_000;
 
 /** Refreshes the page while one of the tasks shown is on hold or waits for a decision on a hold. */
 export function useHoldRefresh(reports: readonly WorkReport[]) {
-  useSafeRefresh(HOLD_REFRESH_MS, { enabled: reports.some((report) => report.status === "in_progress" && (report.holds.paused || report.holds.requested)), onVisible: true });
+  useSafeRefresh(HOLD_REFRESH_MS, { enabled: reports.some((report) => report.status === "in_progress" && (report.holds.paused || report.holds.requested)) });
 }
 
 /**

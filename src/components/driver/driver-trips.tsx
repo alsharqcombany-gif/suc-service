@@ -55,7 +55,7 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
   useEffect(() => { setTripActive?.(data.activeTripId !== null); }, [data.activeTripId, setTripActive]);
 
   // Never while offline: a failed refresh would navigate away and stop tracking (QA-GPS-01).
-  useSafeRefresh(REFRESH_MS);
+  useSafeRefresh(REFRESH_MS, { live: data.activeTripId === null });
 
   const activeTask = active?.assignedTaskId ? data.start.assignments.find((task) => task.taskId === active.assignedTaskId)?.description ?? null : null;
 

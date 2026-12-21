@@ -2,6 +2,7 @@ import "server-only";
 import { getFaultCategory, listFaultCategories } from "./fault-types-server";
 import type { FaultCategory } from "./fault-types";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { findVehicleByPlate } from "@/features/vehicles/register";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { serverBranchOf } from "@/features/auth/server-branch";
 
@@ -331,10 +332,12 @@ export async function internalCenterIds(client: Client): Promise<Set<string>> {
 
 export async function createCard(actor: Actor, input: CardFormValues): Promise<WriteResult<string>> {
   const client = createSupabaseAdminClient();
+  // The SQL compares plates as text: give it the registered spelling, so another one does not register a second vehicle.
+  const registered = await findVehicleByPlate(client, input.plate, input.branchId, (operation, code) => new MaintenanceStoreError(operation, code));
   const { data, error } = await client.rpc("maintenance_card_create", {
     p_actor: actor.id,
     p_unrestricted: actor.unrestricted,
-    p_plate: input.plate,
+    p_plate: registered?.plate_number ?? input.plate,
     p_branch: input.branchId,
     p_description: input.description,
     p_fault_type: input.faultType,

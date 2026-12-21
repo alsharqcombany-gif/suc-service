@@ -6,7 +6,9 @@ import { serverBranchId } from "@/features/auth/session";
 import { isBuiltinTaskType, type PhotoMinimums, type TaskType, type TaskTypeNames, type WorkStatus } from "@/features/work/model";
 import { buildExcellenceBoard, riyadhMonthWindow, sortTaskTypeCards, type BranchWorker, type ExcellenceBoard, type RankingTask, type RatingError, type TaskTypeCard, type TaskTypeSettings } from "./model";
 import { accountLabel } from "@/features/auth/display-name";
+import { avatarUrlOf } from "@/features/avatars/model";
 import { loadAccounts } from "@/features/auth/account-directory";
+import { loadTaskTypeImages, removeTaskTypeImageFile } from "./task-type-images";
 
 /**
  * Task types and their ratings (`worker_task_types`) and the branch
@@ -39,10 +41,13 @@ type TypeRow = { key: TaskType; builtin: boolean; names: TaskTypeNames | null; r
 
 /** Every task type, built-in first, with its rating and visibility (`evaluations:manage`). */
 export async function listTaskTypeCards(): Promise<TaskTypeCard[]> {
-  const { data, error } = await createSupabaseAdminClient().from("worker_task_types").select("key,builtin,names,rating,evaluated,hidden,min_photos_before,min_photos_after,allotted_minutes,branch_id,created_at,updated_at").limit(500);
+  const [{ data, error }, images] = await Promise.all([
+    createSupabaseAdminClient().from("worker_task_types").select("key,builtin,names,rating,evaluated,hidden,min_photos_before,min_photos_after,allotted_minutes,branch_id,created_at,updated_at").limit(500),
+    loadTaskTypeImages(),
+  ]);
   if (error) throw new ExcellenceStoreError("types", error.code);
   return sortTaskTypeCards((data ?? []) as TypeRow[], (row) => row.created_at)
-    .map((row) => ({ key: row.key, builtin: row.builtin, names: row.names, rating: row.rating, evaluated: row.evaluated, hidden: row.hidden, minPhotos: { before: row.min_photos_before, after: row.min_photos_after }, allottedMinutes: row.allotted_minutes, branchId: row.branch_id, updatedAt: row.updated_at }));
+    .map((row) => ({ key: row.key, builtin: row.builtin, names: row.names, rating: row.rating, evaluated: row.evaluated, hidden: row.hidden, minPhotos: { before: row.min_photos_before, after: row.min_photos_after }, allottedMinutes: row.allotted_minutes, branchId: row.branch_id, imageUrl: images.get(row.key) ?? null, updatedAt: row.updated_at }));
 }
 
 /** A branch that no longer exists (FK) or a value the table refuses (CHECK). */
@@ -110,12 +115,15 @@ export async function setTaskTypeHidden(adminId: string, taskType: TaskType, hid
 /** Deletes a type added by the Admin that no task uses (the database refuses otherwise). */
 export async function deleteTaskType(taskType: TaskType): Promise<{ ok: true } | { ok: false; error: RatingError }> {
   if (isBuiltinTaskType(taskType)) return { ok: false, error: "builtin" };
-  const { data, error } = await createSupabaseAdminClient().from("worker_task_types").delete().eq("key", taskType).eq("builtin", false).select("key");
+  const { data, error } = await createSupabaseAdminClient().from("worker_task_types").delete().eq("key", taskType).eq("builtin", false).select("*");
   if (error) {
     if (error.code === "23503") return { ok: false, error: "inUse" };
     throw new ExcellenceStoreError("deleteType", error.code);
   }
-  return (data ?? []).length > 0 ? { ok: true } : { ok: false, error: "notFound" };
+  const deleted = (data as { image_path?: string | null }[] | null)?.[0];
+  if (!deleted) return { ok: false, error: "notFound" };
+  if (deleted.image_path) await removeTaskTypeImageFile(deleted.image_path);
+  return { ok: true };
 }
 
 // ── Branch board ────────────────────────────────────────────────────────────
@@ -131,13 +139,13 @@ export async function listRoleAccounts(): Promise<(BranchWorker & { role: string
   const users = await loadAccounts(createSupabaseAdminClient()).catch((error: { code?: string }) => { throw new ExcellenceStoreError("users", error.code); });
   return (users as AuthUser[]).flatMap((user) => {
     const role = resolveRoleFromAppMetadata(user.app_metadata);
-    return role ? [{ id: user.id, name: nameOf(user), role, branchId: serverBranchId(user.app_metadata) }] : [];
+    return role ? [{ id: user.id, name: nameOf(user), avatarUrl: avatarUrlOf(user), role, branchId: serverBranchId(user.app_metadata) }] : [];
   });
 }
 
 /** Worker accounts whose server-held branch is `branchId`. */
 export async function listBranchWorkers(branchId: string): Promise<BranchWorker[]> {
-  return (await listRoleAccounts()).filter((account) => account.role === "worker" && account.branchId === branchId).map(({ id, name }) => ({ id, name }));
+  return (await listRoleAccounts()).filter((account) => account.role === "worker" && account.branchId === branchId).map(({ id, name, avatarUrl }) => ({ id, name, avatarUrl }));
 }
 
 const PAGE = 1000;

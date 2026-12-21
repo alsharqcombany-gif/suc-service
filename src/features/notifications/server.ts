@@ -439,6 +439,8 @@ type FeedOptions = Readonly<{
   tripStarts?: boolean;
   /** Requests for a further hold: shown to whoever decides them; the Worker's own decisions are always shown. */
   holds?: Readonly<{ decides: boolean }>;
+  /** Read only these sources (after a change that touches no other). Default: all. */
+  only?: ReadonlySet<FeedItem["source"]>;
   now?: number;
 }>;
 
@@ -447,16 +449,17 @@ const DERIVED_SOURCES: ReadonlySet<FeedItem["source"]> = new Set(["delay", "exte
 /** Every source but the stored notifications, before read marks: live sets, each already bounded. */
 async function collectSources(client: Client, readerId: string, withMessages: boolean, options: FeedOptions, now: number): Promise<FeedItem[]> {
   const support = options.support;
+  const reads = (source: FeedItem["source"]) => !options.only || options.only.has(source);
   const parts = await Promise.all([
-    withMessages ? messageItems(client, readerId, now) : Promise.resolve([]),
+    withMessages && reads("message") ? messageItems(client, readerId, now) : Promise.resolve([]),
     // Delays and extension requests fail on their own (logged): the rest of the feed still loads.
-    options.delays ? delayItems(readerId, options.delays.minLevel).catch((error: unknown) => { reportNotificationError("delays", error); return [] as FeedItem[]; }) : Promise.resolve([]),
-    extensionItems(readerId, options.extensions ?? null, now).catch((error: unknown) => { reportNotificationError("extensions", error); return [] as FeedItem[]; }),
-    support?.manage ? stalledSupportItems(client, now) : Promise.resolve([]),
-    options.tasks ? taskItems(client, readerId, now) : Promise.resolve([]),
-    support ? supportItems({ id: readerId, manage: support.manage }, now) : Promise.resolve([]),
-    options.tripStarts ? tripStartItems(client, now).catch((error: unknown) => { reportNotificationError("trips", error); return [] as FeedItem[]; }) : Promise.resolve([]),
-    options.holds ? holdItems(client, readerId, options.holds.decides, now).catch((error: unknown) => { reportNotificationError("holds", error); return [] as FeedItem[]; }) : Promise.resolve([]),
+    options.delays && reads("delay") ? delayItems(readerId, options.delays.minLevel).catch((error: unknown) => { reportNotificationError("delays", error); return [] as FeedItem[]; }) : Promise.resolve([]),
+    reads("extension") ? extensionItems(readerId, options.extensions ?? null, now).catch((error: unknown) => { reportNotificationError("extensions", error); return [] as FeedItem[]; }) : Promise.resolve([]),
+    support?.manage && reads("support") ? stalledSupportItems(client, now) : Promise.resolve([]),
+    options.tasks && reads("task") ? taskItems(client, readerId, now) : Promise.resolve([]),
+    support && reads("ticket") ? supportItems({ id: readerId, manage: support.manage }, now) : Promise.resolve([]),
+    options.tripStarts && reads("trip") ? tripStartItems(client, now).catch((error: unknown) => { reportNotificationError("trips", error); return [] as FeedItem[]; }) : Promise.resolve([]),
+    options.holds && reads("hold") ? holdItems(client, readerId, options.holds.decides, now).catch((error: unknown) => { reportNotificationError("holds", error); return [] as FeedItem[]; }) : Promise.resolve([]),
   ]);
   return parts.flat();
 }
@@ -490,7 +493,7 @@ export async function loadFeed(readerId: string, withMessages: boolean, options:
   const client = createSupabaseAdminClient();
   const [sources, direct] = await Promise.all([
     collectSources(client, readerId, withMessages, options, now),
-    directItems(client, readerId, { from: now - MESSAGE_WINDOW_DAYS * DAY_MS, limit: LIMIT }),
+    !options.only || options.only.has("direct") ? directItems(client, readerId, { from: now - MESSAGE_WINDOW_DAYS * DAY_MS, limit: LIMIT }) : { items: [] },
   ]);
   const items = await markItems(client, readerId, [...sources, ...direct.items]);
   return { items: sortFeed(items).slice(0, LIMIT), generatedAt: new Date(now).toISOString() };
@@ -556,9 +559,9 @@ function feedOptionsFor(reader: { id: string; role: SystemRoleKey }): { withMess
 }
 
 /** The whole feed for a signed-in reader (badges, sound, header inbox, dashboards). Caller authorizes with `canReadFeed`. */
-export function loadFeedFor(reader: { id: string; role: SystemRoleKey }): Promise<Feed> {
+export function loadFeedFor(reader: { id: string; role: SystemRoleKey }, only?: ReadonlySet<FeedItem["source"]>): Promise<Feed> {
   const { withMessages, options } = feedOptionsFor(reader);
-  return loadFeed(reader.id, withMessages, options);
+  return loadFeed(reader.id, withMessages, { ...options, only });
 }
 
 /** The Notifications page parts for a signed-in reader (see `loadFeedParts`). Caller authorizes with `canReadFeed`. */

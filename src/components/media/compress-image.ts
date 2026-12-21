@@ -8,9 +8,9 @@ import { STORED_IMAGE_MAX_EDGE, STORED_IMAGE_QUALITY } from "@/features/photos/m
  * only images that meet the same rule (`detectStoredImage`).
  */
 
-/** Draws a source (decoded image, video frame) and encodes it as a compressed JPEG. Throws when the browser cannot. */
-export async function encodeCompressedJpeg(source: CanvasImageSource, width: number, height: number): Promise<Blob> {
-  const scale = Math.min(1, STORED_IMAGE_MAX_EDGE / Math.max(width, height));
+/** Draws a source (decoded image, video frame) and encodes it as a compressed JPEG. `maxEdge`: smaller for icons. Throws when the browser cannot. */
+export async function encodeCompressedJpeg(source: CanvasImageSource, width: number, height: number, maxEdge: number = STORED_IMAGE_MAX_EDGE): Promise<Blob> {
+  const scale = Math.min(1, Math.min(maxEdge, STORED_IMAGE_MAX_EDGE) / Math.max(width, height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
@@ -25,10 +25,10 @@ export async function encodeCompressedJpeg(source: CanvasImageSource, width: num
 }
 
 /** Compresses an image file (JPEG, PNG, WebP) to a JPEG file ready to upload. Throws when it cannot be decoded. */
-export async function compressImage(file: Blob): Promise<File> {
+export async function compressImage(file: Blob, maxEdge?: number): Promise<File> {
   const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
   try {
-    const blob = await encodeCompressedJpeg(bitmap, bitmap.width, bitmap.height);
+    const blob = await encodeCompressedJpeg(bitmap, bitmap.width, bitmap.height, maxEdge);
     const base = file instanceof File && file.name ? file.name.replace(/\.[^.]*$/, "") : "image";
     return new File([blob], `${base || "image"}.jpg`, { type: "image/jpeg" });
   } finally {

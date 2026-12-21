@@ -96,24 +96,26 @@ async function supervisorCounts(client: Client, reader: Reader, now: number): Pr
   return { openCards: cards.filter((card) => card.stage !== "closed").length, lateWorkshops: lateFleetCounts(pastDue, [], centers).lateWorkshops };
 }
 
+const supervisorRole = (role: SystemRoleKey) => navBadgeKeys(role).includes("openCards");
+
 /** Runs a loader; a failure is reported and gives null for its badges only. */
 function settle<T>(source: string, load: () => Promise<T>): Promise<T | null> {
   return load().catch((error: unknown) => { reportNavBadgeError(source, error); return null; });
 }
 
-/** The reader's sidebar counts: only the badges its role shows and is allowed (see `navBadgeKeys`). */
-export async function loadNavBadges(user: Pick<CurrentUser, "id"> & { role: SystemRoleKey }, now: number = Date.now()): Promise<NavBadges> {
-  const keys = new Set<NavBadgeKey>(navBadgeKeys(user.role));
+/** The reader's sidebar counts: only the badges its role shows and is allowed (see `navBadgeKeys`); `only`: just these of them. */
+export async function loadNavBadges(user: Pick<CurrentUser, "id"> & { role: SystemRoleKey }, only: ReadonlySet<string> | null = null, now: number = Date.now()): Promise<NavBadges> {
+  const keys = new Set<NavBadgeKey>(navBadgeKeys(user.role).filter((key) => !only || only.has(key)));
   if (keys.size === 0) return {};
   const client = createSupabaseAdminClient();
   const reader: Reader = { id: user.id, role: user.role };
-  const supervisor = keys.has("openCards");
+  const supervisor = supervisorRole(user.role) && (keys.has("openCards") || keys.has("lateWorkshops"));
   const [support, accountRequests, delayed, onTheRoad, fleet, own, pendingReviews, newTasks] = await Promise.all([
     keys.has("support") ? settle("support", async () => (await loadUnreadTickets(supportActorOf(reader))).length) : null,
     keys.has("accountRequests") ? settle("accountRequests", () => countAccountRequests(client)) : null,
     keys.has("delayedVehicles") ? settle("delayedVehicles", async () => sumCounts(await delayedVehicleCounts())) : null,
     keys.has("onTheRoad") ? settle("onTheRoad", () => countOnTheRoad(client)) : null,
-    keys.has("vehiclesNeedingAction") ? settle("fleet", () => fleetCounts(client, now)) : null,
+    !supervisorRole(user.role) && (keys.has("vehiclesNeedingAction") || keys.has("lateWorkshops")) ? settle("fleet", () => fleetCounts(client, now)) : null,
     supervisor ? settle("supervisor", () => supervisorCounts(client, reader, now)) : null,
     keys.has("pendingReviews") ? settle("pendingReviews", () => countPendingReviews(client)) : null,
     keys.has("newTasks") ? settle("newTasks", () => countNewTasks(client, reader.id)) : null,

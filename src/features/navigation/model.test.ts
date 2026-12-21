@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { badgeText, lateFleetCounts, navBadgeKeys, sumCounts } from "./model";
+import { badgesOf, badgeText, lateFleetCounts, navBadgeKeys, sumCounts } from "./model";
 
 test("each role counts only the badges its sidebar shows", () => {
   assert.deepEqual(navBadgeKeys("admin"), ["support", "accountRequests", "onTheRoad"]);
@@ -48,4 +48,11 @@ test("per-branch counts add up; a failed load stays unknown", () => {
   assert.equal(sumCounts(new Map([["b1", 2], ["b2", 3]])), 5);
   assert.equal(sumCounts(new Map()), 0);
   assert.equal(sumCounts(null), null);
+});
+
+test("a change counts again only the badges it can move", () => {
+  const signal = (area: string) => ({ area, id: "1", wide: true, refs: null, branch: null, chat: null }) as NonNullable<Parameters<typeof badgesOf>[1]>[number];
+  assert.deepEqual(badgesOf("supervisor", [signal("fleet")]), ["openCards", "lateWorkshops"]);
+  assert.deepEqual(badgesOf("admin", [signal("fleet")]), [], "no such badge in its sidebar");
+  assert.deepEqual(badgesOf("admin", null), navBadgeKeys("admin"));
 });

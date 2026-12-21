@@ -39,13 +39,17 @@ export async function saveEvaluationCard(taskType: unknown, evaluated: unknown, 
 }
 
 /** Adds a task type (names in ar, en, hi, ur, «بتقييم» or not, "before"/"after" photo minimums, allotted time and branch) that Workers can choose. */
-export async function addTaskType(names: unknown, evaluated: unknown, photos: unknown, settings: unknown): Promise<Result> {
+export async function addTaskType(names: unknown, evaluated: unknown, photos: unknown, settings: unknown): Promise<{ ok: true; key: string } | { ok: false; error: RatingError }> {
   const parsed = parseNewTaskType({ names: names && typeof names === "object" ? (names as Record<string, unknown>) : {}, evaluated, photos, settings });
   if (!parsed.ok) return parsed;
-  return run("create", async (adminId) => {
+  // The key lets the form upload the new type's image.
+  let key = "";
+  const result = await run("create", async (adminId) => {
     const created = await createTaskType(adminId, parsed.value.names, parsed.value.evaluated, parsed.value.photos, parsed.value.settings);
-    return created.ok ? { ok: true } : created;
+    if (created.ok) key = created.key;
+    return created;
   });
+  return result.ok ? { ok: true, key } : result;
 }
 
 /** Changes the names and photo minimums of a type added by the Admin. */

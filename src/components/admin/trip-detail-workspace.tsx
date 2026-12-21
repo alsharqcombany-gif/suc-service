@@ -1,5 +1,6 @@
 "use client";
 
+import { useLiveUpdates } from "@/components/layout/live-updates";
 import { useEffect, useMemo, useState, useSyncExternalStore, useTransition, type FormEvent, type ReactNode } from "react";
 import { LiveCameraViewer } from "@/components/admin/live-camera-viewer";
 import { TripDetailMap } from "@/components/admin/trip-detail-map";
@@ -100,6 +101,8 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
       setRefreshFailed(true);
     }
   };
+
+  useLiveUpdates(["trips"], refresh, { match: (signal) => !signal.refs || signal.refs.includes(userId), minGapMs: 2_000 });
 
   useEffect(() => {
     const tick = () => { if (document.visibilityState === "visible") void refresh(); };

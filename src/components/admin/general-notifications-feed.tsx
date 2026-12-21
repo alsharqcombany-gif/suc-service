@@ -1,3 +1,4 @@
+import { messageSummary } from "@/features/communications/text";
 import type { ReactNode } from "react";
 import { FEED_TIME_ZONE, feedPeriod, isAlarming, type FeedItem } from "@/features/notifications/model";
 import type { Locale } from "@/i18n/config";
@@ -33,7 +34,7 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale): { 
         title: (item.unreadCount > 1 ? copy.messagesTitle.replace("{count}", number.format(item.unreadCount)) : copy.messageTitle).replace("{name}", item.senderName),
         description: item.attachment
           ? [item.attachment === "image" ? messages.communicationsPage.imageLabel : messages.communicationsPage.voiceLabel, item.preview].filter(Boolean).join(" · ")
-          : item.preview,
+          : messageSummary(item.preview, messages.communicationsPage.locationLabel),
       };
     case "delay": {
       const feed = messages.delays.feed;

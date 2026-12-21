@@ -11,6 +11,8 @@ import { acceptMyTask, advanceMyTask, assignTask } from "@/features/assignments/
 import { awaitsAcceptance, canAccept, canAdvance, countByStatus, DESCRIPTION_MAX, mustAccept, sortAssignments, TASK_MINUTES_MAX, TASK_MINUTES_MIN, waitsForShift, ASSIGNMENT_STATUSES, type AssignedTask, type AssignmentError, type AssignmentStatus } from "@/features/assignments/model";
 import type { BranchTeamMember } from "@/features/assignments/server";
 import { taskTypeName, type TaskTypeOption } from "@/features/work/model";
+import { IconSelect } from "@/components/fleet/icon-select";
+import { TaskTypeIcon } from "@/components/excellence/task-type-icon";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { DASHBOARD_PAGE_SIZE, LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
@@ -231,18 +233,22 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
               </ModalTabPanel>
               <ModalTabPanel idPrefix="assign" tab="details" active={step === 2}>
               {step === 2 ? <>
-                  <label className="field">
-                    <span className="field-label">{copy.form.type}</span>
-                    <span className="assign-select">
-                      <TagIcon />
-                      <select className="select" name="taskType" value={taskType} onChange={(event) => setTaskType(event.currentTarget.value)} aria-invalid={error === "invalidTaskType" || undefined}>
-                        <option value="">{copy.form.typeNone}</option>
-                        {(taskTypes ?? []).map((choice) => (
-                          <option key={choice.key} value={choice.key}>{taskTypeName(choice.key, choice.names, locale, messages.monitor.taskTypes)}</option>
-                        ))}
-                      </select>
-                    </span>
-                  </label>
+                  <div className="field">
+                    <label className="field-label" htmlFor="assign-task-type">{copy.form.type}</label>
+                    <IconSelect
+                      id="assign-task-type"
+                      name="taskType"
+                      value={taskType}
+                      placeholder={copy.form.typeNone}
+                      choices={[
+                        { id: "", label: copy.form.typeNone, icon: <TagIcon /> },
+                        ...(taskTypes ?? []).map((choice) => ({ id: choice.key, label: taskTypeName(choice.key, choice.names, locale, messages.monitor.taskTypes), icon: <TaskTypeIcon type={choice.key} imageUrl={choice.imageUrl} /> })),
+                      ]}
+                      onChange={setTaskType}
+                      invalid={error === "invalidTaskType"}
+                      disabled={busy}
+                    />
+                  </div>
                   {forDriver ? (
                     <label className="field">
                       <span className="field-label">{copy.form.vehicle}</span>
@@ -406,7 +412,7 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
   const now = useClock(15_000, offered);
   // A waiting task is offered when the shift begins: the page shows it then.
   const waiting = (tasks ?? []).some((task) => waitsForShift(task, userId));
-  useSafeRefresh(30_000, { enabled: offered || waiting, onVisible: true });
+  useSafeRefresh(30_000, { enabled: offered || waiting });
   const [pending, startTransition] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<AssignmentError | null>(null);

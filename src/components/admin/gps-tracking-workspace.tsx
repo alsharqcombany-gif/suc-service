@@ -1,8 +1,9 @@
 "use client";
 
+import { useLiveUpdates } from "@/components/layout/live-updates";
 import { DEFAULT_DELAY_SETTINGS } from "@/features/delays/model";
 import { speedVerdict } from "@/features/tracking/speed-limits";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { GpsLiveMap } from "@/components/admin/gps-live-map";
 import { fetchLiveTracking, saveGeofence } from "@/features/tracking/actions";
 import { distanceM } from "@/features/tracking/geo";
@@ -51,6 +52,10 @@ export function GpsTrackingWorkspace({ messages, locale, initial, canView, trips
   };
   const timeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { timeStyle: "short" }), [locale]);
 
+  // A trip that starts or ends shows at once; positions are read every 15 s, whatever the live connection.
+  const refreshRef = useRef<(() => Promise<void>) | null>(null);
+  useLiveUpdates(["trips"], () => refreshRef.current?.(), { enabled: canView, minGapMs: 2_000, wideGapMs: 5_000 });
+
   useEffect(() => {
     if (!canView) return;
     let cancelled = false;
@@ -65,6 +70,7 @@ export function GpsTrackingWorkspace({ messages, locale, initial, canView, trips
         setRefreshFailed(true);
       }
     };
+    refreshRef.current = refresh;
     const timer = window.setInterval(refresh, REFRESH_MS);
     document.addEventListener("visibilitychange", refresh);
     return () => {

@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ROLE_KEYS } from "../../lib/roles";
-import { communicationPairAllowed, eligibleContacts, isAttachmentKind, isCommunicationContactRole, isContactId, matchesContactSearch, parseCaption, parseMessageBody, MESSAGE_MAX_LENGTH } from "./model";
+import {
+  communicationPairAllowed, eligibleContacts, isAttachmentKind, isCommunicationContactRole, isContactId, matchesContactSearch, parseCaption, parseForwardTargets, parseMessageBody, MESSAGE_MAX_LENGTH, addMessages, markReadUpTo, type CommunicationMessage,
+} from "./model";
 
 const account = (role: "admin" | "followup" | "supervisor" | "worker" | "driver" | "carwash" | "developer", branchId: string | null = null, branchName: string | null = null) => ({ role, branchId, branchName });
 
@@ -106,4 +108,29 @@ test("only image and voice attachments are recognized", () => {
   assert.equal(isAttachmentKind("voice"), true);
   assert.equal(isAttachmentKind("video"), false);
   assert.equal(isAttachmentKind(null), false);
+});
+
+test("line breaks inside a message are kept, whatever the browser sends", () => {
+  assert.equal(parseMessageBody("\n first\r\nsecond\n\nthird \n"), "first\nsecond\n\nthird");
+  assert.equal(parseCaption("a\r\nb"), "a\nb");
+});
+
+test("forward targets: one to five different contacts", () => {
+  const id = (n: number) => `4f6c1e1a-1c2b-4c3d-8e9f-0a1b2c3d4e5${n}`;
+  assert.deepEqual(parseForwardTargets([id(1), id(2), id(1)]), [id(1), id(2)]);
+  assert.equal(parseForwardTargets([1, 2, 3, 4, 5, 6].map(id)), null);
+  assert.equal(parseForwardTargets([]), null);
+  assert.equal(parseForwardTargets([id(1), "x"]), null);
+  assert.equal(parseForwardTargets(id(1)), null);
+});
+
+test("new messages join the thread in order, once; ticks follow the time read", () => {
+  const message = (id: string, minute: number, senderId = "me") => ({ id, senderId, createdAt: `2026-12-21T10:0${minute}:00.000Z`, read: false }) as CommunicationMessage;
+  const thread = [message("a", 1), message("c", 3)];
+  assert.equal(addMessages(thread, [message("a", 1)]), thread, "nothing new: the same thread, no render");
+  assert.deepEqual(addMessages(thread, [message("b", 2, "you"), message("a", 1)]).map((entry) => entry.id), ["a", "b", "c"]);
+  const read = markReadUpTo([message("a", 1), message("b", 2, "you"), message("c", 3)], "me", "2026-12-21T10:02:30.000Z");
+  assert.deepEqual(read.map((entry) => entry.read), [true, false, false]);
+  assert.equal(markReadUpTo(read, "me", "2026-12-21T10:02:30.000Z"), read);
+  assert.equal(markReadUpTo(thread, "me", null), thread);
 });

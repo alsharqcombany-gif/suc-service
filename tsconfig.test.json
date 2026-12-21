@@ -24,6 +24,12 @@
     "src/lib/roles.ts",
     "src/features/auth/auth.test.ts",
     "src/features/auth/permissions.ts",
+    "src/features/live/model.ts",
+    "src/features/live/model.test.ts",
+    "src/features/live/task.ts",
+    "src/features/live/task.test.ts",
+    "src/features/live/parts.ts",
+    "src/features/live/parts.test.ts",
     "src/features/navigation/model.ts",
     "src/features/navigation/model.test.ts",
     "src/features/auth/accounts.ts",
@@ -53,6 +59,9 @@
     "src/features/branches/performance.test.ts",
     "src/features/communications/model.ts",
     "src/features/communications/model.test.ts",
+    "src/features/communications/text.ts",
+    "src/features/communications/map-link.ts",
+    "src/features/communications/text.test.ts",
     "src/features/notifications/model.ts",
     "src/features/notifications/model.test.ts",
     "src/features/notifications/alerts.ts",
@@ -94,6 +103,8 @@
     "src/features/work/model.test.ts",
     "src/features/availability/model.ts",
     "src/features/availability/model.test.ts",
+    "src/features/vehicles/plate.ts",
+    "src/features/vehicles/plate.test.ts",
     "src/features/work/holds.ts",
     "src/features/work/holds.test.ts",
     "src/features/notes/model.ts",
@@ -119,7 +130,9 @@
     "src/components/admin/feed-item-href.ts",
     "src/components/admin/feed-item-href.test.ts",
     "src/features/auth/display-name.ts",
-    "src/features/auth/display-name.test.ts"
+    "src/features/auth/display-name.test.ts",
+    "src/features/avatars/model.ts",
+    "src/features/avatars/model.test.ts"
   ],
   "exclude": [
     "src/features/audit/server.ts"

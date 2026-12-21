@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DAY_MS, POPUP_MS, STALE_TICKET_DAYS, URGENT_REPEAT_MS, cursorAfter, isCritical, popupLevel, readOnView, feedDayStart, feedPage, feedPeriod, isAfterCursor, parseFeedCursor, feedPulse, idleDays, isAlarming, urgentRepeatDue, pulseTone, messagePreview, parseFeedId, sortFeed, staleItemId, taskItemId, tripItemId, holdItemId, type FeedItem, delayItemId, extensionItemId } from "./model";
+import {
+  DAY_MS, POPUP_MS, STALE_TICKET_DAYS, URGENT_REPEAT_MS, cursorAfter, isCritical, popupLevel, readOnView, feedDayStart, feedPage, feedPeriod, isAfterCursor, parseFeedCursor, feedPulse, idleDays, isAlarming, urgentRepeatDue, pulseTone, messagePreview, parseFeedId, sortFeed, staleItemId, taskItemId, tripItemId, holdItemId, type FeedItem, delayItemId, extensionItemId, FEED_SOURCES, mergePulse, sourcesOf, touchesFeed,
+} from "./model";
 
 const HOUR = 60 * 60_000;
 const ID = "4f6c1e1a-1c2b-4c3d-8e9f-0a1b2c3d4e5f";
@@ -82,11 +84,11 @@ test("the pulse counts unread notifications apart from messages (conversations),
   assert.equal(pulse.unread, 1);
   assert.equal(pulse.urgent, 1);
   assert.equal(pulse.messages, 1, "one unread conversation, however many messages it holds");
-  assert.deepEqual(pulse.items, [{ id: `m:${ID}#2026-12-12T10:00:00.000Z`, urgent: false, critical: false }, { id: `n:${ID}`, urgent: true, critical: false }]);
+  assert.deepEqual(pulse.items, [{ id: `m:${ID}#2026-12-12T10:00:00.000Z`, urgent: false, critical: false, at: Date.parse("2026-12-12T10:00:00.000Z") }, { id: `n:${ID}`, urgent: true, critical: false, at: Date.parse("2026-12-12T09:00:00.000Z") }]);
 });
 
 test("alert sounds: only new notifications, urgent wins, silent on the first and repeated checks", () => {
-  const pulse = (items: { id: string; urgent: boolean }[]) => ({ unread: items.length, urgent: items.filter((i) => i.urgent).length, messages: 0, items, alarm: [] });
+  const pulse = (items: { id: string; urgent: boolean }[]) => ({ unread: items.length, urgent: items.filter((i) => i.urgent).length, messages: 0, items, alarm: [], sources: {} });
   const first = pulseTone(pulse([{ id: "a", urgent: false }]), null);
   assert.equal(first.tone, null, "first check is silent");
   assert.equal(pulseTone(pulse([{ id: "a", urgent: true }]), null).tone, null, "urgent items waiting at sign-in are not new: silent (critical ones ring through the alarm loop)");
@@ -99,7 +101,7 @@ test("alert sounds: only new notifications, urgent wins, silent on the first and
 });
 
 test("pop-ups: the new items only, never on the first check", () => {
-  const pulse = (items: { id: string; urgent: boolean; critical?: boolean }[]) => ({ unread: items.length, urgent: items.filter((i) => i.urgent).length, messages: 0, items, alarm: [] });
+  const pulse = (items: { id: string; urgent: boolean; critical?: boolean }[]) => ({ unread: items.length, urgent: items.filter((i) => i.urgent).length, messages: 0, items, alarm: [], sources: {} });
   const first = pulseTone(pulse([{ id: "a", urgent: false }, { id: "u", urgent: true }]), null);
   assert.deepEqual(first.fresh, [], "first check: nothing (critical pop-ups follow the alarm list)");
   assert.deepEqual(pulseTone(pulse([{ id: "a", urgent: false }, { id: "u", urgent: true }]), first.seen).fresh, [], "nothing new: no pop-up");
@@ -236,4 +238,28 @@ test("offers, missed offers, long trips and hold requests have their own ids (20
   }
   assert.notEqual(tripItemId(id), tripItemId(id, true));
   for (const bad of [`r:${id}:x`, `h:${id}`, `h:${id}:z`, `a:${id}:z:5`]) assert.equal(parseFeedId(bad), null, bad);
+});
+
+test("one source read again alone changes only its own counts, items and alarms", () => {
+  const pulse = (sources: Parameters<typeof mergePulse>[0]["sources"], items: { id: string; urgent: boolean; at: number }[], alarm: string[] = []) => ({ unread: 0, urgent: 0, messages: 0, items, alarm, sources });
+  const before = pulse({ message: { unread: 1, urgent: 0 }, delay: { unread: 2, urgent: 1 } }, [{ id: "m:1", urgent: false, at: 5 }, { id: "d:1", urgent: true, at: 3 }], ["d:1"]);
+  const after = mergePulse(before, pulse({ message: { unread: 2, urgent: 0 } }, [{ id: "m:2", urgent: false, at: 4 }]), ["message"]);
+  assert.deepEqual([after.unread, after.urgent, after.messages], [2, 1, 2]);
+  assert.deepEqual(after.items.map((item) => item.id), ["m:2", "d:1"]);
+  assert.deepEqual(after.alarm, ["d:1"], "a delay's alarm is never lost by reading messages");
+  const quiet = mergePulse(after, pulse({}, []), ["delay"]);
+  assert.deepEqual([quiet.unread, quiet.messages, quiet.alarm.length], [0, 2, 0]);
+});
+
+test("a change reads only its sources, and only when it can matter to the reader", () => {
+  const signal = (area: string, extra: object = {}) => ({ area, id: "1", wide: false, refs: null, branch: null, chat: null, ...extra }) as Parameters<typeof touchesFeed>[0];
+  assert.deepEqual(sourcesOf(null), FEED_SOURCES);
+  assert.deepEqual(sourcesOf([signal("messages"), signal("messages")]), ["message"]);
+  const chat = (event: string, by: string) => signal("messages", { chat: { event, by, contact: "c", message: null, at: null } });
+  assert.equal(touchesFeed(chat("new", "other"), "me"), true);
+  assert.equal(touchesFeed(chat("new", "me"), "me"), false, "one's own message");
+  assert.equal(touchesFeed(chat("read", "me"), "me"), true, "read on another device");
+  assert.equal(touchesFeed(chat("read", "other"), "me"), false, "a tick");
+  assert.equal(touchesFeed(signal("vault"), "me"), false);
+  assert.equal(touchesFeed(signal("tasks", { wide: true }), "me"), false, "told to the people of the task themselves");
 });

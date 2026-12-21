@@ -35,7 +35,6 @@ export const driver: DriverMessages = {
     enterPlate: "Enter the plate number",
     chooseTask: "Choose the task",
     plate: "Vehicle plate number",
-    platePlaceholder: "e.g. ABC 1234",
     plateHint: "If the vehicle is not registered, it is registered in your branch when the trip starts.",
     plateNew: "Unregistered vehicle: it will be registered in your branch when the trip starts.",
     noBranch: "Your branch is not set yet: you can enter the plate of a registered vehicle only, or start a trip from an assigned task.",

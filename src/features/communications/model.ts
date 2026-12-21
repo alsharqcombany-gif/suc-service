@@ -39,13 +39,20 @@ export type CommunicationContact = Readonly<{
   id: string;
   name: string | null;
   username: string | null;
+  /** Address of the profile picture; null = none. */
+  avatarUrl: string | null;
   role: CommunicationContactRole;
   lastMessage: string | null;
   lastMessageAt: string | null;
   lastMessageMine: boolean;
   /** The latest message's attachment, if any (its text may then be empty). */
   lastMessageKind: AttachmentKind | null;
+  /** Messages from this contact the reader has not opened yet. */
+  unreadCount: number;
 }>;
+
+/** The message another one answers, as shown above it. `body` is its first 200 characters. */
+export type QuotedMessage = Readonly<{ id: string; senderId: string; body: string; kind: AttachmentKind | null }>;
 
 export type CommunicationMessage = Readonly<{
   id: string;
@@ -54,7 +61,15 @@ export type CommunicationMessage = Readonly<{
   body: string;
   createdAt: string;
   attachment: Readonly<{ kind: AttachmentKind; url: string | null }> | null;
+  /** Forwarded from another conversation. */
+  forwarded: boolean;
+  /** Sent by the reader and already opened by the contact. */
+  read: boolean;
+  replyTo: QuotedMessage | null;
 }>;
+
+/** How many conversations one message can be forwarded to at once (as in WhatsApp). */
+export const FORWARD_MAX_CONTACTS = 5;
 
 export type CommunicationError = "forbidden" | "invalid" | "tooLarge" | "failed";
 
@@ -97,10 +112,22 @@ export function isContactId(value: unknown): value is string {
   return typeof value === "string" && UUID.test(value);
 }
 
+/** Line breaks are kept, as single "\n" (multipart forms send "\r\n"); the ends are trimmed. */
+function normalizeLines(value: string): string {
+  return value.replace(/\r\n?/g, "\n").trim();
+}
+
+/** The contacts to forward to, without repeats, or null when the list is empty, too long, or not contact ids. */
+export function parseForwardTargets(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length > FORWARD_MAX_CONTACTS || !value.every(isContactId)) return null;
+  const targets = [...new Set(value.map((id) => id.toLowerCase()))];
+  return targets.length > 0 ? targets : null;
+}
+
 /** Trimmed message text, or null when it is empty or too long. */
 export function parseMessageBody(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const body = value.trim();
+  const body = normalizeLines(value);
   return body.length >= 1 && body.length <= MESSAGE_MAX_LENGTH ? body : null;
 }
 
@@ -108,7 +135,7 @@ export function parseMessageBody(value: unknown): string | null {
 export function parseCaption(value: unknown): string | null {
   if (value === null || value === undefined) return "";
   if (typeof value !== "string") return null;
-  const body = value.trim();
+  const body = normalizeLines(value);
   return body.length <= MESSAGE_MAX_LENGTH ? body : null;
 }
 
@@ -126,4 +153,25 @@ export function matchesContactSearch(contact: Pick<CommunicationContact, "name" 
 /** Keeps only eligible contacts (defense in depth over the database filter). */
 export function eligibleContacts<T extends { role: unknown }>(rows: readonly T[]): (T & { role: CommunicationContactRole })[] {
   return rows.filter((row): row is T & { role: CommunicationContactRole } => isCommunicationContactRole(row.role));
+}
+
+export type ThreadResult = Readonly<{ ok: true; messages: CommunicationMessage[] } | { ok: false; error: CommunicationError }>;
+/** `update` null: the changes cannot be told apart, read the whole thread. */
+export type ThreadUpdate = Readonly<{ ok: true; update: Readonly<{ messages: CommunicationMessage[]; contactReadAt: string | null }> | null } | { ok: false; error: CommunicationError }>;
+export type SendResult = Readonly<{ ok: true; message: CommunicationMessage } | { ok: false; error: CommunicationError }>;
+
+const byTime = (a: CommunicationMessage, b: CommunicationMessage) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** The thread with newly arrived messages added in order; the same array when there are none. */
+export function addMessages(current: CommunicationMessage[], arrived: readonly CommunicationMessage[]): CommunicationMessage[] {
+  const known = new Set(current.map((message) => message.id));
+  const added = arrived.filter((message) => !known.has(message.id));
+  return added.length === 0 ? current : [...current, ...added].sort(byTime);
+}
+
+/** The thread with the reader's messages up to `readAt` marked as read by the contact; the same array when none changes. */
+export function markReadUpTo(current: CommunicationMessage[], readerId: string, readAt: string | null): CommunicationMessage[] {
+  const until = readAt ? Date.parse(readAt) : Number.NaN;
+  const reads = (message: CommunicationMessage) => !message.read && message.senderId === readerId && Date.parse(message.createdAt) <= until;
+  return current.some(reads) ? current.map((message) => (reads(message) ? { ...message, read: true } : message)) : current;
 }

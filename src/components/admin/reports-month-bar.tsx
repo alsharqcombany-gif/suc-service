@@ -33,7 +33,7 @@ export function ReportsMonthBar({ locale, copy, month, currentMonth, months, tab
   const previous = isEarliestMonth(month) ? null : shiftMonth(month, -1);
   const next = month >= currentMonth ? null : shiftMonth(month, 1);
 
-  useSafeRefresh(AUTO_REFRESH_MS, { enabled: live, onVisible: true });
+  useSafeRefresh(AUTO_REFRESH_MS, { enabled: live, live: false });
 
   const chevronStart = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>;
   const chevronEnd = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>;

@@ -49,7 +49,7 @@ export const TASK_TYPE_NAME_MAX = 60;
 export type PhotoMinimums = Readonly<{ before: number; after: number }>;
 
 /** A task type as Workers choose it: built-in types have no stored names (translated in the app). */
-export type TaskTypeOption = Readonly<{ key: TaskType; names: TaskTypeNames | null; minPhotos: PhotoMinimums; /** Target time in minutes; null = none. */ allottedMinutes: number | null }>;
+export type TaskTypeOption = Readonly<{ key: TaskType; names: TaskTypeNames | null; minPhotos: PhotoMinimums; /** Target time in minutes; null = none. */ allottedMinutes: number | null; /** Signed URL of the Admin's image; null = the built-in icon. */ imageUrl: string | null }>;
 
 /** Display name: the app's translation for built-in types, the Admin's name in this language for added ones. */
 /** Built-in wash types. */
@@ -348,7 +348,7 @@ export type WorkReport = Readonly<{
   holds: HoldSummary;
 }>;
 
-export type WorkerSummary = Readonly<{ id: string; name: string; branch: string | null; pending: number; total: number }>;
+export type WorkerSummary = Readonly<{ id: string; name: string; /** Address of the profile picture; none when absent. */ avatarUrl?: string | null; branch: string | null; pending: number; total: number }>;
 
 /** Pending first (oldest first), then decided (newest decision first). */
 export function sortForReview(reports: readonly WorkReport[]): WorkReport[] {

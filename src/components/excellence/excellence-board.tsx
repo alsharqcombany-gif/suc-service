@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { browserLiveEnv } from "@/components/layout/live-updates";
+import { pageReadAt, refreshPage } from "@/components/layout/page-refresh";
+import { LiveTask, type LiveState } from "@/features/live/task";
+import { Avatar } from "@/components/people/avatar";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { fill, formatters } from "@/components/fleet/format";
@@ -27,8 +31,11 @@ type Props = Readonly<{
 
 /** Fallback refresh while the page is visible, in case a change signal is missed. */
 const FALLBACK_REFRESH_MS = 120_000;
+const LIVE_REFRESH_MS = 300_000;
 /** Several changes in a burst (finish + review) cause one reload. */
-const REFRESH_DEBOUNCE_MS = 600;
+const REFRESH_GAP_MS = 5_000;
+/** A page in the background this long leaves the channel. */
+const HIDDEN_MS = 60_000;
 
 const LEVEL_TONE: Record<DailyLevel, string> = {
   excellent: "tone-success",
@@ -61,47 +68,66 @@ export function ExcellenceBoard({ locale, messages, branchId, branchName, viewer
   const router = useRouter();
   const format = formatters(locale);
   const [live, setLive] = useState<"connecting" | "live" | "offline">("connecting");
-  const timer = useRef<number | undefined>(undefined);
 
+  // The branch's own channel, joined only while the page is looked at. Reads are spread over a moment
+  // (every Worker of the branch hears the same change) and kept apart; the timer covers a lost connection.
   useEffect(() => {
-    const refresh = () => {
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => router.refresh(), REFRESH_DEBOUNCE_MS);
-    };
+    let status: LiveState = "waiting";
+    const task = new LiveTask(browserLiveEnv(() => status), {
+      wants: () => true,
+      run: () => refreshPage(() => router.refresh()),
+      minGapMs: REFRESH_GAP_MS,
+      baseMs: FALLBACK_REFRESH_MS,
+      liveMs: LIVE_REFRESH_MS,
+      freshAt: pageReadAt,
+    }, Date.now());
     const supabase = createSupabaseBrowserClient();
     let channel: RealtimeChannel | null = null;
-    let cancelled = false;
-    let joinedBefore = false;
-
-    void (async () => {
-      await supabase.realtime.setAuth().catch(() => undefined);
-      if (cancelled) return;
-      channel = supabase.channel(excellenceTopic(branchId), { config: { private: true } });
-      channel
-        .on("broadcast", { event: EXCELLENCE_EVENT }, refresh)
-        .subscribe((status) => {
-          if (cancelled) return;
-          if (status === "SUBSCRIBED") {
-            setLive("live");
-            // Rejoined after a drop: changes may have been missed.
-            if (joinedBefore) refresh();
-            joinedBefore = true;
-          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-            setLive("offline");
-          }
-        });
-    })();
-
-    const onVisible = () => { if (document.visibilityState === "visible") refresh(); };
-    document.addEventListener("visibilitychange", onVisible);
-    const fallback = window.setInterval(() => { if (document.visibilityState === "visible") refresh(); }, FALLBACK_REFRESH_MS);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer.current);
-      window.clearInterval(fallback);
-      document.removeEventListener("visibilitychange", onVisible);
+    let run = 0;
+    let missed = false;
+    let hidden: number | undefined;
+    const setStatus = (next: LiveState) => {
+      status = next;
+      if (next !== "waiting") setLive(next === "live" ? "live" : "offline");
+      task.update();
+    };
+    const leave = () => {
+      run += 1;
       if (channel) void supabase.removeChannel(channel);
+      channel = null;
+    };
+    const join = async () => {
+      const current = ++run;
+      await supabase.realtime.setAuth().catch(() => undefined);
+      if (current !== run) return;
+      channel = supabase.channel(excellenceTopic(branchId), { config: { private: true } });
+      channel.on("broadcast", { event: EXCELLENCE_EVENT }, () => task.signal(null)).subscribe((state) => {
+        if (current !== run) return;
+        if (state === "SUBSCRIBED") {
+          setStatus("live");
+          if (missed) task.signal(null);
+          missed = false;
+        } else {
+          missed = true;
+          setStatus("down");
+        }
+      });
+    };
+    const onVisible = () => {
+      window.clearTimeout(hidden);
+      if (document.visibilityState === "visible") {
+        if (!channel) void join();
+        return task.update();
+      }
+      hidden = window.setTimeout(() => { missed = true; leave(); setStatus("waiting"); }, HIDDEN_MS);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    if (document.visibilityState === "visible") void join();
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearTimeout(hidden);
+      leave();
+      task.stop();
     };
   }, [branchId, router]);
 
@@ -125,7 +151,7 @@ export function ExcellenceBoard({ locale, messages, branchId, branchName, viewer
             {board.topMonthly.map((leader, index) => (
               <li key={leader.worker.id} className={`excellence-leader${index === 0 ? " is-first" : ""}`}>
                 <div className="excellence-leader-head">
-                  <span className="avatar lg" aria-hidden="true">{initials(leader.worker.name)}</span>
+                  <Avatar className="avatar lg" url={leader.worker.avatarUrl} fallback={initials(leader.worker.name)} />
                   <div className="excellence-leader-name">
                     <strong>{leader.worker.name}</strong>
                     {leader.worker.id === viewerId ? <small>{copy.you}</small> : null}
@@ -167,7 +193,7 @@ export function ExcellenceBoard({ locale, messages, branchId, branchName, viewer
                     </td>
                     <td className="excellence-employee" data-label={copy.columns.employee}>
                       <span className="excellence-person">
-                        <span className="avatar sm" aria-hidden="true">{initials(row.worker.name)}</span>
+                        <Avatar className="avatar sm" url={row.worker.avatarUrl} fallback={initials(row.worker.name)} />
                         <span className="cell-primary"><strong>{row.worker.name}</strong>{row.worker.id === viewerId ? <small>{copy.you}</small> : null}</span>
                       </span>
                     </td>

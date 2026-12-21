@@ -1,3 +1,4 @@
+import type { LiveArea, LiveSignal } from "../live/model";
 import type { NotificationCategory, NotificationPeriod, NotificationPriority } from "@/i18n/types";
 import type { TaskAlertKind } from "./alerts";
 import type { DelayKind, DelayLevel, DelayType, ExtensionStatus } from "@/features/delays/model";
@@ -286,7 +287,17 @@ export type FeedPulse = Readonly<{
   items: ReadonlyArray<PulseArrival>;
   /** Critical items not yet acknowledged, read or not: the alarm repeats, and their pop-ups stay, while any remain. */
   alarm: ReadonlyArray<string>;
+  /** Unread and urgent items per source, so one source can be read again alone (`mergePulse`). */
+  sources: Readonly<Partial<Record<FeedSource, Readonly<{ unread: number; urgent: number }>>>>;
 }>;
+
+export type FeedSource = FeedItem["source"];
+export const FEED_SOURCES = ["message", "delay", "extension", "task", "hold", "support", "direct", "ticket", "trip"] as const satisfies readonly FeedSource[];
+
+/** The first letter of an item's id names its source (see `parseFeedId`). */
+const SOURCE_LETTER: Readonly<Record<FeedSource, string>> = { message: "m", delay: "d", extension: "x", task: "a", hold: "h", support: "s", direct: "n", ticket: "t", trip: "r" };
+
+const PULSE_MAX = 50;
 
 /** A critical item whose alarm still sounds: not yet acknowledged (reading it does not count). */
 export function isAlarming(item: FeedItem): boolean {
@@ -299,7 +310,7 @@ export function pulseItemId(item: FeedItem): string {
 }
 
 /** Unread items only, newest first. */
-export function feedPulse(items: readonly FeedItem[], max = 50): FeedPulse {
+export function feedPulse(items: readonly FeedItem[], max = PULSE_MAX): FeedPulse {
   const unread = items.filter((item) => !item.read);
   // Messages and support tickets have their own badges (Communications, Support) and are read where they
   // open; leaving them out lets opening the Notifications page clear this badge (v3 brief §6).
@@ -312,9 +323,65 @@ export function feedPulse(items: readonly FeedItem[], max = 50): FeedPulse {
       id: pulseItemId(item),
       urgent: item.priority === "urgent",
       critical: isCritical(item),
+      at: Date.parse(item.occurredAt),
     })),
     alarm: items.filter(isAlarming).slice(0, max).map((item) => item.id),
+    sources: Object.fromEntries([...new Set(unread.map((item) => item.source))].map((source) => {
+      const own = unread.filter((item) => item.source === source);
+      return [source, { unread: own.length, urgent: own.filter((item) => item.priority === "urgent").length }];
+    })),
   };
+}
+
+/** `previous` with the given sources replaced by what `next` (a pulse of those sources only) says. */
+export function mergePulse(previous: FeedPulse, next: FeedPulse, replaced: readonly FeedSource[]): FeedPulse {
+  const letters = new Set(replaced.map((source) => SOURCE_LETTER[source]));
+  const kept = (id: string) => !letters.has(id.charAt(0));
+  const sources: Partial<Record<FeedSource, Readonly<{ unread: number; urgent: number }>>> = { ...previous.sources };
+  for (const source of replaced) {
+    const count = next.sources[source];
+    if (count) sources[source] = count; else delete sources[source];
+  }
+  const notifications = FEED_SOURCES.filter((source) => source !== "message" && source !== "ticket");
+  const total = (key: "unread" | "urgent") => notifications.reduce((sum, source) => sum + (sources[source]?.[key] ?? 0), 0);
+  return {
+    unread: total("unread"),
+    urgent: total("urgent"),
+    messages: sources.message?.unread ?? 0,
+    items: [...next.items, ...previous.items.filter((item) => kept(item.id))].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, PULSE_MAX),
+    alarm: [...next.alarm, ...previous.alarm.filter(kept)].slice(0, PULSE_MAX),
+    sources,
+  };
+}
+
+/** The feed sources a change may add to or remove from (live updates). Areas without an entry never touch the feed. */
+const AREA_SOURCES: Readonly<Partial<Record<LiveArea, readonly FeedSource[]>>> = {
+  messages: ["message"],
+  notifications: ["direct"],
+  acks: ["delay", "extension", "task", "support", "trip", "direct"],
+  holds: ["hold"],
+  tasks: ["task"],
+  trips: ["trip"],
+  delays: ["delay", "extension"],
+  support: ["ticket", "support"],
+};
+export const FEED_AREAS = Object.keys(AREA_SOURCES) as LiveArea[];
+
+/**
+ * Whether a change can matter to the reader's feed. Task alerts go only to the people of the task, who are
+ * told themselves; a chat signal matters when the other person wrote, or when this account read.
+ */
+export function touchesFeed(signal: LiveSignal, readerId: string): boolean {
+  if (!AREA_SOURCES[signal.area]) return false;
+  if (signal.area === "tasks") return !signal.wide;
+  if (signal.chat) return (signal.chat.by === readerId) === (signal.chat.event === "read");
+  return true;
+}
+
+/** The sources to read again after these changes; null: all. */
+export function sourcesOf(signals: readonly LiveSignal[] | null): readonly FeedSource[] {
+  if (signals === null) return FEED_SOURCES;
+  return [...new Set(signals.flatMap((signal) => AREA_SOURCES[signal.area] ?? []))];
 }
 
 export type AlertTone = "chime" | "urgent";
@@ -332,7 +399,7 @@ export function urgentRepeatDue(alarm: number, muted: boolean, lastPlayedAt: num
   return lastPlayedAt === null || now - lastPlayedAt >= URGENT_REPEAT_MS - 500 || lastPlayedAt > now;
 }
 
-export type PulseArrival = Readonly<{ id: string; urgent: boolean; critical?: boolean }>;
+export type PulseArrival = Readonly<{ id: string; urgent: boolean; critical?: boolean; /** When it happened (ms), to keep the newest first. */ at?: number }>;
 
 /**
  * Which alert a new pulse calls for, given the ids already heard in this tab

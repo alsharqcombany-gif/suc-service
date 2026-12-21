@@ -47,7 +47,7 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
   useEffect(() => { setTripActive?.(data.activeTripId !== null); }, [data.activeTripId, setTripActive]);
 
   // Never while offline: a failed refresh would navigate away and stop tracking (QA-GPS-01).
-  useSafeRefresh(REFRESH_MS);
+  useSafeRefresh(REFRESH_MS, { live: data.activeTripId === null });
 
   async function end() {
     if (!(await confirm({ title: copy.end, message: text.endConfirm, confirmLabel: copy.end, cancelLabel: messages.fleet.common.cancel, icon: <StopIcon /> }))) return;

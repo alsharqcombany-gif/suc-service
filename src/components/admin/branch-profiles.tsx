@@ -1,3 +1,4 @@
+import { Avatar } from "@/components/people/avatar";
 import "server-only";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -92,7 +93,7 @@ function PersonProfile({ locale, messages, person }: Readonly<{ locale: Locale; 
       </section>
 
       <Card className="branch-profile-overview" aria-label={copy.overview}><div className="branch-profile-hero">
-          <span className="avatar branch-profile-avatar" aria-hidden="true">{initialsOf(member.name)}</span>
+          <Avatar className="avatar branch-profile-avatar" url={member.avatarUrl} fallback={initialsOf(member.name)} />
           <div>
             <h2>{member.name}</h2>
             <p>{[role, person.branchName].join(" · ")}</p>

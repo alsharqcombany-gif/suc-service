@@ -52,7 +52,8 @@ export function ActiveTaskView({ locale, messages, role, userId, reports, assign
   const setTripActive = useFieldAccess()?.setTripActive;
   const activeTripId = trips?.activeTripId ?? null;
   const trip = trips?.open.find((item) => item.id === activeTripId) ?? null;
-  useSafeRefresh(REFRESH_MS, { onVisible: true });
+  // Positions change during a trip and nothing announces them; tasks and holds are announced.
+  useSafeRefresh(REFRESH_MS, { live: !trip });
   // Keeps location tracking in step with the trip state, as on "My trips".
   useEffect(() => { if (trips) setTripActive?.(activeTripId !== null); }, [trips, activeTripId, setTripActive]);
 

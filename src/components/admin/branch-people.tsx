@@ -1,3 +1,4 @@
+import { Avatar } from "@/components/people/avatar";
 import Link from "next/link";
 import { fill, formatters } from "@/components/fleet/format";
 import type { BranchTeamMember, BranchVehicle } from "@/features/branches/detail";
@@ -51,7 +52,7 @@ type Shared = Readonly<{ branchId: string; locale: Locale; messages: Messages }>
 export function TeamMemberCard({ branchId, locale, messages, member, rating, roleLabel }: Shared & Readonly<{ member: BranchTeamMember; rating: PersonRating | null; roleLabel: string }>) {
   return (
     <Link className="branch-entity-card branch-person-card" href={`/branches/${branchId}/team/${member.id}`} aria-label={fill(messages.branchProfiles.openPerson, { name: member.name })}>
-      <span className="avatar branch-person-avatar" aria-hidden="true">{initialsOf(member.name)}</span>
+      <Avatar className="avatar branch-person-avatar" url={member.avatarUrl} fallback={initialsOf(member.name)} />
       <span className="branch-person-copy">
         <strong>{member.name}</strong>
         <small>{roleLabel || "—"}</small>

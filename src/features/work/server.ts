@@ -10,7 +10,9 @@ import { displayNames } from "@/features/tracking/server";
 import { findOrRegisterVehicle } from "@/features/vehicles/register";
 import { todayWindow } from "@/features/tracking/model";
 import { typeAvailableInBranch } from "@/features/excellence/model";
+import { loadTaskTypeImages } from "@/features/excellence/task-type-images";
 import { accountLabel } from "@/features/auth/display-name";
+import { avatarUrlOf } from "@/features/avatars/model";
 import {
   defaultPhotoMinimums, detectVoiceType, durationMinutes, isWashTaskType, MAX_PHOTOS, parseFinishInput, parseTaskEdit, SUBMITTED_STATUSES, summarizeToday, TASK_TYPES, VOICE_MAX_BYTES, WORK_STATUSES,
   type ConditionItem, type ConditionValue, type FuelLevel, type ReviewError, type StartInput, type TaskType, type PhotoMinimums, type TaskTypeNames, type TaskTypeOption,
@@ -170,13 +172,16 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
  * (Car Wash accounts, user decision 2026-12-19; `isWashTaskType`).
  */
 export async function listTaskTypeOptions(branchId: string | null, washOnly = false): Promise<TaskTypeOption[]> {
-  const { data, error } = await createSupabaseAdminClient().from("worker_task_types").select("key,builtin,names,min_photos_before,min_photos_after,allotted_minutes,branch_id,created_at").eq("hidden", false).limit(500);
+  const [{ data, error }, images] = await Promise.all([
+    createSupabaseAdminClient().from("worker_task_types").select("key,builtin,names,min_photos_before,min_photos_after,allotted_minutes,branch_id,created_at").eq("hidden", false).limit(500),
+    loadTaskTypeImages(),
+  ]);
   if (error) throw new WorkStoreError("types", error.code);
   const order = (key: string) => (TASK_TYPES as readonly string[]).indexOf(key);
   return ((data ?? []) as { key: TaskType; builtin: boolean; names: TaskTypeNames | null; min_photos_before: number; min_photos_after: number; allotted_minutes: number | null; branch_id: string | null; created_at: string }[])
     .filter((row) => typeAvailableInBranch(row.branch_id, branchId) && (!washOnly || isWashTaskType(row.key, row.names)))
     .sort((a, b) => Number(b.builtin) - Number(a.builtin) || (a.builtin ? order(a.key) - order(b.key) : a.created_at.localeCompare(b.created_at)))
-    .map((row) => ({ key: row.key, names: row.names, minPhotos: { before: row.min_photos_before, after: row.min_photos_after }, allottedMinutes: row.allotted_minutes }));
+    .map((row) => ({ key: row.key, names: row.names, minPhotos: { before: row.min_photos_before, after: row.min_photos_after }, allottedMinutes: row.allotted_minutes, imageUrl: images.get(row.key) ?? null }));
 }
 
 export type VehicleChoice = Readonly<{ id: string; plate: string; branch: string | null }>;
@@ -568,7 +573,7 @@ export async function listWorkers(): Promise<WorkerSummary[]> {
   return ([...workerAccounts, ...otherAccounts] as AuthUser[])
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .filter((user) => resolveRoleFromAppMetadata(user.app_metadata) === "worker" || counts.has(user.id))
-    .map((user) => ({ id: user.id, ...personOf(user), pending: counts.get(user.id)?.pending ?? 0, total: counts.get(user.id)?.total ?? 0 }));
+    .map((user) => ({ id: user.id, ...personOf(user), avatarUrl: avatarUrlOf(user), pending: counts.get(user.id)?.pending ?? 0, total: counts.get(user.id)?.total ?? 0 }));
 }
 
 /** Finished tasks per worker (pending and all); the database counts them (migration 20261217100000), else they are counted here. */
@@ -607,7 +612,7 @@ export async function loadWorkerReports(workerId: string): Promise<WorkerReports
   if (!account || (resolveRoleFromAppMetadata(account.app_metadata) !== "worker" && reportRows.length === 0)) return null;
   const reports = await toReports(client, reportRows);
   return {
-    worker: { id: workerId, ...personOf(account), pending: reports.filter((report) => report.status === "pending").length, total: reports.length },
+    worker: { id: workerId, ...personOf(account), avatarUrl: avatarUrlOf(account), pending: reports.filter((report) => report.status === "pending").length, total: reports.length },
     reports,
   };
 }

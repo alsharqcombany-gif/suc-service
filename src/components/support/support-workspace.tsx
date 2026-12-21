@@ -1,5 +1,6 @@
 "use client";
 
+import { useLiveUpdates } from "@/components/layout/live-updates";
 import { compressImage } from "@/components/media/compress-image";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
@@ -51,6 +52,8 @@ type Pane = { kind: "none" } | { kind: "new" } | { kind: "ticket"; id: string };
 
 const LIST_REFRESH_MS = 30_000;
 const DETAIL_REFRESH_MS = 15_000;
+/** Both, while the live connection is up. */
+const LIVE_REFRESH_MS = 180_000;
 const ACCEPT = "image/jpeg,image/png,image/webp";
 const STATUS_TONE: Record<SupportStatus, string> = { open: "tone-info", in_progress: "tone-warning", resolved: "tone-success", closed: "tone-neutral" };
 
@@ -219,36 +222,19 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
     openTicket(initialTicketId);
   }, [initialTicketId, openTicket, ready]);
 
-  // Keep the list fresh (new tickets, replies from others) while the page is visible.
-  useEffect(() => {
-    if (!ready) return;
-    let inFlight = false;
-    const refresh = () => {
-      if (inFlight || document.visibilityState !== "visible") return;
-      inFlight = true;
-      void fetchSupportTickets().then((result) => {
-        inFlight = false;
-        if (result.ok) setTickets(result.data.tickets.map((ticket) => (ticket.id === selectedIdRef.current ? { ...ticket, unread: false } : ticket)));
-      }, () => { inFlight = false; });
-    };
-    const timer = window.setInterval(refresh, LIST_REFRESH_MS);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [ready]);
+  // The list and the open ticket are read again when a ticket changed; the timers cover a lost live connection.
+  useLiveUpdates(["support"], async () => {
+    const result = await fetchSupportTickets();
+    if (result.ok) setTickets(result.data.tickets.map((ticket) => (ticket.id === selectedIdRef.current ? { ...ticket, unread: false } : ticket)));
+  }, { enabled: ready, minGapMs: 1_000, baseMs: LIST_REFRESH_MS, liveMs: LIVE_REFRESH_MS });
 
-  // Re-read the open ticket so replies and status changes by others appear.
   const detailReady = detail?.status === "ready";
-  useEffect(() => {
-    if (!selectedId || !detailReady) return;
-    const refresh = () => {
-      if (document.visibilityState === "visible") openTicket(selectedId, { quiet: true });
-    };
-    const timer = window.setInterval(refresh, DETAIL_REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, [selectedId, detailReady, openTicket]);
+  useLiveUpdates(["support"], () => { if (selectedId) openTicket(selectedId, { quiet: true }); }, {
+    enabled: selectedId !== null && detailReady,
+    match: (signal) => !signal.refs || (selectedId !== null && signal.refs.includes(selectedId)),
+    baseMs: DETAIL_REFRESH_MS,
+    liveMs: LIVE_REFRESH_MS,
+  });
 
   return (
     <>

@@ -15,6 +15,7 @@ import { readAccountProfile, type AccountProfile } from "./profile";
 import { isInternalEmail } from "../registration/model";
 import { decodeViewAs, isBannedUntil, isViewAsRole, isViewReferer, VIEW_AS_COOKIE, VIEW_AS_EXIT_PATH, VIEW_AS_HEADER } from "../view-as/model";
 import { accountDisplayName } from "./display-name";
+import { avatarUrlOf } from "../avatars/model";
 import { limitedByActiveTask } from "../availability/model";
 import { loadTaskLock } from "../availability/server";
 
@@ -47,6 +48,8 @@ export type CurrentUser = Readonly<{
   email: string | null;
   phone: string | null;
   name: string | null;
+  /** Address of the profile picture; null = none (initials show). */
+  avatarUrl: string | null;
   role: SystemRoleKey | null;
   profile: AccountProfile | null;
   /**
@@ -107,6 +110,7 @@ function toCurrentUser(user: User): CurrentUser {
     email: isInternalEmail(user.email) ? null : (user.email ?? null),
     phone,
     name,
+    avatarUrl: avatarUrlOf(user),
     role,
     profile: readAccountProfile(user.user_metadata),
     branchId: serverBranchId(user.app_metadata),

@@ -6,7 +6,10 @@ import { fill, formatters } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, ClipboardIcon, PlayIcon, PlusIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
+import { IconSelect } from "@/components/fleet/icon-select";
 import { MultiSelect } from "@/components/fleet/multi-select";
+import { PlateInput } from "@/components/fleet/plate-input";
+import { TaskTypeIcon } from "@/components/excellence/task-type-icon";
 import { isHandover, MAX_PARTICIPANTS, MAX_PHOTOS, needsVehicle, NEW_VEHICLE, photoRuleText, taskTypeName, VOICE_MAX_BYTES, type TaskType, type TaskTypeOption, type WorkError } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { BranchChoice, ParticipantChoice, VehicleChoice } from "@/features/work/server";
@@ -140,6 +143,11 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || preparing) return;
+    if (taskType === "") {
+      setError(copy.errors.invalidTaskType);
+      document.getElementById("task-type")?.focus();
+      return;
+    }
     const data = new FormData(event.currentTarget);
     if (voice) {
       data.delete("title");
@@ -178,21 +186,28 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
       <fieldset className="fleet-fieldset" disabled={busy}>
         <div className="task-card-grid">
           <TaskCard icon={<GearIcon />} label={copy.fields.taskType} required htmlFor="task-type">
-            <select id="task-type" className="select" name="taskType" required value={taskType} onChange={(event) => setTaskType(event.currentTarget.value)}>
-              <option value="" disabled>{copy.chooseTaskType}</option>
-              {(taskTypes ?? []).map((option) => <option key={option.key} value={option.key}>{taskTypeName(option.key, option.names, locale, messages.monitor.taskTypes)}</option>)}
-            </select>
+            <IconSelect
+              id="task-type"
+              name="taskType"
+              required
+              value={taskType}
+              placeholder={copy.chooseTaskType}
+              choices={(taskTypes ?? []).map((option) => ({ id: option.key, label: taskTypeName(option.key, option.names, locale, messages.monitor.taskTypes), icon: <TaskTypeIcon type={option.key} imageUrl={option.imageUrl} /> }))}
+              onChange={(value) => { setTaskType(value); if (error === copy.errors.invalidTaskType) setError(null); }}
+              invalid={error === copy.errors.invalidTaskType}
+              disabled={busy}
+            />
           </TaskCard>
           <TaskCard icon={<CarIcon />} label={copy.fields.vehicle} required={vehicleRequired} htmlFor={vehicle === NEW_VEHICLE ? "task-new-plate" : "task-vehicle"}>
             {vehicle === NEW_VEHICLE ? (
               <div className="task-new-vehicle">
                 <input type="hidden" name="vehicleId" value={NEW_VEHICLE} />
-                <input id="task-new-plate" className="input" name="newPlate" required minLength={2} maxLength={20} placeholder={copy.newVehicle.plate} aria-label={copy.newVehicle.plate} autoComplete="off" autoFocus />
+                <PlateInput id="task-new-plate" name="newPlate" label={copy.newVehicle.plate} copy={messages.fleet.plateInput} autoFocus />
+                <button type="button" className="task-new-vehicle-back" onClick={() => setVehicle("")} aria-label={copy.newVehicle.back} title={copy.newVehicle.back}><CloseIcon size={16} /></button>
                 <select className="select" name="newBranchId" required defaultValue={branches?.length === 1 ? branches[0].id : ""} aria-label={copy.newVehicle.branch}>
                   <option value="" disabled>{copy.newVehicle.branch}</option>
                   {(branches ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
                 </select>
-                <button type="button" className="task-new-vehicle-back" onClick={() => setVehicle("")} aria-label={copy.newVehicle.back} title={copy.newVehicle.back}><CloseIcon size={16} /></button>
               </div>
             ) : (
               <select id="task-vehicle" className="select" name="vehicleId" required={vehicleRequired} value={vehicle} onChange={(event) => setVehicle(event.currentTarget.value)}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useLiveUpdates } from "@/components/layout/live-updates";
 import { useEffect, useState } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { AssignTaskDialog, BranchAssignmentsList } from "@/components/assignments/assignments";
@@ -17,6 +18,7 @@ import { useCardTabs } from "@/components/layout/card-tabs";
 import { Card } from "@/components/layout/card";
 
 const STATUS_REFRESH_MS = 60_000;
+const STATUS_LIVE_MS = 180_000;
 
 type Props = Readonly<{
   branch: BranchDirectoryRow;
@@ -37,13 +39,20 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
       (result) => { if (!cancelled) setDetail(result.ok ? result.detail : "error"); },
       () => { if (!cancelled) setDetail("error"); },
     );
-    // The team's statuses are live: read again every minute while the page is visible; a failed read keeps what is shown.
-    const timer = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      fetchBranchDetail(branch.id).then((result) => { if (!cancelled && result.ok) setDetail(result.detail); }, () => undefined);
-    }, STATUS_REFRESH_MS);
-    return () => { cancelled = true; clearInterval(timer); };
+    return () => { cancelled = true; };
   }, [branch.id, branch.vehicles, branch.openCards, attempt]);
+  // The team's statuses are live: read again when something in this branch changed, and on a timer (shifts begin and
+  // end by the clock). A failed read keeps what is shown.
+  useLiveUpdates(["work", "holds", "trips", "fleet", "people", "tasks"], async () => {
+    const result = await fetchBranchDetail(branch.id);
+    if (result.ok) setDetail(result.detail);
+  }, {
+    match: (signal) => signal.branch === null || signal.branch === branch.id,
+    minGapMs: 3_000,
+    wideGapMs: 5_000,
+    baseMs: STATUS_REFRESH_MS,
+    liveMs: STATUS_LIVE_MS,
+  });
   const retry = () => { setDetail(null); setAttempt((value) => value + 1); };
   const [assigning, setAssigning] = useState(false);
   const [assigned, setAssigned] = useState<string | null>(null);

@@ -6,6 +6,8 @@ with refs as (
   union all select 'worker-work-photos', path from worker_work_photos
   union all select 'worker-work-photos', photo_path from worker_work_reports where photo_path is not null
   union all select 'worker-work-voice', voice_path from worker_work_reports where voice_path is not null
+  union all select 'profile-pictures', id::text || '/' || (raw_app_meta_data->>'avatar') || '.jpg' from auth.users where raw_app_meta_data->>'avatar' is not null
+  union all select 'task-type-images', image_path from worker_task_types where image_path is not null
   union all select 'worker-work-voice', final_voice_path from worker_work_reports where final_voice_path is not null
 )
 select o.bucket_id, count(*) filter (where r.p is null) orphan_objects,

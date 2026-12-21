@@ -5,7 +5,7 @@ import { hasPermission } from "@/features/auth/permissions";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { hearsDelay } from "@/features/delays/model";
 import { getDelay, getExtension } from "@/features/delays/server";
-import { delayItemId, feedPulse, parseFeedCursor, parseFeedId, type Feed, type FeedItem, type FeedParts, type FeedPulse } from "./model";
+import { delayItemId, parseFeedCursor, parseFeedId, type Feed, type FeedItem, type FeedParts } from "./model";
 import { acknowledgeItem, canReadFeed, loadFeedFor, loadFeedPartsFor, markDirectRead, markStalledRead, reportNotificationError } from "./server";
 
 /** Signed in with an operational (Admin, Follow-up) or own (Supervisor) notifications feed. */
@@ -50,18 +50,6 @@ export async function fetchEarlierFeed(cursor: unknown): Promise<{ ok: true; ite
   } catch (error) {
     reportNotificationError("earlier", error);
     return { ok: false, error: "failed" };
-  }
-}
-
-/** Unread counts and ids for the sidebar badge and the alert sound (polled on every page); null when not allowed or failed. */
-export async function fetchNotificationPulse(): Promise<FeedPulse | null> {
-  const auth = await authorizeFeed(true);
-  if (!auth) return null;
-  try {
-    return feedPulse((await loadFeedFor(auth.user)).items);
-  } catch (error) {
-    reportNotificationError("pulse", error);
-    return null;
   }
 }
 

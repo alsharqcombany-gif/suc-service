@@ -1,3 +1,5 @@
+import { Avatar } from "@/components/people/avatar";
+import { initialsOf } from "@/components/admin/branch-people";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
@@ -179,7 +181,10 @@ export function DeveloperUsers({ locale, messages, page, pages, accounts, hasNex
               const statusTone = account.status === "active" ? "tone-success" : account.status === "pending" || account.status === "invited" ? "tone-warning" : account.status === "banned" ? "tone-danger" : "tone-neutral";
               return <tr key={account.id}>
                 <td data-label={copy.userName}>
-                  <span className="cell-primary"><strong>{account.name ?? copy.unknownUser}</strong><small dir="ltr" title={account.id}>{account.identifier}</small></span>
+                  <span className="excellence-person">
+                    <Avatar className="avatar sm" url={account.avatarUrl} fallback={initialsOf(account.name ?? account.identifier)} />
+                    <span className="cell-primary"><strong>{account.name ?? copy.unknownUser}</strong><small dir="ltr" title={account.id}>{account.identifier}</small></span>
+                  </span>
                 </td>
                 <td data-label={copy.userRole}>{account.role ? <span className="status sm no-dot tone-info">{messages.navigation.roles[account.role]}</span> : <span className="cell-muted">{ui.noRole}</span>}</td>
                 <td data-label={copy.userStatus}><span className={`status sm ${statusTone}`}>{statusLabel}</span></td>

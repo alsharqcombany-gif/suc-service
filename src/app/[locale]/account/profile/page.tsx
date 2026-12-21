@@ -93,6 +93,7 @@ export default async function AccountProfilePage({ params, searchParams }: { par
         name={user.name}
         email={user.email}
         phone={user.phone}
+        avatarUrl={user.avatarUrl}
         editing={editing}
         saved={query.saved === "1"}
         branchLocked={branchLocked}

@@ -1,5 +1,6 @@
 "use client";
 
+import { Avatar } from "@/components/people/avatar";
 import type { HoldSummary } from "@/features/work/holds";
 import Link from "next/link";
 import { useState, useTransition } from "react";
@@ -43,7 +44,7 @@ export function WorkerDirectory({ locale, messages, workers }: Readonly<{ locale
           <div className="row-list">
             {list.map((worker) => (
               <Link className="row-item worker-directory-person" key={worker.id} href={`/worker-evaluation/${worker.id}`}>
-                <span className="avatar" aria-hidden="true">{initials(worker.name)}</span>
+                <Avatar url={worker.avatarUrl} fallback={initials(worker.name)} />
                 <span className="row-text">
                   <strong>{worker.name}</strong>
                   <small>{worker.branch ?? "—"}</small>
@@ -107,8 +108,13 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
       <section className="page-heading fleet-detail-head" aria-labelledby="worker-jobs-title">
         <div>
           <BackLink href="/worker-evaluation" label={copy.back} backLabel={messages.common.back} />
-          <h1 id="worker-jobs-title">{fill(copy.jobsTitle, { name: data.worker.name })}</h1>
-          <p>{[data.worker.branch, fill(copy.pendingCount, { count: format.number(data.worker.pending) })].filter(Boolean).join(" · ")}</p>
+          <div className="person-heading">
+            <Avatar className="avatar lg" url={data.worker.avatarUrl} fallback={initials(data.worker.name)} />
+            <div>
+              <h1 id="worker-jobs-title">{fill(copy.jobsTitle, { name: data.worker.name })}</h1>
+              <p>{[data.worker.branch, fill(copy.pendingCount, { count: format.number(data.worker.pending) })].filter(Boolean).join(" · ")}</p>
+            </div>
+          </div>
         </div>
       </section>
 

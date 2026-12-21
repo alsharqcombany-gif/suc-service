@@ -21,6 +21,8 @@ export const fleet: FleetMessages = {
     optional: "Optional",
     updatedToast: "Saved",
   },
+  /** The slots of a plate number (`components/fleet/plate-input.tsx`). */
+  plateInput: { digit: "Digit {n} of 4", letters: "Letters" },
   stages: {
     detected: "Fault detected",
     to_workshop: "On the way to the workshop",
@@ -189,7 +191,6 @@ export const fleet: FleetMessages = {
     editDescription: "Update the fault, workshop, and estimate details.",
     infoSection: "Card information",
     plate: "Vehicle plate number",
-    platePlaceholder: "e.g. 4321 DMR",
     plateHint: "A new plate is registered as a vehicle in the selected branch and assigned to you.",
     branch: "Selected branch",
     chooseBranch: "Choose a branch",

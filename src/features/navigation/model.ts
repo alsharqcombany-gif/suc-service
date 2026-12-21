@@ -1,5 +1,6 @@
 import { hasPermission, type Permission } from "../auth/permissions";
 import type { SystemRoleKey } from "../../lib/roles";
+import type { LiveArea, LiveSignal } from "../live/model";
 
 /**
  * Sidebar badges (user request 2026-12-17): one number beside a navigation item
@@ -78,6 +79,25 @@ export function navBadgeKeys(role: SystemRoleKey | null): NavBadgeKey[] {
     const needed = BADGE_PERMISSION[key];
     return typeof needed === "string" ? hasPermission(role, needed) : needed.some((permission) => hasPermission(role, permission));
   });
+}
+
+/** The badges a kind of change can move (live updates). Areas without an entry move none. */
+const AREA_BADGES: Readonly<Partial<Record<LiveArea, readonly NavBadgeKey[]>>> = {
+  support: ["support"],
+  accounts: ["accountRequests"],
+  trips: ["onTheRoad"],
+  fleet: ["vehiclesNeedingAction", "lateWorkshops", "openCards"],
+  work: ["pendingReviews"],
+  tasks: ["newTasks"],
+};
+export const BADGE_AREAS = Object.keys(AREA_BADGES) as LiveArea[];
+
+/** The role's badges these changes can move; null: all of them. */
+export function badgesOf(role: SystemRoleKey | null, signals: readonly LiveSignal[] | null): NavBadgeKey[] {
+  const shown = navBadgeKeys(role);
+  if (signals === null) return shown;
+  const moved = new Set(signals.flatMap((signal) => AREA_BADGES[signal.area] ?? []));
+  return shown.filter((key) => moved.has(key));
 }
 
 /** The text of a badge: nothing at zero, "99+" above 99. */

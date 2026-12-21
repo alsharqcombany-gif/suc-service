@@ -1,4 +1,4 @@
-import type { CompletionState, DailyLevel, RatingError } from "@/features/excellence/model";
+import type { CompletionState, DailyLevel, RatingError, TaskTypeImageError } from "@/features/excellence/model";
 import type { EvaluationError } from "@/features/excellence/evaluation";
 import type { Locale } from "@/i18n/config";
 
@@ -71,6 +71,11 @@ export const excellence = {
     photosSummary: "الصور: {before} قبل · {after} بعد",
     photosNone: "الصور اختيارية",
     photosBuiltinNote: "صور المهام الأساسية ثابتة ولا يمكن تعديلها.",
+    image: "أيقونة المهمة",
+    imageHint: "الصورة التي تظهر بجانب المهمة عند اختيارها، بصيغة JPG أو PNG أو WebP، ويُفضَّل أن تكون مربعة. بدون صورة تظهر الأيقونة الافتراضية.",
+    imageUpload: "رفع صورة",
+    imageChange: "تغيير الصورة",
+    imageRemove: "إزالة الصورة",
     rating: "التقييم",
     rated: "بتقييم",
     noRating: "بدون تقييم",
@@ -104,6 +109,8 @@ export const excellence = {
       invalidRating: "اختر «بتقييم» أو «بدون تقييم».",
       invalidNames: "اكتب اسم المهمة باللغات الأربع (من 2 إلى 60 حرفًا).",
       invalidPhotos: "اكتب عدد الصور لكل جهة من 0 إلى 20.",
+      invalidImage: "اختر صورة بصيغة JPG أو PNG أو WebP.",
+      imageTooLarge: "حجم الصورة كبير. اختر صورة أخرى.",
       invalidTime: "اكتب الوقت المحدد بالدقائق من 1 إلى 1440، أو اتركه فارغًا.",
       invalidBranch: "اختر فرعًا موجودًا أو «كل الفروع».",
       inUse: "لا يمكن حذف هذه المهمة لأنها مستخدمة في مهام مسجّلة. يمكنك إخفاؤها بدلًا من ذلك.",
@@ -111,7 +118,7 @@ export const excellence = {
       notFound: "لم تعد هذه المهمة موجودة. حدّث الصفحة.",
       forbidden: "لا تملك صلاحية تعديل المهام والتقييمات.",
       failed: "تعذر الحفظ. حاول مرة أخرى.",
-    } satisfies Record<RatingError, string>,
+    } satisfies Record<RatingError | TaskTypeImageError, string>,
   },
   evaluation: {
     title: "التقييم",

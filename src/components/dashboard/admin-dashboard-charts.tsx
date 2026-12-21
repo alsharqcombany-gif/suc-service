@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { branchHref } from "@/components/admin/branch-people";
+import { TrendBadge } from "@/components/admin/trend-badge";
 import { fill, SAUDI_TIME_ZONE } from "@/components/fleet/format";
 import { COMPLETION_PERIODS, type AdminDashboardSummary, type CompletionPeriod } from "@/features/monitor/admin-dashboard";
 import { getDirection, type Locale } from "@/i18n/config";
@@ -77,22 +78,22 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
   const rated = points.filter((point) => point.rate !== null);
   const change = rated.length > 1 ? rated[rated.length - 1].rate! - rated[0].rate! : null;
   const signed = (value: number) => `${value > 0 ? "+" : "−"}${pct(Math.abs(value))}`;
-  const trendBadge = change === null ? null
-    : change > 0 ? { tone: "tone-success", text: fill(reports.trendUp, { change: signed(change) }) }
-    : change < 0 ? { tone: "tone-danger", text: fill(reports.trendDown, { change: signed(change) }) }
-    : { tone: "tone-neutral", text: reports.trendFlat };
+  const trendText = change === null ? null
+    : change > 0 ? fill(reports.trendUp, { change: signed(change) })
+    : change < 0 ? fill(reports.trendDown, { change: signed(change) })
+    : reports.trendFlat;
   const chartTitle = single ? fill(reports.trendTitle, { branch: rows[0].name }) : reports.branchCompletionTitle;
   const chartLabel = !hasCards
     ? `${chartTitle}: ${reports.noDataTitle}`
     : single
-      ? `${chartTitle}: ${points.map((point) => `${slotLabel.format(point.end)} ${point.rate === null ? reports.completionNoCards : pct(point.rate)}`).join("، ")}${trendBadge ? ` · ${trendBadge.text}` : ""}`
+      ? `${chartTitle}: ${points.map((point) => `${slotLabel.format(point.end)} ${point.rate === null ? reports.completionNoCards : pct(point.rate)}`).join("، ")}${trendText ? ` · ${trendText}` : ""}`
       : `${chartTitle}: ${rows.map((row) => `${row.name} ${row.rate === null ? reports.completionNoCards : pct(row.rate)}`).join("، ")}`;
 
   const fleet = summary?.fleetStatus;
 
   return (
     <section className="content-grid admin-dashboard-reports" aria-label={messages.navigation.adminPages.reports}>
-      <Card as="article" kind="content" className="admin-report-panel" title={chartTitle} description={<>{single ? reports.trendDescription : reports.branchCompletionDescription}· {reports.periods[COMPLETION_PERIODS.indexOf(period)]}</>} actions={<>{single && hasCards && trendBadge ? <span className={`status sm ${trendBadge.tone} admin-report-trend`}><bdi>{trendBadge.text}</bdi></span> : null}<div className="segmented admin-report-periods" role="group" aria-label={reports.periodsLabel}>
+      <Card as="article" kind="content" className="admin-report-panel" title={chartTitle} description={<>{single ? reports.trendDescription : reports.branchCompletionDescription}· {reports.periods[COMPLETION_PERIODS.indexOf(period)]}</>} actions={<>{single && hasCards && change !== null ? <TrendBadge reports={reports} change={change} text={signed(change)} className="admin-report-trend" /> : null}<div className="segmented admin-report-periods" role="group" aria-label={reports.periodsLabel}>
             {COMPLETION_PERIODS.map((key, index) => (
               <button type="button" key={key} aria-pressed={key === period} className={key === period ? "selected" : undefined} onClick={() => setPeriod(key)} disabled={!summary}>
                 {reports.periods[index]}

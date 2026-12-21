@@ -13,8 +13,8 @@ function fail(error: "forbidden" | "invalid" | "tooLarge" | "failed") {
 
 /**
  * Multipart: sends one image or voice recording (`attachment`, up to 5 MB) with
- * optional text (`body`) to `contactId`. Text-only messages keep using the
- * `sendCommunicationMessage` server action. The contact's reach is checked by
+ * optional text (`body`) to `contactId`, answering `replyTo` if given. Text-only messages keep using the
+ * `../text` route. The contact's reach is checked by
  * the database (same rules as text); the file type is read from its bytes.
  */
 export async function POST(request: Request) {
@@ -35,12 +35,14 @@ export async function POST(request: Request) {
   if (!isContactId(contactId) || contactId === auth.user.id) return fail("forbidden");
   const caption = parseCaption(form.get("body"));
   if (caption === null) return fail("invalid");
+  const replyTo = form.get("replyTo");
+  if (replyTo !== null && !isContactId(replyTo)) return fail("invalid");
   const file = form.get("attachment");
   if (!(file instanceof File) || file.size === 0) return fail("invalid");
   if (file.size > ATTACHMENT_MAX_BYTES) return fail("tooLarge");
 
   try {
-    const result = await sendAttachmentMessage(auth.user.id, contactId, caption, new Uint8Array(await file.arrayBuffer()));
+    const result = await sendAttachmentMessage(auth.user.id, contactId, caption, new Uint8Array(await file.arrayBuffer()), replyTo);
     if (!result.ok) return fail(result.error);
     return NextResponse.json({ message: result.message }, { status: 201, headers: noStore });
   } catch (error) {

@@ -27,7 +27,8 @@ const EDGE = 12;
 /** Below this much room under the box, the list opens upward when there is more room above. */
 const LIST_MIN_BELOW = 200;
 
-function listPlacement(box: DOMRect): CSSProperties {
+/** Where an overlaid list goes; also used by `IconSelect`. */
+export function listPlacement(box: DOMRect): CSSProperties {
   const below = window.innerHeight - box.bottom - LIST_GAP - EDGE;
   const above = box.top - LIST_GAP - EDGE;
   const up = below < LIST_MIN_BELOW && above > below;

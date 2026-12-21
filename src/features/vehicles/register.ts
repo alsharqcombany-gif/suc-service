@@ -1,5 +1,26 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { parsePlate, plateKey } from "./plate";
+
+type PlateRow = Readonly<{ id: string; branch_id: string; plate_number: string }>;
+
+/**
+ * The registered vehicle with this plate, however it was spelled when registered ("4321 د م ر", "دمر 4321"),
+ * so the segmented field never registers a second vehicle for it. The exact spelling wins, then `branchId`'s vehicle.
+ */
+export async function findVehicleByPlate(
+  client: SupabaseClient,
+  plate: string,
+  branchId: string | null,
+  fail: (operation: string, code: string | undefined) => Error,
+): Promise<PlateRow | null> {
+  const parts = parsePlate(plate);
+  const pattern = parts ? `%${parts.digits}%` : plate.replace(/[\\%_]/g, (match) => `\\${match}`);
+  const { data, error } = await client.from("vehicles").select("id,branch_id,plate_number").ilike("plate_number", pattern).order("plate_number").limit(1000);
+  if (error) throw fail("vehiclePlate", error.code);
+  const rows = ((data ?? []) as PlateRow[]).filter((row) => plateKey(row.plate_number) === plateKey(plate));
+  return rows.find((row) => row.plate_number.toUpperCase() === plate.toUpperCase()) ?? rows.find((row) => row.branch_id === branchId) ?? rows[0] ?? null;
+}
 
 /**
  * The vehicle for a typed, normalized plate (Worker "Start" form, Driver "Add trip"): the
@@ -19,11 +40,7 @@ export async function findOrRegisterVehicle(
 ): Promise<{ ok: true; id: string } | { ok: false; error: "branch" | "plate" | "otherBranch" }> {
   if (plate.length < 2 || plate.length > 20) return { ok: false, error: "plate" };
   if (!branchId) return { ok: false, error: "branch" };
-  const find = async () => {
-    const { data, error } = await client.from("vehicles").select("id,branch_id").ilike("plate_number", plate.replace(/[\\%_]/g, (match) => `\\${match}`)).limit(1);
-    if (error) throw fail("vehiclePlate", error.code);
-    return ((data ?? []) as { id: string; branch_id: string }[])[0] ?? null;
-  };
+  const find = () => findVehicleByPlate(client, plate, branchId, fail);
   const existing = await find();
   if (existing) return existing.branch_id === branchId ? { ok: true, id: existing.id } : { ok: false, error: "otherBranch" };
   const branch = await client.from("branches").select("id").eq("id", branchId).maybeSingle();

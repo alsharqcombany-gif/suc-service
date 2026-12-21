@@ -26,6 +26,8 @@ export const fleet = {
     optional: "اختياري",
     updatedToast: "تم الحفظ",
   },
+  /** The slots of a plate number (`components/fleet/plate-input.tsx`). */
+  plateInput: { digit: "الرقم {n} من 4", letters: "الحروف" },
   stages: {
     detected: "تم رصد العطل",
     to_workshop: "في الطريق للورشة",
@@ -195,7 +197,6 @@ export const fleet = {
     editDescription: "حدّث تفاصيل العطل والورشة والتقديرات.",
     infoSection: "معلومات البطاقة",
     plate: "رقم لوحة المركبة",
-    platePlaceholder: "مثال: 4321 د م ر",
     plateHint: "لوحة جديدة تُسجَّل مركبةً في الفرع المختار وتُسند إليك.",
     branch: "الفرع المختار",
     chooseBranch: "اختر الفرع",

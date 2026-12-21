@@ -318,6 +318,10 @@ body:has(.auth-page) { background: var(--suc-color-canvas); }
 .admin-report-chart .admin-report-link:focus-visible .admin-report-hit { stroke: var(--suc-color-accent); stroke-width: 2; }
 .admin-report-chart .admin-report-link:is(:hover, :focus-visible) .admin-report-label { fill: var(--suc-color-accent); }
 .admin-report-trend { flex: none; align-self: center; }
+.trend-arrow { display: inline-flex; flex: none; }
+.trend-arrow svg { width: 16px; height: 16px; }
+.trend-arrow.tone-success { color: var(--suc-color-success); }
+.trend-arrow.tone-danger { color: var(--suc-color-danger); }
 .admin-report-chart .admin-report-value { fill: var(--suc-color-text-emphasis); font-weight: 700; }
 .admin-report-chart .admin-report-value--empty { fill: var(--suc-color-text-tertiary); }
 .admin-report-chart .admin-report-label { font-size: var(--suc-text-caption); }
@@ -426,9 +430,23 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .account-profile-hero { min-height: 150px; display: flex; align-items: center; gap: 20px; padding: 24px; background: linear-gradient(110deg, var(--suc-color-accent-soft), var(--suc-color-surface) 45%, var(--suc-color-surface)); }
 .account-profile-avatar { width: 76px; height: 76px; flex: none; display: grid; place-items: center; border: 3px solid var(--suc-color-surface); border-radius: 50%; background: var(--suc-color-accent-soft); color: var(--suc-color-brand); font: var(--suc-weight-black) 26px var(--suc-font-display); box-shadow: 0 0 0 2px var(--suc-color-accent); }
 .account-profile-identity { flex: 1; min-width: 0; }
+/* Profile picture (`components/people/avatar.tsx`): covers the initials of any avatar. */
+.has-picture { position: relative; overflow: hidden; }
+.has-picture > img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.profile-picture-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.profile-picture-field > .notice { flex-basis: 100%; margin: 0; }
+.person-heading { display: flex; align-items: center; gap: 12px; }
+.person-heading > div { min-width: 0; }
 .account-profile-edit-button { flex: none; margin-inline-start: auto; }
 /* Profile edit form (profile page `?edit=1`) */
-.suc-ds .account-profile-edit .account-profile-edit-form { max-width: 720px; padding: 18px 24px 24px; }
+/* The controls sit in the cells of the details they replace; slimmer padding keeps the rows about as tall. */
+.account-profile-edit-form dl > div { padding-block: 5px; }
+.account-profile-edit-form dd { display: grid; gap: 4px; }
+.suc-ds .account-profile-edit-form dd .input { width: 100%; min-width: 0; height: var(--suc-control-height-compact); padding-block: 0; }
+.suc-ds .account-profile-edit-form dd .input[readonly] { background: var(--suc-color-surface-sunken); color: var(--suc-color-text-secondary); cursor: not-allowed; }
+.account-profile-edit-form dd .hint { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-small); font-weight: var(--suc-weight-medium); }
+.account-profile-edit-foot { display: grid; gap: 12px; padding: 4px 24px 24px; }
+.account-profile-edit-foot .notice { margin: 0; }
 .account-profile-edit-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
 .account-profile-edit-actions .btn { min-width: 140px; }
 .suc-ds .account-profile-page > .notice { margin: 0; }
@@ -608,6 +626,7 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .communications-search input:disabled, .communications-role-filter .select:disabled { cursor: not-allowed; }
 .communications-list-empty { flex: 1; align-content: center; padding: var(--suc-layout-stack-gap); }
 .communications-thread-head { flex: none; }
+.suc-ds .communications-thread-head { justify-content: flex-start; }
 .communications-thread-empty { min-height: 0; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: var(--suc-layout-stack-gap); text-align: center; }
 .communications-thread-empty strong { color: var(--suc-color-text); }
 .communications-thread-empty p { max-width: 420px; margin: 0; color: var(--suc-color-text-secondary); }
@@ -675,6 +694,94 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .communications-message-image:focus-visible { outline: 2px solid var(--suc-color-focus-border); outline-offset: 2px; }
 .communications-message-audio { display: block; width: min(300px, 100%); max-width: 100%; height: 44px; }
 .communications-attachment-missing { padding: 6px; color: var(--suc-color-text-tertiary); font-size: 13px; font-style: italic; }
+/* Chat (user request 2026-12-21: it should feel like WhatsApp). The Communications page only; Support keeps
+   `.communications-message`. Own messages sit at the reading end (left in Arabic, right in English). */
+[dir="ltr"] .chat-layout > .panel { direction: ltr; }
+[dir="rtl"] .chat-flip { transform: scaleX(-1); }
+.chat-back { display: none; }
+.communications-composer-input:is(textarea) { height: auto; max-height: 144px; padding-block: 10px; line-height: 22px; resize: none; overflow-y: auto; }
+.chat-layout .communications-composer-field { align-items: flex-end; }
+.chat-layout .communications-composer-field:is(.is-recording, .is-done) { align-items: center; }
+.chat-unread { flex: none; min-width: 20px; height: 20px; display: inline-grid; place-items: center; padding-inline: 6px; border-radius: 999px; background: var(--suc-color-brand); color: #fff; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.chat-layout .communications-contact-line { min-width: 0; align-items: center; }
+.chat-layout .communications-contacts { grid-template-columns: minmax(0, 1fr); }
+.chat-layout .communications-contact-preview { min-width: 0; }
+.chat-layout .communications-contact-line time::first-letter { text-transform: uppercase; }
+.chat-area { position: relative; min-height: 0; flex: 1; display: flex; flex-direction: column; background: var(--suc-color-surface-sunken); }
+.chat-log { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+.chat-log:focus-visible { outline: 2px solid var(--suc-color-focus-border); outline-offset: -2px; }
+.chat-stream { min-height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; padding: 12px clamp(12px, 4%, 40px); }
+.chat-day { align-self: center; margin: 10px 0 4px; }
+.chat-day span { display: inline-block; padding: 5px 12px; border-radius: 8px; background: var(--suc-color-surface); color: var(--suc-color-text-secondary); font-size: 12px; box-shadow: 0 1px 1px rgb(0 0 0 / 8%); }
+.chat-day span::first-letter { text-transform: uppercase; }
+.chat-bubble { position: relative; max-width: min(78%, 560px); min-width: 0; align-self: flex-start; padding: 6px 10px; border-radius: 12px; background: var(--suc-color-surface); color: var(--suc-color-text); box-shadow: 0 1px 1px rgb(0 0 0 / 10%); transition: box-shadow .2s ease; }
+.chat-bubble.is-mine { align-self: flex-end; background: color-mix(in srgb, var(--suc-color-accent) 16%, var(--suc-color-surface)); }
+.chat-bubble.is-first { margin-top: 8px; border-start-start-radius: 2px; }
+.chat-bubble.is-mine.is-first { border-start-start-radius: 12px; border-start-end-radius: 2px; }
+.chat-bubble.is-highlighted { box-shadow: 0 0 0 3px var(--suc-color-focus-border); }
+.chat-body { display: flow-root; }
+.chat-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.chat-text a { color: var(--suc-color-accent); text-decoration: underline; overflow-wrap: anywhere; }
+.chat-meta { float: inline-end; display: inline-flex; align-items: center; gap: 4px; margin-block-start: 7px; margin-inline-start: 12px; color: var(--suc-color-text-secondary); font-size: 11px; line-height: 16px; white-space: nowrap; }
+.chat-ticks { display: inline-flex; }
+.chat-ticks svg { width: 17px; height: 12px; }
+.chat-ticks.is-read { color: var(--suc-tone-info-text); }
+.chat-forwarded { display: flex; align-items: center; gap: 4px; margin-block-end: 2px; padding-inline-end: 26px; color: var(--suc-color-text-secondary); font-size: 12px; font-style: italic; }
+.chat-forwarded svg { width: 14px; height: 14px; }
+.chat-quote { width: 100%; min-width: 0; display: grid; gap: 1px; margin: 0 0 4px; padding: 5px 10px; border: 0; border-inline-start: 4px solid var(--suc-color-accent); border-radius: 6px; background: rgb(0 0 0 / 5%); color: inherit; font: inherit; font-size: 13px; text-align: start; }
+button.chat-quote { cursor: pointer; }
+button.chat-quote:focus-visible { outline: 2px solid var(--suc-color-focus-border); }
+.chat-quote strong { color: var(--suc-color-accent); font-size: 12px; }
+.chat-quote-text { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--suc-color-text-secondary); overflow-wrap: anywhere; }
+.chat-quote-text svg { width: 14px; height: 14px; margin-inline-end: 4px; vertical-align: -2px; }
+.chat-reply-bar { display: flex; align-items: center; gap: 8px; padding: 8px var(--suc-layout-grid-gap); }
+.chat-reply-bar .chat-quote { flex: 1; margin: 0; }
+.chat-bubble .communications-message-image { margin: -2px -6px 4px; }
+.chat-location { width: 300px; max-width: 100%; display: block; margin: -2px -6px 2px; overflow: hidden; border-radius: 9px; background: rgb(0 0 0 / 4%); color: inherit; text-decoration: none; }
+.chat-bubble:has(> .chat-location) { width: 320px; }
+.chat-bubble > .chat-location { width: auto; max-width: none; }
+.chat-location:focus-visible { outline: 2px solid var(--suc-color-focus-border); outline-offset: 1px; }
+.chat-location-map { position: relative; height: 160px; display: block; overflow: hidden; direction: ltr; background: var(--suc-color-surface-note); }
+.chat-location-map img { position: absolute; width: 256px; height: 256px; max-width: none; }
+.chat-location-pin { position: absolute; left: calc(50% - 15px); top: calc(50% - 34px); }
+.chat-location-map small { position: absolute; right: 0; bottom: 0; padding: 1px 5px; background: rgb(255 255 255 / 80%); color: #333; font-size: 9px; }
+.chat-location-label { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+.chat-location-label > svg { flex: none; width: 20px; height: 20px; color: var(--suc-color-danger); }
+.chat-location-label > span { min-width: 0; display: grid; }
+.chat-location-label strong { overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.chat-location-label small { color: var(--suc-color-accent); font-size: 12px; }
+.chat-location-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0; }
+.chat-menu-wrap { position: absolute; top: 4px; inset-inline-end: 4px; }
+.chat-menu-wrap.is-open { z-index: 6; }
+.chat-menu-button { width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: var(--suc-color-surface); color: var(--suc-color-text-secondary); box-shadow: 0 1px 2px rgb(0 0 0 / 18%); cursor: pointer; opacity: 0; transition: opacity .12s ease; }
+.chat-menu-button svg { width: 16px; height: 16px; }
+.chat-bubble:hover .chat-menu-button, .chat-menu-wrap.is-open .chat-menu-button, .chat-menu-button:focus-visible { opacity: 1; }
+.chat-menu-button:focus-visible { outline: 2px solid var(--suc-color-focus-border); }
+@media (hover: none) {
+  .chat-menu-button { background: transparent; box-shadow: none; opacity: .75; }
+  /* The button is always there, so the text keeps clear of it. */
+  .chat-bubble:has(> .chat-menu-wrap) { padding-inline-end: 32px; }
+  .chat-bubble:has(> .chat-location, > .communications-message-image) { padding-inline-end: 10px; }
+  .chat-bubble:has(> .chat-location, > .communications-message-image) .chat-menu-button { background: var(--suc-color-surface); }
+}
+.chat-menu { top: calc(100% + 4px); bottom: auto; min-width: 180px; }
+.chat-menu.is-up { top: auto; bottom: calc(100% + 4px); }
+.chat-bubble:not(.is-mine) .chat-menu { inset-inline-end: auto; inset-inline-start: 0; }
+.chat-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; color: var(--suc-color-danger); font-size: 12px; font-weight: 700; }
+.chat-failed svg { width: 15px; height: 15px; }
+.chat-failed button { padding: 4px 2px; border: 0; background: none; color: var(--suc-color-accent); font: inherit; text-decoration: underline; cursor: pointer; }
+.chat-to-end { position: absolute; bottom: 14px; inset-inline-end: 18px; z-index: 5; min-width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; border: 1px solid var(--suc-color-border-subtle); border-radius: 999px; background: var(--suc-color-surface); color: var(--suc-color-text-secondary); font: inherit; font-size: 13px; box-shadow: 0 2px 8px rgb(0 0 0 / 14%); cursor: pointer; }
+.chat-to-end.has-new { background: var(--suc-color-brand); color: #fff; }
+.chat-to-end svg { width: 20px; height: 20px; }
+.chat-forward-summary { margin: 0; padding: 8px 12px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; border-inline-start: 4px solid var(--suc-color-accent); border-radius: 6px; background: var(--suc-color-surface-sunken); color: var(--suc-color-text-secondary); font-size: 14px; overflow-wrap: anywhere; }
+.chat-forward-list { max-height: min(44dvh, 360px); overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.chat-forward-contact { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; cursor: pointer; }
+.chat-forward-contact:hover { background: var(--suc-color-surface-sunken); }
+.chat-forward-contact:has(input:disabled) { opacity: .5; cursor: not-allowed; }
+.chat-forward-contact input { flex: none; width: 20px; height: 20px; accent-color: var(--suc-color-brand); }
+.chat-forward-contact > span:last-child { min-width: 0; display: grid; }
+.chat-forward-contact strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-forward-contact small { color: var(--suc-color-text-secondary); font-size: 12px; }
 /* Technical Support: reuses the Communications two-pane layout (list + detail). */
 .support-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--suc-layout-grid-gap); margin-block-end: var(--suc-layout-stack-gap); }
 .support-stat { min-width: 0; min-height: 88px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: var(--suc-layout-grid-gap); }
@@ -1071,10 +1178,16 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .task-card-label, .suc-ds .task-label { display: flex; align-items: center; gap: 10px; color: var(--suc-color-brand-deep); font-size: 16px; font-weight: 700; }
 .suc-ds .task-card-icon { display: inline-grid; color: var(--suc-color-brand); }
 .suc-ds .task-card .select { height: 48px; border-radius: 10px; background-color: var(--suc-color-surface); font-size: max(15px, var(--suc-text-control)); }
-/* "Add a vehicle" in place of the vehicle list: plate | branch | back, same height as the list. */
-.suc-ds .task-new-vehicle { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.suc-ds .task-new-vehicle .input { flex: 1.2; min-width: 0; height: 48px; border-radius: 10px; font-size: max(15px, var(--suc-text-control)); }
-.suc-ds .task-new-vehicle .select { flex: 1; min-width: 0; }
+/* Plate number (`components/fleet/plate-input.tsx`): four one-digit slots, then one slot for the letters. */
+.suc-ds .plate-input { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; }
+.suc-ds .plate-digits { display: flex; flex: 1.6; gap: 6px; min-width: 0; max-width: 240px; }
+.suc-ds .plate-input .plate-digit { flex: 1; width: 0; min-width: 0; height: 48px; padding: 0; border-radius: 10px; text-align: center; font-size: 18px; font-weight: 700; }
+.suc-ds .plate-input .plate-letters { flex: 1; width: 0; min-width: 72px; max-width: 160px; height: 48px; padding-inline: 8px; border-radius: 10px; text-align: center; font-size: 16px; font-weight: 700; }
+.suc-ds .plate-input .plate-letters::placeholder { font-weight: 500; }
+.suc-ds .plate-input input::-webkit-calendar-picker-indicator { display: none !important; }
+/* "Add a vehicle" in place of the vehicle list: plate and back, then the branch on its own line. */
+.suc-ds .task-new-vehicle { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 8px; min-width: 0; }
+.suc-ds .task-new-vehicle .select { grid-column: 1 / -1; min-width: 0; }
 .suc-ds .task-new-vehicle-back { display: inline-grid; flex: none; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--suc-color-accent-soft); color: var(--suc-color-brand-deep); cursor: pointer; }
 .suc-ds .task-participants-row { display: flex; align-items: center; gap: 14px; }
 .suc-ds .task-combo { position: relative; flex: 1; min-width: 0; }
@@ -1094,6 +1207,22 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .task-combo-search { position: sticky; top: 0; z-index: 1; width: 100%; margin: 0 0 6px; box-shadow: 0 -6px 0 var(--suc-color-surface); }
 .suc-ds .task-combo-group { display: grid; }
 .suc-ds .task-combo-group-label { padding: 8px 10px 4px; color: var(--suc-color-text-tertiary); font-size: 12px; font-weight: 700; }
+.suc-ds .task-combo-option.is-active { background: var(--suc-color-accent-wash); }
+/* Single choice with an icon beside each entry (`components/fleet/icon-select.tsx`), and a task type's uploaded image. */
+.suc-ds .icon-select { min-width: 0; }
+.suc-ds .icon-select-button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: start; cursor: pointer; }
+.suc-ds .icon-select-button:disabled { cursor: not-allowed; }
+.suc-ds .icon-select-button > svg { flex: none; }
+.suc-ds .icon-select-button[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.suc-ds .icon-select-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suc-ds .icon-select-icon { display: inline-grid; flex: none; place-items: center; width: 32px; height: 32px; overflow: hidden; border-radius: 8px; background: var(--suc-color-accent-wash); color: var(--suc-color-brand); }
+.suc-ds .icon-select-icon svg { width: 20px; height: 20px; }
+.suc-ds .icon-select-list { margin: 0; list-style: none; }
+.suc-ds .icon-select-list .task-combo-option { padding-block: 6px; font-size: 15px; }
+.suc-ds .icon-select-list [aria-selected="true"] { color: var(--suc-color-brand-deep); font-weight: 700; }
+.suc-ds .assign-task-form .icon-select-button { min-height: 54px; border-radius: 14px; font-size: max(15px, var(--suc-text-control)); }
+.suc-ds .task-type-image { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.suc-ds .task-type-image-field { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .suc-ds .task-combo-empty { margin: 0; padding: 9px 10px; color: var(--suc-color-text-secondary); font-size: 14px; }
 .suc-ds .task-pill { display: inline-flex; flex: none; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 999px; background: var(--suc-color-accent-soft); color: var(--suc-color-brand-deep); font-size: 15px; font-weight: 700; }
 .suc-ds .task-photos-field { display: grid; gap: 10px; }
@@ -1235,6 +1364,15 @@ form.developer-toolbar { justify-content: flex-start; }
   .developer-toolbar-search { max-inline-size: none; }
   .communications-list-panel { min-height: 360px; }
   .communications-thread-panel { min-height: 480px; }
+  /* Phones: the list or one conversation at a time, filling the screen. */
+  .chat-layout { height: calc(100dvh - 96px); min-height: 420px; }
+  /* An open conversation takes the page title's place too. */
+  :has(+ .chat-layout.has-thread) { display: none; }
+  .chat-layout.has-thread { margin-block-start: 12px; }
+  .chat-layout:not(.has-thread) .communications-thread-panel, .chat-layout.has-thread .communications-list-panel { display: none; }
+  .chat-layout :is(.communications-list-panel, .communications-thread-panel) { min-height: 0; }
+  .chat-back { display: grid; }
+  .chat-bubble { max-width: 86%; }
   .communications-role-filter { flex: 0 1 auto; }
   .communications-role-filter .select { max-width: 150px; }
   .support-manage { grid-template-columns: minmax(0, 1fr); }
@@ -1904,10 +2042,10 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .metric-change { white-space: nowrap; max-width: 100%; }
 
 /* Branches table (user report 2026-12-15): 16 equal fixed columns with sideways scrolling switched
-   off squeezed every cell, so the completion change pill spilled into the next column and headers
+   off squeezed every cell, so the completion change spilled into the next column and headers
    broke inside words. Columns now get proportional widths, the table keeps a minimum width and
-   scrolls sideways below it, headers and amounts wrap only between words, and the completion pill
-   sits under its percentage. */
+   scrolls sideways below it, headers and amounts wrap only between words, and the completion arrow
+   sits beside its percentage. */
 @media (min-width: 1024px) {
   .suc-ds .branch-directory-panel .table-scroll { overflow-x: auto; }
   .suc-ds .branch-directory-panel .table-scroll > table { min-width: 1240px; }
@@ -1919,7 +2057,8 @@ form.developer-toolbar { justify-content: flex-start; }
   .suc-ds .branch-directory-table th:nth-child(3) { width: 8.5%; }
   .suc-ds .branch-directory-table th:is(:nth-child(4), :nth-child(5), :nth-child(8)) { width: 4.5%; }
   .suc-ds .branch-directory-table th:is(:nth-child(6), :nth-child(7), :nth-child(9), :nth-child(15)) { width: 5%; }
-  .suc-ds .branch-directory-table th:is(:nth-child(10), :nth-child(11)) { width: 7.5%; }
+  .suc-ds .branch-directory-table th:nth-child(10) { width: 7.5%; }
+  .suc-ds .branch-directory-table th:nth-child(11) { width: 6%; }
   .suc-ds .branch-directory-table th:is(:nth-child(12), :nth-child(13)) { width: 7%; }
   .suc-ds .branch-directory-table th:nth-child(14) { width: 6.5%; }
   .suc-ds .branch-directory-table th:nth-child(16) { width: 9%; }
@@ -1927,8 +2066,7 @@ form.developer-toolbar { justify-content: flex-start; }
   .suc-ds .branch-directory-table :is(th, td):last-child { position: sticky; inset-inline-end: 0; z-index: 1; background: var(--suc-color-surface); }
   .suc-ds .branch-directory-table .branch-row-action-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
 }
-.suc-ds .branch-completion { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 100%; }
-.suc-ds .branch-completion .status { max-width: 100%; white-space: nowrap; font-size: var(--suc-text-caption); }
+.suc-ds .branch-completion { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; white-space: nowrap; }
 .suc-ds .branch-directory-table td .status { max-width: 100%; }
 
 /* Direct links to one record (user request 2026-12-17): the row a notification, alert, or activity points to is

@@ -12,6 +12,7 @@ import { resolveEffectiveRole } from "@/features/auth/permissions";
 import type { AuditActor } from "@/features/audit/types";
 import type { AuditQuery } from "@/features/audit/validation";
 import { accountDisplayName, accountLabel } from "@/features/auth/display-name";
+import { avatarUrlOf } from "@/features/avatars/model";
 import { loadAccounts } from "@/features/auth/account-directory";
 import { evaluateHealth, PLAN_LIMITS, type PlanLimits, type SystemHealth, type SystemMetrics } from "./health";
 
@@ -22,6 +23,7 @@ const RECENT_ACTIVITY_SIZE = 20;
 export type DeveloperAccount = Readonly<{
   id: string;
   name: string | null;
+  avatarUrl: string | null;
   identifier: string;
   role: SystemRoleKey | null;
   status: "active" | "invited" | "pending" | "none" | "banned";
@@ -105,6 +107,7 @@ function toDeveloperAccount(user: AuthUserLike): DeveloperAccount {
   return {
     id: user.id,
     name: accountDisplayName(user as Parameters<typeof accountDisplayName>[0]),
+    avatarUrl: avatarUrlOf(user),
     identifier: username ?? email ?? phone ?? user.id,
     role: effectiveRole,
     status,

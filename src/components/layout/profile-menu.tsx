@@ -1,5 +1,6 @@
 "use client";
 
+import { Avatar } from "@/components/people/avatar";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { HeaderSearchBox } from "@/components/layout/dashboard-header";
@@ -85,7 +86,7 @@ export function ProfileMenu({ locale, messages, user, active, name, detail, onNa
       <div className="profile-menu" id={menuId} hidden={!open} aria-busy={open && context === undefined ? true : undefined}>
         {topbar ? (
           <div className="profile-menu-identity">
-            <span className="avatar" aria-hidden="true">{initial}</span>
+            <Avatar url={user.avatarUrl} fallback={initial} />
             <span>
               <strong>{name}</strong>
               {detail ? <small>{detail}</small> : null}
@@ -129,7 +130,7 @@ export function ProfileMenu({ locale, messages, user, active, name, detail, onNa
           aria-controls={menuId}
           onClick={() => setOpen((value) => !value)}
         >
-          <span className="avatar" aria-hidden="true">{initial}</span>
+          <Avatar url={user.avatarUrl} fallback={initial} />
         </button>
       ) : <button
         ref={buttonRef}
@@ -140,7 +141,7 @@ export function ProfileMenu({ locale, messages, user, active, name, detail, onNa
         aria-controls={menuId}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="avatar" aria-hidden="true">{initial}</span>
+        <Avatar url={user.avatarUrl} fallback={initial} />
         <span>
           <strong>{name}</strong>
           <small>{detail}</small>

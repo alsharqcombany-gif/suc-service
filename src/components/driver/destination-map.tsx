@@ -16,6 +16,8 @@ type Props = Readonly<{
   destination: LatLng | null;
   onPickPoint: (point: LatLng) => void;
   onPickZone: (zone: DestinationZone) => void;
+  /** Draw the line from `start` to `destination` (default). Off when the point is only a place, not a trip. */
+  route?: boolean;
 }>;
 
 type MapState = { L: typeof Leaflet; map: Leaflet.Map; layer: Leaflet.LayerGroup; centred: boolean };
@@ -34,12 +36,12 @@ function text(value: string): HTMLElement {
  * (current position → destination) is drawn as a dashed line, as on the
  * Admin trip maps. Names are set as text because they are user-supplied.
  */
-export function DestinationMap({ label, attribution, zones, start, destination, onPickPoint, onPickZone }: Props) {
+export function DestinationMap({ label, attribution, zones, start, destination, onPickPoint, onPickZone, route = true }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef<MapState | null>(null);
-  const latest = useRef({ attribution, zones, start, destination, onPickPoint, onPickZone });
+  const latest = useRef({ attribution, zones, start, destination, onPickPoint, onPickZone, route });
   useEffect(() => {
-    latest.current = { attribution, zones, start, destination, onPickPoint, onPickZone };
+    latest.current = { attribution, zones, start, destination, onPickPoint, onPickZone, route };
   });
 
   const draw = () => {
@@ -58,7 +60,7 @@ export function DestinationMap({ label, attribution, zones, start, destination, 
       L.circleMarker([data.start.lat, data.start.lng], { radius: 6, className: "driver-map-start", weight: 3, interactive: false }).addTo(layer);
     }
     if (data.destination) {
-      if (data.start) {
+      if (data.start && data.route) {
         L.polyline([[data.start.lat, data.start.lng], [data.destination.lat, data.destination.lng]], { className: "gps-map-route", weight: 4, dashArray: "8 8", interactive: false }).addTo(layer);
       }
       const icon = L.divIcon({ className: "", html: `<div class="gps-map-pin tone-danger"><span></span></div>`, iconSize: [30, 30], iconAnchor: [15, 28] });

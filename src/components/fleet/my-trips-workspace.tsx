@@ -69,7 +69,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
   useEffect(() => { setTripActive?.(data.activeTripId !== null); }, [data.activeTripId, setTripActive]);
 
   // Never while offline: a failed refresh would navigate away and stop tracking (QA-GPS-01).
-  useSafeRefresh(REFRESH_MS);
+  useSafeRefresh(REFRESH_MS, { live: data.activeTripId === null });
 
   function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
