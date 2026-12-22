@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { fill, formatters } from "@/components/fleet/format";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
-import { EXCELLENCE_EVENT, excellenceTopic, type CompletionState, type DailyLevel, type ExcellenceBoard as Board } from "@/features/excellence/model";
+import { EXCELLENCE_EVENT, RATING_MAX, excellenceTopic, type CompletionState, type DailyLevel, type ExcellenceBoard as Board } from "@/features/excellence/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -133,80 +133,87 @@ export function ExcellenceBoard({ locale, messages, branchId, branchName, viewer
 
   const rating = (value: number | null) => (value === null ? copy.notRated : fill(copy.ratingValue, { value: format.number(value) }));
 
+  const active = board.daily.filter((row) => row.rank !== null);
+  const idle = board.daily.filter((row) => row.rank === null);
+
+  const toolbar = (
+    <div className="excellence-toolbar" role="status" aria-live="polite" aria-label={copy.toolbarLabel}>
+      {branchName ? <span className="status sm tone-brand no-dot">{fill(copy.branch, { branch: branchName })}</span> : null}
+      <span className={`status sm ${live === "live" ? "tone-success" : "tone-neutral"}`}>{live === "offline" ? copy.reconnecting : copy.live}</span>
+      <span className="status sm tone-neutral no-dot excellence-updated">{fill(copy.updated, { time: format.time(new Date(updatedAt).toISOString()) })}</span>
+    </div>
+  );
+
+  const score = (value: number) => (
+    <span className="excellence-score"><b>{format.number(value)}</b><small>/ {format.number(RATING_MAX)}</small><span className="sr-only">{rating(value)}</span></span>
+  );
+
+  // One ranking line (user reference 2026-12-22): rank, employee with today's rating, level and state, then today's tasks at the end.
+  const row = (item: Board["daily"][number]) => {
+    const viewer = item.worker.id === viewerId;
+    const classes = ["excellence-row", item.rank === null ? "is-idle" : "", viewer ? "is-viewer" : ""].filter(Boolean).join(" ");
+    return (
+      <li key={item.worker.id} className={classes} aria-current={viewer ? "true" : undefined}>
+        <span className="excellence-rank-badge" data-rank={item.rank !== null && item.rank <= 3 ? item.rank : undefined} aria-label={item.rank === null ? undefined : fill(copy.rank, { rank: format.number(item.rank) })}>{item.rank === null ? copy.noRank : format.number(item.rank)}</span>
+        <Avatar className="avatar sm" url={item.worker.avatarUrl} fallback={initials(item.worker.name)} />
+        <div className="excellence-row-main">
+          <strong>{item.worker.name}{viewer ? <small>{copy.you}</small> : null}</strong>
+          <span className="excellence-row-meta">
+            <span className={item.rating === null ? "is-muted" : undefined}>{copy.columns.rating}: {item.rating === null ? copy.notRated : score(item.rating)}</span>
+            <span className={`status sm ${LEVEL_TONE[item.level]}`}>{copy.levels[item.level]}</span>
+            <span className={`status sm no-dot ${STATE_TONE[item.state]}`}>{copy.states[item.state]}</span>
+          </span>
+        </div>
+        <span className="excellence-row-value"><b>{format.number(item.completed)}</b><small>{copy.todayUnit}</small></span>
+      </li>
+    );
+  };
+
   return (
     <>
       {/* No period, branch, or department selectors: the branch is the viewer's own, the periods are today and this month. */}
-      <DashboardHeader title={copy.title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} />
+      <DashboardHeader title={copy.title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} action={toolbar} />
 
-      <p className="excellence-meta" role="status" aria-live="polite">
-        {branchName ? <span className="status sm tone-brand no-dot">{fill(copy.branch, { branch: branchName })}</span> : null}
-        <span className={`status sm ${live === "live" ? "tone-success" : "tone-neutral"}`}>{live === "offline" ? copy.reconnecting : copy.live}</span>
-        <span className="excellence-updated">{fill(copy.updated, { time: format.time(new Date(updatedAt).toISOString()) })}</span>
-      </p>
-
-      <Card className="excellence-top" titleId="excellence-top-title" title={copy.topTitle} description={fill(copy.topDescription, { month: monthLabel })} aria-labelledby="excellence-top-title">{board.topMonthly.length === 0 ? (
+      {/* Podium (user request 2026-12-22): its own section with no card around it; the leader raised in the middle. */}
+      <section className="excellence-top" aria-labelledby="excellence-top-title">
+        <header className="excellence-top-head">
+          <h2 id="excellence-top-title">{copy.topTitle}</h2>
+          <p>{fill(copy.topDescription, { month: monthLabel })}</p>
+        </header>
+        {board.topMonthly.length === 0 ? (
           <p className="empty-state">{copy.topEmpty}</p>
         ) : (
+          // The leader stands raised in the middle, second and third beside.
           <ol className="excellence-leaders">
             {board.topMonthly.map((leader, index) => (
-              <li key={leader.worker.id} className={`excellence-leader${index === 0 ? " is-first" : ""}`}>
-                <div className="excellence-leader-head">
-                  <Avatar className="avatar lg" url={leader.worker.avatarUrl} fallback={initials(leader.worker.name)} />
-                  <div className="excellence-leader-name">
-                    <strong>{leader.worker.name}</strong>
-                    {leader.worker.id === viewerId ? <small>{copy.you}</small> : null}
-                  </div>
-                  <span className={`status sm no-dot ${index === 0 ? "tone-brand strong" : "tone-neutral"}`}>{fill(copy.rank, { rank: format.number(leader.rank) })}</span>
-                </div>
-                <dl className="excellence-leader-stats">
-                  <div><dt>{copy.monthlyRating}</dt><dd>{rating(leader.rating)}</dd></div>
-                  <div>
-                    <dt>{copy.monthlyTasks}</dt>
-                    <dd>{format.number(leader.completed)} <small>{fill(copy.approved, { count: format.number(leader.approved) })}</small></dd>
-                  </div>
-                </dl>
+              <li key={leader.worker.id} className={`excellence-leader${leader.rank === 1 ? " is-first" : ""}${index === 0 ? " is-top" : ""}${leader.worker.id === viewerId ? " is-viewer" : ""}`} data-place={index + 1}>
+                <span className="excellence-medal" aria-hidden="true">{format.number(leader.rank)}</span>
+                <span className="excellence-leader-place">{fill(copy.rank, { rank: format.number(leader.rank) })}</span>
+                <Avatar className="avatar lg" url={leader.worker.avatarUrl} fallback={initials(leader.worker.name)} />
+                <strong className="excellence-leader-name">{leader.worker.name}{leader.worker.id === viewerId ? <small>{copy.you}</small> : null}</strong>
               </li>
             ))}
           </ol>
-        )}</Card>
+        )}
+      </section>
 
-      <Card titleId="excellence-daily-title" title={copy.dailyTitle} description={fill(copy.dailyDescription, { date: dayLabel })} aria-labelledby="excellence-daily-title">{board.daily.length === 0 ? (
-          <p className="empty-state">{copy.dailyEmpty}</p>
-        ) : (
-          <div className="table-scroll table-cards excellence-table">
-            <table aria-label={copy.tableLabel} style={{ ["--table-min-width" as string]: "860px" }}>
-              <thead>
-                <tr>
-                  <th scope="col">{copy.columns.rank}</th>
-                  <th scope="col">{copy.columns.employee}</th>
-                  <th scope="col">{copy.columns.tasks}</th>
-                  <th scope="col">{copy.columns.rating}</th>
-                  <th scope="col">{copy.columns.level}</th>
-                  <th scope="col">{copy.columns.state}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {board.daily.map((row) => (
-                  <tr key={row.worker.id} className={row.worker.id === viewerId ? "is-viewer" : undefined} aria-current={row.worker.id === viewerId ? "true" : undefined}>
-                    <td className="excellence-rank num" data-label={copy.columns.rank}>
-                      <span className={`excellence-rank-badge${row.rank === 1 ? " is-first" : ""}`}>{row.rank === null ? copy.noRank : format.number(row.rank)}</span>
-                    </td>
-                    <td className="excellence-employee" data-label={copy.columns.employee}>
-                      <span className="excellence-person">
-                        <Avatar className="avatar sm" url={row.worker.avatarUrl} fallback={initials(row.worker.name)} />
-                        <span className="cell-primary"><strong>{row.worker.name}</strong>{row.worker.id === viewerId ? <small>{copy.you}</small> : null}</span>
-                      </span>
-                    </td>
-                    <td className="num" data-label={copy.columns.tasks}>{format.number(row.completed)}</td>
-                    <td className={row.rating === null ? "cell-muted" : "num"} data-label={copy.columns.rating}>{rating(row.rating)}</td>
-                    <td data-label={copy.columns.level}><span className={`status sm ${LEVEL_TONE[row.level]}`}>{copy.levels[row.level]}</span></td>
-                    <td data-label={copy.columns.state}><span className={`status sm no-dot ${STATE_TONE[row.state]}`}>{copy.states[row.state]}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}</Card>
+      <Card kind="page" className="excellence-daily" titleId="excellence-daily-title" title={copy.dailyTitle} description={fill(copy.dailyDescription, { date: dayLabel })} aria-labelledby="excellence-daily-title">
+        <div className="excellence-daily-body">
+          {board.daily.length === 0 ? (
+            <p className="empty-state">{copy.dailyEmpty}</p>
+          ) : (
+            <>
+              {active.length > 0 ? <ol className="excellence-rows" aria-label={copy.tableLabel}>{active.map(row)}</ol> : null}
+              {idle.length > 0 ? (
+                <>
+                  <p className="excellence-group" id="excellence-idle-title">{copy.idleGroup} <small>{format.number(idle.length)}</small></p>
+                  <ul className="excellence-rows" aria-labelledby="excellence-idle-title">{idle.map(row)}</ul>
+                </>
+              ) : null}
+            </>
+          )}
+        </div>
+      </Card>
     </>
   );
 }

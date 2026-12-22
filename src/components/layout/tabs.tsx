@@ -128,10 +128,13 @@ export function TabbedCard<K extends string>({ id, tabs, tabsLabel, footer, layo
 
   // Measured before paint by showing each tab in turn; the tabs are restored as they were, so nothing flashes.
   // A management card (`layout="bar"`) fits each tab instead (user request 2026-12-19: no empty space under a tab).
+  // Touch layouts (≤ 1023px, as in responsive.css) let list cards grow with their content and scroll the page
+  // (user report 2026-12-22), so a card held at its tallest tab only left an empty gap under a shorter one.
   const keepHeight = layout === "head";
   useLayoutEffect(() => {
     const element = card.current;
     if (!element || !keepHeight) return;
+    if (isTouchLayout()) { element.style.minHeight = ""; return; }
     if (floor.current.key !== sizeKey) floor.current = { key: sizeKey, height: 0 };
     const panels = Array.from(element.querySelectorAll<HTMLElement>(":scope > [role='tabpanel']"));
     const wasHidden = panels.map((panel) => panel.hidden);
@@ -150,6 +153,7 @@ export function TabbedCard<K extends string>({ id, tabs, tabsLabel, footer, layo
     const element = card.current;
     if (!element || !keepHeight || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
+      if (isTouchLayout()) return;
       const height = Math.ceil(element.getBoundingClientRect().height);
       if (height > floor.current.height) { floor.current.height = height; element.style.minHeight = `${height}px`; }
     });
@@ -180,4 +184,9 @@ export function TabbedCard<K extends string>({ id, tabs, tabsLabel, footer, layo
       {footer}
     </Tag>
   );
+}
+
+/** True on phone and tablet layouts: must match the `max-width: 1023px` breakpoint in `responsive.css`. */
+function isTouchLayout(): boolean {
+  return window.matchMedia("(max-width: 1023px)").matches;
 }

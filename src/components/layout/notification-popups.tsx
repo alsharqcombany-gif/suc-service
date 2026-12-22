@@ -186,10 +186,13 @@ export function NotificationPopups({ arrival, alarm, userId, locale, messages, l
     leaveTimers.current.add(timer);
   }, []);
 
+  const phone = usePhoneLayout();
   // A critical pop-up shows only while its alarm lasts (acknowledged here or elsewhere, or resolved: gone).
   const alarming = alarmKey === null ? null : new Set(alarmKey ? alarmKey.split(",") : []);
   const critical = popups.filter((popup) => popup.level === "critical" && popup.item !== null && (alarming === null || alarming.has(popup.item.id)));
-  const criticalShown = critical.length > VISIBLE ? critical.slice(0, VISIBLE - 1) : critical;
+  // A phone stacks one alarm and a summary instead of three full banners (UX sweep 2026-12-22).
+  const visibleCritical = phone ? 2 : VISIBLE;
+  const criticalShown = critical.length > visibleCritical ? critical.slice(0, visibleCritical - 1) : critical;
   const criticalHidden = critical.slice(criticalShown.length);
   const hiddenRef = useRef(criticalHidden);
   useEffect(() => { hiddenRef.current = criticalHidden; });
@@ -315,4 +318,17 @@ function PopupCard({ popup, locale, messages, onOpen, onDismiss, onAcknowledge }
       <button type="button" className="notification-popup-close" aria-label={controls.popupDismiss} title={controls.popupDismiss} onClick={() => onDismiss(popup)}>×</button>
     </div>
   );
+}
+
+/** True on phone widths (the `max-width: 640px` pop-up layout in responsive.css); follows rotation and resizing. */
+function usePhoneLayout(): boolean {
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 640px)");
+    const update = () => setPhone(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return phone;
 }

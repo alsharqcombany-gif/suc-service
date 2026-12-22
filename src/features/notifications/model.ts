@@ -66,6 +66,10 @@ export type FeedItem =
     /** A Worker's own task (`reportId`) or, since 2026-12-22, an assigned task (`assignedTaskId`). */
     source: "hold"; holdId: string; reportId: string | null; assignedTaskId?: string | null; state: "pending" | "approved" | "rejected"; worker: string; task: string | null; vehicle: string | null; mine: boolean;
   }>)
+  | (Base & Readonly<{
+    /** An appeal against a poor evaluation (2026-12-22): open for the Admin, its decision for the credited Workers. */
+    source: "appeal"; appealId: string; reportId: string; state: "open" | "kept" | "modified" | "reopened"; worker: string; task: string | null; vehicle: string | null; mine: boolean;
+  }>)
   | (Base & Readonly<{ source: "support"; subject: string; idleDays: number }>)
   | (Base & Readonly<{ source: "direct"; title: string; body: string | null; /** What it is about (for example "maintenance_card"), and its id; null for general notices. */ entityType?: string | null; entityId?: string | null }>)
   | (Base & Readonly<{ source: "ticket"; ticketId: string; number: number; subject: string; requester: string; isNew: boolean }>)
@@ -99,7 +103,7 @@ const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 export type FeedRef =
   | Readonly<{ source: "message"; contactId: string }>
   | Readonly<{ source: "support"; id: string; key: string }>
-  | Readonly<{ source: "delay" | "extension" | "hold"; id: string; key: string }>
+  | Readonly<{ source: "delay" | "extension" | "hold" | "appeal"; id: string; key: string }>
   | Readonly<{ source: "direct"; id: string }>
   | Readonly<{ source: "ticket"; id: string }>
   | Readonly<{ source: "task"; id: string; key: string }>
@@ -108,7 +112,8 @@ export type FeedRef =
 /**
  * Feed ids: "m:<contact>", "d:<delay>:<level>", "x:<extension request>:<p|a|r>", "s:<ticket>:<last activity ms>",
  * "n:<notification>", "t:<support ticket>", "a:<assigned task>:<s|c|l|o|m|u|w>:<event ms>" (started, completed, late, offered, missed, due soon, starts soon),
- * "r:<trip>" (trip started), "r:<trip>:l" (open for more than 3 hours), "h:<hold request>:<p|a|r>".
+ * "r:<trip>" (trip started), "r:<trip>:l" (open for more than 3 hours), "h:<hold request>:<p|a|r>",
+ * "p:<appeal>:<o|k|m|r>" (open, kept, modified, reopened).
  * A delay's id carries its level, so each escalation is unread again; an extension request's id carries its state
  * (pending, approved, rejected); a stalled support ticket's id carries its last activity.
  */
@@ -125,6 +130,8 @@ export function parseFeedId(value: unknown): FeedRef | null {
   if (match) return { source: "extension", id: match[1], key: lower };
   match = new RegExp(`^h:(${UUID}):[par]$`).exec(lower);
   if (match) return { source: "hold", id: match[1], key: lower };
+  match = new RegExp(`^p:(${UUID}):[okmr]$`).exec(lower);
+  if (match) return { source: "appeal", id: match[1], key: lower };
   match = new RegExp(`^a:(${UUID}):[sclomuw]:([1-9][0-9]{0,15})$`).exec(lower);
   if (match && Number.isSafeInteger(Number(match[2]))) return { source: "task", id: match[1], key: lower };
   match = new RegExp(`^r:(${UUID})(?::l)?$`).exec(lower);
@@ -151,6 +158,12 @@ export function extensionItemId(id: string, state: ExtensionStatus): string {
 
 export function holdItemId(id: string, state: ExtensionStatus): string {
   return `h:${id.toLowerCase()}:${EXTENSION_CODES[state]}`;
+}
+
+const APPEAL_CODES: Record<"open" | "kept" | "modified" | "reopened", "o" | "k" | "m" | "r"> = { open: "o", kept: "k", modified: "m", reopened: "r" };
+
+export function appealItemId(id: string, state: keyof typeof APPEAL_CODES): string {
+  return `p:${id.toLowerCase()}:${APPEAL_CODES[state]}`;
 }
 
 export function tripItemId(id: string, long = false): string {
@@ -253,7 +266,10 @@ export function feedSummary(items: readonly FeedItem[]): Readonly<{ unread: numb
  * acknowledged or closed. Every other urgent item is "urgent" only.
  */
 export function isCritical(item: FeedItem): boolean {
-  return item.priority === "urgent" && item.source === "delay" && (item.level === 3 || item.kind === "road");
+  if (item.priority !== "urgent") return false;
+  // A fault report in a critical category (2026-12-22): stored urgent, addressed to the vehicle's supervisor.
+  if (item.source === "direct") return item.entityType === "vehicle_fault";
+  return item.source === "delay" && (item.level === 3 || item.kind === "road");
 }
 
 /** How a pop-up behaves: the stored priority (normal, urgent), and critical items apart (user decision 2026-12-17). */
@@ -296,10 +312,10 @@ export type FeedPulse = Readonly<{
 }>;
 
 export type FeedSource = FeedItem["source"];
-export const FEED_SOURCES = ["message", "delay", "extension", "task", "hold", "support", "direct", "ticket", "trip"] as const satisfies readonly FeedSource[];
+export const FEED_SOURCES = ["message", "delay", "extension", "task", "hold", "appeal", "support", "direct", "ticket", "trip"] as const satisfies readonly FeedSource[];
 
 /** The first letter of an item's id names its source (see `parseFeedId`). */
-const SOURCE_LETTER: Readonly<Record<FeedSource, string>> = { message: "m", delay: "d", extension: "x", task: "a", hold: "h", support: "s", direct: "n", ticket: "t", trip: "r" };
+const SOURCE_LETTER: Readonly<Record<FeedSource, string>> = { message: "m", delay: "d", extension: "x", task: "a", hold: "h", appeal: "p", support: "s", direct: "n", ticket: "t", trip: "r" };
 
 const PULSE_MAX = 50;
 
@@ -364,6 +380,7 @@ const AREA_SOURCES: Readonly<Partial<Record<LiveArea, readonly FeedSource[]>>> =
   notifications: ["direct"],
   acks: ["delay", "extension", "task", "support", "trip", "direct"],
   holds: ["hold"],
+  appeals: ["appeal"],
   tasks: ["task"],
   trips: ["trip"],
   delays: ["delay", "extension"],
@@ -378,6 +395,8 @@ export const FEED_AREAS = Object.keys(AREA_SOURCES) as LiveArea[];
 export function touchesFeed(signal: LiveSignal, readerId: string): boolean {
   if (!AREA_SOURCES[signal.area]) return false;
   if (signal.area === "tasks") return !signal.wide;
+  // An edited or deleted message may change a preview or a count.
+  if (signal.chat?.event === "changed") return true;
   if (signal.chat) return (signal.chat.by === readerId) === (signal.chat.event === "read");
   return true;
 }

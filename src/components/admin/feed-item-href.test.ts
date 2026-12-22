@@ -27,11 +27,21 @@ describe("notification destinations", () => {
     assert.equal(feedItemHref({ ...base, id: "n:3", source: "direct", title: "تنبيه", body: null }, "field"), null);
   });
 
+  it("opens a fault report on the Supervisor's maintenance cards page (2026-12-22)", () => {
+    const fault: FeedItem = { ...base, id: "n:4", source: "direct", title: "1234 ا ب ج", body: "صوت في الفرامل", entityType: "vehicle_fault", entityId: CARD };
+    assert.equal(feedItemHref(fault, "supervisor"), `/maintenance-cards?fault=${CARD}`);
+    assert.equal(feedItemHref(fault, "admin"), null);
+  });
+
   it("opens a hold request on the decider's dashboard, and the decision on the Worker's task (2026-12-20)", () => {
     const hold: FeedItem = { ...base, category: "approvals", id: `h:${CARD}:p`, source: "hold", holdId: CARD, reportId: TASK, state: "pending", worker: "س", task: null, vehicle: null, mine: false };
     assert.equal(feedItemHref(hold, "admin"), `/?hold=${CARD}`);
     assert.equal(feedItemHref(hold, "followup"), `/?hold=${CARD}`);
     assert.equal(feedItemHref({ ...hold, state: "approved", mine: true }, "field"), `/?work=${TASK}`);
+    // Appeals (2026-12-22): the open appeal on the Admin's dashboard; the decision on the Worker's task.
+    const appeal: FeedItem = { ...base, category: "approvals", id: `p:${CARD}:o`, source: "appeal", appealId: CARD, reportId: TASK, state: "open", worker: "س", task: null, vehicle: null, mine: false };
+    assert.equal(feedItemHref(appeal, "admin"), `/?appeal=${CARD}`);
+    assert.equal(feedItemHref({ ...appeal, state: "kept", mine: true }, "field"), `/?work=${TASK}`);
   });
 
   it("opens a task alert on the branch page for the Admin who assigned it, on the card for a supervisor's driver task", () => {
@@ -49,5 +59,15 @@ describe("notification destinations", () => {
     assert.equal(feedItemHref(road, "followup"), `/trips/${DRIVER}`);
     // The traveler's own incident: their own Trips page, where the trip under way is.
     assert.equal(feedItemHref({ ...road, mine: true }, "supervisor"), "/trips");
+  });
+});
+
+describe("bank account notifications (2026-12-22)", () => {
+  const ENTRY = "1d2c3b4a-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+  it("open the exact entry: the supervisor's account page, the Admin's supervisor accounts", () => {
+    const item: FeedItem = { ...base, category: "finance", priority: "urgent", id: "n:9", source: "direct", title: "wallet:in", body: null, entityType: "wallet_entry", entityId: ENTRY };
+    assert.equal(feedItemHref(item, "supervisor"), `/bank-account?entry=${ENTRY}`);
+    assert.equal(feedItemHref(item, "admin"), `/vault?tab=accounts&entry=${ENTRY}`);
+    assert.equal(feedItemHref(item, "followup"), null);
   });
 });

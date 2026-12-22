@@ -41,12 +41,15 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
     setTripActive?.(trip !== null);
   }, [trip, setTripActive]);
 
-  function startTrip() {
-    const fix = access?.fix;
-    if (!fix) {
-      setTripError(copy.needLocation);
+  async function startTrip() {
+    // Location (and Camera) are asked for only now, when the trip is started (user decision 2026-12-22).
+    setTripError(null);
+    const ready = await access?.prepareTrip();
+    if (!ready?.ok) {
+      setTripError(ready?.message ?? copy.needLocation);
       return;
     }
+    const fix = ready.fix;
     const [type, id] = destination.split(":");
     startTripTransition(async () => {
       const result = await startFieldTrip({ type, id }, { lat: fix.lat, lng: fix.lng });
@@ -54,6 +57,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
         setTripError(null);
         router.refresh();
       } else {
+        access?.cancelTripStart();
         setTripError(copy.tripErrors[result.error]);
       }
     });
@@ -164,7 +168,8 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
               ? copy.lastFix.replace("{time}", timeFormat.format(fix.at)).replace("{accuracy}", fix.accuracyM === null ? "—" : String(Math.round(fix.accuracyM)))
               : copy.noFix}
           </p>
-          {access && access.status !== "active" && access.status !== "starting" && access.status !== "unsupported" && access.status !== "denied" ? (
+          {/* Only during a trip: access is never asked for outside one. */}
+          {trip && access && access.status !== "active" && access.status !== "starting" && access.status !== "unsupported" && access.status !== "denied" ? (
             <button className="btn secondary sm" type="button" onClick={access.requestAccess}>{messages.fieldAccess.enable}</button>
           ) : null}
         </section>
@@ -193,7 +198,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
                   ))}
                 </select>
               </label>
-              {viewOnly ? null : <button className="btn primary" type="button" onClick={startTrip} disabled={!destination || tripPending} aria-busy={tripPending || undefined}>{copy.startTrip}</button>}
+              {viewOnly ? null : <button className="btn primary" type="button" onClick={() => void startTrip()} disabled={!destination || tripPending || access?.locating} aria-busy={tripPending || access?.locating || undefined}>{copy.startTrip}</button>}
             </>
           )}
           {tripError ? <p className="notice tone-danger" role="alert">{tripError}</p> : null}

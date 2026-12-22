@@ -25,7 +25,7 @@ test("task type evaluation: «بتقييم» or «بدون تقييم» for a kn
 test("new task types: four names (trimmed, single-spaced, 2–60 characters) and «بتقييم» or not", () => {
   const names = { ar: "  تلميع   السيارة ", en: "Polishing", hi: "पॉलिशिंग", ur: "پالش" };
   const settings = { allottedMinutes: "", branchId: "" };
-  assert.deepEqual(parseNewTaskType({ names, evaluated: "rated", photos: { before: "3", after: 0 }, settings }), { ok: true, value: { names: { ar: "تلميع السيارة", en: "Polishing", hi: "पॉलिशिंग", ur: "پالش" }, evaluated: true, photos: { before: 3, after: 0 }, settings: { allottedMinutes: null, branchId: null } } });
+  assert.deepEqual(parseNewTaskType({ names, evaluated: "rated", photos: { before: "3", after: 0 }, settings }), { ok: true, value: { names: { ar: "تلميع السيارة", en: "Polishing", hi: "पॉलिशिंग", ur: "پالش" }, evaluated: true, photos: { before: 3, after: 0 }, settings: { allottedMinutes: null, branchId: null, faultAction: "continue" } } });
   assert.deepEqual(parseNewTaskType({ names, evaluated: "", photos: { before: 0, after: 0 }, settings }), { ok: false, error: "invalidRating" }, "a new type needs the choice");
   assert.deepEqual(parseNewTaskType({ names, evaluated: "rated", photos: { before: 0, after: 0 }, settings: { allottedMinutes: "0", branchId: "" } }), { ok: false, error: "invalidTime" });
   for (const locale of ["ar", "en", "hi", "ur"]) {
@@ -72,20 +72,20 @@ test("daily: most work today first, ties broken by rating, rejected work not cou
     now: NOW,
     locale: "ar",
     tasks: [
-      task("a", "approved", "2026-12-09T05:00:00Z", 4),
+      task("a", "approved", "2026-12-09T05:00:00Z", 8),
       task("a", "pending", "2026-12-09T06:00:00Z"),
-      task("b", "approved", "2026-12-09T05:00:00Z", 5),
-      task("b", "approved", "2026-12-09T06:00:00Z", 5),
+      task("b", "approved", "2026-12-09T05:00:00Z", 10),
+      task("b", "approved", "2026-12-09T06:00:00Z", 10),
       task("c", "rejected", "2026-12-09T05:00:00Z"),
       task("c", "in_progress", null),
       // Yesterday in Riyadh (20:59 UTC on the 8th) does not count today.
-      task("d", "approved", "2026-12-08T20:59:00Z", 5),
+      task("d", "approved", "2026-12-08T20:59:00Z", 10),
       task("e", "pending", "2026-12-09T04:00:00Z"),
     ],
   });
   assert.deepEqual(board.daily.map((row) => [row.worker.id, row.rank, row.completed, row.rating, row.level, row.state]), [
-    ["b", 1, 2, 5, "excellent", "reviewed"],
-    ["a", 2, 2, 4, "veryGood", "awaitingReview"],
+    ["b", 1, 2, 10, "excellent", "reviewed"],
+    ["a", 2, 2, 8, "veryGood", "awaitingReview"],
     ["e", 3, 1, null, "awaitingRating", "awaitingReview"],
     ["c", null, 0, null, "noActivity", "inProgress"],
     ["d", null, 0, null, "noActivity", "notStarted"],
@@ -145,18 +145,22 @@ test("monthly top 3: empty when nothing was approved; levels follow the rating b
   assert.deepEqual(buildExcellenceBoard({ workers, now: NOW, locale: "ar", tasks: [task("a", "pending", "2026-12-09T05:00:00Z")] }).topMonthly, []);
   assert.equal(dailyLevel(0, null), "noActivity");
   assert.equal(dailyLevel(2, null), "awaitingRating");
-  assert.equal(dailyLevel(1, 4.5), "excellent");
-  assert.equal(dailyLevel(1, 3.5), "veryGood");
-  assert.equal(dailyLevel(1, 2.5), "good");
-  assert.equal(dailyLevel(1, 2.4), "needsImprovement");
+  assert.equal(dailyLevel(1, 9), "excellent");
+  assert.equal(dailyLevel(1, 8.9), "veryGood");
+  assert.equal(dailyLevel(1, 7), "veryGood");
+  assert.equal(dailyLevel(1, 5), "good");
+  assert.equal(dailyLevel(1, 4.9), "needsImprovement");
 });
 
 test("task type settings: allotted time 1–1440 minutes or none; branch id or all branches", () => {
   const branch = "0F8B6C2A-1D3E-4F50-9A7B-112233445566";
-  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: "", branchId: "" }), { ok: true, value: { allottedMinutes: null, branchId: null } }, "no target, all branches");
-  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: null, branchId: null }), { ok: true, value: { allottedMinutes: null, branchId: null } });
-  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: " 45 ", branchId: branch }), { ok: true, value: { allottedMinutes: 45, branchId: branch.toLowerCase() } });
-  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: 1440, branchId: "" }), { ok: true, value: { allottedMinutes: 1440, branchId: null } });
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: "", branchId: "" }), { ok: true, value: { allottedMinutes: null, branchId: null, faultAction: "continue" } }, "no target, all branches; no fault choice = continue");
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: null, branchId: null }), { ok: true, value: { allottedMinutes: null, branchId: null, faultAction: "continue" } });
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: " 45 ", branchId: branch }), { ok: true, value: { allottedMinutes: 45, branchId: branch.toLowerCase(), faultAction: "continue" } });
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: 1440, branchId: "" }), { ok: true, value: { allottedMinutes: 1440, branchId: null, faultAction: "continue" } });
+  // What a fault report does to the type's tasks (2026-12-22).
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: "", branchId: "", faultAction: "transfer" }), { ok: true, value: { allottedMinutes: null, branchId: null, faultAction: "transfer" } });
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: "", branchId: "", faultAction: "stop" }), { ok: false, error: "invalidFaultAction" });
   for (const bad of ["0", "1441", "1.5", "-3", "abc", "99999"]) {
     assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: bad, branchId: "" }), { ok: false, error: "invalidTime" }, bad);
   }

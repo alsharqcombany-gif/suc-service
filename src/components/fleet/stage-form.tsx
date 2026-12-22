@@ -2,7 +2,8 @@
 
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { changeCardStage } from "@/features/maintenance/actions";
-import { allowedTransitions, cardCode, HOLD_REASONS, type HoldReason, type Stage } from "@/features/maintenance/model";
+import { allowedTransitions, cardCode, HOLD_REASONS, TRANSIT_STAGES, type HoldReason, type Stage } from "@/features/maintenance/model";
+import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import type { FleetMessages } from "@/i18n/types";
 import { fill } from "./format";
 import { ModalActions } from "./modal";
@@ -25,13 +26,23 @@ export function StageForm({ card, copy, onDone, onCancel }: Props) {
   const [reason, setReason] = useState<HoldReason | "">("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const access = useFieldAccess();
   const form = copy.stageForm;
 
   if (options.length === 0) return <p className="notice">{form.closedNote}</p>;
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
+    // A transit stage opens a trip for whoever moves the card: like every trip, it needs Location
+    // and Camera first (user decision 2026-12-22).
+    const opensTrip = next !== "" && TRANSIT_STAGES.includes(next);
+    if (opensTrip) {
+      setError(null);
+      const ready = await access?.prepareTrip();
+      if (!ready) return setError(copy.cardErrors.failed);
+      if (!ready.ok) return setError(ready.message);
+    }
     startTransition(async () => {
       const result = await changeCardStage(card.id, {
         next,
@@ -42,15 +53,17 @@ export function StageForm({ card, copy, onDone, onCancel }: Props) {
       });
       if (result.ok) {
         setError(null);
+        if (opensTrip) access?.setTripActive(true);
         onDone(fill(form.updated, { code: cardCode(card.number) }));
       } else {
+        if (opensTrip) access?.cancelTripStart();
         setError(copy.cardErrors[result.error]);
       }
     });
   }
 
   return (
-    <form className="form-stack flush fleet-stage-form" onSubmit={submit} aria-busy={pending || undefined}>
+    <form className="form-stack flush fleet-stage-form" onSubmit={(event) => void submit(event)} aria-busy={pending || undefined}>
       <label className="field">
         <span className="field-label">{form.next}</span>
         <select className="select" name="next" value={next} onChange={(event) => setNext(event.currentTarget.value as Stage)} required>
@@ -82,7 +95,7 @@ export function StageForm({ card, copy, onDone, onCancel }: Props) {
       {next === "closed" ? <p className="notice tone-info" id={`${id}-close`}>{form.closeRequirements}</p> : null}
       {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
       <ModalActions className="modal-actions">
-        <button className="btn primary" type="submit" disabled={pending || !next} aria-busy={pending || undefined}><CheckIcon />{pending ? copy.common.saving : form.submit}</button>
+        <button className="btn primary" type="submit" disabled={pending || !next || access?.locating} aria-busy={pending || access?.locating || undefined}><CheckIcon />{pending ? copy.common.saving : form.submit}</button>
         {onCancel ? <button className="btn secondary" type="button" onClick={onCancel} disabled={pending}><CancelIcon />{copy.common.cancel}</button> : null}
       </ModalActions>
     </form>

@@ -26,7 +26,7 @@ export type WorkShift = Readonly<{ id: string; names: ShiftNames; schedule: Shif
 /** A shift as the profile form offers it. */
 export type ShiftOption = Readonly<{ id: string; label: string }>;
 
-export type ShiftError = "invalidNames" | "invalidDays" | "invalidHours" | "inUse" | "notFound" | "forbidden" | "failed";
+export type ShiftError = "invalidNames" | "invalidDays" | "invalidHours" | "inUse" | "notFound" | "notOnTeam" | "forbidden" | "failed";
 
 const SHIFT_NAME_MIN = 2;
 export const SHIFT_NAME_MAX = 60;

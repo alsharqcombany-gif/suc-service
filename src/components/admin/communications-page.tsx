@@ -14,7 +14,7 @@ export async function CommunicationsPage({ locale, messages, retryHref, initialC
       messages={messages}
       retryHref={retryHref ?? `/communications`}
       initialContactId={initialContactId}
-      state={result.ok ? { kind: "ready", currentUserId: result.data.currentUserId, contacts: result.data.contacts, threadFeatures: result.data.threadFeatures } : { kind: "error", reason: result.reason }}
+      state={result.ok ? { kind: "ready", currentUserId: result.data.currentUserId, contacts: result.data.contacts, groups: result.data.groups, pins: result.data.pins, isAdmin: result.data.isAdmin, threadFeatures: result.data.threadFeatures } : { kind: "error", reason: result.reason }}
     />
   );
 }

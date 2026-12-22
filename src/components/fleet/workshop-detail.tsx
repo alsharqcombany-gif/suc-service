@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { cardCode } from "@/features/maintenance/model";
 import { changeWorkshopActive, saveWorkshopRating } from "@/features/workshops/actions";
-import { RATING_CRITERIA, ratingScore, type RatingCriterion } from "@/features/workshops/model";
+import { RATING_CRITERIA, WORKSHOP_RATING_MAX, ratingScore, type RatingCriterion } from "@/features/workshops/model";
 import { StarRatingInput } from "@/components/fleet/star-rating-input";
 import type { WorkshopDetail } from "@/features/workshops/server";
 import type { Locale } from "@/i18n/config";
@@ -153,7 +153,7 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
         <aside className="fleet-detail-side">
           {view.readOnly ? (
             <Card compact title={text.ratingTitle}><div className="fleet-panel-body fleet-rating">
-                <div className="fleet-rating-total"><span>{text.average}</span><strong>{workshop.ratingAverage !== null ? `${format.number(workshop.ratingAverage)} / 5 · ${fill(copy.workshops.ratingCount, { count: format.number(workshop.ratingCount) })}` : copy.workshops.noRating}</strong></div>
+                <div className="fleet-rating-total"><span>{text.average}</span><strong>{workshop.ratingAverage !== null ? `${format.number(workshop.ratingAverage)} / ${format.number(WORKSHOP_RATING_MAX)} · ${fill(copy.workshops.ratingCount, { count: format.number(workshop.ratingCount) })}` : copy.workshops.noRating}</strong></div>
               </div></Card>
           ) : <Card compact title={text.ratingTitle} description={text.ratingDescription}><div className="fleet-panel-body fleet-rating">
               {RATING_CRITERIA.map((criterion) => (
@@ -162,13 +162,14 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
                   <StarRatingInput
                     value={rating[criterion] ?? null}
                     labelledBy={`fleet-rate-${criterion}`}
+                    max={WORKSHOP_RATING_MAX}
                     starLabel={(value) => fill(text.starLabel, { value, criterion: text.criteria[criterion] })}
                     onChange={(value) => { if (value !== null) setRating((current) => ({ ...current, [criterion]: value })); }}
                   />
                 </div>
               ))}
-              <div className="fleet-rating-total"><span>{text.overall}</span><strong>{myScore !== null ? `${format.number(myScore)} / 5` : "—"}</strong></div>
-              <div className="fleet-rating-total"><span>{text.average}</span><strong>{workshop.ratingAverage !== null ? `${format.number(workshop.ratingAverage)} / 5 · ${fill(copy.workshops.ratingCount, { count: format.number(workshop.ratingCount) })}` : copy.workshops.noRating}</strong></div>
+              <div className="fleet-rating-total"><span>{text.overall}</span><strong>{myScore !== null ? `${format.number(myScore)} / ${format.number(WORKSHOP_RATING_MAX)}` : "—"}</strong></div>
+              <div className="fleet-rating-total"><span>{text.average}</span><strong>{workshop.ratingAverage !== null ? `${format.number(workshop.ratingAverage)} / ${format.number(WORKSHOP_RATING_MAX)} · ${fill(copy.workshops.ratingCount, { count: format.number(workshop.ratingCount) })}` : copy.workshops.noRating}</strong></div>
               <button type="button" className="btn primary" onClick={saveRating} disabled={pending || !complete} aria-busy={pending || undefined}>{pending ? copy.common.saving : text.saveRating}</button>
             </div></Card>}
 

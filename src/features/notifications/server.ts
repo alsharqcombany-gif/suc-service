@@ -1,5 +1,6 @@
 import "server-only";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { hasPermission, travelerRolesFor } from "@/features/auth/permissions";
 import type { SystemRoleKey, TravelerRole } from "@/lib/roles";
 import { displayNames } from "@/features/tracking/server";
@@ -8,7 +9,7 @@ import { loadTicketFeed } from "@/features/support/server";
 import type { NotificationCategory, NotificationPriority } from "@/i18n/types";
 import { delayFloor, type Delay } from "@/features/delays/model";
 import { listDecidedExtensions, listOpenDelays, listPendingExtensions, loadDelaySettings } from "@/features/delays/server";
-import { DAY_MS, EARLIER_PAGE_SIZE, STALE_TICKET_DAYS, delayItemId, extensionItemId, feedDayStart, feedPage, holdItemId, idleDays, isAfterCursor, messagePreview, sortFeed, staleItemId, taskItemId, tripItemId, type Feed, type FeedCursor, type FeedItem, type FeedParts } from "./model";
+import { DAY_MS, EARLIER_PAGE_SIZE, STALE_TICKET_DAYS, appealItemId, delayItemId, extensionItemId, feedDayStart, feedPage, holdItemId, idleDays, isAfterCursor, messagePreview, sortFeed, staleItemId, taskItemId, tripItemId, type Feed, type FeedCursor, type FeedItem, type FeedParts } from "./model";
 import { REMINDER_LEAD_MS, taskAlertsFor } from "./alerts";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
 
@@ -69,29 +70,33 @@ async function messageItems(client: Client, readerId: string, now: number): Prom
   const [others, recent, activity] = await Promise.all([
     client.from("conversation_participants").select("conversation_id,user_id,last_read_at").in("conversation_id", ids).neq("user_id", readerId).limit(2000),
     client.from("messages").select("conversation_id,sender_id,body,created_at,attachment_kind").in("conversation_id", ids).neq("sender_id", readerId)
-      .gte("created_at", since).order("created_at", { ascending: false }).limit(1000),
-    client.from("conversations").select("id,last_message_at").in("id", ids).not("last_message_at", "is", null).limit(1000),
+      .is("deleted_at", null).gte("created_at", since).order("created_at", { ascending: false }).limit(1000),
+    // Direct conversations only: groups are listed by groupItems (with their own membership checks).
+    client.from("conversations").select("id,last_message_at").in("id", ids).eq("kind", "direct").limit(1000),
   ]);
   if (others.error) throw new NotificationStoreError("otherParticipants", others.error.code);
   if (recent.error) throw new NotificationStoreError("messages", recent.error.code);
   if (activity.error) throw new NotificationStoreError("conversations", activity.error.code);
 
-  // Direct conversations only: exactly one other participant.
+  // Direct conversations only: exactly one other participant, and not a group (a group of two looks the same).
+  const direct = new Set(((activity.data ?? []) as { id: string }[]).map((row) => row.id));
   const contactOf = new Map<string, string | null>();
-  for (const row of (others.data ?? []) as ParticipantRow[]) contactOf.set(row.conversation_id, contactOf.has(row.conversation_id) ? null : row.user_id);
+  for (const row of (others.data ?? []) as ParticipantRow[]) {
+    if (direct.has(row.conversation_id)) contactOf.set(row.conversation_id, contactOf.has(row.conversation_id) ? null : row.user_id);
+  }
   const lastReadOf = new Map(own.map((row) => [row.conversation_id, row.last_read_at]));
 
   // Candidates: something was written after the reader's last read (their own messages included, so checked below).
-  const candidates = ((activity.data ?? []) as { id: string; last_message_at: string }[]).filter((row) => {
+  const candidates = ((activity.data ?? []) as { id: string; last_message_at: string | null }[]).filter((row) => {
     const lastRead = lastReadOf.get(row.id) ?? null;
-    return contactOf.get(row.id) && (lastRead === null || Date.parse(row.last_message_at) >= Date.parse(lastRead));
+    return row.last_message_at !== null && contactOf.get(row.id) && (lastRead === null || Date.parse(row.last_message_at) >= Date.parse(lastRead));
   }).map((row) => row.id);
   const unread = new Map<string, { latest: MessageRow; count: number }>();
   for (let index = 0; index < candidates.length; index += UNREAD_LOOKUP_BATCH) {
     await Promise.all(candidates.slice(index, index + UNREAD_LOOKUP_BATCH).map(async (conversationId) => {
       const lastRead = lastReadOf.get(conversationId) ?? null;
       let query = client.from("messages").select("conversation_id,sender_id,body,created_at,attachment_kind", { count: "exact" })
-        .eq("conversation_id", conversationId).eq("sender_id", contactOf.get(conversationId)!);
+        .eq("conversation_id", conversationId).eq("sender_id", contactOf.get(conversationId)!).is("deleted_at", null);
       if (lastRead !== null) query = query.gt("created_at", lastRead);
       const { data, count, error } = await query.order("created_at", { ascending: false }).limit(1);
       if (error) throw new NotificationStoreError("unreadMessages", error.code);
@@ -126,6 +131,35 @@ async function messageItems(client: Client, readerId: string, now: number): Prom
       ...(latest.attachment_kind === "image" || latest.attachment_kind === "voice" ? { attachment: latest.attachment_kind } : {}),
     };
   });
+}
+
+/**
+ * Groups with messages for the reader: read with the reader's own session through chat_group_list, which
+ * checks membership again (removing members no longer eligible) and counts only what was written after they
+ * joined. Opens the group (`m:<group id>`). Archived groups still notify (user decision 2026-12-22).
+ */
+async function groupItems(now: number): Promise<FeedItem[]> {
+  const client = await createSupabaseServerClient();
+  const { data, error } = await client.rpc("chat_group_list", { p_archived: false });
+  if (error?.code === "PGRST202" || error?.code === "42883") return [];
+  if (error) throw new NotificationStoreError("groups", error.code);
+  const since = now - MESSAGE_WINDOW_DAYS * DAY_MS;
+  type Row = { id: string; name: string; is_member: boolean; last_message_at: string | null; last_message_body: string | null; last_message_kind: string | null; last_message_event: string | null; last_message_deleted: boolean | null; unread_count: number };
+  return ((data ?? []) as Row[])
+    .filter((row) => row.is_member && row.last_message_at && (row.unread_count > 0 || Date.parse(row.last_message_at) >= since) && !row.last_message_event)
+    .map((row): FeedItem => ({
+      id: `m:${row.id}`,
+      source: "message",
+      category: "messages",
+      priority: "normal",
+      occurredAt: new Date(row.last_message_at!).toISOString(),
+      read: row.unread_count === 0,
+      contactId: row.id,
+      senderName: row.name,
+      preview: row.last_message_deleted ? "" : messagePreview(row.last_message_body ?? ""),
+      unreadCount: row.unread_count,
+      ...(row.last_message_kind === "image" || row.last_message_kind === "voice" ? { attachment: row.last_message_kind } : {}),
+    }));
 }
 
 /**
@@ -336,6 +370,39 @@ async function holdItems(client: Client, readerId: string, decides: boolean, now
   });
 }
 
+type AppealItemRow = {
+  id: string; report_id: string; worker_id: string; status: string; created_at: string; decided_at: string | null;
+  report: { title: string | null; vehicle: { plate_number: string } | null } | null;
+};
+const APPEAL_ITEM_COLUMNS = "id,report_id,worker_id,status,created_at,decided_at,report:worker_work_reports(title,vehicle:vehicles(plate_number))";
+
+/**
+ * Appeals against a poor evaluation (2026-12-22): open ones for the Admin, who decides them, and the decisions
+ * in the window on tasks the reader is credited with. A withdrawn appeal is no longer news.
+ */
+async function appealItems(client: Client, readerId: string, decides: boolean, now: number): Promise<FeedItem[]> {
+  const since = new Date(now - MESSAGE_WINDOW_DAYS * DAY_MS).toISOString();
+  const [open, decided] = await Promise.all([
+    decides ? client.from("work_report_appeals").select(APPEAL_ITEM_COLUMNS).eq("status", "open").order("created_at", { ascending: false }).limit(LIMIT) : Promise.resolve({ data: [], error: null }),
+    client.from("work_report_appeals").select(APPEAL_ITEM_COLUMNS).contains("credited_ids", [readerId]).in("status", ["kept", "modified", "reopened"]).gte("decided_at", since).order("decided_at", { ascending: false }).limit(50),
+  ]);
+  const error = open.error ?? decided.error;
+  if (error) throw new NotificationStoreError("appeals", error.code);
+  const rows = [...(open.data ?? []), ...(decided.data ?? [])] as unknown as AppealItemRow[];
+  if (rows.length === 0) return [];
+  const names = await displayNames(client, [...new Set(rows.map((row) => row.worker_id))]);
+  return rows.flatMap((row): FeedItem[] => {
+    const state = row.status === "open" || row.status === "kept" || row.status === "modified" || row.status === "reopened" ? row.status : null;
+    if (!state) return [];
+    return [{
+      id: appealItemId(row.id, state), source: "appeal", category: "approvals", priority: "normal",
+      occurredAt: new Date(state === "open" ? row.created_at : row.decided_at ?? row.created_at).toISOString(), read: false,
+      appealId: row.id, reportId: row.report_id, state, worker: names.get(row.worker_id)?.name ?? "—",
+      task: row.report?.title ? messagePreview(row.report.title) : null, vehicle: row.report?.vehicle?.plate_number ?? null, mine: state !== "open",
+    }];
+  });
+}
+
 type DirectRow = { id: string; category: NotificationCategory; priority: NotificationPriority; title: string; body: string | null; entity_type: string | null; entity_id: string | null; read_at: string | null; created_at: string };
 
 /**
@@ -461,12 +528,16 @@ type FeedOptions = Readonly<{
   tripStarts?: readonly TravelerRole[];
   /** Requests for a further hold: shown to whoever decides them; the Worker's own decisions are always shown. */
   holds?: Readonly<{ decides: boolean }>;
+  /** Appeals: the open ones for whoever decides them (Admin); the decisions for the credited Workers. */
+  appeals?: Readonly<{ decides: boolean }>;
   /** Read only these sources (after a change that touches no other). Default: all. */
   only?: ReadonlySet<FeedItem["source"]>;
   now?: number;
+  /** The signed-in session is the reader's own (not "view as"): groups are read with it. */
+  ownSession?: boolean;
 }>;
 
-const DERIVED_SOURCES: ReadonlySet<FeedItem["source"]> = new Set(["delay", "extension", "support", "task", "trip", "hold"]);
+const DERIVED_SOURCES: ReadonlySet<FeedItem["source"]> = new Set(["delay", "extension", "support", "task", "trip", "hold", "appeal"]);
 
 /** Every source but the stored notifications, before read marks: live sets, each already bounded. */
 async function collectSources(client: Client, readerId: string, withMessages: boolean, options: FeedOptions, now: number): Promise<FeedItem[]> {
@@ -474,6 +545,8 @@ async function collectSources(client: Client, readerId: string, withMessages: bo
   const reads = (source: FeedItem["source"]) => !options.only || options.only.has(source);
   const parts = await Promise.all([
     withMessages && reads("message") ? messageItems(client, readerId, now) : Promise.resolve([]),
+    // A group failing does not hide the rest (logged).
+    withMessages && options.ownSession && reads("message") ? groupItems(now).catch((error: unknown) => { reportNotificationError("groups", error); return [] as FeedItem[]; }) : Promise.resolve([]),
     // Delays and extension requests fail on their own (logged): the rest of the feed still loads.
     options.delays && reads("delay") ? delayItems(readerId, options.delays.role, options.delays.minLevel).catch((error: unknown) => { reportNotificationError("delays", error); return [] as FeedItem[]; }) : Promise.resolve([]),
     reads("extension") ? extensionItems(readerId, options.extensions ?? null, now).catch((error: unknown) => { reportNotificationError("extensions", error); return [] as FeedItem[]; }) : Promise.resolve([]),
@@ -482,6 +555,7 @@ async function collectSources(client: Client, readerId: string, withMessages: bo
     support && reads("ticket") ? supportItems({ id: readerId, manage: support.manage }, now) : Promise.resolve([]),
     options.tripStarts && options.tripStarts.length > 0 && reads("trip") ? tripStartItems(client, options.tripStarts, now).catch((error: unknown) => { reportNotificationError("trips", error); return [] as FeedItem[]; }) : Promise.resolve([]),
     options.holds && reads("hold") ? holdItems(client, readerId, options.holds.decides, now).catch((error: unknown) => { reportNotificationError("holds", error); return [] as FeedItem[]; }) : Promise.resolve([]),
+    options.appeals && reads("appeal") ? appealItems(client, readerId, options.appeals.decides, now).catch((error: unknown) => { reportNotificationError("appeals", error); return [] as FeedItem[]; }) : Promise.resolve([]),
   ]);
   return parts.flat();
 }
@@ -561,33 +635,38 @@ export function canReadFeed(role: SystemRoleKey | null): boolean {
   return hasPermission(role, "notifications:operational") || hasPermission(role, "notifications:own");
 }
 
+/** `viewedBy`: read while viewing the account (the session is someone else's). */
+type FeedReader = Readonly<{ id: string; role: SystemRoleKey; viewedBy?: unknown }>;
+
 /**
  * The sources a signed-in reader's permissions allow. Delays follow the reader's role
  * (`delayFloor`, then `hearsDelay` per delay: department, traveler and level) plus their own; extension requests go to whoever decides them.
  */
-function feedOptionsFor(reader: { id: string; role: SystemRoleKey }): { withMessages: boolean; options: FeedOptions } {
+function feedOptionsFor(reader: FeedReader): { withMessages: boolean; options: FeedOptions } {
   const overrides = hasPermission(reader.role, "maintenance:extension-override");
   return {
     withMessages: hasPermission(reader.role, "communications:manage"),
     options: {
+      ownSession: !reader.viewedBy,
       support: hasPermission(reader.role, "support:use") ? { manage: hasPermission(reader.role, "support:manage") } : undefined,
       delays: { minLevel: delayFloor(reader.role), role: reader.role },
       extensions: overrides ? "admin" : hasPermission(reader.role, "maintenance:extension-decide") ? "followup" : null,
       tasks: hasPermission(reader.role, "tasks:assign") || hasPermission(reader.role, "tasks:assigned") || hasPermission(reader.role, "tasks:assign-transport"),
       tripStarts: hasPermission(reader.role, "trips:start-alerts") ? travelerRolesFor(reader.role) : undefined,
       holds: hasPermission(reader.role, "work:hold-decide") || hasPermission(reader.role, "work:submit") ? { decides: hasPermission(reader.role, "work:hold-decide") } : undefined,
+      appeals: hasPermission(reader.role, "appeals:decide") || hasPermission(reader.role, "appeals:submit") ? { decides: hasPermission(reader.role, "appeals:decide") } : undefined,
     },
   };
 }
 
 /** The whole feed for a signed-in reader (badges, sound, header inbox, dashboards). Caller authorizes with `canReadFeed`. */
-export function loadFeedFor(reader: { id: string; role: SystemRoleKey }, only?: ReadonlySet<FeedItem["source"]>): Promise<Feed> {
+export function loadFeedFor(reader: FeedReader, only?: ReadonlySet<FeedItem["source"]>): Promise<Feed> {
   const { withMessages, options } = feedOptionsFor(reader);
   return loadFeed(reader.id, withMessages, { ...options, only });
 }
 
 /** The Notifications page parts for a signed-in reader (see `loadFeedParts`). Caller authorizes with `canReadFeed`. */
-export function loadFeedPartsFor(reader: { id: string; role: SystemRoleKey }, parts: Parameters<typeof loadFeedParts>[2]): Promise<FeedParts> {
+export function loadFeedPartsFor(reader: FeedReader, parts: Parameters<typeof loadFeedParts>[2]): Promise<FeedParts> {
   const { withMessages, options } = feedOptionsFor(reader);
   return loadFeedParts(reader.id, withMessages, parts, options);
 }
@@ -603,7 +682,7 @@ export function loadNotificationsPageFor(reader: { id: string; role: SystemRoleK
  * the record is unknown, or the task (or hold) is not one of the reader's. The caller
  * checks the reader may see a delay or request.
  */
-export async function markStalledRead(readerId: string, source: "delay" | "extension" | "support" | "task" | "trip" | "hold", id: string, key: string, decidesHolds = false, travelers: readonly TravelerRole[] = []): Promise<boolean> {
+export async function markStalledRead(readerId: string, source: "delay" | "extension" | "support" | "task" | "trip" | "hold" | "appeal", id: string, key: string, decidesHolds = false, travelers: readonly TravelerRole[] = [], decidesAppeals = false): Promise<boolean> {
   const client = createSupabaseAdminClient();
   // A person who did not accept a task in time hears of it, but is no longer one of its people.
   if (source === "task" && key.includes(":m:")) {
@@ -612,7 +691,10 @@ export async function markStalledRead(readerId: string, source: "delay" | "exten
     if ((asked.data ?? []).length === 0) return false;
     return markItemRead(client, readerId, key);
   }
-  const found = source === "hold"
+  const found = source === "appeal"
+    // An appeal is the Admin's to decide, or its credited Workers' to hear of (2026-12-22).
+    ? await (decidesAppeals ? client.from("work_report_appeals").select("id").eq("id", id) : client.from("work_report_appeals").select("id").eq("id", id).contains("credited_ids", [readerId])).maybeSingle()
+    : source === "hold"
     ? await (decidesHolds ? client.from("work_task_holds").select("id").eq("id", id) : client.from("work_task_holds").select("id").eq("id", id).eq("worker_id", readerId)).maybeSingle()
     : source === "task"
     ? await client.from("assigned_tasks").select("id").eq("id", id).or(`created_by.eq.${readerId},assignee_id.eq.${readerId},backup_id.eq.${readerId}`).maybeSingle()

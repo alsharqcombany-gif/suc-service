@@ -1,0 +1,328 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { displayNames } from "@/features/tracking/server";
+import { detectStoredImage, PHOTO_MAX_BYTES } from "@/features/photos/model";
+import { detectVoiceType, VOICE_MAX_BYTES } from "@/features/work/model";
+import { loadScope, scopeFilter, type Actor } from "@/features/maintenance/server";
+import type { Locale } from "@/i18n/config";
+import {
+  DEFAULT_FAULT_ACTION, FAULT_PHOTOS_MAX, faultErrorOf, isFaultAction, sortFaultCategories, sortFaultReports,
+  type FaultAction, type FaultCategoryNames, type FaultError, type FaultLevel, type FaultReport, type FaultReportCategory,
+} from "./model";
+
+/**
+ * Fault reports «اكتشاف عطل» (migration 20261223140000): server-only tables `vehicle_fault_categories`,
+ * `vehicle_fault_reports`, `vehicle_fault_photos`. Photos go to the private bucket `worker-work-photos` (90-day
+ * image retention), recordings to `worker-work-voice`; both are served through short-lived signed URLs. Callers
+ * authorize: `work:submit` (the reporting Worker, own task only), `maintenance:manage` (Supervisor, own scope),
+ * `fault-types:manage` (Admin, categories).
+ */
+
+const PHOTO_BUCKET = "worker-work-photos";
+const VOICE_BUCKET = "worker-work-voice";
+const SIGNED_URL_SECONDS = 300;
+/** Photos can be added to a new report for this long (they are sent one by one after it is created). */
+const PHOTO_WINDOW_MS = 60 * 60_000;
+/** Most open reports listed for a Supervisor. */
+const OPEN_LIMIT = 200;
+
+type Client = ReturnType<typeof createSupabaseAdminClient>;
+/** A table of migration 20261223140000 is not there yet. */
+const missingTable = (code: string | undefined) => code === "42P01" || code === "PGRST205" || code === "PGRST200";
+type Result<T = undefined> = { ok: true; value: T } | { ok: false; error: FaultError };
+
+export class FaultStoreError extends Error {
+  readonly code: string | undefined;
+  constructor(operation: string, code: string | undefined) {
+    super(`faults ${operation} failed (${code ?? "unknown"})`);
+    this.name = "FaultStoreError";
+    this.code = code;
+  }
+}
+
+export function reportFaultError(source: string, error: unknown) {
+  console.error(JSON.stringify({
+    level: "error",
+    source: `faults:${source}`,
+    errorName: error instanceof Error ? error.name : "unknown",
+    message: error instanceof Error ? error.message.slice(0, 200) : undefined,
+  }));
+}
+
+// ── Categories (Admin) ──────────────────────────────────────────────────────
+
+type CategoryRow = { id: string; names: FaultCategoryNames; level: FaultLevel; hidden: boolean; updated_at: string };
+const toCategory = (row: CategoryRow): FaultReportCategory => ({ id: row.id, names: row.names, level: row.level, hidden: row.hidden, updatedAt: row.updated_at });
+
+/** Every category (`visibleOnly`: those Workers can pick), visible first, by name. */
+export async function listFaultReportCategories(locale: Locale, visibleOnly = false): Promise<FaultReportCategory[]> {
+  let query = createSupabaseAdminClient().from("vehicle_fault_categories").select("id,names,level,hidden,updated_at");
+  if (visibleOnly) query = query.eq("hidden", false);
+  const { data, error } = await query.limit(500);
+  if (error) throw new FaultStoreError("categories", error.code);
+  return sortFaultCategories(((data ?? []) as CategoryRow[]).map(toCategory), locale);
+}
+
+export async function createFaultReportCategory(adminId: string, names: FaultCategoryNames, level: FaultLevel): Promise<Result> {
+  const { error } = await createSupabaseAdminClient().from("vehicle_fault_categories").insert({ names, level, created_by: adminId, updated_by: adminId });
+  if (error) {
+    if (error.code === "23514") return { ok: false, error: "invalidNames" };
+    throw new FaultStoreError("createCategory", error.code);
+  }
+  return { ok: true, value: undefined };
+}
+
+/** New names and level; reports already made keep the names and level they were made with. */
+export async function updateFaultReportCategory(adminId: string, id: string, names: FaultCategoryNames, level: FaultLevel): Promise<Result> {
+  const { data, error } = await createSupabaseAdminClient().from("vehicle_fault_categories").update({ names, level, updated_by: adminId }).eq("id", id).select("id");
+  if (error) {
+    if (error.code === "23514") return { ok: false, error: "invalidNames" };
+    throw new FaultStoreError("updateCategory", error.code);
+  }
+  return (data ?? []).length > 0 ? { ok: true, value: undefined } : { ok: false, error: "notFound" };
+}
+
+export async function setFaultReportCategoryHidden(adminId: string, id: string, hidden: boolean): Promise<Result> {
+  const { data, error } = await createSupabaseAdminClient().from("vehicle_fault_categories").update({ hidden, updated_by: adminId }).eq("id", id).select("id");
+  if (error) throw new FaultStoreError("hideCategory", error.code);
+  return (data ?? []).length > 0 ? { ok: true, value: undefined } : { ok: false, error: "notFound" };
+}
+
+/** Deletes a category no report uses (the database refuses otherwise: hide it instead). */
+export async function deleteFaultReportCategory(id: string): Promise<Result> {
+  const { data, error } = await createSupabaseAdminClient().from("vehicle_fault_categories").delete().eq("id", id).select("id");
+  if (error) {
+    if (error.code === "23503") return { ok: false, error: "inUse" };
+    throw new FaultStoreError("deleteCategory", error.code);
+  }
+  return (data ?? []).length > 0 ? { ok: true, value: undefined } : { ok: false, error: "notFound" };
+}
+
+// ── Reporting (Worker) ──────────────────────────────────────────────────────
+
+/** What the "Fault detected" dialog needs for the Worker's own task: the categories, what the task's type does, and an earlier report. */
+export type FaultForm = Readonly<{ categories: FaultReportCategory[]; action: FaultAction; plate: string | null; reportedAt: string | null }>;
+
+export async function loadFaultForm(workerId: string, reportId: string, locale: Locale): Promise<Result<FaultForm>> {
+  const client = createSupabaseAdminClient();
+  const { data: task, error } = await client.from("worker_work_reports").select("id,status,task_type,vehicle_id,vehicle:vehicles(plate_number)")
+    .eq("id", reportId).eq("worker_id", workerId).maybeSingle();
+  if (error) throw new FaultStoreError("formTask", error.code);
+  const row = task as unknown as { status: string; task_type: string | null; vehicle_id: string | null; vehicle: { plate_number: string } | null } | null;
+  if (!row) return { ok: false, error: "notFound" };
+  if (row.status !== "in_progress") return { ok: false, error: "notActive" };
+  if (!row.vehicle_id) return { ok: false, error: "noVehicle" };
+  const [categories, type, earlier] = await Promise.all([
+    listFaultReportCategories(locale, true),
+    row.task_type ? client.from("worker_task_types").select("fault_action").eq("key", row.task_type).maybeSingle() : Promise.resolve({ data: null, error: null }),
+    client.from("vehicle_fault_reports").select("created_at").eq("report_id", reportId).maybeSingle(),
+  ]);
+  if (type.error) throw new FaultStoreError("formType", type.error.code);
+  if (earlier.error) throw new FaultStoreError("formEarlier", earlier.error.code);
+  const action = (type.data as { fault_action?: unknown } | null)?.fault_action;
+  return {
+    ok: true,
+    value: {
+      categories,
+      action: isFaultAction(action) ? action : DEFAULT_FAULT_ACTION,
+      plate: row.vehicle?.plate_number ?? null,
+      reportedAt: (earlier.data as { created_at: string } | null)?.created_at ?? null,
+    },
+  };
+}
+
+/**
+ * Reports a fault on the Worker's own task in progress: stores the recording, then creates the report in one
+ * database transaction (which also ends the task when its type says "transfer", and warns the supervisor).
+ * The recording is removed again when the report is refused.
+ */
+export async function createFaultReport(workerId: string, reportId: string, input: Readonly<{ categoryId: string; description: string; voice: Uint8Array | null }>): Promise<Result<{ faultId: string; transferred: boolean }>> {
+  const client = createSupabaseAdminClient();
+  let voice: { path: string; contentType: string; size: number } | null = null;
+  if (input.voice) {
+    if (input.voice.byteLength === 0) return { ok: false, error: "invalidVoice" };
+    if (input.voice.byteLength > VOICE_MAX_BYTES) return { ok: false, error: "voiceTooLarge" };
+    const type = detectVoiceType(input.voice);
+    if (!type) return { ok: false, error: "invalidVoice" };
+    const path = `${workerId}/faults/${randomUUID()}.${type.extension}`;
+    const upload = await client.storage.from(VOICE_BUCKET).upload(path, input.voice, { contentType: type.contentType, upsert: false });
+    if (upload.error) throw new FaultStoreError("voiceUpload", upload.error.name);
+    voice = { path, contentType: type.contentType, size: input.voice.byteLength };
+  }
+  const { data, error } = await client.rpc("vehicle_fault_report_create", {
+    p_reporter: workerId,
+    p_report: reportId,
+    p_category: input.categoryId,
+    p_description: input.description,
+    p_voice_path: voice?.path ?? null,
+    p_voice_content_type: voice?.contentType ?? null,
+    p_voice_size: voice?.size ?? null,
+  });
+  if (error) {
+    if (voice) await client.storage.from(VOICE_BUCKET).remove([voice.path]);
+    const known = faultErrorOf(error.message);
+    if (known) return { ok: false, error: known };
+    if (error.code === "23505") return { ok: false, error: "alreadyReported" };
+    throw new FaultStoreError("create", error.code);
+  }
+  const row = ((data ?? []) as { fault_id: string; transferred: boolean }[])[0];
+  if (!row) throw new FaultStoreError("create", "no_row");
+  return { ok: true, value: { faultId: row.fault_id, transferred: row.transferred } };
+}
+
+/** Adds one photo to the Worker's own report, within an hour of reporting (photos follow the report one by one). */
+export async function addFaultPhoto(workerId: string, faultId: string, bytes: Uint8Array): Promise<Result<{ count: number }>> {
+  if (bytes.byteLength === 0) return { ok: false, error: "invalidFile" };
+  if (bytes.byteLength > PHOTO_MAX_BYTES) return { ok: false, error: "tooLarge" };
+  const type = detectStoredImage(bytes);
+  if (!type) return { ok: false, error: "invalidFile" };
+  const client = createSupabaseAdminClient();
+  const { data, error } = await client.from("vehicle_fault_reports").select("id,created_at").eq("id", faultId).eq("reporter_id", workerId).maybeSingle();
+  if (error) throw new FaultStoreError("photoReport", error.code);
+  const fault = data as { created_at: string } | null;
+  if (!fault) return { ok: false, error: "notFound" };
+  if (Date.now() - Date.parse(fault.created_at) > PHOTO_WINDOW_MS) return { ok: false, error: "notActive" };
+  if (await faultPhotoCount(client, faultId) >= FAULT_PHOTOS_MAX) return { ok: false, error: "tooManyPhotos" };
+
+  const path = `${workerId}/faults/${faultId}/${randomUUID()}.${type.extension}`;
+  const upload = await client.storage.from(PHOTO_BUCKET).upload(path, bytes, { contentType: type.contentType, upsert: false });
+  if (upload.error) throw new FaultStoreError("photoUpload", upload.error.name);
+  const inserted = await client.from("vehicle_fault_photos").insert({ fault_id: faultId, path, content_type: type.contentType, size_bytes: bytes.byteLength });
+  if (inserted.error) {
+    await client.storage.from(PHOTO_BUCKET).remove([path]);
+    if (faultErrorOf(inserted.error.message) === "tooManyPhotos") return { ok: false, error: "tooManyPhotos" };
+    throw new FaultStoreError("photoInsert", inserted.error.code);
+  }
+  return { ok: true, value: { count: await faultPhotoCount(client, faultId) } };
+}
+
+async function faultPhotoCount(client: Client, faultId: string): Promise<number> {
+  const { count, error } = await client.from("vehicle_fault_photos").select("id", { count: "exact", head: true }).eq("fault_id", faultId);
+  if (error) throw new FaultStoreError("photoCount", error.code);
+  return count ?? 0;
+}
+
+/** Which of the Worker's tasks ended as transferred to maintenance (shown instead of "cancelled"). */
+export async function transferredTaskIds(reportIds: readonly string[]): Promise<Set<string>> {
+  if (reportIds.length === 0) return new Set();
+  const found = new Set<string>();
+  for (let index = 0; index < reportIds.length; index += 200) {
+    const { data, error } = await createSupabaseAdminClient().from("vehicle_fault_reports").select("report_id")
+      .in("report_id", reportIds.slice(index, index + 200)).eq("transferred", true);
+    if (error && missingTable(error.code)) return found;
+    if (error) throw new FaultStoreError("transferred", error.code);
+    for (const row of (data ?? []) as { report_id: string }[]) found.add(row.report_id);
+  }
+  return found;
+}
+
+// ── Supervisor ──────────────────────────────────────────────────────────────
+
+const REPORT_COLUMNS = [
+  "id", "vehicle_id", "branch_id", "report_id", "reporter_id", "category_names", "level", "description", "voice_path", "transferred",
+  "supervisor_id", "card_id", "created_at",
+  "vehicle:vehicles(plate_number)", "branch:branches(name)", "task:worker_work_reports(task_type,task_type_names)",
+  "card:maintenance_cards(card_number)", "photos:vehicle_fault_photos(path,created_at)",
+].join(",");
+
+type ReportRow = {
+  id: string; vehicle_id: string; branch_id: string; report_id: string | null; reporter_id: string; category_names: FaultCategoryNames;
+  level: FaultLevel; description: string; voice_path: string | null; transferred: boolean; supervisor_id: string | null;
+  card_id: string | null; created_at: string;
+  vehicle: { plate_number: string } | null; branch: { name: string } | null;
+  task: { task_type: string | null; task_type_names: Record<Locale, string> | null } | null;
+  card: { card_number: number } | null;
+  photos: { path: string; created_at: string }[] | null;
+};
+
+async function toReports(client: Client, rows: readonly ReportRow[], withMedia: boolean): Promise<FaultReport[]> {
+  if (rows.length === 0) return [];
+  const vehicleIds = [...new Set(rows.filter((row) => row.card_id === null).map((row) => row.vehicle_id))];
+  const photoPaths = withMedia ? rows.flatMap((row) => [...(row.photos ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at)).map((photo) => photo.path)) : [];
+  const voicePaths = withMedia ? rows.map((row) => row.voice_path).filter((path): path is string => path !== null) : [];
+  const [names, photos, voices, cards] = await Promise.all([
+    displayNames(client, [...new Set(rows.map((row) => row.reporter_id))]),
+    photoPaths.length ? client.storage.from(PHOTO_BUCKET).createSignedUrls(photoPaths, SIGNED_URL_SECONDS) : Promise.resolve({ data: [] }),
+    voicePaths.length ? client.storage.from(VOICE_BUCKET).createSignedUrls(voicePaths, SIGNED_URL_SECONDS) : Promise.resolve({ data: [] }),
+    vehicleIds.length ? client.from("maintenance_cards").select("id,card_number,vehicle_id").in("vehicle_id", vehicleIds).neq("stage", "closed").limit(1000) : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (cards.error) throw new FaultStoreError("openCards", cards.error.code);
+  const openCards = new Map(((cards.data ?? []) as { id: string; card_number: number; vehicle_id: string }[]).map((card) => [card.vehicle_id, { id: card.id, number: card.card_number }]));
+  const urls = new Map([...(photos.data ?? []), ...(voices.data ?? [])].map((entry) => [entry.path, entry.signedUrl]));
+  return rows.map((row) => ({
+    id: row.id,
+    vehicleId: row.vehicle_id,
+    plate: row.vehicle?.plate_number ?? null,
+    branchId: row.branch_id,
+    branch: row.branch?.name ?? null,
+    reportId: row.report_id,
+    taskType: row.task?.task_type ?? null,
+    taskTypeNames: row.task?.task_type_names ?? null,
+    reporter: names.get(row.reporter_id)?.name ?? "—",
+    categoryNames: row.category_names,
+    level: row.level,
+    description: row.description,
+    voiceUrl: row.voice_path ? urls.get(row.voice_path) ?? null : null,
+    photoUrls: [...(row.photos ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at)).map((photo) => urls.get(photo.path)).filter((url): url is string => Boolean(url)),
+    photoCount: (row.photos ?? []).length,
+    transferred: row.transferred,
+    unassigned: row.supervisor_id === null,
+    cardId: row.card_id,
+    cardNumber: row.card?.card_number ?? null,
+    openCard: row.card_id === null ? openCards.get(row.vehicle_id) ?? null : null,
+    createdAt: row.created_at,
+  }));
+}
+
+/** Reports without a maintenance card yet, in the Supervisor's scope (critical first, newest first), with their photos and recordings. */
+export async function listOpenFaultReports(actor: Actor): Promise<FaultReport[]> {
+  const client = createSupabaseAdminClient();
+  const filter = scopeFilter(await loadScope(client, actor), { vehicle: "vehicle_id", branch: "branch_id" });
+  if (filter === null) return [];
+  let query = client.from("vehicle_fault_reports").select(REPORT_COLUMNS).is("card_id", null);
+  if (filter !== "all") query = query.or(filter);
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(OPEN_LIMIT);
+  // Before migration 20261223140000 there are no reports.
+  if (error && missingTable(error.code)) return [];
+  if (error) throw new FaultStoreError("open", error.code);
+  return sortFaultReports(await toReports(client, (data ?? []) as unknown as ReportRow[], true));
+}
+
+/** One report in the Supervisor's scope (open or handled), or null. */
+export async function getFaultReport(actor: Actor, faultId: string): Promise<FaultReport | null> {
+  const client = createSupabaseAdminClient();
+  const filter = scopeFilter(await loadScope(client, actor), { vehicle: "vehicle_id", branch: "branch_id" });
+  if (filter === null) return null;
+  let query = client.from("vehicle_fault_reports").select(REPORT_COLUMNS).eq("id", faultId);
+  if (filter !== "all") query = query.or(filter);
+  const { data, error } = await query.maybeSingle();
+  if (error) throw new FaultStoreError("get", error.code);
+  return data ? (await toReports(client, [data as unknown as ReportRow], true))[0] : null;
+}
+
+/**
+ * Records the maintenance card opened for a report: the card must be on the report's vehicle and in the
+ * Supervisor's scope; a report already linked stays as it is.
+ */
+export async function linkFaultCard(actor: Actor, faultId: string, cardId: string): Promise<Result> {
+  const client = createSupabaseAdminClient();
+  const fault = await getFaultReport(actor, faultId);
+  if (!fault) return { ok: false, error: "notFound" };
+  if (fault.cardId) return { ok: false, error: "linked" };
+  const { data: card, error } = await client.from("maintenance_cards").select("id,vehicle_id").eq("id", cardId).maybeSingle();
+  if (error) throw new FaultStoreError("linkCard", error.code);
+  if (!card || (card as { vehicle_id: string | null }).vehicle_id !== fault.vehicleId) return { ok: false, error: "wrongVehicle" };
+  const updated = await client.from("vehicle_fault_reports").update({ card_id: cardId, linked_by: actor.id, linked_at: new Date().toISOString() })
+    .eq("id", faultId).is("card_id", null).select("id");
+  if (updated.error) throw new FaultStoreError("link", updated.error.code);
+  return (updated.data ?? []).length > 0 ? { ok: true, value: undefined } : { ok: false, error: "linked" };
+}
+
+/** Whether a stored notification is the reader's own critical fault warning (its alarm may be acknowledged). */
+export async function isOwnFaultAlarm(readerId: string, notificationId: string): Promise<boolean> {
+  const { data, error } = await createSupabaseAdminClient().from("notifications").select("id")
+    .eq("id", notificationId).eq("recipient_id", readerId).eq("entity_type", "vehicle_fault").eq("priority", "urgent").maybeSingle();
+  if (error) throw new FaultStoreError("alarm", error.code);
+  return data !== null;
+}

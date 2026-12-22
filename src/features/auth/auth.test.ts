@@ -7,6 +7,9 @@ import { mapAuthError, validateEmail, validateNewPassword } from "./errors";
 import {
   accessibleDashboards,
   dashboardPermission,
+  DEVELOPER_PERMISSIONS,
+  DEVELOPER_READ_ONLY_PERMISSIONS,
+  mayWrite,
   hasPermission,
   PERMISSIONS,
   permissionsForRole,
@@ -36,12 +39,20 @@ describe("roles and permissions", () => {
   });
 
   it("limits every business role to its own dashboard (existing five roles unchanged)", () => {
-    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "tracking:geofences", "trips:monitor-drivers", "trips:monitor-staff", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide"]);
+    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "tracking:geofences", "trips:monitor-drivers", "trips:monitor-staff", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide", "wallet:review", "inventory:view", "appeals:decide"]);
+    // 2026-12-22: supervisor bank account review + read-only branch inventory (user request); appeals (M3).
     for (const role of DASHBOARD_KEYS) {
       assert.deepEqual(accessibleDashboards(role), [role]);
       for (const other of DASHBOARD_KEYS) {
         assert.equal(hasPermission(role, dashboardPermission(other)), role === other, `${role} → ${other}`);
       }
+    }
+  });
+
+  it("lets Workers appeal and only the Admin decide appeals; the Developer gets neither (M3, 2026-12-22)", () => {
+    for (const role of ROLE_KEYS) {
+      assert.equal(hasPermission(role, "appeals:submit"), role === "worker", role);
+      assert.equal(hasPermission(role, "appeals:decide"), role === "admin", role);
     }
   });
 
@@ -91,7 +102,7 @@ describe("roles and permissions", () => {
       // Admin bookmarks vehicles from the branch page (user decision 2026-12-13).
       assert.equal(hasPermission(role, "saved:use"), followup || role === "admin", role);
       assert.equal(hasPermission(role, "work:review"), followup, role);
-      // Trip-start alerts (2026-12-17): the monitoring department (and the Developer, who holds every permission).
+      // Trip-start alerts (2026-12-17): the monitoring department (and the Developer, whose explicit list includes it).
       // Applications (2026-12-22) hears its Drivers' trip starts; each department its own travelers (`travelerRolesFor`).
       assert.equal(hasPermission(role, "trips:start-alerts"), followup || role === "applications", role);
       assert.equal(hasPermission(role, "work:submit"), role === "worker" || role === "carwash" || role === "developer", role);
@@ -112,11 +123,40 @@ describe("roles and permissions", () => {
     assert.equal(hasPermission(null, "support:use"), false);
   });
 
-  it("gives Developer every permission except the excluded ones, and every department's dashboard", () => {
-    assert.deepEqual([...permissionsForRole("developer")], [...PERMISSIONS]);
+  it("gives Developer an explicit list: the 49 permissions it held, and every department's dashboard (2026-12-22)", () => {
+    // Step 1 of the Admin/Developer separation: same permissions as before, nothing removed.
+    assert.deepEqual([...permissionsForRole("developer")], [
+      "dashboard:admin", "dashboard:followup", "dashboard:supervisor", "dashboard:worker", "dashboard:driver", "dashboard:carwash", "dashboard:applications",
+      "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:report", "tracking:manage", "tracking:geofences",
+      "trips:monitor-drivers", "trips:monitor-staff", "drivers:view", "maintenance-photos:upload", "support:use", "support:manage", "reports:view",
+      "reports:financial", "maintenance:manage", "workshops:manage", "trips:own", "fleet:view", "maintenance:request-update",
+      "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "saved:use", "notifications:operational",
+      "notifications:own", "work:submit", "work:review", "evaluations:manage", "fault-types:manage", "excellence:view", "tasks:assign",
+      "tasks:assigned", "tasks:assign-transport", "vault:manage", "trips:start-alerts", "work:hold-decide", "trips:close", "wallet:own",
+      "wallet:review", "inventory:manage", "inventory:view",
+    ]);
+    // No duplicates, nothing unknown; a permission added later is not granted automatically.
+    assert.equal(new Set(DEVELOPER_PERMISSIONS).size, DEVELOPER_PERMISSIONS.length);
+    for (const permission of DEVELOPER_PERMISSIONS) assert.ok(PERMISSIONS.includes(permission), permission);
     assert.deepEqual(accessibleDashboards("developer"), [...DASHBOARD_KEYS]);
     for (const dashboard of DASHBOARD_KEYS) assert.equal(hasPermission("developer", dashboardPermission(dashboard)), true, dashboard);
     assert.equal(hasPermission("developer", "accounts:review"), true);
+  });
+
+  it("keeps the Developer's field permissions read-only: it holds them but may not write (R2, 2026-12-22)", () => {
+    for (const permission of DEVELOPER_READ_ONLY_PERMISSIONS) {
+      assert.equal(hasPermission("developer", permission), true, permission);
+      assert.equal(mayWrite("developer", permission), false, permission);
+    }
+    // The roles that own these field operations still perform them.
+    assert.equal(mayWrite("supervisor", "maintenance:manage"), true);
+    assert.equal(mayWrite("worker", "work:submit"), true);
+    assert.equal(mayWrite("driver", "trips:own"), true);
+    // Everything else the Developer holds stays writable (monitoring, support, Admin-level, money, reviews).
+    for (const permission of ["tracking:manage", "tracking:geofences", "trips:close", "support:manage", "branches:manage", "vault:manage", "wallet:review", "work:review", "evaluations:manage", "work:hold-decide", "tasks:assign"] as const) {
+      assert.equal(mayWrite("developer", permission), true, permission);
+    }
+    assert.equal(mayWrite("admin", "maintenance:manage"), false, "no permission, no write");
   });
 
   it("splits trip monitoring: Drivers to the Applications Department, the other travelers to Follow-up (2026-12-22)", () => {

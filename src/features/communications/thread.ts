@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { isContactId, parseMessageBody, type SendResult, type ThreadResult, type ThreadUpdate } from "./model";
 import { CommunicationStoreError, errorFromStore, reportCommunicationError, sendTextMessage, toMessages, type MessageRow } from "./server";
+import { readGroupMessages, readGroupSince, sendGroupText } from "./groups";
 
 /**
  * Reading and sending in one conversation, for the route handlers under
@@ -78,6 +79,57 @@ export async function sendText(userId: string, contactId: unknown, body: unknown
     return { ok: true, message };
   } catch (error) {
     reportCommunicationError("send", error);
+    return { ok: false, error: errorFromStore(error) };
+  }
+}
+
+/** Marks the caller's place in a group read. Never fails the caller. */
+async function markGroupRead(client: Client, groupId: string) {
+  const { error } = await client.rpc("chat_group_mark_read", { p_group: groupId });
+  if (error) reportCommunicationError("groupMarkRead", new CommunicationStoreError("groupMarkRead", error.code));
+}
+
+/** A group's messages (members only: the database checks membership and eligibility again), read by opening them. */
+export async function readGroupThread(groupId: unknown): Promise<ThreadResult> {
+  if (!isContactId(groupId)) return { ok: false, error: "forbidden" };
+  try {
+    const client = await createSupabaseServerClient();
+    const thread = await readGroupMessages(client, groupId);
+    if (!thread) return { ok: false, error: "forbidden" };
+    await markGroupRead(client, groupId);
+    return { ok: true, messages: thread.messages, names: thread.names };
+  } catch (error) {
+    reportCommunicationError("groupMessages", error);
+    return { ok: false, error: errorFromStore(error) };
+  }
+}
+
+export async function readGroupThreadSince(userId: string, groupId: unknown, after: unknown): Promise<ThreadUpdate> {
+  if (!isContactId(groupId)) return { ok: false, error: "forbidden" };
+  if (typeof after !== "string" || Number.isNaN(Date.parse(after))) return { ok: false, error: "invalid" };
+  try {
+    const client = await createSupabaseServerClient();
+    const thread = await readGroupSince(client, groupId, after);
+    if (!thread) return { ok: false, error: "forbidden" };
+    if (thread.messages.some((message) => message.senderId !== userId && !message.event)) await markGroupRead(client, groupId);
+    return { ok: true, update: { messages: thread.messages, contactReadAt: thread.readThrough, names: thread.names } };
+  } catch (error) {
+    reportCommunicationError("groupSince", error);
+    return { ok: false, error: errorFromStore(error) };
+  }
+}
+
+export async function sendGroupMessage(groupId: unknown, body: unknown, replyTo: unknown = null): Promise<SendResult> {
+  if (!isContactId(groupId)) return { ok: false, error: "forbidden" };
+  const text = parseMessageBody(body);
+  if (text === null || (replyTo !== null && !isContactId(replyTo))) return { ok: false, error: "invalid" };
+  try {
+    const client = await createSupabaseServerClient();
+    const message = await sendGroupText(client, groupId, text, replyTo);
+    after(() => markGroupRead(client, groupId).catch((error: unknown) => reportCommunicationError("groupMarkRead", error)));
+    return { ok: true, message };
+  } catch (error) {
+    reportCommunicationError("groupSend", error);
     return { ok: false, error: errorFromStore(error) };
   }
 }

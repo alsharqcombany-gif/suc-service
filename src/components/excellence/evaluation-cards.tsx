@@ -17,6 +17,7 @@ import { MetaIcons } from "@/components/excellence/task-type-icons";
 import { TaskTypeIcon } from "@/components/excellence/task-type-icon";
 import { saveTaskTypeImage, TaskTypeImageField, type TaskTypeImageChange } from "@/components/excellence/task-type-image-field";
 import { FormSection, InputWithUnit, LocalizedNameFields } from "@/components/fleet/form-layout";
+import { DEFAULT_FAULT_ACTION, FAULT_ACTIONS } from "@/features/faults/model";
 
 
 type Editing = { mode: "new" } | { mode: "edit"; key: TaskType };
@@ -30,10 +31,12 @@ type Result = { ok: true } | { ok: false; error: RatingError | TaskTypeImageErro
  * 0 = optional, an optional allotted time in minutes, and all branches or one
  * branch), edits added types (names, photos), the rating, time and branch of
  * any type, hides or shows any type, and deletes an added type that no task
- * uses. Any type can have an image, shown beside it wherever it is chosen (2026-12-21). Server actions authorize `evaluations:manage`.
+ * uses. Any type can have an image, shown beside it wherever it is chosen (2026-12-21). Each type also says what a
+ * fault report does to its tasks: transfer them to maintenance or let them continue (2026-12-22). Server actions authorize `evaluations:manage`.
  */
 export function TaskTypesSection({ locale, messages, types, branches }: Readonly<{ locale: Locale; messages: Messages; types: TaskTypeCard[] | null; branches: BranchChoice[] | null }>) {
   const copy = messages.excellence.cards;
+  const faults = messages.faults;
   const router = useRouter();
   const format = formatters(locale);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -82,7 +85,8 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
     const photos = { before: form.get("photos-before"), after: form.get("photos-after") };
     // «بتقييم» / «بدون تقييم» (user request 2026-12-19): whether the type's tasks count in evaluations.
     const evaluated = form.get("evaluated");
-    const settings = { allottedMinutes: form.get("allotted-minutes"), branchId: form.get("branch") };
+    // What a fault report does to the type's tasks (2026-12-22).
+    const settings = { allottedMinutes: form.get("allotted-minutes"), branchId: form.get("branch"), faultAction: form.get("fault-action") };
     if (editing.mode === "new") {
       perform(async () => {
         const added = await addTaskType(names, evaluated, photos, settings);
@@ -145,6 +149,7 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
                 { key: "time", icon: MetaIcons.time, text: card.allottedMinutes !== null ? fill(copy.allottedSummary, { minutes: format.number(card.allottedMinutes) }) : copy.allottedNone },
                 { key: "branch", icon: MetaIcons.branch, text: branchName(card.branchId) },
                 { key: "rating", icon: MetaIcons.rating, text: card.evaluated ? copy.rated : copy.noRating },
+                { key: "fault", icon: MetaIcons.method, text: fill(faults.taskType.summary, { action: faults.actions[card.faultAction] }) },
               ]}
               actions={<>
                 <button className="btn sm secondary" type="button" onClick={() => open({ mode: "edit", key: card.key })} disabled={pending}><EditIcon />{copy.edit}</button>
@@ -194,7 +199,7 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
             ) : current?.builtin ? (
               <p className="evaluation-card-hint">{photoSummary(current.minPhotos)} · {copy.photosBuiltinNote}</p>
             ) : null}
-            <FormSection title={copy.settingsTitle} columns={3} disabled={pending}>
+            <FormSection title={copy.settingsTitle} columns={2} disabled={pending}>
               <label className="field">
                 <span className="field-label">{copy.rating}</span>
                 <select
@@ -240,6 +245,20 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
                   {branchOptions(current?.branchId ?? null).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
                 </select>
                 <small id="evaluation-branch-hint" className="field-hint">{branches === null ? copy.branchesLoadError : copy.branchHint}</small>
+              </label>
+              <label className="field">
+                <span className="field-label">{faults.taskType.label}</span>
+                <select
+                  className="select"
+                  name="fault-action"
+                  required
+                  defaultValue={current?.faultAction ?? DEFAULT_FAULT_ACTION}
+                  aria-describedby="evaluation-fault-hint"
+                  aria-invalid={error === copy.errors.invalidFaultAction || undefined}
+                >
+                  {FAULT_ACTIONS.map((action) => <option key={action} value={action}>{faults.actions[action]}</option>)}
+                </select>
+                <small id="evaluation-fault-hint" className="field-hint">{faults.taskType.hint}</small>
               </label>
             </FormSection>
             {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}

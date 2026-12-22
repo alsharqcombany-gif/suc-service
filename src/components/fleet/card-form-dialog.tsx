@@ -55,6 +55,8 @@ type Props = Readonly<{
   faultTypes: readonly FaultCategory[];
   locale: Locale;
   card?: EditableCard;
+  /** A new card opened from a Worker's fault report (2026-12-22): its vehicle, branch and reason, editable. */
+  prefill?: Readonly<{ plate: string | null; branchId: string; description: string }>;
 }>;
 
 /** Uploads photos to a card through the existing maintenance-photos API; returns how many failed. */
@@ -74,7 +76,7 @@ async function uploadPhotos(cardId: string, files: readonly File[]): Promise<num
   return failed;
 }
 
-export function CardFormDialog({ open, onClose, onSaved, copy, messages, branches, centers, faultTypes, locale, card }: Props) {
+export function CardFormDialog({ open, onClose, onSaved, copy, messages, branches, centers, faultTypes, locale, card, prefill }: Props) {
   const form = copy.cardForm;
   const editing = card !== undefined;
   // Categories offered: visible ones, plus the card's own (even if hidden since, or missing from the list).
@@ -237,12 +239,12 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, branche
                 <>
                   <div className="field">
                     <label className="field-label" htmlFor="card-plate">{form.plate} <span className="required">*</span></label>
-                    <PlateInput id="card-plate" name="plate" label={form.plate} copy={messages.fleet.plateInput} describedBy="card-plate-hint" />
+                    <PlateInput id="card-plate" name="plate" label={form.plate} copy={messages.fleet.plateInput} describedBy="card-plate-hint" defaultValue={prefill?.plate ?? ""} />
                     <span className="hint" id="card-plate-hint">{form.plateHint}</span>
                   </div>
                   <label className="field">
                     <span className="field-label">{form.branch} <span className="required">*</span></span>
-                    <select className="select" name="branchId" required defaultValue="">
+                    <select className="select" name="branchId" required defaultValue={prefill && branches.some((branch) => branch.id === prefill.branchId) ? prefill.branchId : ""}>
                       <option value="" disabled>{form.chooseBranch}</option>
                       {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
                     </select>
@@ -252,7 +254,7 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, branche
             </div>
             <label className="field">
               <span className="field-label">{form.description} <span className="required">*</span></span>
-              <textarea className="textarea" name="description" required minLength={2} maxLength={4000} rows={3} placeholder={form.descriptionPlaceholder} defaultValue={card?.description ?? ""} />
+              <textarea className="textarea" name="description" required minLength={2} maxLength={4000} rows={3} placeholder={form.descriptionPlaceholder} defaultValue={card?.description ?? prefill?.description ?? ""} />
             </label>
             {!editing ? (
               <TaskPhotoField
@@ -403,10 +405,12 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, branche
 
         {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
         <ModalActions>
+          {/* Distinct keys: otherwise React reuses the Continue button as Submit, and the click that
+              opened the last tab also submits the form (created the card before tab 3 was filled). */}
           {editing || lastTab ? (
-            <button className="btn primary" type="submit" disabled={pending} aria-busy={pending || undefined}>{editing ? <SaveIcon /> : <PlusIcon />}{pending ? copy.common.saving : editing ? form.update : form.create}</button>
+            <button key="submit" className="btn primary" type="submit" disabled={pending} aria-busy={pending || undefined}>{editing ? <SaveIcon /> : <PlusIcon />}{pending ? copy.common.saving : editing ? form.update : form.create}</button>
           ) : (
-            <button className="btn primary" type="button" onClick={continueToNext}><NextIcon />{form.continue}</button>
+            <button key="continue" className="btn primary" type="button" onClick={continueToNext}><NextIcon />{form.continue}</button>
           )}
           <button className="btn secondary" type="button" onClick={close} disabled={pending}><CancelIcon />{copy.common.cancel}</button>
         </ModalActions>

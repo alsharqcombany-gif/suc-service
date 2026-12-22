@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition, type FormEvent } from "react";
+import { useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
@@ -39,6 +39,8 @@ type Props = Readonly<{
   filters: Readonly<{ kind: VaultKind | null; month: string | null }>;
   /** Today in Riyadh (YYYY-MM-DD): default and latest transaction date. */
   today: string;
+  /** The Vault's section tabs (Vault / Supervisor accounts), under the header. */
+  tabs?: ReactNode;
 }>;
 
 const KIND_TONE: Record<VaultKind, string> = { deposit: "tone-success", expense: "tone-danger", allocation: "tone-warning", reversal: "tone-info" };
@@ -60,7 +62,7 @@ function newRequestId(): string {
   return crypto.randomUUID();
 }
 
-export function VaultWorkspace({ locale, messages, data, filters, today }: Props) {
+export function VaultWorkspace({ locale, messages, data, filters, today, tabs }: Props) {
   const copy = messages.vault;
   const router = useRouter();
   const format = formatters(locale);
@@ -108,6 +110,7 @@ export function VaultWorkspace({ locale, messages, data, filters, today }: Props
         showHeaderImage={false}
         action={<button type="button" className="btn primary" onClick={() => setRecordOpen(true)}><PlusIcon />{copy.record}</button>}
       />
+      {tabs}
 
       <section className="stat-grid fleet-stat-grid span-all" aria-label={copy.stats.balance}>
         {stats.map((stat) => (

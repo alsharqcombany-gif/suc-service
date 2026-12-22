@@ -8,6 +8,7 @@ import { ReportsDailyMonthTable } from "@/components/admin/reports-daily-month-t
 import { ReportsHistory } from "@/components/admin/reports-history";
 import { ReportsDownloadMenu } from "@/components/admin/reports-download-menu";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
+import { AccountsReport } from "@/components/wallet/accounts-report";
 import {
   DEFAULT_REPORT_TAB,
   REPORT_TABS,
@@ -33,7 +34,7 @@ type Props = Readonly<{ locale: Locale; messages: Messages; query: ReportsQuery 
 const ACTION = "/reports";
 
 /**
- * Monthly reports with two tabs (Overview, Employees). Data is
+ * Monthly reports with three tabs (Overview, Employees, Supervisor accounts). Data is
  * loaded and authorized on the server; money is included only with
  * `reports:financial`. Tab, month and filters live in the URL; the current
  * month reloads itself every minute (see ReportsMonthBar).
@@ -71,6 +72,9 @@ export async function ReportsPage({ locale, messages, query }: Props) {
       {children}
     </ReportsShell>
   );
+
+  // Supervisor accounts (2026-12-22): the month's bank account figures, no download.
+  if (tab === "accounts") return shell(<AccountsReport locale={locale} messages={messages} month={month} />);
 
   const [result, history] = await Promise.all([
     loadMonthReport({ range, branch: branchParam }, locale, now),
@@ -136,6 +140,7 @@ function ReportsError({ copy, reason }: Readonly<{ copy: Messages["reportsPage"]
 const TAB_ICONS: Record<ReportTab, ReactNode> = {
   overview: <path d="M3 11 12 4l9 7M5 10v10h5v-6h4v6h5V10" />,
   employees: <path d="M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6M21 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8" />,
+  accounts: <path d="M3 10 12 4l9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18" />,
 };
 
 /** Tabs are links: each tab is its own URL, so it can be bookmarked and shared. */

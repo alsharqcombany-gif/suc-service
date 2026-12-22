@@ -9,7 +9,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { SystemRoleKey } from "@/lib/roles";
 import { recordDeveloperActivity } from "./developer-activity";
-import { hasPermission, permissionsForRole, resolveEffectiveRole, type Permission } from "./permissions";
+import { hasPermission, mayWrite, permissionsForRole, resolveEffectiveRole, type Permission } from "./permissions";
 import { getRoleHomePath, loginPath } from "./routes";
 import { readAccountProfile, type AccountProfile } from "./profile";
 import { isInternalEmail } from "../registration/model";
@@ -193,6 +193,8 @@ export async function authorize(permission?: Permission, options?: AuthorizeOpti
   // The view tab never changes anything, even when its view is no longer valid.
   if (!options?.readOnly && (user.viewedBy || (await isViewTabRequest())) && (await headers()).has("next-action")) return { ok: false, reason: "forbidden" };
   if (permission && !hasPermission(user.role, permission)) return { ok: false, reason: "forbidden" };
+  // Developer: field operations are read-only (R2, 2026-12-22).
+  if (permission && !options?.readOnly && !mayWrite(user.role, permission)) return { ok: false, reason: "forbidden" };
   if (!options?.duringTask && (await isLimitedToTask(user))) return { ok: false, reason: "activeTask" };
   if (user.role === "developer") await recordDeveloperActivity(user.id, { kind: "authorization", permission: permission ?? null });
   return { ok: true, user: { ...user, role: user.role } };

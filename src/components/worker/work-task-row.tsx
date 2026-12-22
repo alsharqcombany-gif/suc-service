@@ -16,6 +16,7 @@ import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { holdWorkTask, resumeWorkTask } from "@/features/work/hold-actions";
 import { HoldDialog } from "./hold-dialog";
 import type { HoldError } from "@/features/work/holds";
+import { AppealLine } from "./appeal-controls";
 
 const STATUS_TONE: Readonly<Record<WorkStatus, string>> = {
   in_progress: "tone-info",
@@ -176,11 +177,14 @@ export function WorkTaskRow({ report, locale, messages, actions, focused = false
         {report.voiceUrl ? <audio className="work-voice" controls preload="none" src={report.voiceUrl} aria-label={copy.fields.description} /> : null}
         {report.notesVoiceUrl ? <audio className="work-voice" controls preload="none" src={report.notesVoiceUrl} aria-label={copy.fields.notes} /> : null}
         {report.reviewNote ? <small>{fill(copy.reviewNote, { note: report.reviewNote })}</small> : null}
+        {/* The Worker's appeal on a poor evaluation (2026-12-22): shown only inside AppealsProvider. */}
+        <AppealLine report={report} messages={messages} locale={locale} />
         {actions}
       </div>
       {active && report.holds.paused
         ? <span className="status sm tone-warning">{pausedLabel(report, messages, format)}</span>
-        : <span className={`status sm ${STATUS_TONE[report.status]}`}>{copy.statuses[report.status]}</span>}
+        : report.transferred ? <span className="status sm tone-warning">{messages.faults.transferredStatus}</span>
+          : <span className={`status sm ${STATUS_TONE[report.status]}`}>{copy.statuses[report.status]}</span>}
     </div>
   );
 }

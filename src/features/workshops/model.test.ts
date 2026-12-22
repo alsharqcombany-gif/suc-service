@@ -16,9 +16,11 @@ test("workshop form: name, phone, and technicians for internal workshops", () =>
   }
 });
 
-test("ratings: four 1–5 integers, averaged to one decimal", () => {
+test("ratings: four 1–10 integers, averaged to one decimal", () => {
   assert.equal(parseRating({ quality: 5, speed: 4, cost: 3 }), null);
-  assert.equal(parseRating({ quality: 6, speed: 4, cost: 3, service: 4 }), null);
+  assert.equal(parseRating({ quality: 11, speed: 4, cost: 3, service: 4 }), null);
+  assert.equal(parseRating({ quality: 0, speed: 4, cost: 3, service: 4 }), null);
+  assert.deepEqual(parseRating({ quality: 10, speed: 9, cost: 6, service: 7 }), { quality: 10, speed: 9, cost: 6, service: 7 });
   const rating = parseRating({ quality: "5", speed: "4", cost: "3", service: "4" });
   assert.deepEqual(rating, { quality: 5, speed: 4, cost: 3, service: 4 });
   assert.equal(ratingScore(rating!), 4);

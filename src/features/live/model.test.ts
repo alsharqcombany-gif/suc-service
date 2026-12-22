@@ -26,7 +26,11 @@ test("a signal is read strictly; unknown ones are dropped", () => {
   for (const bad of [null, undefined, "fleet", {}, { area: "other" }, { area: 1 }]) assert.equal(parseLiveSignal(own, bad), null);
   assert.deepEqual(parseLiveSignal("live:role:admin", { area: "fleet", id: "1", branch, refs: ["v", 3] }), { area: "fleet", id: "1", wide: true, branch, refs: ["v"], chat: null });
   const chat = parseLiveSignal(own, { area: "messages", id: "2", event: "new", by: "x", with: "y", message: "m" });
-  assert.deepEqual(chat?.chat, { event: "new", by: "x", contact: "y", message: "m", at: null });
+  assert.deepEqual(chat?.chat, { event: "new", by: "x", contact: "y", group: false, message: "m", at: null });
+  // Groups (2026-12-22): the group stands in for the contact; an edit or delete has no `by`.
+  assert.deepEqual(parseLiveSignal(own, { area: "messages", event: "new", by: "x", group: "g", message: "m" })?.chat, { event: "new", by: "x", contact: "g", group: true, message: "m", at: null });
+  assert.deepEqual(parseLiveSignal(own, { area: "messages", event: "changed", with: "y", message: "m" })?.chat, { event: "changed", by: null, contact: "y", group: false, message: "m", at: null });
+  assert.equal(parseLiveSignal(own, { area: "messages", event: "members", group: "g" })?.chat, null, "membership: a general refresh");
   assert.equal(chat?.wide, false);
   assert.equal(parseLiveSignal(own, { area: "messages", event: "typing", by: "x", with: "y" })?.chat, null);
 });

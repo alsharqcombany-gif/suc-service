@@ -15,9 +15,11 @@ import { GpsDiagnosticsPanel } from "./gps-diagnostics-panel";
 import { LiveCameraPublisher } from "./live-camera-publisher";
 
 /**
- * Maintenance Supervisor field access: explains and requests Location and
- * Camera permission once, then tracks the device continuously with
- * `watchPosition` while a Supervisor page is open, batching points to
+ * Field access for trips: Location and Camera are requested only when a trip
+ * is initiated — by the user (Start trip calls `prepareTrip`) or by the
+ * system (an open trip reported by the server) — never on opening a page
+ * (user decision 2026-12-22). Only during a trip is the device tracked with
+ * `watchPosition`, batching points to
  * /api/tracking/report where the server runs detection (stops, geofences,
  * route deviation, signal loss). Web pages cannot track in the background;
  * when the page is hidden or closed the server is told tracking is paused.
@@ -36,6 +38,8 @@ type LocalStatus = DeviceStatus | "prompt" | "starting";
 /** What the status pill shows: the tracking status, or a still device / lost connection while tracking. */
 type DisplayStatus = LocalStatus | "stationary" | "connection_lost";
 export type Fix = Readonly<{ lat: number; lng: number; accuracyM: number | null; at: number }>;
+/** The outcome of asking for trip access: a trip proceeds only with both Location and Camera. */
+export type TripAccess = Readonly<{ ok: true; fix: Fix }> | Readonly<{ ok: false; missing: "location" | "camera"; message: string }>;
 
 type FieldAccess = Readonly<{
   status: LocalStatus;
@@ -43,6 +47,17 @@ type FieldAccess = Readonly<{
   camera: CameraState;
   requestAccess: () => void;
   setTripActive: (active: boolean) => void;
+  /**
+   * The user is starting a trip: asks for Location and Camera from this
+   * gesture and starts tracking. Resolves ok with a fresh fix only when both
+   * are granted (user decision 2026-12-22: no trip of any kind without
+   * Location and Camera); otherwise with what is missing and the message to show.
+   */
+  prepareTrip: () => Promise<TripAccess>;
+  /** The trip did not start (the server refused it): stop tracking unless a trip is active. */
+  cancelTripStart: () => void;
+  /** prepareTrip is waiting for a position. */
+  locating: boolean;
   /** The photo camera is open: the live camera pauses so the device camera is not opened twice. */
   setPhotoCameraOpen: (open: boolean) => void;
 }>;
@@ -86,6 +101,17 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
   const [dialogOpen, setDialogOpen] = useState(false);
   const [requesting, setRequesting] = useState(false);
   const [tripActive, setTripActiveState] = useState(false);
+  /** The user pressed Start trip and the server has not answered yet. */
+  const [tripStarting, setTripStarting] = useState(false);
+  const [locating, setLocating] = useState(false);
+  /** Location permission: undefined until queried, null without the Permissions API. Querying never prompts. */
+  const [geoPermission, setGeoPermission] = useState<PermissionState | null | undefined>(undefined);
+  /** Tracking (and asking for access) happens only while a trip is active or being started. */
+  const engaged = tripActive || tripStarting;
+  const engagedRef = useRef(false);
+  /** prepareTrip asks the browser itself: the explanation dialog is not opened over its prompt. */
+  const directRequest = useRef(false);
+  const fixRef = useRef<Fix | null>(null);
   const [photoCameraOpen, setPhotoCameraOpen] = useState(false);
   // The floating bar is minimized until the end of the page content is on screen (or the user expands it).
   const endMarker = useRef<HTMLSpanElement>(null);
@@ -97,6 +123,7 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
   const setTripActive = useCallback((active: boolean) => {
     tripReported.current = true;
     setTripActiveState(active);
+    setTripStarting(false);
   }, []);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -243,7 +270,8 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
         moveAnchor.current = { lat: point.lat, lng: point.lng, at: now };
         setStationary(false);
       }
-      setFix({ lat: point.lat, lng: point.lng, accuracyM: point.accuracyM, at: point.recordedAt });
+      fixRef.current = { lat: point.lat, lng: point.lng, accuracyM: point.accuracyM, at: point.recordedAt };
+      setFix(fixRef.current);
       setStatus("active");
       if (reportedStatus.current !== "active") pendingStatus.current = "active";
     } else {
@@ -324,7 +352,7 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
   }, [report, recordFailure, logError]);
 
   const startWatch = useCallback(() => {
-    if (watchId.current !== null || stopped.current || unmounted.current) return;
+    if (watchId.current !== null || stopped.current || unmounted.current || !engagedRef.current) return;
     watchingSince.current = watchingSince.current ?? Date.now();
     // A restart by the heartbeat probe keeps the current signal status on screen.
     setStatus((current) => (current === "active" || current === "signal_lost" || current === "gps_off" ? current : "starting"));
@@ -385,10 +413,40 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
     setRequesting(false);
   }, [onPosition, onPositionError, startWatch, requestCamera]);
 
-  // Initial permission check: prompt at most once per session; never re-prompt after a denial.
+  /** Asks for the camera once per session when the browser has not decided yet (a trip is on). */
+  const askCameraIfUndecided = useCallback(async () => {
+    try {
+      if (sessionStorage.getItem(CAMERA_ASKED_KEY) === "1") return;
+    } catch {
+      // ignore
+    }
+    const cameraPermission = await queryPermission("camera");
+    if (cameraPermission && cameraPermission.state !== "prompt") return;
+    stopStream(await requestCamera());
+  }, [requestCamera]);
+
+  /** Opens the camera once to verify access (prompting when undecided), then releases it. */
+  const verifyCamera = useCallback(async (): Promise<CameraState> => {
+    const cameraPermission = await queryPermission("camera");
+    if (cameraPermission?.state === "granted") {
+      setCamera("granted");
+      return "granted";
+    }
+    try {
+      sessionStorage.setItem(CAMERA_ASKED_KEY, "1");
+    } catch {
+      // ignore
+    }
+    const result = await acquireCamera(true);
+    stopStream(result.stream);
+    setCamera(result.state);
+    return result.state;
+  }, []);
+
+  // On mount only read the permission states (this never prompts) and the saved queue.
   useEffect(() => {
     if (!window.isSecureContext || !("geolocation" in navigator)) {
-      void Promise.resolve().then(() => report("unsupported"));
+      void Promise.resolve().then(() => setStatus("unsupported"));
       return;
     }
     try {
@@ -398,57 +456,137 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
     }
     let geoStatus: PermissionStatus | null = null;
     let cameraStatus: PermissionStatus | null = null;
-    // Returns true when the explanation dialog was opened (it asks for the camera itself).
-    const apply = (state: PermissionState | null): boolean => {
-      if (state === "granted") {
-        startWatch();
-        return false;
-      }
-      if (state === "denied") {
-        if (watchId.current !== null) navigator.geolocation.clearWatch(watchId.current);
-        watchId.current = null;
-        report("denied");
-        return false;
-      }
-      // Prompt (or unknown): show the explanation unless dismissed in this session.
-      const accepted = localStorage.getItem(ACCEPTED_KEY) === "1";
-      const dismissed = sessionStorage.getItem(DISMISS_KEY) === "1";
-      if (state === null && accepted) {
-        startWatch(); // No Permissions API: the browser remembers the earlier grant.
-        return false;
-      }
-      setStatus("prompt");
-      if (dismissed) return false;
-      setDialogOpen(true);
-      return true;
-    };
+    let cancelled = false;
     void (async () => {
       geoStatus = await queryPermission("geolocation");
-      const dialogShown = apply(geoStatus?.state ?? null);
-      if (geoStatus) geoStatus.onchange = () => { apply(geoStatus?.state ?? null); };
+      if (cancelled) return;
+      setGeoPermission(geoStatus?.state ?? null);
+      if (geoStatus) geoStatus.onchange = () => setGeoPermission(geoStatus?.state ?? null);
       cameraStatus = await queryPermission("camera");
+      if (cancelled) return;
       if (cameraStatus) {
         setCamera(cameraStatus.state);
         cameraStatus.onchange = () => setCamera(cameraStatus?.state ?? "unknown");
-      } else if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      } else if (!navigator.mediaDevices?.getUserMedia) {
         setCamera("unsupported");
       }
-      // Camera not decided yet: ask automatically (the dialog, when open, asks instead).
-      let askedThisSession = false;
-      try {
-        askedThisSession = sessionStorage.getItem(CAMERA_ASKED_KEY) === "1";
-      } catch {
-        // ignore
-      }
-      const undecided = !askedThisSession && (cameraStatus ? cameraStatus.state === "prompt" : true);
-      if (!dialogShown && undecided) stopStream(await requestCamera());
     })();
     return () => {
+      cancelled = true;
       if (geoStatus) geoStatus.onchange = null;
       if (cameraStatus) cameraStatus.onchange = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per mount
   }, []);
+
+  // A trip is active or starting: track, or ask for access (at most once per session; never re-prompt
+  // after a denial). No trip: stop tracking and ask for nothing.
+  useEffect(() => {
+    engagedRef.current = engaged;
+    if (geoPermission === undefined || !window.isSecureContext || !("geolocation" in navigator)) return;
+    let cancelled = false;
+    void Promise.resolve().then(() => { if (!cancelled) apply(); });
+    return () => { cancelled = true; };
+    function apply() {
+      let accepted = false;
+      let dismissed = false;
+      try {
+        accepted = localStorage.getItem(ACCEPTED_KEY) === "1";
+        dismissed = sessionStorage.getItem(DISMISS_KEY) === "1";
+      } catch {
+        // ignore
+      }
+      if (!engaged) {
+        if (watchId.current !== null) {
+          navigator.geolocation.clearWatch(watchId.current);
+          watchId.current = null;
+          void flush();
+        }
+        setStatus(geoPermission === "denied" ? "denied" : geoPermission === "prompt" || (geoPermission === null && !accepted) ? "prompt" : "starting");
+        return;
+      }
+      if (geoPermission === "denied") {
+        if (watchId.current !== null) navigator.geolocation.clearWatch(watchId.current);
+        watchId.current = null;
+        report("denied");
+        if (!directRequest.current) void askCameraIfUndecided();
+        return;
+      }
+      if (geoPermission === "granted" || (geoPermission === null && accepted)) {
+        // No Permissions API: the browser remembers the earlier grant.
+        startWatch();
+        if (!directRequest.current) void askCameraIfUndecided();
+        return;
+      }
+      // Prompt (or unknown): explain first (the dialog asks for the camera too), unless dismissed this session.
+      setStatus("prompt");
+      if (!dismissed && !directRequest.current) setDialogOpen(true);
+    }
+  }, [engaged, geoPermission, startWatch, report, flush, askCameraIfUndecided]);
+
+  /** A fresh valid fix for a trip start, or why there is none. */
+  const obtainFix = useCallback(async (): Promise<Fix | "denied" | "unavailable" | "unsupported"> => {
+    const current = fixRef.current;
+    if (watchId.current !== null && current && Date.now() - current.at < 60_000) return current;
+    if (!window.isSecureContext || !("geolocation" in navigator)) return "unsupported";
+    const before = fixRef.current;
+    const answer = await new Promise<"ok" | "denied" | "unavailable">((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (position) => { onPosition(position, "initial"); resolve("ok"); },
+        (error) => { onPositionError(error, "initial"); resolve(error.code === error.PERMISSION_DENIED ? "denied" : "unavailable"); },
+        { enableHighAccuracy: true, timeout: 30_000, maximumAge: 0 },
+      );
+    });
+    if (answer !== "ok") return answer;
+    startWatch();
+    // An inaccurate first position: give the watch a little time for a valid fix.
+    for (let waited = 0; fixRef.current === before && waited < 20_000 && !unmounted.current; waited += 500) {
+      await new Promise((resolve) => window.setTimeout(resolve, 500));
+    }
+    return fixRef.current !== before && fixRef.current ? fixRef.current : "unavailable";
+  }, [onPosition, onPositionError, startWatch]);
+
+  const prepareTrip = useCallback(async (): Promise<TripAccess> => {
+    directRequest.current = true;
+    engagedRef.current = true;
+    setTripStarting(true);
+    setLocating(true);
+    try {
+      localStorage.setItem(ACCEPTED_KEY, "1");
+    } catch {
+      // ignore
+    }
+    // Both requests start inside the Start trip click and run side by side; the trip needs both.
+    const [location, cameraState] = await Promise.all([obtainFix(), verifyCamera()]);
+    setLocating(false);
+    directRequest.current = false;
+    let refusal: TripAccess | null = null;
+    if (typeof location === "string") {
+      const help = location === "denied" ? copy.deniedHelp : location === "unsupported" ? copy.unsupportedHelp : copy.gpsOffHelp;
+      refusal = { ok: false, missing: "location", message: `${copy.tripNeedsLocation} ${help}` };
+    } else if (cameraState !== "granted") {
+      const help = cameraState === "denied" || cameraState === "in_use" || cameraState === "unavailable" || cameraState === "unsupported" ? copy.cameraHelp[cameraState] : "";
+      refusal = { ok: false, missing: "camera", message: `${copy.tripNeedsCamera} ${help}`.trim() };
+    }
+    if (refusal) {
+      // No trip: tracking stops again.
+      setTripStarting(false);
+      return refusal;
+    }
+    return { ok: true, fix: location as Fix };
+  }, [obtainFix, verifyCamera, copy]);
+
+  // An open trip without Location or Camera cannot proceed: the access dialog opens (whatever was
+  // dismissed earlier) and says so, until both are allowed.
+  const locationMissing = status === "prompt" || status === "denied" || status === "unsupported";
+  const cameraMissing = camera === "prompt" || camera === "denied" || camera === "unavailable" || camera === "unsupported";
+  const tripAccessMissing = tripActive && geoPermission !== undefined && (locationMissing || cameraMissing);
+  useEffect(() => {
+    if (!tripAccessMissing || directRequest.current) return;
+    let cancelled = false;
+    void Promise.resolve().then(() => { if (!cancelled && !directRequest.current) setDialogOpen(true); });
+    return () => { cancelled = true; };
+  }, [tripAccessMissing]);
 
   // Heartbeat probe: browsers fire watchPosition only when the position
   // changes, and a pending request may wait for a change that never comes,
@@ -648,7 +786,10 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
     requestAccess: () => setDialogOpen(true),
     setTripActive,
     setPhotoCameraOpen,
-  }), [status, fix, camera, setTripActive]);
+    prepareTrip,
+    cancelTripStart: () => setTripStarting(false),
+    locating,
+  }), [status, fix, camera, setTripActive, prepareTrip, locating]);
 
   // Pages without the trip panel still need to know about an open trip (live camera, wake lock).
   useEffect(() => {
@@ -732,6 +873,7 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
       >
         <ModalHeader titleId="field-access-title" title={copy.dialogTitle} description={copy.dialogDescription} descriptionId="field-access-description" icon={<LocationIcon />} />
         <div className="modal-body">
+        {tripAccessMissing ? <p className="notice tone-danger" role="alert">{copy.tripNeedsAccess}</p> : null}
         <div className="field-access-options">
           <section className="field-access-option">
             <strong>{copy.locationTitle}</strong>

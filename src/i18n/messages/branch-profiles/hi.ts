@@ -12,7 +12,7 @@ export const branchProfiles: BranchProfileMessages = {
     overview: "कर्मचारी विवरण",
     facts: { name: "नाम", role: "पद", branch: "शाखा", age: "आयु", phone: "संपर्क नंबर", rating: "रेटिंग", email: "ईमेल", shift: "शिफ़्ट" },
     ageValue: "{age} वर्ष",
-    ratingValue: "5 में से {value} · {count} रेटेड कार्य",
+    ratingValue: "10 में से {value} · {count} रेटेड कार्य",
     notRecorded: "दर्ज नहीं",
     vehiclesTitle: "सौंपे गए वाहन",
     vehiclesDescription: "वे वाहन जिनकी यह व्यक्ति निगरानी करता है।",

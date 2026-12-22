@@ -23,6 +23,8 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { CardFormDialog } from "./card-form-dialog";
+import { FaultReportsPanel } from "./fault-reports-panel";
+import type { FaultReport } from "@/features/faults/model";
 import { fill, formatters } from "./format";
 import { FleetModal } from "./modal";
 import { PlusIcon, WrenchIcon } from "./modal-icons";
@@ -34,9 +36,17 @@ import { useViewOnly } from "@/components/layout/view-only";
 import { Card } from "@/components/layout/card";
 import { LoadMoreButton, REGISTER_PAGE_SIZE, useLoadMore } from "@/components/layout/load-more";
 
-type Props = Readonly<{ locale: Locale; messages: Messages; data: CardsData }>;
+type Props = Readonly<{
+  locale: Locale;
+  messages: Messages;
+  data: CardsData;
+  /** Open fault reports from Workers (2026-12-22); null = failed to load, absent = not shown. */
+  faults?: FaultReport[] | null;
+  /** The report a notification opens (`?fault=`). */
+  focusedFault?: FaultReport | null;
+}>;
 
-export function CardsWorkspace({ locale, messages, data }: Props) {
+export function CardsWorkspace({ locale, messages, data, faults, focusedFault = null }: Props) {
   // Viewing another account: no "new card" (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
   const copy = messages.fleet;
@@ -103,6 +113,10 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
           </article>
         ))}
       </section>
+
+      {faults !== undefined ? (
+        <FaultReportsPanel locale={locale} messages={messages} reports={faults} focused={focusedFault} branches={data.branches} centers={data.centers} faultTypes={data.faultTypes} />
+      ) : null}
 
       <Card as="article" kind="page" span className="fleet-register" headClassName="fleet-register-head" title={text.registerTitle} description={fill(text.shown, { count: format.number(filtered.length) })} descriptionLive><div className="fleet-filters">
           <label className="field compact">

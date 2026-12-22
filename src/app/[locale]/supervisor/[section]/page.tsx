@@ -5,6 +5,8 @@ import { NotificationsTabs } from "@/components/admin/notifications-tabs";
 import { SupportPage } from "@/components/support/support-page";
 import { AppShell } from "@/components/layout/app-shell";
 import { CardsPage, FleetLoading, MyTripsPage, WorkshopsPage } from "@/components/fleet/pages";
+import { SupervisorAccountPage } from "@/components/wallet/supervisor-account-page";
+import { InventoryLoading, InventoryPage } from "@/components/inventory/inventory-page";
 import { requireUser } from "@/features/auth/session";
 import { canReadFeed, loadNotificationsPageFor, reportNotificationError } from "@/features/notifications/server";
 import { getMessages } from "@/i18n/dictionaries";
@@ -12,7 +14,7 @@ import { isLocale, isSupervisorPageKey } from "@/i18n/config";
 
 export default async function SupervisorSectionPage({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { locale: localeParam, section } = await params;
-  const { ticket, contact } = await searchParams;
+  const { ticket, contact, entry, fault } = await searchParams;
   if (!isLocale(localeParam) || !isSupervisorPageKey(section)) notFound();
 
   const user = await requireUser(localeParam, {
@@ -34,11 +36,19 @@ export default async function SupervisorSectionPage({ params, searchParams }: { 
         </Suspense>
       ) : section === "maintenance-cards" ? (
         <Suspense fallback={<FleetLoading messages={messages} />}>
-          <CardsPage locale={localeParam} messages={messages} user={user} />
+          <CardsPage locale={localeParam} messages={messages} user={user} faultId={typeof fault === "string" ? fault : null} />
         </Suspense>
       ) : section === "workshops" ? (
         <Suspense fallback={<FleetLoading messages={messages} />}>
           <WorkshopsPage locale={localeParam} messages={messages} user={user} />
+        </Suspense>
+      ) : section === "bank-account" ? (
+        <Suspense fallback={<FleetLoading messages={messages} />}>
+          <SupervisorAccountPage locale={localeParam} messages={messages} user={user} highlight={typeof entry === "string" ? entry : null} />
+        </Suspense>
+      ) : section === "inventory" ? (
+        <Suspense fallback={<InventoryLoading title={title} messages={messages} />}>
+          <InventoryPage locale={localeParam} messages={messages} user={user} mode="manage" branchFilter={null} />
         </Suspense>
       ) : section === "trips" ? (
         <Suspense fallback={<FleetLoading messages={messages} />}>

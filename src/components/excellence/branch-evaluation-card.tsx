@@ -9,13 +9,14 @@ import { CancelIcon, ClipboardIcon, EditIcon, NextIcon, PlusIcon, SaveIcon, Star
 import { loadBranchEvaluationResults, removeBranchEvaluation, saveBranchEvaluation, setBranchEvaluationActive } from "@/features/excellence/evaluation-actions";
 import {
   DAILY_COUNT_MAX, DEFAULT_CRITERIA, EVALUATION_BRANCHES_MAX, EVALUATION_NAME_MAX, EVALUATION_PERIODS, EVALUATION_SCOPES,
-  EVALUATION_WORKERS_MAX, evaluationWindows, parseCriteria, POINTS_MAX, SCORED_CRITERIA, STAR_SCALE, STARS_MAX, tasksForStars, WEIGHT_MAX,
+  EVALUATION_WORKERS_MAX, evaluationWindows, HARD_FROM_MAX, POINTS_MAX, SCORED_CRITERIA, STAR_SCALE,
   type BranchEvaluation, type BranchResult, type EvaluationError, type EvaluationPeriod, type EvaluationScope,
   type EvaluationWindow, type GroupWorkerResult, type ScoredCriterion, type StarValues,
 } from "@/features/excellence/evaluation";
 import type { EvaluationWorkerChoice } from "@/features/excellence/evaluation-server";
 import { MultiSelect, type MultiSelectChoice } from "@/components/fleet/multi-select";
 import type { TaskTypeCard } from "@/features/excellence/model";
+import { taskTypeName } from "@/features/work/model";
 import type { BranchChoice } from "@/features/work/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -25,6 +26,9 @@ import { FormSection, InputWithUnit, useTabbedForm } from "@/components/fleet/fo
 
 type Result = { ok: true } | { ok: false; error: EvaluationError };
 
+/** Every criterion is on or off; its values are typed text. */
+type Base = { enabled: boolean };
+
 type Draft = {
   name: string;
   scope: EvaluationScope;
@@ -33,14 +37,19 @@ type Draft = {
   period: EvaluationPeriod;
   periodStart: string;
   periodEnd: string;
-  volume: { enabled: boolean; weight: string; tasks: string; points: string; pointsPerStar: string; hardFrom: string; hardTasks: string; followupPoints: boolean };
-  stars: { enabled: boolean; weight: string };
-  timeQuality: { enabled: boolean; weight: string; onTimeStars: string; approvalStars: string };
-  comparison: { enabled: boolean };
+  /** Points of each task type, as typed ("" = none), and of any other type (a Driver's trips). */
+  taskPoints: { types: Record<string, string>; other: string };
+  volume: Base & { hardFrom: string; hardShare: string; followupPoints: boolean; followupMax: string };
+  target: Base & { tasks: string; points: string };
+  stars: Base & { points: string };
+  timeQuality: Base & { onTimePoints: string; approvalPoints: string };
+  comparison: Base;
 };
 
 type Editing = { mode: "new" } | { mode: "edit"; id: string };
 type Viewing = { evaluation: BranchEvaluation; windows: EvaluationWindow[]; period: string | null; results: BranchResult[] | null; workers: GroupWorkerResult[]; error: string | null; historyWorker: string | null };
+
+const base = (criterion: { enabled: boolean }): Base => ({ enabled: criterion.enabled });
 
 function toDraft(evaluation: BranchEvaluation | null): Draft {
   const criteria = evaluation?.criteria ?? DEFAULT_CRITERIA;
@@ -52,18 +61,19 @@ function toDraft(evaluation: BranchEvaluation | null): Draft {
     period: evaluation?.period ?? "month",
     periodStart: evaluation?.periodStart ?? "",
     periodEnd: evaluation?.periodEnd ?? "",
+    taskPoints: { types: Object.fromEntries(Object.entries(criteria.taskPoints.types).map(([key, value]) => [key, String(value)])), other: criteria.taskPoints.other > 0 ? String(criteria.taskPoints.other) : "" },
     volume: {
-      enabled: criteria.volume.enabled, weight: String(criteria.volume.weight),
-      tasks: String(criteria.volume.tasks), points: String(criteria.volume.points), pointsPerStar: String(criteria.volume.pointsPerStar),
-      hardFrom: String(criteria.volume.hardFrom), hardTasks: String(criteria.volume.hardTasks), followupPoints: criteria.volume.followupPoints,
+      ...base(criteria.volume), hardFrom: String(criteria.volume.hardFrom), hardShare: String(criteria.volume.hardShare),
+      followupPoints: criteria.volume.followupPoints, followupMax: String(criteria.volume.followupMax),
     },
-    stars: { enabled: criteria.stars.enabled, weight: String(criteria.stars.weight) },
+    target: { ...base(criteria.target), tasks: String(criteria.target.tasks), points: String(criteria.target.points) },
+    stars: { ...base(criteria.stars), points: String(criteria.stars.points) },
     timeQuality: {
-      enabled: criteria.timeQuality.enabled, weight: String(criteria.timeQuality.weight),
-      onTimeStars: criteria.timeQuality.enabled ? String(criteria.timeQuality.onTimeStars) : "1",
-      approvalStars: criteria.timeQuality.enabled ? String(criteria.timeQuality.approvalStars) : "1",
+      ...base(criteria.timeQuality),
+      onTimePoints: criteria.timeQuality.enabled ? String(criteria.timeQuality.onTimePoints) : "1",
+      approvalPoints: criteria.timeQuality.enabled ? String(criteria.timeQuality.approvalPoints) : "1",
     },
-    comparison: { enabled: criteria.comparison.enabled },
+    comparison: base(criteria.comparison),
   };
 }
 
@@ -88,7 +98,7 @@ function fromDraft(draft: Draft) {
  * Workers; period; criteria with weights) with their results per period. Server actions authorize
  * `evaluations:manage`; scores are calculated on the server.
  */
-export function BranchEvaluationCard({ locale, messages, evaluations, stars, branches, workers }: Readonly<{
+export function BranchEvaluationCard({ locale, messages, evaluations, stars, types, branches, workers }: Readonly<{
   locale: Locale;
   messages: Messages;
   evaluations: BranchEvaluation[] | null;
@@ -134,7 +144,10 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
   ];
   /** Why a Worker's total is lower than their criteria add up to. */
   const penaltyNote = (stars: number) => (stars > 0 ? <small className="evaluation-penalty">{fill(messages.operations.penalty.note, { stars: format.number(stars) })}</small> : null);
-  const starsText = (value: number) => fill(copy.results.starsValue, { value: decimal.format(value) });
+  const typeName = (key: string) => {
+    const card = (types ?? []).find((type) => type.key === key);
+    return taskTypeName(key, card?.names, locale, messages.monitor.taskTypes);
+  };
   const current = editing?.mode === "edit" ? list.find((evaluation) => evaluation.id === editing.id) : undefined;
 
   function perform(action: () => Promise<Result>, after?: () => void) {
@@ -221,12 +234,13 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
     : copy.periods[evaluation.period];
   const enabledCriteria = (evaluation: BranchEvaluation) => SCORED_CRITERIA.filter((key) => evaluation.criteria[key].enabled);
   const criteriaSummary = (evaluation: BranchEvaluation) => [
-    evaluation.criteria.volume.enabled ? fill(copy.volumeSummary, {
-      tasks: format.number(evaluation.criteria.volume.tasks), points: decimal.format(evaluation.criteria.volume.points),
-      perStar: decimal.format(evaluation.criteria.volume.pointsPerStar), hardFrom: format.number(evaluation.criteria.volume.hardFrom),
-      hardTasks: format.number(evaluation.criteria.volume.hardTasks),
+    evaluation.criteria.volume.enabled || evaluation.criteria.comparison.enabled ? fill(copy.taskPointsSummary, {
+      types: listFormat.format([
+        ...Object.entries(evaluation.criteria.taskPoints.types).map(([key, points]) => `${typeName(key)} ${decimal.format(points)}`),
+        ...(evaluation.criteria.taskPoints.other > 0 ? [`${copy.taskPointsOther} ${decimal.format(evaluation.criteria.taskPoints.other)}`] : []),
+      ]),
     }) : null,
-    evaluation.criteria.volume.enabled && evaluation.criteria.volume.followupPoints ? copy.followupPointsSummary : null,
+    evaluation.criteria.target.enabled ? fill(copy.targetSummary, { tasks: format.number(evaluation.criteria.target.tasks) }) : null,
   ].filter((line): line is string => line !== null);
 
   // ── Form helpers ─────────────────────────────────────────────────────────
@@ -234,45 +248,19 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
   const patch = <K extends Exclude<keyof Draft, "name" | "scope" | "branchIds" | "workerIds" | "period" | "periodStart" | "periodEnd">>(key: K, value: Partial<Draft[K]>) =>
     setDraft((state) => ({ ...state, [key]: { ...state[key], ...value } }));
 
-  const weightInput = (key: ScoredCriterion) => (
-    <label className="field branch-evaluation-weight">
-      <span className="field-label">{copy.fields.weight}</span>
-      <InputWithUnit unit={"×"}>
-        <input className="input" type="number" inputMode="decimal" min={0.01} max={WEIGHT_MAX} step={0.01} required
-          value={draft[key].weight} onChange={(event) => patch(key, { weight: event.target.value })} aria-describedby={`branch-evaluation-weight-hint branch-evaluation-weight-help-${key}`} />
-        </InputWithUnit>
-      <small id={`branch-evaluation-weight-help-${key}`} className="field-hint">{copy.fields.weightHelp}</small>
-    </label>
-  );
-  const starsInput = (label: string, value: string, onChange: (value: string) => void, required = true, min = 0) => (
-    <label className="field">
-      <span className="field-label">{label}</span>
-      <InputWithUnit unit={copy.fields.starsUnit}>
-        <input className="input" type="number" inputMode="decimal" min={min} max={STARS_MAX} step={0.01} required={required} value={value} onChange={(event) => onChange(event.target.value)} />
-        </InputWithUnit>
-    </label>
-  );
-  type PointsField = "tasks" | "points" | "pointsPerStar" | "hardFrom" | "hardTasks";
-  const numberInput = (label: string, unit: string, key: PointsField, min: number, max: number, step: number) => (
+  /** A number field of the form (unit after the value; optional hint under it). */
+  const numberField = (label: string, unit: string, value: string, onChange: (value: string) => void, limits: Readonly<{ min: number; max: number; step: number }>, hint?: string) => (
     <label className="field">
       <span className="field-label">{label}</span>
       <InputWithUnit unit={unit}>
-        <input className="input" type="number" inputMode={step < 1 ? "decimal" : "numeric"} min={min} max={max} step={step} required
-          value={draft.volume[key]} onChange={(event) => patch("volume", { [key]: event.target.value })} aria-describedby="branch-evaluation-volume-scale" />
+        <input className="input" type="number" inputMode={limits.step < 1 ? "decimal" : "numeric"} min={limits.min} max={limits.max} step={limits.step} required
+          value={value} onChange={(event) => onChange(event.target.value)} />
       </InputWithUnit>
+      {hint ? <small className="field-hint">{hint}</small> : null}
     </label>
   );
-  // A worked example of the values being entered (null while they are incomplete or invalid).
-  const pointsRule = (() => {
-    const parsed = parseCriteria({ volume: { ...draft.volume, enabled: true, weight: 1 } });
-    return parsed.ok ? parsed.value.volume : null;
-  })();
-  const pointsPreview = pointsRule ? fill(copy.pointsScale, {
-    tasks: format.number(pointsRule.tasks), points: decimal.format(pointsRule.points), perStar: decimal.format(pointsRule.pointsPerStar),
-    hardFrom: format.number(pointsRule.hardFrom), hardTasks: format.number(pointsRule.hardTasks),
-    full: format.number(tasksForStars(pointsRule, STAR_SCALE)), max: format.number(STAR_SCALE),
-  }) : null;
-  const criterion = (key: "volume" | "stars" | "timeQuality" | "comparison", body?: ReactNode) => (
+  const POINTS_FIELD = { min: 0.01, max: POINTS_MAX, step: 0.01 };
+  const criterion = (key: ScoredCriterion, body?: ReactNode) => (
     <fieldset className={`branch-evaluation-criterion${draft[key].enabled ? " is-on" : ""}`} disabled={pending}>
       <legend className="sr-only">{copy.criteria[key].label}</legend>
       <label className="branch-evaluation-toggle">
@@ -282,17 +270,35 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
           <small>{copy.criteria[key].hint}</small>
         </span>
       </label>
-      {draft[key].enabled && body ? <div className="branch-evaluation-criterion-body">{body}</div> : null}
+      {draft[key].enabled && body ? (
+        <div className="branch-evaluation-criterion-body">
+          {body}
+        </div>
+      ) : null}
     </fieldset>
   );
+  const typesTableShown = draft.volume.enabled || draft.comparison.enabled;
+  // The points table lists the types counted in evaluations («بتقييم»), plus any type the evaluation already gave points.
+  const tableTypes = (types ?? []).filter((type) => type.evaluated || draft.taskPoints.types[type.key] !== undefined);
+  /** What a type's value means, live: "each task = 2 points · 10 tasks = 20 points". */
+  const typePointsHint = (raw: string) => {
+    const value = Number(raw);
+    const each = raw.trim() !== "" && Number.isFinite(value) && value >= 0 ? value : 0;
+    return each === 0 ? copy.typePointsNone : fill(copy.typePointsHint, { points: decimal.format(each), ten: decimal.format(Math.round(each * 1000) / 100) });
+  };
+  const setTypePoints = (key: string, value: string) => setDraft((state) => ({ ...state, taskPoints: { ...state.taskPoints, types: { ...state.taskPoints.types, [key]: value } } }));
 
   const results = viewing?.results ?? null;
   const shownParts = viewing ? enabledCriteria(viewing.evaluation) : [];
   const rate = (value: number | null) => (value === null ? "—" : percent.format(value));
   const showDaily = viewing?.evaluation.criteria.volume.enabled ?? false;
   const showStars = viewing?.evaluation.criteria.stars.enabled ?? false;
+  const showTaskPoints = viewing?.evaluation.criteria.comparison.enabled ?? false;
+  const showTarget = viewing?.evaluation.criteria.target.enabled ?? false;
+  const ratingText = (value: number) => fill(copy.results.ratingValue, { value: decimal.format(value), max: format.number(STAR_SCALE) });
+  const earnedText = (score: { earned: number }) => decimal.format(score.earned);
+  const targetText = (facts: { targetDays: number | null; workedDays: number }) => facts.targetDays === null ? "—" : fill(copy.results.targetDaysValue, { days: format.number(facts.targetDays), worked: format.number(facts.workedDays) });
   const daily = (value: number | null) => (value === null ? "—" : decimal.format(value));
-  const pointStarsText = (value: number | null) => (value === null ? "—" : fill(copy.results.pointStarsValue, { value: decimal.format(value), max: format.number(STAR_SCALE) }));
   // Daily points history (user request 2026-12-19): every Worker with tasks in the period, one at a time.
   const historyChoices = !viewing || !showDaily || results === null ? [] : viewing.evaluation.scope !== "branches"
     ? viewing.workers.filter((worker) => worker.score.days.length > 0).map((worker) => ({ id: worker.id, label: worker.branchName ? `${worker.name} · ${worker.branchName}` : worker.name, days: worker.score.days, score: worker.score }))
@@ -324,9 +330,8 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
               footer={<>
                 <div className="evaluation-card-tags">
                   {enabledCriteria(evaluation).map((key) => (
-                    <span key={key} className="status sm tone-brand no-dot">{fill(copy.card.weightTag, { label: copy.criteria[key].label, weight: decimal.format(evaluation.criteria[key].weight) })}</span>
+                    <span key={key} className="status sm tone-brand no-dot">{copy.criteria[key].label}</span>
                   ))}
-                  {evaluation.criteria.comparison.enabled ? <span className="status sm tone-neutral no-dot">{copy.criteria.comparison.label}</span> : null}
                 </div>
                 {criteriaSummary(evaluation).length > 0 ? (
                   <ul className="branch-evaluation-summary">
@@ -432,21 +437,15 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
             <div className="branch-evaluation-criteria" role="group" aria-labelledby="branch-evaluation-criteria-title">
               <div>
                 <strong id="branch-evaluation-criteria-title" className="field-label">{copy.fields.criteria}</strong>
-                <p className="evaluation-card-hint">{copy.fields.criteriaHint} <span id="branch-evaluation-weight-hint">({copy.fields.weight}: {copy.fields.weightHint})</span></p>
+                <p className="evaluation-card-hint">{copy.fields.criteriaHint}</p>
+                <p className="notice tone-brand" role="status">{copy.fields.possibleLive}</p>
               </div>
               {criterion("volume", (
                 <>
                   <div className="branch-evaluation-row">
-                    {numberInput(copy.pointsTasks, copy.volumeUnit, "tasks", 1, DAILY_COUNT_MAX, 1)}
-                    {numberInput(copy.pointsValue, copy.pointsUnit, "points", 0.01, POINTS_MAX, 0.01)}
-                    {numberInput(copy.pointsPerStar, copy.pointsUnit, "pointsPerStar", 0.01, POINTS_MAX, 0.01)}
+                    {numberField(copy.hardFrom, copy.pointsUnit, draft.volume.hardFrom, (value) => patch("volume", { hardFrom: value }), { min: 1, max: HARD_FROM_MAX, step: 1 })}
+                    {numberField(copy.hardShare, "%", draft.volume.hardShare, (value) => patch("volume", { hardShare: value }), { min: 1, max: 100, step: 0.01 }, copy.hardShareHint)}
                   </div>
-                  <div className="branch-evaluation-row">
-                    {numberInput(copy.hardFrom, copy.fields.starsUnit, "hardFrom", 1, STAR_SCALE, 1)}
-                    {numberInput(copy.hardTasks, copy.volumeUnit, "hardTasks", Number(draft.volume.tasks) >= 1 ? Number(draft.volume.tasks) : 1, DAILY_COUNT_MAX, 1)}
-                    {weightInput("volume")}
-                  </div>
-                  <small id="branch-evaluation-volume-scale" className="evaluation-card-hint">{pointsPreview ?? copy.pointsScaleHint}</small>
                   {forDrivers ? null : <label className="branch-evaluation-toggle">
                     <input type="checkbox" checked={draft.volume.followupPoints} onChange={(event) => patch("volume", { followupPoints: event.target.checked })} />
                     <span>
@@ -454,22 +453,62 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
                       <small>{copy.followupPointsHint}</small>
                     </span>
                   </label>}
+                  {!forDrivers && draft.volume.followupPoints ? (
+                    <div className="branch-evaluation-row">
+                      {numberField(copy.followupMax, copy.pointsUnit, draft.volume.followupMax, (value) => patch("volume", { followupMax: value }), { min: 0.01, max: POINTS_MAX, step: 0.01 }, copy.followupMaxHint)}
+                    </div>
+                  ) : null}
                 </>
+              ))}
+              {criterion("target", (
+                <div className="branch-evaluation-row">
+                  {numberField(copy.targetTasks, copy.volumeUnit, draft.target.tasks, (value) => patch("target", { tasks: value }), { min: 1, max: DAILY_COUNT_MAX, step: 1 })}
+                  {numberField(copy.targetPoints, copy.pointsUnit, draft.target.points, (value) => patch("target", { points: value }), POINTS_FIELD, copy.targetExample)}
+                </div>
               ))}
               {/* Nobody reviews a Driver's work, so what needs a review is not offered. */}
               {forDrivers ? null : criterion("stars", (
                 <div className="branch-evaluation-row">
-                  {weightInput("stars")}
+                  {numberField(copy.starPoints, copy.pointsUnit, draft.stars.points, (value) => patch("stars", { points: value }), POINTS_FIELD, copy.starsExample)}
                 </div>
               ))}
               {criterion("timeQuality", (
                 <div className="branch-evaluation-row">
-                  {starsInput(copy.onTimeStars, draft.timeQuality.onTimeStars, (value) => patch("timeQuality", { onTimeStars: value }))}
-                  {forDrivers ? null : starsInput(copy.approvalStars, draft.timeQuality.approvalStars, (value) => patch("timeQuality", { approvalStars: value }))}
-                  {weightInput("timeQuality")}
+                  {numberField(copy.onTimeStars, copy.pointsUnit, draft.timeQuality.onTimePoints, (value) => patch("timeQuality", { onTimePoints: value }), { min: 0, max: POINTS_MAX, step: 0.01 }, copy.onTimeExample)}
+                  {forDrivers ? null : numberField(copy.approvalStars, copy.pointsUnit, draft.timeQuality.approvalPoints, (value) => patch("timeQuality", { approvalPoints: value }), { min: 0, max: POINTS_MAX, step: 0.01 }, copy.approvalExample)}
                 </div>
               ))}
-              {forDrivers ? null : criterion("comparison")}
+              {criterion("comparison", <p className="evaluation-card-hint">{copy.comparisonExample}</p>)}
+              {typesTableShown ? (
+                <fieldset className="branch-evaluation-criterion is-on" disabled={pending}>
+                  <legend className="field-label">{copy.taskPointsTitle}</legend>
+                  <p className="evaluation-card-hint">{copy.taskPointsHint}</p>
+                  {tableTypes.length === 0 && !forDrivers ? <p className="notice tone-warning">{copy.taskPointsNoTypes}</p> : (
+                    <div className="branch-evaluation-row">
+                      {tableTypes.map((type) => (
+                        <label key={type.key} className="field">
+                          <span className="field-label">{typeName(type.key)}</span>
+                          <InputWithUnit unit={copy.pointsUnit}>
+                            <input className="input" type="number" inputMode="decimal" min={0} max={POINTS_MAX} step={0.01} placeholder="0"
+                              value={draft.taskPoints.types[type.key] ?? ""} onChange={(event) => setTypePoints(type.key, event.target.value)} />
+                          </InputWithUnit>
+                          <small className="field-hint">{typePointsHint(draft.taskPoints.types[type.key] ?? "")}</small>
+                        </label>
+                      ))}
+                      {forDrivers || draft.taskPoints.other !== "" ? (
+                        <label className="field">
+                          <span className="field-label">{forDrivers ? copy.taskPointsTrips : copy.taskPointsOther}</span>
+                          <InputWithUnit unit={copy.pointsUnit}>
+                            <input className="input" type="number" inputMode="decimal" min={0} max={POINTS_MAX} step={0.01} placeholder="0"
+                              value={draft.taskPoints.other} onChange={(event) => set("taskPoints", { ...draft.taskPoints, other: event.target.value })} />
+                          </InputWithUnit>
+                          <small className="field-hint">{typePointsHint(draft.taskPoints.other)}</small>
+                        </label>
+                      ) : null}
+                    </div>
+                  )}
+                </fieldset>
+              ) : null}
             </div>
             </ModalTabPanel>
             </div>
@@ -501,6 +540,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
             <p className="evaluation-card-hint">
               {viewing.evaluation.scope === "drivers" ? copy.results.driversNote : viewing.evaluation.scope === "workers" ? copy.results.workersNote : fill(copy.results.aggregateNote, { aggregate: copy.aggregates[viewing.evaluation.aggregate] })}
               {viewing.evaluation.scope === "branches" && showDaily ? ` ${copy.results.pointsBranchNote}` : null}
+              {` ${copy.results.ratingNote}`}
             </p>
             {viewing.error ? <p className="notice tone-danger" role="alert">{viewing.error}</p> : null}
             {loadingResults || (results === null && !viewing.error) ? <p className="notice" role="status">{copy.results.loading}</p> : null}
@@ -513,11 +553,11 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
                       <th scope="col">{copy.results.rank}</th>
                       <th scope="col">{viewing.evaluation.scope === "drivers" ? copy.results.driver : copy.results.worker}</th>
                       <th scope="col">{copy.results.branch}</th>
-                      <th scope="col">{copy.results.total}</th>
-                      {shownParts.map((key) => <th key={key} scope="col">{copy.criteria[key].label}</th>)}
+                      <th scope="col">{copy.results.total}</th><th scope="col">{copy.results.earned}</th>
+                      {shownParts.map((key) => <th key={key} scope="col">{copy.criteria[key].label}</th>)}{showTaskPoints ? <th scope="col">{copy.results.taskPoints}</th> : null}{showTarget ? <th scope="col">{copy.results.targetDays}</th> : null}
                       <th scope="col">{copy.results.finished}</th>
                       <th scope="col">{copy.results.approved}</th>
-                      {showDaily ? <><th scope="col">{copy.results.points}</th><th scope="col">{copy.results.pointStars}</th><th scope="col">{copy.results.dailyAverage}</th></> : null}
+                      {showDaily ? <><th scope="col">{copy.results.points}</th><th scope="col">{copy.results.dailyAverage}</th></> : null}
                       <th scope="col">{copy.results.rating}</th>{showStars ? <th scope="col">{copy.results.averageStars}</th> : null}
                       <th scope="col">{copy.results.onTime}</th>
                       <th scope="col">{copy.results.approval}</th>
@@ -529,11 +569,12 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
                         <td>{worker.rank === null ? copy.results.noRank : format.number(worker.rank)}</td>
                         <th scope="row">{worker.name}</th>
                         <td>{worker.branchName ?? copy.fields.noBranch}</td>
-                        <td><strong>{starsText(worker.score.total)}</strong>{penaltyNote(worker.penalty)}</td>
-                        {shownParts.map((key) => <td key={key}>{decimal.format(worker.score.parts[key] ?? 0)}</td>)}
+                        <td><strong>{ratingText(worker.score.total)}</strong>{penaltyNote(worker.penalty)}</td>
+                        <td>{earnedText(worker.score)}</td>
+                        {shownParts.map((key) => <td key={key}>{decimal.format(worker.score.parts[key] ?? 0)}</td>)}{showTaskPoints ? <td>{daily(worker.score.facts.taskPoints)}</td> : null}{showTarget ? <td>{targetText(worker.score.facts)}</td> : null}
                         <td>{format.number(worker.score.facts.finished)}</td>
                         <td>{format.number(worker.score.facts.approved)}</td>
-                        {showDaily ? <><td>{daily(worker.score.facts.points)}</td><td>{pointStarsText(worker.score.facts.pointStars)}</td><td>{daily(worker.score.facts.dailyAverage)}</td></> : null}
+                        {showDaily ? <><td>{daily(worker.score.facts.points)}</td><td>{daily(worker.score.facts.dailyAverage)}</td></> : null}
                         <td>{worker.score.facts.averageRating === null ? "—" : decimal.format(worker.score.facts.averageRating)}</td>{showStars ? <td>{worker.score.facts.averageStars === null ? "—" : decimal.format(worker.score.facts.averageStars)}</td> : null}
                         <td>{rate(worker.score.facts.onTimeRate)}</td>
                         <td>{rate(worker.score.facts.approvalRate)}</td>
@@ -550,10 +591,10 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
                     <tr>
                       <th scope="col">{copy.results.rank}</th>
                       <th scope="col">{copy.results.branch}</th>
-                      <th scope="col">{copy.results.total}</th>
-                      {shownParts.map((key) => <th key={key} scope="col">{copy.criteria[key].label}</th>)}
+                      <th scope="col">{copy.results.total}</th><th scope="col">{copy.results.earned}</th>
+                      {shownParts.map((key) => <th key={key} scope="col">{copy.criteria[key].label}</th>)}{showTaskPoints ? <th scope="col">{copy.results.taskPoints}</th> : null}{showTarget ? <th scope="col">{copy.results.targetDays}</th> : null}
                       <th scope="col">{copy.results.approved}</th>
-                      {showDaily ? <><th scope="col">{copy.results.points}</th><th scope="col">{copy.results.pointStars}</th><th scope="col">{copy.results.dailyAverage}</th></> : null}
+                      {showDaily ? <><th scope="col">{copy.results.points}</th><th scope="col">{copy.results.dailyAverage}</th></> : null}
                       <th scope="col">{copy.results.rating}</th>{showStars ? <th scope="col">{copy.results.averageStars}</th> : null}
                       <th scope="col">{copy.results.onTime}</th>
                       <th scope="col">{copy.results.approval}</th>
@@ -565,10 +606,11 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
                       <tr key={row.branchId}>
                         <td>{row.rank === null ? copy.results.noRank : format.number(row.rank)}</td>
                         <th scope="row">{row.branchName}</th>
-                        <td><strong>{starsText(row.score.total)}</strong></td>
-                        {shownParts.map((key) => <td key={key}>{decimal.format(row.score.parts[key] ?? 0)}</td>)}
+                        <td><strong>{ratingText(row.score.total)}</strong></td>
+                        <td>{earnedText(row.score)}</td>
+                        {shownParts.map((key) => <td key={key}>{decimal.format(row.score.parts[key] ?? 0)}</td>)}{showTaskPoints ? <td>{daily(row.score.facts.taskPoints)}</td> : null}{showTarget ? <td>{targetText(row.score.facts)}</td> : null}
                         <td>{format.number(row.score.facts.approved)}</td>
-                        {showDaily ? <><td>{daily(row.score.facts.points)}</td><td>{pointStarsText(row.score.facts.pointStars)}</td><td>{daily(row.score.facts.dailyAverage)}</td></> : null}
+                        {showDaily ? <><td>{daily(row.score.facts.points)}</td><td>{daily(row.score.facts.dailyAverage)}</td></> : null}
                         <td>{row.score.facts.averageRating === null ? "—" : decimal.format(row.score.facts.averageRating)}</td>{showStars ? <td>{row.score.facts.averageStars === null ? "—" : decimal.format(row.score.facts.averageStars)}</td> : null}
                         <td>{rate(row.score.facts.onTimeRate)}</td>
                         <td>{rate(row.score.facts.approvalRate)}</td>
@@ -590,7 +632,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
                     </select>
                   </label>
                 </div>
-                <p className="evaluation-card-hint">{fill(copy.results.historySummary, { points: daily(history.score.facts.points), stars: pointStarsText(history.score.facts.pointStars) })}</p>
+                <p className="evaluation-card-hint">{fill(copy.results.historySummary, { points: daily(history.score.facts.points) })}</p>
                 <div className="branch-evaluation-table-wrap">
                   <table className="branch-evaluation-table">
                     <thead>
@@ -627,11 +669,11 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
                         <tr>
                           <th scope="col">{copy.results.rank}</th>
                           <th scope="col">{copy.results.worker}</th>
-                          <th scope="col">{copy.results.total}</th>
-                          {shownParts.map((key) => <th key={key} scope="col">{copy.criteria[key].label}</th>)}
+                          <th scope="col">{copy.results.total}</th><th scope="col">{copy.results.earned}</th>
+                          {shownParts.map((key) => <th key={key} scope="col">{copy.criteria[key].label}</th>)}{showTaskPoints ? <th scope="col">{copy.results.taskPoints}</th> : null}{showTarget ? <th scope="col">{copy.results.targetDays}</th> : null}
                           <th scope="col">{copy.results.finished}</th>
                           <th scope="col">{copy.results.approved}</th>
-                          {showDaily ? <><th scope="col">{copy.results.points}</th><th scope="col">{copy.results.pointStars}</th><th scope="col">{copy.results.dailyAverage}</th></> : null}
+                          {showDaily ? <><th scope="col">{copy.results.points}</th><th scope="col">{copy.results.dailyAverage}</th></> : null}
                           <th scope="col">{copy.results.rating}</th>{showStars ? <th scope="col">{copy.results.averageStars}</th> : null}
                         </tr>
                       </thead>
@@ -640,11 +682,12 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, bra
                           <tr key={worker.id}>
                             <td>{worker.rank === null ? copy.results.noRank : format.number(worker.rank)}</td>
                             <th scope="row">{worker.name}</th>
-                            <td><strong>{starsText(worker.score.total)}</strong>{penaltyNote(worker.penalty)}</td>
-                            {shownParts.map((key) => <td key={key}>{decimal.format(worker.score.parts[key] ?? 0)}</td>)}
+                            <td><strong>{ratingText(worker.score.total)}</strong>{penaltyNote(worker.penalty)}</td>
+                            <td>{earnedText(worker.score)}</td>
+                            {shownParts.map((key) => <td key={key}>{decimal.format(worker.score.parts[key] ?? 0)}</td>)}{showTaskPoints ? <td>{daily(worker.score.facts.taskPoints)}</td> : null}{showTarget ? <td>{targetText(worker.score.facts)}</td> : null}
                             <td>{format.number(worker.score.facts.finished)}</td>
                             <td>{format.number(worker.score.facts.approved)}</td>
-                            {showDaily ? <><td>{daily(worker.score.facts.points)}</td><td>{pointStarsText(worker.score.facts.pointStars)}</td><td>{daily(worker.score.facts.dailyAverage)}</td></> : null}
+                            {showDaily ? <><td>{daily(worker.score.facts.points)}</td><td>{daily(worker.score.facts.dailyAverage)}</td></> : null}
                             <td>{worker.score.facts.averageRating === null ? "—" : decimal.format(worker.score.facts.averageRating)}</td>{showStars ? <td>{worker.score.facts.averageStars === null ? "—" : decimal.format(worker.score.facts.averageStars)}</td> : null}
                           </tr>
                         ))}

@@ -25,6 +25,7 @@ import {
   type Stage,
   type StageInput,
   type Transport,
+  TRANSIT_STAGES,
 } from "./model";
 
 /**
@@ -449,8 +450,7 @@ export async function setCardStage(actor: Actor, cardId: string, input: StageInp
   return { ok: true, value: data as string };
 }
 
-/** Stages in which the vehicle is on the road: to the workshop, or back to its branch. */
-export const TRANSIT_STAGES: readonly Stage[] = ["to_workshop", "returning"];
+export { TRANSIT_STAGES };
 
 type TripCardRow = {
   stage: Stage;

@@ -8,7 +8,6 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { useStartTaskDialog } from "./start-task-dialog";
 import { useHoldRefresh, useTaskActions, WorkTaskRow } from "./work-task-row";
-import { useAddNote } from "@/components/notes/add-note";
 import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{
@@ -29,7 +28,6 @@ type Props = Readonly<{
 export function MyWork({ locale, messages, vehicles, participants, branches, taskTypes, reports, truncated, generatedAt }: Props) {
   const copy = messages.monitor.myWork;
   const addTask = useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes });
-  const addNote = useAddNote({ locale, messages });
   const taskActions = useTaskActions(messages, addTask.show);
   useHoldRefresh(reports ?? []);
   const format = formatters(locale);
@@ -38,7 +36,7 @@ export function MyWork({ locale, messages, vehicles, participants, branches, tas
 
   return (
     <>
-      <DashboardHeader title={title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} action={<>{addNote.button}{addTask.button}</>} />
+      <DashboardHeader title={title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} action={addTask.button} />
 
       <Card as="article" kind="page" title={copy.listTitle} description={copy.listDescription} actions={reports ? <span className="status sm tone-neutral">{fill(copy.count, { count: format.number(reports.length) })}</span> : null}>{days === null ? (
           <p className="notice tone-warning" role="status">{messages.monitor.work.loadError}</p>
@@ -62,7 +60,6 @@ export function MyWork({ locale, messages, vehicles, participants, branches, tas
           </div>
         )}{truncated ? <p className="field-hint fleet-panel-body">{copy.truncated}</p> : null}</Card>
       {addTask.node}
-      {addNote.node}
       {taskActions.node}
     </>
   );

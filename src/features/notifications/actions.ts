@@ -5,6 +5,7 @@ import { hasPermission, travelerRolesFor } from "@/features/auth/permissions";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { hearsDelay } from "@/features/delays/model";
 import { getDelay, getExtension } from "@/features/delays/server";
+import { isOwnFaultAlarm } from "@/features/faults/server";
 import { delayItemId, parseFeedCursor, parseFeedId, type Feed, type FeedItem, type FeedParts } from "./model";
 import { acknowledgeItem, canReadFeed, loadFeedFor, loadFeedPartsFor, markDirectRead, markStalledRead, reportNotificationError } from "./server";
 
@@ -62,17 +63,23 @@ export async function markNotificationRead(feedId: unknown): Promise<{ ok: true 
 }
 
 /**
- * Acknowledges a critical item's alarm (level-3 delay or road incident) the reader is shown:
+ * Acknowledges a critical item's alarm (level-3 delay, road incident, or critical fault report) the reader is shown:
  * its alarm stops and its pop-up goes, in every tab and device. Separate from read (user decision
  * 2026-12-17): it does not mark the item read, and never resolves or closes the delay itself.
  * Idempotent. Refused while viewing another account.
  */
 export async function acknowledgeAlarm(feedId: unknown): Promise<{ ok: true } | { ok: false; error: "invalid" | "forbidden" | "failed" }> {
   const ref = parseFeedId(feedId);
-  if (!ref || ref.source !== "delay") return { ok: false, error: "invalid" };
+  if (!ref || (ref.source !== "delay" && ref.source !== "direct")) return { ok: false, error: "invalid" };
   const auth = await authorizeFeed();
   if (!auth) return { ok: false, error: "forbidden" };
   try {
+    // A critical fault report (2026-12-22): the warning addressed to this reader.
+    if (ref.source === "direct") {
+      if (!(await isOwnFaultAlarm(auth.user.id, ref.id))) return { ok: false, error: "invalid" };
+      await acknowledgeItem(auth.user.id, `n:${ref.id}`);
+      return { ok: true };
+    }
     const delay = await getDelay(ref.id);
     if (!delay || !(delay.responsibleId === auth.user.id || hearsDelay(auth.user.id, auth.user.role, delay))) return { ok: false, error: "invalid" };
     // Only the critical stage the reader is alarmed about: a level-3 delay or a road incident, at its current level.
@@ -99,6 +106,9 @@ async function markOne(feedId: unknown): Promise<{ ok: true } | { ok: false; err
     if (ref.source === "message") {
       // Same check as opening the conversation: the database verifies caller and contact.
       const client = await createSupabaseServerClient();
+      // A group (its id is the item's): marked when the reader is a member; otherwise a contact.
+      const group = await client.rpc("chat_group_mark_read", { p_group: ref.contactId });
+      if (group.data === true) return { ok: true };
       const { error } = await client.rpc("admin_communication_mark_read", { p_contact: ref.contactId });
       if (error) return error.code === "42501" ? { ok: false, error: "forbidden" } : (reportNotificationError("markMessage", error), { ok: false, error: "failed" });
       return { ok: true };
@@ -113,7 +123,7 @@ async function markOne(feedId: unknown): Promise<{ ok: true } | { ok: false; err
       const decides = hasPermission(auth.user.role, "maintenance:extension-decide");
       if (!request || !(request.requestedBy === auth.user.id || decides)) return { ok: false, error: "invalid" };
     }
-    const found = ref.source === "direct" ? await markDirectRead(auth.user.id, ref.id) : await markStalledRead(auth.user.id, ref.source, ref.id, ref.key, hasPermission(auth.user.role, "work:hold-decide"), travelerRolesFor(auth.user.role));
+    const found = ref.source === "direct" ? await markDirectRead(auth.user.id, ref.id) : await markStalledRead(auth.user.id, ref.source, ref.id, ref.key, hasPermission(auth.user.role, "work:hold-decide"), travelerRolesFor(auth.user.role), hasPermission(auth.user.role, "appeals:decide"));
     return found ? { ok: true } : { ok: false, error: "invalid" };
   } catch (error) {
     reportNotificationError("markRead", error);

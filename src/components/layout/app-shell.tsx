@@ -54,7 +54,7 @@ import type { CurrentUser } from "@/features/auth/session";
 import { AuthSessionListener } from "@/components/auth/auth-session-listener";
 import { ProfileMenu } from "@/components/layout/profile-menu";
 import { FieldAccessProvider } from "@/components/supervisor/field-tracking";
-import { hasPermission } from "@/features/auth/permissions";
+import { mayWrite } from "@/features/auth/permissions";
 import { useNotificationPulse } from "@/components/layout/notification-pulse";
 import { NotificationPopups } from "@/components/layout/notification-popups";
 import type { PulseArrival } from "@/features/notifications/model";
@@ -101,6 +101,8 @@ function AdminNavigationIcon({ page }: Readonly<{ page: AdminPageKey }>) {
       return <><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.8 8.8 0 0 1-3.5-.7L4 20l1.2-3.5A7.2 7.2 0 0 1 4 12a7.5 7.5 0 0 1 8-7.5 7.5 7.5 0 0 1 8 7Z" /><path d="M8 12h.01M12 12h.01M16 12h.01" /></>;
     case "vault":
       return <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="12" cy="12" r="3.5" /><path d="M12 8.5V7M12 17v-1.5M15.5 12H17M7 12h1.5M7 20v1.5M17 20v1.5" /></>;
+    case "inventory":
+      return <><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" /><path d="m4 7.5 8 4.5 8-4.5M12 12v9" /></>;
     case "support":
       return <><path d="M4 13v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="12" width="4" height="7" rx="2" /><rect x="17" y="12" width="4" height="7" rx="2" /><path d="M17 19a5 3 0 0 1-5 3h-2" /></>;
   }
@@ -129,9 +131,11 @@ function SupervisorNavigationIcon({ page }: Readonly<{ page: SupervisorPageKey |
   if (page === "maintenance-cards") return <><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V2h6v2M9 9h6M9 13h6M9 17h3" /></>;
   if (page === "workshops") return <><path d="M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5l-2.5 2.5-3-3 2.5-2.5Z" /></>;
   if (page === "trips") return <><path d="M3 13h18l-2-6H5l-2 6Z" /><path d="M5 13v5h2m10 0h2v-5M7 18h10" /><circle cx="7" cy="15" r="1" /><circle cx="17" cy="15" r="1" /></>;
+  if (page === "bank-account") return <><path d="M3 10 12 4l9 6" /><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18" /></>;
 
-  const icons: Record<Exclude<SupervisorPageKey, "maintenance-cards" | "workshops" | "trips"> | "dashboard", AdminPageKey> = {
+  const icons: Record<Exclude<SupervisorPageKey, "maintenance-cards" | "workshops" | "trips" | "bank-account"> | "dashboard", AdminPageKey> = {
     dashboard: "dashboard",
+    inventory: "inventory",
     communications: "communications",
     notifications: "notifications",
     support: "support",
@@ -500,9 +504,10 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
           </div>
         ) : null}
         <main>
-          <ViewOnlyProvider value={Boolean(user.viewedBy)}>
-          {/* Field tracking (location and camera) runs on every page of a role that reports its location: Maintenance Supervisor, Worker (2026-12-09), and Driver (2026-12-10), and for the Developer while viewing any of them. Never while viewing another account ("view as"): the viewer's own device must not report for them. */}
-          {!user.viewedBy && (user.role === "developer" ? currentRole === "supervisor" || currentRole === "worker" || currentRole === "driver" : hasPermission(user.role, "tracking:report"))
+          {/* The Developer only looks at the field dashboards (R2, 2026-12-22): the server refuses its field writes, and the pages hide them. */}
+          <ViewOnlyProvider value={Boolean(user.viewedBy) || (user.role === "developer" && (currentRole === "supervisor" || currentRole === "worker" || currentRole === "driver" || currentRole === "carwash"))}>
+          {/* Field tracking (location and camera) runs on every page of a role that reports its location: Maintenance Supervisor, Worker (2026-12-09), and Driver (2026-12-10). Not for the Developer (its field writes are refused since 2026-12-22), and never while viewing another account ("view as"): the viewer's own device must not report for them. */}
+          {!user.viewedBy && mayWrite(user.role, "tracking:report")
             ? <FieldAccessProvider messages={messages} userId={user.id}>{children}</FieldAccessProvider>
             : children}
           </ViewOnlyProvider>

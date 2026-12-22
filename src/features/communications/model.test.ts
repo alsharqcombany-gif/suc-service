@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ROLE_KEYS } from "../../lib/roles";
 import {
-  communicationPairAllowed, eligibleContacts, isAttachmentKind, isCommunicationContactRole, isContactId, matchesContactSearch, parseCaption, parseForwardTargets, parseMessageBody, MESSAGE_MAX_LENGTH, addMessages, markReadUpTo, type CommunicationMessage,
+  communicationPairAllowed, eligibleContacts, isAttachmentKind, isCommunicationContactRole, isContactId, matchesContactSearch, parseCaption, parseForwardTargets, parseMessageBody, MESSAGE_MAX_LENGTH, addMessages, markReadUpTo, hideDeletedQuotes, matchesGroupSearch, parseGroupName, isGroupEvent, type CommunicationMessage,
 } from "./model";
 
 const account = (role: "admin" | "followup" | "supervisor" | "worker" | "driver" | "carwash" | "applications" | "developer", branchId: string | null = null, branchName: string | null = null) => ({ role, branchId, branchName });
@@ -162,4 +162,42 @@ test("the Applications Department reaches Drivers of every branch, Admin and Fol
   }
   // Follow-up still does not reach Drivers.
   assert.equal(communicationPairAllowed(account("followup", "hq", "Riyadh"), account("driver", "hq", "Riyadh")), false);
+});
+
+test("edited and deleted messages replace the shown ones; quotes of deleted ones are emptied (2026-12-22)", () => {
+  const base = { senderId: "you", read: false, edited: false, deleted: false, event: null, eventTarget: null, forwarded: false, replyTo: null } as const;
+  const shown: CommunicationMessage[] = [
+    { ...base, id: "a", body: "first", createdAt: "2026-12-22T10:00:00.000Z", attachment: { kind: "image", url: "https://signed/a" } },
+    { ...base, id: "b", body: "reply", createdAt: "2026-12-22T10:01:00.000Z", attachment: null, replyTo: { id: "a", senderId: "you", body: "first", kind: "image" } },
+  ];
+  const edited = addMessages(shown, [{ ...shown[1], body: "changed", edited: true }]);
+  assert.equal(edited[1].body, "changed");
+  assert.equal(edited[1].edited, true);
+  assert.equal(edited.length, 2);
+  assert.equal(addMessages(shown, [{ ...shown[0], attachment: { kind: "image", url: "https://signed/new" } }]), shown, "same content: the same thread");
+  const kept = addMessages(shown, [{ ...shown[0], body: "first!", edited: true, attachment: { kind: "image", url: "https://signed/new" } }]);
+  assert.equal(kept[0].attachment?.url, "https://signed/a", "the link in use stays");
+  const deleted = hideDeletedQuotes(addMessages(shown, [{ ...shown[0], body: "", deleted: true, attachment: null }]));
+  assert.equal(deleted[0].deleted, true);
+  assert.equal(deleted[0].attachment, null);
+  assert.deepEqual(deleted[1].replyTo, { id: "a", senderId: "you", body: "", kind: null });
+  assert.equal(hideDeletedQuotes(deleted), deleted, "nothing more to hide: the same thread");
+});
+
+test("groups: names, search and events", () => {
+  assert.equal(parseGroupName("  فريق   الرياض "), "فريق الرياض");
+  assert.equal(parseGroupName("   "), null);
+  assert.equal(parseGroupName("x".repeat(81)), null);
+  assert.equal(parseGroupName(5), null);
+  assert.equal(matchesGroupSearch({ name: "Night shift", branchName: "Sakaka 1" }, "sakaka"), true);
+  assert.equal(matchesGroupSearch({ name: "Night shift", branchName: null }, "day"), false);
+  assert.equal(isGroupEvent("auto_removed"), true);
+  assert.equal(isGroupEvent("typing"), false);
+});
+
+test("pinned chats come first, the latest pinned on top; the rest keep their order (2026-12-22)", async () => {
+  const { pinnedFirst } = await import("./model");
+  const pins = new Map([["c", "2026-12-22T10:00:00Z"], ["a", "2026-12-22T12:00:00Z"]]);
+  assert.deepEqual(pinnedFirst(["a", "b", "c", "d"], (id) => id, pins), ["a", "c", "b", "d"]);
+  assert.deepEqual(pinnedFirst(["b", "d"], (id) => id, new Map()), ["b", "d"]);
 });

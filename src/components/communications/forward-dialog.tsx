@@ -17,6 +17,8 @@ type Props = Readonly<{
   /** One line describing it. */
   summary: string;
   fromContactId: string | null;
+  /** `fromContactId` is a group. */
+  fromGroup?: boolean;
   contacts: readonly CommunicationContact[];
   displayName: (contact: CommunicationContact) => string;
   onClose: () => void;
@@ -36,7 +38,7 @@ export function ForwardDialog(props: Props) {
   );
 }
 
-function ForwardForm({ messages, message, summary, fromContactId, contacts, displayName, onClose, onForwarded, busy, setBusy }: Props & Readonly<{ busy: boolean; setBusy: (busy: boolean) => void }>) {
+function ForwardForm({ messages, message, summary, fromContactId, fromGroup, contacts, displayName, onClose, onForwarded, busy, setBusy }: Props & Readonly<{ busy: boolean; setBusy: (busy: boolean) => void }>) {
   const copy = messages.communicationsPage;
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<readonly string[]>([]);
@@ -48,7 +50,7 @@ function ForwardForm({ messages, message, summary, fromContactId, contacts, disp
     if (!message || !fromContactId || busy || chosen.length === 0) return;
     setBusy(true);
     setFailed(false);
-    const result = await forwardCommunicationMessage(fromContactId, message.id, chosen).catch(() => null);
+    const result = await forwardCommunicationMessage(fromContactId, message.id, chosen, fromGroup === true).catch(() => null);
     setBusy(false);
     if (result?.ok) onForwarded(result.sent, chosen.length);
     else setFailed(true);

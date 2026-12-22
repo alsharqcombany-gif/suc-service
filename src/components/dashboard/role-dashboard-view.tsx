@@ -26,9 +26,10 @@ import { loadPageHeaderContext } from "@/features/header/server";
 import { feedSummary } from "@/features/notifications/model";
 import { loadFeedFor, reportNotificationError } from "@/features/notifications/server";
 import { HoldRequestsCard } from "@/components/followup/hold-requests";
+import { AppealsCard } from "@/components/admin/appeals-card";
+import { listOpenAppeals, reportAppealError } from "@/features/appeals/server";
 import { listHoldRequests, reportHoldError } from "@/features/work/holds-server";
-import { ShiftCard } from "@/components/availability/shift-card";
-import { loadAvailability, loadTaskLock, reportAvailabilityError } from "@/features/availability/server";
+import { loadTaskLock } from "@/features/availability/server";
 import { getMessages } from "@/i18n/dictionaries";
 import type { Messages } from "@/i18n/types";
 import type { Locale } from "@/i18n/config";
@@ -86,16 +87,13 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
   if (isFieldRole(role)) {
     const panels = fieldPanels(role, user.role);
     const driverTrips = panels.includes("driver-trips");
-    // Workers and Drivers have an availability and a shift status (2026-12-20); other viewers of this dashboard do not.
-    const hasShift = user.role === "worker" || user.role === "driver";
-    const [assignments, availability, overview] = await Promise.all([
+    // The person's own status shows only on their profile, as a dot on the picture (user request 2026-12-22).
+    const [assignments, overview] = await Promise.all([
       myAssignments(user),
-      hasShift ? loadAvailability([user.id]).then((all) => all.get(user.id) ?? null, (error: unknown) => { reportAvailabilityError("dashboard", error); return null; }) : Promise.resolve(null),
       driverTrips
         ? loadDriverOverview({ id: user.id, unrestricted: user.role === "developer" }, user.branchId).catch((error: unknown) => { reportTripsError("driverDashboard", error); return null; })
         : Promise.resolve(null),
     ]);
-    const shiftCard = hasShift ? <ShiftCard locale={locale} messages={messages} status={availability} /> : null;
     const assignedPanel = assignments === undefined ? null : (
       <MyAssignmentsPanel tasks={assignments} userId={user.id} locale={locale} messages={messages}
         tripStartPath={driverTrips ? "/trips?task=" : undefined} activeTripTaskId={overview?.summary.current?.assignedTaskId ?? null} />
@@ -104,10 +102,10 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
       <AppShell locale={locale} messages={messages} activeRole={role} activeFieldPage="dashboard" user={user}>
         {panels.includes("work-reports")
           // Worker: live task summary, today's tasks, assigned tasks, and the add-task dialog.
-          ? <WorkerDashboardContent locale={locale} messages={messages} userId={user.id} role={user.role} branchId={user.branchId} assignments={assignments} shiftCard={shiftCard} />
+          ? <WorkerDashboardContent locale={locale} messages={messages} userId={user.id} role={user.role} branchId={user.branchId} assignments={assignments} />
           : driverTrips
             // Driver: trip summary, assigned tasks (Start trip), and ongoing trip.
-            ? <DriverDashboard locale={locale} messages={messages} summary={overview?.summary ?? null} tripsData={overview?.data ?? null} shiftCard={shiftCard} assignedPanel={assignedPanel} assignmentCounts={assignments ? countByStatus(assignments) : null} />
+            ? <DriverDashboard locale={locale} messages={messages} summary={overview?.summary ?? null} tripsData={overview?.data ?? null} assignedPanel={assignedPanel} assignmentCounts={assignments ? countByStatus(assignments) : null} />
             : <FieldDashboard role={role} messages={messages} livePanels={assignedPanel} />}
       </AppShell>
     );
@@ -115,16 +113,18 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
 
   // Admin. Live fleet/maintenance figures, the "open alerts" count, and the header's bell and
   // "Switch account" choices (shared with the other Admin pages); each fails independently.
-  const [dashboardData, feed, header, holds] = await Promise.all([
+  const [dashboardData, feed, header, holds, appeals] = await Promise.all([
     loadAdminDashboard({ branch: single(query.branch), period: single(query.period) }).catch((error: unknown) => { reportMonitorError("admin-dashboard", error); return null; }),
     user.role && hasPermission(user.role, "notifications:operational")
-      ? loadFeedFor({ id: user.id, role: user.role }).then(
+      ? loadFeedFor({ id: user.id, role: user.role, viewedBy: user.viewedBy }).then(
         (value) => feedSummary(value.items),
         (error: unknown) => { reportNotificationError("admin-dashboard", error); return null; },
       )
       : Promise.resolve(null),
     loadPageHeaderContext(user, locale),
     hasPermission(user.role, "work:hold-decide") ? listHoldRequests(user.id).catch((error: unknown) => { reportHoldError("admin-dashboard", error); return null; }) : Promise.resolve(undefined),
+    // Appeals against a poor evaluation (2026-12-22): the Admin decides them.
+    hasPermission(user.role, "appeals:decide") ? listOpenAppeals().catch((error: unknown) => { reportAppealError("admin-dashboard", error); return null; }) : Promise.resolve(undefined),
   ]);
 
   return (
@@ -137,7 +137,11 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
         notificationsHref={header.notificationsHref}
         notificationCount={header.notificationCount}
         viewAs={header.viewAs}
-        holdRequests={holds === undefined ? null : <HoldRequestsCard locale={locale} messages={messages} requests={holds} />}
+        // The decisions waiting for the Admin: further holds, then appeals.
+        holdRequests={<>
+          {holds === undefined ? null : <HoldRequestsCard locale={locale} messages={messages} requests={holds} />}
+          {appeals === undefined ? null : <AppealsCard locale={locale} messages={messages} appeals={appeals} />}
+        </>}
       />
     </AppShell>
   );

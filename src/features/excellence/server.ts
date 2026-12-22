@@ -9,6 +9,7 @@ import { accountLabel } from "@/features/auth/display-name";
 import { avatarUrlOf } from "@/features/avatars/model";
 import { loadAccounts } from "@/features/auth/account-directory";
 import { loadTaskTypeImages, removeTaskTypeImageFile } from "./task-type-images";
+import { DEFAULT_FAULT_ACTION, isFaultAction } from "@/features/faults/model";
 
 /**
  * Task types and their ratings (`worker_task_types`) and the branch
@@ -37,17 +38,21 @@ export function reportExcellenceError(source: string, error: unknown) {
 
 // ── Tasks and Evaluations ───────────────────────────────────────────────────
 
-type TypeRow = { key: TaskType; builtin: boolean; names: TaskTypeNames | null; rating: number | null; evaluated: boolean; hidden: boolean; min_photos_before: number; min_photos_after: number; allotted_minutes: number | null; branch_id: string | null; created_at: string; updated_at: string };
+type TypeRow = { key: TaskType; builtin: boolean; names: TaskTypeNames | null; rating: number | null; evaluated: boolean; hidden: boolean; min_photos_before: number; min_photos_after: number; allotted_minutes: number | null; branch_id: string | null; fault_action: string | null; created_at: string; updated_at: string };
+
+/** `fault_action` (migration 20261223140000) is not applied yet: the column is unknown. */
+const missingFaultAction = (code: string | undefined) => code === "42703" || code === "PGRST204";
+const TYPE_COLUMNS = "key,builtin,names,rating,evaluated,hidden,min_photos_before,min_photos_after,allotted_minutes,branch_id,created_at,updated_at";
 
 /** Every task type, built-in first, with its rating and visibility (`evaluations:manage`). */
 export async function listTaskTypeCards(): Promise<TaskTypeCard[]> {
-  const [{ data, error }, images] = await Promise.all([
-    createSupabaseAdminClient().from("worker_task_types").select("key,builtin,names,rating,evaluated,hidden,min_photos_before,min_photos_after,allotted_minutes,branch_id,created_at,updated_at").limit(500),
-    loadTaskTypeImages(),
-  ]);
+  const read = (columns: string) => createSupabaseAdminClient().from("worker_task_types").select(columns).limit(500);
+  const [first, images] = await Promise.all([read(`${TYPE_COLUMNS},fault_action`), loadTaskTypeImages()]);
+  // Before migration 20261223140000 every type continues its task on a fault report.
+  const { data, error } = first.error && missingFaultAction(first.error.code) ? await read(TYPE_COLUMNS) : first;
   if (error) throw new ExcellenceStoreError("types", error.code);
-  return sortTaskTypeCards((data ?? []) as TypeRow[], (row) => row.created_at)
-    .map((row) => ({ key: row.key, builtin: row.builtin, names: row.names, rating: row.rating, evaluated: row.evaluated, hidden: row.hidden, minPhotos: { before: row.min_photos_before, after: row.min_photos_after }, allottedMinutes: row.allotted_minutes, branchId: row.branch_id, imageUrl: images.get(row.key) ?? null, updatedAt: row.updated_at }));
+  return sortTaskTypeCards((data ?? []) as unknown as TypeRow[], (row) => row.created_at)
+    .map((row) => ({ key: row.key, builtin: row.builtin, names: row.names, rating: row.rating, evaluated: row.evaluated, hidden: row.hidden, minPhotos: { before: row.min_photos_before, after: row.min_photos_after }, allottedMinutes: row.allotted_minutes, branchId: row.branch_id, imageUrl: images.get(row.key) ?? null, faultAction: isFaultAction(row.fault_action) ? row.fault_action : DEFAULT_FAULT_ACTION, updatedAt: row.updated_at }));
 }
 
 /** A branch that no longer exists (FK) or a value the table refuses (CHECK). */
@@ -64,8 +69,11 @@ function settingsError(code: string | undefined): RatingError | null {
  */
 export async function saveTaskTypeSettings(adminId: string, taskType: TaskType, evaluated: boolean, settings: TaskTypeSettings): Promise<{ ok: true } | { ok: false; error: RatingError }> {
   const client = createSupabaseAdminClient();
-  const { data, error } = await client.from("worker_task_types")
-    .update({ evaluated, allotted_minutes: settings.allottedMinutes, branch_id: settings.branchId, updated_by: adminId }).eq("key", taskType).select("key");
+  const update = (withFaultAction: boolean) => client.from("worker_task_types")
+    .update({ evaluated, allotted_minutes: settings.allottedMinutes, branch_id: settings.branchId, ...(withFaultAction ? { fault_action: settings.faultAction } : {}), updated_by: adminId }).eq("key", taskType).select("key");
+  let { data, error } = await update(true);
+  // Before migration 20261223140000 only "continue" can be kept (it is what every type does then).
+  if (error && missingFaultAction(error.code) && settings.faultAction === "continue") ({ data, error } = await update(false));
   if (error) {
     const known = settingsError(error.code);
     if (known) return { ok: false, error: known };
@@ -92,11 +100,14 @@ export async function updateAddedTaskType(adminId: string, taskType: TaskType, n
 /** Adds a task type that Workers can choose right away. */
 export async function createTaskType(adminId: string, names: TaskTypeNames, evaluated: boolean, photos: PhotoMinimums, settings: TaskTypeSettings): Promise<{ ok: true; key: TaskType } | { ok: false; error: RatingError }> {
   const key = `custom_${randomUUID().replaceAll("-", "")}`;
-  const { error } = await createSupabaseAdminClient().from("worker_task_types")
+  const insert = (withFaultAction: boolean) => createSupabaseAdminClient().from("worker_task_types")
     .insert({
       key, builtin: false, names, evaluated, hidden: false, min_photos_before: photos.before, min_photos_after: photos.after,
-      allotted_minutes: settings.allottedMinutes, branch_id: settings.branchId, created_by: adminId, updated_by: adminId,
+      allotted_minutes: settings.allottedMinutes, branch_id: settings.branchId, ...(withFaultAction ? { fault_action: settings.faultAction } : {}), created_by: adminId, updated_by: adminId,
     });
+  let { error } = await insert(true);
+  // Before migration 20261223140000 only "continue" can be kept (it is what every type does then).
+  if (error && missingFaultAction(error.code) && settings.faultAction === "continue") ({ error } = await insert(false));
   if (error) {
     if (error.code === "23503") return { ok: false, error: "invalidBranch" };
     if (error.code === "23514") return { ok: false, error: "invalidNames" };

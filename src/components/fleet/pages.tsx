@@ -25,6 +25,8 @@ import { loadSupervisorField, reportTrackingError } from "@/features/tracking/se
 import { WorkshopDetailView } from "./workshop-detail";
 import { WorkshopsWorkspace } from "./workshops-workspace";
 import { listFaultCategories } from "@/features/maintenance/fault-types-server";
+import { getFaultReport, listOpenFaultReports, reportFaultError } from "@/features/faults/server";
+import { isUuid } from "@/features/maintenance/model";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { Card } from "@/components/layout/card";
 
@@ -79,11 +81,18 @@ async function attempt<T>(source: (error: unknown) => void, load: () => Promise<
   }
 }
 
-export async function CardsPage({ locale, messages, user }: Base) {
+/** `faultId`: a fault report a notification opens (`?fault=`, 2026-12-22). */
+export async function CardsPage({ locale, messages, user, faultId = null }: Base & Readonly<{ faultId?: string | null }>) {
   if (!allowed(user, "maintenance:manage")) return <Forbidden messages={messages} />;
-  const result = await attempt((error) => reportMaintenanceError("page", error), () => loadCardsWorkspace(actorOf(user)));
+  const actor = actorOf(user);
+  // Fault reports (2026-12-22) fail on their own: the cards still show.
+  const [result, faults, focused] = await Promise.all([
+    attempt((error) => reportMaintenanceError("page", error), () => loadCardsWorkspace(actor)),
+    listOpenFaultReports(actor).catch((error: unknown) => { reportFaultError("open", error); return null; }),
+    faultId && isUuid(faultId) ? getFaultReport(actor, faultId).catch((error: unknown) => { reportFaultError("focused", error); return null; }) : Promise.resolve(null),
+  ]);
   if (!result) return <LoadError messages={messages} href={`/maintenance-cards`} />;
-  return <CardsWorkspace locale={locale} messages={messages} data={result.value} />;
+  return <CardsWorkspace locale={locale} messages={messages} data={result.value} faults={faults} focusedFault={focused} />;
 }
 
 export async function CardDetailPage({ locale, messages, user, cardId }: Base & Readonly<{ cardId: string }>) {

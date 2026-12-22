@@ -243,9 +243,6 @@
 /* The card list variant is the design system's (.table-scroll.table-cards, components/tables.md).
    These pages put their title or a rank in another cell. */
 @media (max-width: 1023px) {
-  /* Excellence ranking cards: the employee is the card title, the rank sits in the corner. */
-  .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-rank { position: absolute; top: var(--suc-layout-section-gap); inset-inline-end: var(--suc-layout-section-gap); grid-column: auto; padding: 0; border: 0; }
-  .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-rank::before { content: none; }
 
   /* Monthly report cards: the branch or Worker is the title, the row number sits in the corner; totals form a last card. */
   .suc-ds .reports-month-table > tbody > tr > td.reports-index-cell { position: absolute; top: var(--suc-layout-section-gap); inset-inline-end: var(--suc-layout-section-gap); width: auto; grid-column: auto; padding: 0; border: 0; }
@@ -255,8 +252,25 @@
   .suc-ds .table-cards > .reports-month-table > tfoot > tr > :is(th, td) { height: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 0; border: 0; background: transparent; text-align: start; }
   .suc-ds .table-cards > .reports-month-table > tfoot > tr > th { grid-column: 1 / -1; }
   .suc-ds .table-cards > .reports-month-table > tfoot > tr > td[data-label]::before { content: attr(data-label); color: var(--suc-color-text-tertiary); font-size: var(--suc-text-caption); font-weight: var(--suc-weight-semibold); }
-  .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-employee { grid-column: 1 / -1; padding-bottom: var(--suc-layout-grid-gap); padding-inline-end: calc(var(--suc-touch-target) + 8px); border-bottom: 1px solid var(--suc-color-border-faint); }
-  .suc-ds .excellence-table.table-cards > table > tbody > tr > td.excellence-employee::before { content: none; }
+}
+
+/* Excellence on phones: the podium becomes one column in rank order; a ranking line puts the meta under the name. */
+@media (max-width: 760px) {
+  .suc-ds .excellence-daily-body { padding: 4px 12px 12px; }
+  .suc-ds .excellence-top-head h2 { font-size: var(--suc-text-card-title); }
+  .suc-ds .excellence-leaders { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr); gap: 6px; }
+  .suc-ds .excellence-leader { gap: 4px; padding: 12px 4px; }
+  .suc-ds .excellence-leader.is-top { padding: 16px 6px; }
+  .suc-ds .excellence-leader .avatar { display: none; }
+  .suc-ds .excellence-leader-place { font-size: var(--suc-text-body); }
+  .suc-ds .excellence-leader-name, .suc-ds .excellence-leader.is-top .excellence-leader-name { font-size: var(--suc-text-strong-sm); }
+  .suc-ds .excellence-row { align-items: flex-start; gap: 10px; padding: 10px 4px; }
+  .suc-ds .excellence-row > .avatar { display: none; }
+  .suc-ds .excellence-row-value { flex-direction: column; align-items: center; gap: 2px; }
+  .suc-ds .intro-content > div:has(.excellence-toolbar) { display: flex; flex-direction: column; gap: 8px; }
+  .suc-ds .intro-heading-row:has(.excellence-toolbar) { display: contents; }
+  .suc-ds .intro-heading-row .intro-actions:has(> .excellence-toolbar) { order: 2; width: 100%; margin-inline-start: 0; justify-content: flex-start; }
+  .suc-ds .excellence-toolbar { justify-content: flex-start; }
 }
 
 /* ---------------------------------------------------------------- ≤ 760px: phones */
@@ -356,4 +370,33 @@
 /* Narrow phones: a little less spacing so the name still fits beside the four buttons. */
 @media (max-width: 430px) {
   .suc-ds .mobile-topbar { gap: 6px; padding-inline: 8px; }
+}
+
+/* Cards on touch layouts (user report 2026-12-22): a capped card with its own scroll is nearly a screen tall on a
+   phone, so a finger was almost always on one and the page would not move. Here list cards grow with their content
+   and the page is the only thing that scrolls; "Load more" still adds batches (its fit measuring needs an inner
+   scroll, so it simply shows whole batches). The header and bar are not pinned, as nothing scrolls inside the card. */
+@media (max-width: 1023px) {
+  .suc-ds .panel[data-card="list"],
+  .suc-ds .panel[data-card="list"]:is([data-grows], :has(.load-more)),
+  .suc-ds .panel.fleet-vehicle-events { height: auto; max-height: none; overflow: clip; scrollbar-gutter: auto; }
+  .suc-ds .panel[data-card="list"] > .panel-head { position: static; }
+  .suc-ds .panel[data-card="list"] .load-more { position: static; }
+  /* Developer console detail tables: same rule, no vertical cap (they still scroll sideways when wide). */
+  .suc-ds .developer-detail-table { max-block-size: none; }
+}
+
+/* Urgent and critical pop-ups on phones (UX sweep 2026-12-22): three wide banners covered half the screen and the top
+   bar, with the title squeezed beside the buttons. Here a banner is compact: icon and text on the first line (title up
+   to 2 lines, detail 1), the buttons below at a full touch height, and a 36px close button. At most one alarm is
+   stacked on a phone, the rest summed up ("{count} more", notification-popups.tsx). Behaviour is unchanged. */
+@media (max-width: 640px) {
+  .suc-ds .notification-popups.is-urgent { inset-block-start: max(8px, env(safe-area-inset-top)); width: calc(100vw - 16px); gap: 8px; }
+  .suc-ds .notification-popups.is-urgent > .alert-banner { flex-wrap: wrap; align-items: flex-start; gap: 8px 10px; padding: 12px; padding-inline-end: 44px; }
+  .suc-ds .notification-popups.is-urgent .alert-banner-icon { width: 28px; height: 28px; font-size: 16px; }
+  .suc-ds .notification-popups.is-urgent .alert-banner-copy { flex: 1 1 calc(100% - 38px); }
+  .suc-ds .notification-popups.is-urgent .alert-banner-copy strong { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 13px; }
+  .suc-ds .notification-popups.is-urgent .alert-banner-copy small { -webkit-line-clamp: 1; margin-top: 2px; }
+  .suc-ds .notification-popups.is-urgent .alert-banner .btn { flex: 1 1 0; height: 40px; padding-inline: 10px; }
+  .suc-ds .notification-popups.is-urgent .alert-banner-close { top: 4px; inset-inline-end: 4px; right: auto; width: 36px; height: 36px; font-size: 20px; }
 }

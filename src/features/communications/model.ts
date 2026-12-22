@@ -45,6 +45,9 @@ export type CommunicationContact = Readonly<{
   /** Address of the profile picture; null = none. */
   avatarUrl: string | null;
   role: CommunicationContactRole;
+  /** The contact's branch (none for Admin-level roles). Null on a single-contact refresh: the list keeps the known one. */
+  branchId: string | null;
+  branchName: string | null;
   lastMessage: string | null;
   lastMessageAt: string | null;
   lastMessageMine: boolean;
@@ -52,7 +55,61 @@ export type CommunicationContact = Readonly<{
   lastMessageKind: AttachmentKind | null;
   /** Messages from this contact the reader has not opened yet. */
   unreadCount: number;
+  /** The latest message was deleted by an Admin (migration 20261223100000). */
+  lastMessageDeleted: boolean;
+  /** In the reader's own archive (WhatsApp style): listed under Archived, still notifies and counts. */
+  archived: boolean;
 }>;
+
+/** What a group's system line records (migration 20261222210000). */
+export const GROUP_EVENTS = ["created", "joined", "added", "removed", "left", "auto_removed", "renamed", "archived"] as const;
+export type GroupEvent = (typeof GROUP_EVENTS)[number];
+export function isGroupEvent(value: unknown): value is GroupEvent {
+  return typeof value === "string" && GROUP_EVENTS.some((event) => event === value);
+}
+/** Most members one group may have (database rule). */
+export const GROUP_MAX_MEMBERS = 100;
+export const GROUP_NAME_MAX_LENGTH = 80;
+
+/**
+ * A group chat (Admin-made, one branch; 2026-12-22). `isMember` false: an Admin who has not joined it, shown
+ * without any content. `closed`: closed by an Admin (read-only for everyone, listed under Archived).
+ */
+export type CommunicationGroup = Readonly<{
+  id: string;
+  name: string;
+  branchId: string | null;
+  branchName: string | null;
+  memberCount: number;
+  isMember: boolean;
+  closed: boolean;
+  archived: boolean;
+  createdAt: string;
+  lastMessage: string | null;
+  lastMessageAt: string | null;
+  lastMessageSenderId: string | null;
+  lastMessageKind: AttachmentKind | null;
+  lastMessageEvent: GroupEvent | null;
+  lastMessageDeleted: boolean;
+  unreadCount: number;
+}>;
+
+export type GroupMember = Readonly<{ id: string; name: string | null; username: string | null; role: string | null; joinedAt: string }>;
+/** An account an Admin may add to a group (the database checks branch and reach again). */
+export type GroupCandidate = Readonly<{ id: string; name: string | null; username: string | null; role: string | null }>;
+
+/** Which conversation: a direct one (with a contact) or a group. Ids never clash (both are UUIDs of different tables). */
+export type ChatRef = Readonly<{ kind: "direct" | "group"; id: string }>;
+
+/** A chat the reader pinned to the top of their own list (2026-12-22): the contact's or the group's id. */
+export type ChatPin = Readonly<{ chatId: string; pinnedAt: string }>;
+
+/** Pinned chats first (the latest pinned on top), then the rest in their order. */
+export function pinnedFirst<T>(items: readonly T[], idOf: (item: T) => string, pins: ReadonlyMap<string, string>): T[] {
+  const pinned = items.filter((item) => pins.has(idOf(item)))
+    .sort((a, b) => Date.parse(pins.get(idOf(b)) ?? "") - Date.parse(pins.get(idOf(a)) ?? ""));
+  return [...pinned, ...items.filter((item) => !pins.has(idOf(item)))];
+}
 
 /** The message another one answers, as shown above it. `body` is its first 200 characters. */
 export type QuotedMessage = Readonly<{ id: string; senderId: string; body: string; kind: AttachmentKind | null }>;
@@ -69,6 +126,13 @@ export type CommunicationMessage = Readonly<{
   /** Sent by the reader and already opened by the contact. */
   read: boolean;
   replyTo: QuotedMessage | null;
+  /** Changed by an Admin after it was sent. */
+  edited: boolean;
+  /** Deleted by an Admin: text and file are gone (the record stays, audited). */
+  deleted: boolean;
+  /** Groups: a system line (member added, left, …) instead of a message; `eventTarget` the person concerned. */
+  event: GroupEvent | null;
+  eventTarget: string | null;
 }>;
 
 /** How many conversations one message can be forwarded to at once (as in WhatsApp). */
@@ -165,18 +229,57 @@ export function eligibleContacts<T extends { role: unknown }>(rows: readonly T[]
   return rows.filter((row): row is T & { role: CommunicationContactRole } => isCommunicationContactRole(row.role));
 }
 
-export type ThreadResult = Readonly<{ ok: true; messages: CommunicationMessage[] } | { ok: false; error: CommunicationError }>;
-/** `update` null: the changes cannot be told apart, read the whole thread. */
-export type ThreadUpdate = Readonly<{ ok: true; update: Readonly<{ messages: CommunicationMessage[]; contactReadAt: string | null }> | null } | { ok: false; error: CommunicationError }>;
+/** `names`: groups only, the people the messages name (senders, system lines), by id. */
+export type ThreadResult = Readonly<{ ok: true; messages: CommunicationMessage[]; names?: Readonly<Record<string, string>> } | { ok: false; error: CommunicationError }>;
+/**
+ * `update` null: the changes cannot be told apart, read the whole thread. `contactReadAt`: the reader's messages
+ * up to then are read (in a group: by every current member).
+ */
+export type ThreadUpdate = Readonly<{ ok: true; update: Readonly<{ messages: CommunicationMessage[]; contactReadAt: string | null; names?: Readonly<Record<string, string>> }> | null } | { ok: false; error: CommunicationError }>;
 export type SendResult = Readonly<{ ok: true; message: CommunicationMessage } | { ok: false; error: CommunicationError }>;
 
 const byTime = (a: CommunicationMessage, b: CommunicationMessage) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-/** The thread with newly arrived messages added in order; the same array when there are none. */
+const sameMessage = (a: CommunicationMessage, b: CommunicationMessage) => a.body === b.body && a.edited === b.edited && a.deleted === b.deleted && a.read === b.read;
+
+/**
+ * The thread with newly arrived messages added in order, and messages edited or deleted since replaced (keeping
+ * a file link already in use unless the file was deleted); the same array when nothing changes.
+ */
 export function addMessages(current: CommunicationMessage[], arrived: readonly CommunicationMessage[]): CommunicationMessage[] {
-  const known = new Set(current.map((message) => message.id));
-  const added = arrived.filter((message) => !known.has(message.id));
-  return added.length === 0 ? current : [...current, ...added].sort(byTime);
+  const byId = new Map(arrived.map((message) => [message.id, message]));
+  let changed = false;
+  const kept = current.map((message) => {
+    const next = byId.get(message.id);
+    if (!next) return message;
+    byId.delete(message.id);
+    if (sameMessage(message, next)) return message;
+    changed = true;
+    return { ...next, attachment: next.deleted ? null : message.attachment?.url ? message.attachment : next.attachment, read: message.read || next.read };
+  });
+  const added = [...byId.values()];
+  if (added.length === 0) return changed ? kept : current;
+  return [...kept, ...added].sort(byTime);
+}
+
+/** Quotes of messages deleted meanwhile lose their text too. */
+export function hideDeletedQuotes(current: CommunicationMessage[]): CommunicationMessage[] {
+  const deleted = new Set(current.filter((message) => message.deleted).map((message) => message.id));
+  if (deleted.size === 0 || !current.some((message) => message.replyTo && deleted.has(message.replyTo.id) && (message.replyTo.body || message.replyTo.kind))) return current;
+  return current.map((message) => (message.replyTo && deleted.has(message.replyTo.id) ? { ...message, replyTo: { ...message.replyTo, body: "", kind: null } } : message));
+}
+
+/** Matches a group by its name or branch. */
+export function matchesGroupSearch(group: Pick<CommunicationGroup, "name" | "branchName">, query: string): boolean {
+  const needle = normalizeSearch(query);
+  return !needle || [group.name, group.branchName].some((field) => field !== null && normalizeSearch(field).includes(needle));
+}
+
+/** A group's name, trimmed, or null when empty or too long. */
+export function parseGroupName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const name = value.replace(/\s+/g, " ").trim();
+  return name.length >= 1 && name.length <= GROUP_NAME_MAX_LENGTH ? name : null;
 }
 
 /** The thread with the reader's messages up to `readAt` marked as read by the contact; the same array when none changes. */

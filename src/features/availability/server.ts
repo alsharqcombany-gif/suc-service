@@ -82,10 +82,13 @@ export async function loadPersonShift(userId: string): Promise<{ id: string; nam
   return (data as { shift: { id: string; names: ShiftNames } | null } | null)?.shift ?? null;
 }
 
-/** Puts a person on the shift they picked; the database copies its days and hours. False: the shift no longer exists. */
-export async function pickShift(userId: string, shiftId: string): Promise<boolean> {
+/**
+ * Puts a person on a shift (picked by themselves, or assigned by the Admin: `actorId`); the database
+ * copies its days and hours. False: the shift no longer exists.
+ */
+export async function pickShift(userId: string, shiftId: string, actorId: string = userId): Promise<boolean> {
   const { error } = await createSupabaseAdminClient().from("person_shifts")
-    .upsert({ user_id: userId, shift_id: shiftId, updated_by: userId, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+    .upsert({ user_id: userId, shift_id: shiftId, updated_by: actorId, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
   if (error?.code === "23503") return false;
   if (error) throw new AvailabilityStoreError("pickShift", error.code);
   return true;

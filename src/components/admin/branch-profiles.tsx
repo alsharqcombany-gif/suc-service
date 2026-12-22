@@ -1,4 +1,5 @@
 import { Avatar } from "@/components/people/avatar";
+import { RATING_MAX } from "@/features/excellence/model";
 import "server-only";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -12,6 +13,8 @@ import type { Messages } from "@/i18n/types";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { BackLink as HistoryBackLink } from "@/components/layout/back-link";
 import { Card } from "@/components/layout/card";
+import { PersonShiftControl } from "@/components/availability/person-shift-control";
+import { shiftHours } from "@/features/availability/model";
 
 /**
  * Profile pages opened from the Admin branch page (`/branches/{branch}/team/{user}`
@@ -77,7 +80,13 @@ function PersonProfile({ locale, messages, person }: Readonly<{ locale: Locale; 
     [copy.facts.age, person.age === null ? missing : fill(copy.ageValue, { age: format.number(person.age) })],
     [copy.facts.phone, person.phone ? <span dir="ltr">{person.phone}</span> : missing],
     [copy.facts.email, person.email ? <span dir="ltr">{person.email}</span> : missing],
-    [copy.facts.shift, person.shiftNames?.[locale] ?? person.shift ?? missing],
+    [copy.facts.shift, (
+      <span className="branch-profile-shift" key="shift">
+        <span>{person.shiftNames?.[locale] ?? person.shift ?? missing}</span>
+        <PersonShiftControl messages={messages} branchId={person.branchId} userId={member.id} name={member.name} current={person.shiftId}
+          options={person.shifts?.map((shift) => ({ id: shift.id, label: `${shift.names[locale]} · ${shiftHours(shift.schedule)}` })) ?? null} />
+      </span>
+    )],
     ...(isWorker ? [[copy.facts.rating, person.rating ? fill(copy.ratingValue, { value: format.number(Math.round(person.rating.average * 10) / 10), count: format.number(person.rating.count) }) : profiles.noRating] as [string, ReactNode]] : []),
   ];
   const vehicleStatus = (status: string) => messages.fleet.vehicleStatuses[status as keyof typeof messages.fleet.vehicleStatuses] ?? status;
@@ -115,7 +124,7 @@ function PersonProfile({ locale, messages, person }: Readonly<{ locale: Locale; 
                       <td data-label={copy.taskColumns.vehicle} dir="auto">{task.plate ?? "—"}</td>
                       <td data-label={copy.taskColumns.date}>{format.dateTime(task.completedAt ?? task.createdAt)}</td>
                       <td data-label={copy.taskColumns.status}><span className={`status sm ${TASK_TONE[task.status] ?? "tone-neutral"}`}>{messages.monitor.work.statuses[task.status]}</span></td>
-                      <td data-label={copy.taskColumns.rating} className={task.rating === null ? "cell-muted" : "num"}>{task.rating === null ? "—" : `${format.number(task.rating)} / 5`}</td>
+                      <td data-label={copy.taskColumns.rating} className={task.rating === null ? "cell-muted" : "num"}>{task.rating === null ? "—" : `${format.number(task.rating)} / ${format.number(RATING_MAX)}`}</td>
                     </tr>
                   ))}
                 </tbody>

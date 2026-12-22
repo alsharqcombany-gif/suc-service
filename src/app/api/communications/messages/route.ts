@@ -13,7 +13,7 @@ function fail(error: "forbidden" | "invalid" | "tooLarge" | "failed") {
 
 /**
  * Multipart: sends one image or voice recording (`attachment`, up to 5 MB) with
- * optional text (`body`) to `contactId`, answering `replyTo` if given. Text-only messages keep using the
+ * optional text (`body`) to `contactId` or to the group `groupId`, answering `replyTo` if given. Text-only messages keep using the
  * `../text` route. The contact's reach is checked by
  * the database (same rules as text); the file type is read from its bytes.
  */
@@ -31,7 +31,9 @@ export async function POST(request: Request) {
   } catch {
     return fail("invalid");
   }
-  const contactId = form.get("contactId");
+  // A contact, or a group (`groupId`) the sender is a member of (checked by the database).
+  const groupId = form.get("groupId");
+  const contactId = groupId ?? form.get("contactId");
   if (!isContactId(contactId) || contactId === auth.user.id) return fail("forbidden");
   const caption = parseCaption(form.get("body"));
   if (caption === null) return fail("invalid");
@@ -42,7 +44,7 @@ export async function POST(request: Request) {
   if (file.size > ATTACHMENT_MAX_BYTES) return fail("tooLarge");
 
   try {
-    const result = await sendAttachmentMessage(auth.user.id, contactId, caption, new Uint8Array(await file.arrayBuffer()), replyTo);
+    const result = await sendAttachmentMessage(auth.user.id, { kind: groupId !== null ? "group" : "direct", id: contactId }, caption, new Uint8Array(await file.arrayBuffer()), replyTo);
     if (!result.ok) return fail(result.error);
     return NextResponse.json({ message: result.message }, { status: 201, headers: noStore });
   } catch (error) {

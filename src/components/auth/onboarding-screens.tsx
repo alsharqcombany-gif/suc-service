@@ -1,4 +1,6 @@
 import { Avatar } from "@/components/people/avatar";
+import { PresenceAvatar, PresenceLine } from "@/components/availability/presence";
+import type { Availability } from "@/features/availability/model";
 import { ProfilePictureField } from "@/components/people/profile-picture-field";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -81,9 +83,11 @@ type AccountProfileScreenProps = OnboardingScreenProps & Readonly<{
   evaluations?: ReactNode;
   /** Admin: shift setup stays available while completing a first profile. */
   shiftManagement?: ReactNode;
+  /** Worker and Driver: their live status, shown as a dot on the picture; null/omitted: none shown. */
+  presence?: Availability | null;
 }>;
 
-export function AccountProfileScreen({ locale, messages, role, profile, name, email, phone, avatarUrl = null, branchOptions, shiftOptions, shiftName, editing = false, saved = false, branchLocked = false, evaluations, shiftManagement }: AccountProfileScreenProps) {
+export function AccountProfileScreen({ locale, messages, role, profile, name, email, phone, avatarUrl = null, branchOptions, shiftOptions, shiftName, editing = false, saved = false, branchLocked = false, evaluations, shiftManagement, presence = null }: AccountProfileScreenProps) {
   const copy = messages.onboarding;
   if (!profile) {
     return (
@@ -114,17 +118,22 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
     { ...fixed.role, icon: "role" },
   ];
 
+  const avatar = <Avatar className="account-profile-avatar" url={avatarUrl} fallback={(messages.navigation.roles[role] ?? "?").slice(0, 2)} />;
+
   return (
     <section className="account-profile-page">
       <header className="account-profile-heading">
         <div><h1>{copy.profileViewTitle}</h1><p>{copy.profileViewDescription}</p></div>
       </header>
       <Card kind="content" className="account-profile-hero" aria-label={messages.navigation.roles[role]}>
-        <Avatar className="account-profile-avatar" url={avatarUrl} fallback={(messages.navigation.roles[role] ?? "?").slice(0, 2)} />
+        {presence ? (
+          <PresenceAvatar locale={locale} messages={messages} status={presence}>{avatar}</PresenceAvatar>
+        ) : avatar}
         <div className="account-profile-identity">
           <h2>{name ?? email ?? messages.navigation.roles[role]}</h2>
           <p>{messages.navigation.roles[role]}</p>
           <span className="status tone-brand">{messages.navigation.roles[role]}</span>
+          {presence ? <PresenceLine locale={locale} messages={messages} status={presence} /> : null}
           {/* Only while editing (user request 2026-12-21). */}
           {editing ? <ProfilePictureField messages={messages} hasPicture={Boolean(avatarUrl)} /> : null}
         </div>

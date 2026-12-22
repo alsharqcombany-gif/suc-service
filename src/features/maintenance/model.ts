@@ -14,6 +14,8 @@ export const STAGE_FLOW = ["detected", "to_workshop", "in_progress", "inspection
 export const STAGES = [...STAGE_FLOW, "on_hold"] as const;
 export type Stage = (typeof STAGES)[number];
 export type OpenStage = Exclude<Stage, "closed" | "on_hold">;
+/** Stages in which the vehicle is on the road: to the workshop, or back to its branch. Entering one opens a trip. */
+export const TRANSIT_STAGES: readonly Stage[] = ["to_workshop", "returning"];
 
 export const HOLD_REASONS = ["financial_approval", "parts", "admin_approval", "resources", "other"] as const;
 export type HoldReason = (typeof HOLD_REASONS)[number];

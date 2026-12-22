@@ -11,7 +11,7 @@ export const branchProfiles = {
     overview: "بيانات الموظف",
     facts: { name: "الاسم", role: "المسمى الوظيفي", branch: "الفرع", age: "العمر", phone: "رقم التواصل", rating: "التقييم", email: "البريد الإلكتروني", shift: "الوردية" },
     ageValue: "{age} سنة",
-    ratingValue: "{value} من 5 · {count} مهمة مقيّمة",
+    ratingValue: "{value} من 10 · {count} مهمة مقيّمة",
     notRecorded: "غير مسجل",
     vehiclesTitle: "المركبات المسندة",
     vehiclesDescription: "المركبات التي يشرف عليها.",

@@ -367,7 +367,7 @@ export const fleet = {
       vehicles: "مركبات في الورش",
       vehiclesNote: "من بطاقاتك النشطة",
       rating: "متوسط التقييم",
-      ratingNote: "من 5",
+      ratingNote: "من 10",
     },
     listTitle: "قائمة المراكز",
     /** {count} centers shown. */
@@ -454,10 +454,10 @@ export const fleet = {
     cardColumns: { card: "البطاقة", vehicle: "المركبة", fault: "العطل", status: "الحالة", priority: "الأولوية", updated: "آخر تحديث" },
     noCards: "لا توجد بطاقات مرتبطة بهذه الورشة.",
     ratingTitle: "تقييم الورشة",
-    ratingDescription: "قيّم كل معيار من 1 إلى 5 بعد انتهاء الصيانة. يُحفظ تقييم واحد لكل مستخدم ويمكن تعديله.",
+    ratingDescription: "قيّم كل معيار من 1 إلى 10 بعد انتهاء الصيانة. يُحفظ تقييم واحد لكل مستخدم ويمكن تعديله.",
     criteria: { quality: "جودة الإصلاح", speed: "سرعة الإنجاز", cost: "الالتزام بالتكلفة", service: "جودة الخدمة" } satisfies Record<RatingCriterion, string>,
-    /** {value} of 5 for {criterion}. */
-    starLabel: "{value} من 5 — {criterion}",
+    /** {value} of 10 for {criterion}. */
+    starLabel: "{value} من 10 — {criterion}",
     overall: "تقييمك العام",
     average: "متوسط التقييم",
     saveRating: "حفظ التقييم",

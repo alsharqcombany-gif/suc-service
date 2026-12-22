@@ -2,7 +2,7 @@
 
 /**
  * 1–`max` star picker (radio group, 5 by default). Used by workshop ratings
- * (1–5) and Follow-up's task rating (1–10). With `clearable`, choosing the
+ * and Follow-up's task rating, both 1–10. With `clearable`, choosing the
  * selected star again clears it.
  */
 export function StarRatingInput({ value, onChange, labelledBy, starLabel, max = 5, clearable = false, disabled = false }: Readonly<{

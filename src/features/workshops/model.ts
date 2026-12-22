@@ -62,9 +62,12 @@ export function parseWorkshopForm(source: Readonly<Record<string, unknown>>): { 
   };
 }
 
+/** Each workshop criterion is rated 1–10 (1–5 until 2026-12-22; migration 20261222220000 doubled stored ratings). */
+export const WORKSHOP_RATING_MAX = 10;
+
 export function parseRating(source: Readonly<Record<string, unknown>>): Rating | null {
   const values = RATING_CRITERIA.map((key) => Number(source[key]));
-  if (values.some((value) => !Number.isInteger(value) || value < 1 || value > 5)) return null;
+  if (values.some((value) => !Number.isInteger(value) || value < 1 || value > WORKSHOP_RATING_MAX)) return null;
   return { quality: values[0], speed: values[1], cost: values[2], service: values[3] };
 }
 

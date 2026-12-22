@@ -346,6 +346,10 @@ export type WorkReport = Readonly<{
   interrupts: string | null;
   /** Pauses of the task: how many, how long, and what may happen next (2026-12-20). */
   holds: HoldSummary;
+  /** Times the task went back to Follow-up after an appeal (2026-12-22); 0 or absent when never. */
+  reopenedCount?: number;
+  /** Ended by a fault report as transferred to maintenance (stored cancelled, 2026-12-22); absent otherwise. */
+  transferred?: boolean;
 }>;
 
 export type WorkerSummary = Readonly<{

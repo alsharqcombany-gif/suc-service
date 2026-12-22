@@ -12,7 +12,7 @@ export const branchProfiles: BranchProfileMessages = {
     overview: "Employee details",
     facts: { name: "Name", role: "Job title", branch: "Branch", age: "Age", phone: "Contact number", rating: "Rating", email: "Email", shift: "Shift" },
     ageValue: "{age} years",
-    ratingValue: "{value} of 5 · {count} rated tasks",
+    ratingValue: "{value} of 10 · {count} rated tasks",
     notRecorded: "Not recorded",
     vehiclesTitle: "Assigned vehicles",
     vehiclesDescription: "Vehicles this person supervises.",

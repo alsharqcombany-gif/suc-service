@@ -72,13 +72,16 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
   const start = useMemo(() => (fixLat !== undefined && fixLng !== undefined ? { lat: fixLat, lng: fixLng } : null), [fixLat, fixLng]);
   const [picking, setPicking] = useState(false);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const fix = access?.fix;
-    if (!fix) return setError(copy.needLocation);
     if (!destination) return setError(copy.needDestination);
     const form = event.currentTarget;
     const values = Object.fromEntries(new FormData(form).entries());
+    // Location (and Camera) are asked for only now, when the trip is started (user decision 2026-12-22).
+    setError(null);
+    const ready = await access?.prepareTrip();
+    if (!ready?.ok) return setError(ready?.message ?? copy.needLocation);
+    const fix = ready.fix;
     const chosen = destination.kind === "zone"
       ? { type: destination.zone.type, id: destination.zone.id }
       : { type: "point", lat: destination.point.lat, lng: destination.point.lng, name: String(values.destinationName ?? "") };
@@ -92,7 +95,10 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
         purpose,
         purposeNote: purpose === "other" ? String(values.purposeNote ?? "") : "",
       }).catch((): MyTripActionResult => ({ ok: false, error: "failed" }));
-      if (!result.ok) return setError(fill(fleet.errors[result.error], { km: format.number(result.lastOdometerKm ?? 0) }));
+      if (!result.ok) {
+        access?.cancelTripStart();
+        return setError(fill(fleet.errors[result.error], { km: format.number(result.lastOdometerKm ?? 0) }));
+      }
       setError(null);
       setTaskId("");
       setPlate("");
@@ -112,8 +118,8 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
   const chosenVehicle = source === "task" ? assignments.find((task) => task.taskId === taskId)?.vehicleId : typedVehicle;
   const lastReading = chosenVehicle ? data.start.lastOdometerKm[chosenVehicle] : undefined;
   return (
-    <form className="fleet-form fleet-panel-note" onSubmit={submit} aria-busy={pending || undefined}>
-      <fieldset className="fleet-fieldset" disabled={pending}>
+    <form className="fleet-form fleet-panel-note" onSubmit={(event) => void submit(event)} aria-busy={pending || undefined}>
+      <fieldset className="fleet-fieldset" disabled={pending || access?.locating}>
         {assignments.length > 0 && !taskOnly ? (
           <div className="field">
             <span className="field-label" id="driver-source-label">{copy.source} <span className="required">*</span></span>
@@ -184,9 +190,9 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
           </small>
         </label>
         {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
-        {!access?.fix ? <small className="field-hint driver-trip-locating" role="status">{copy.locating}</small> : null}
+        {access?.locating ? <small className="field-hint driver-trip-locating" role="status">{copy.locating}</small> : null}
         <ModalActions className="form-actions driver-trip-actions">
-          <button type="submit" className="btn primary" disabled={pending || !access?.fix} aria-busy={pending || undefined}>
+          <button type="submit" className="btn primary" disabled={pending || access?.locating} aria-busy={pending || access?.locating || undefined}>
             <PlayIcon />{pending ? copy.starting : copy.start}
           </button>
           {secondaryAction}

@@ -8,6 +8,10 @@ import type { SystemRoleKey } from "../../lib/roles";
  */
 export const LIVE_AREAS = [
   "messages", "notifications", "acks", "work", "holds", "tasks", "trips", "fleet", "delays", "support", "accounts", "people", "vault",
+  // Branch inventory (2026-12-22): its movements and items, to the Admin and the branch.
+  "inventory",
+  // Appeals against a poor evaluation (2026-12-22): to the Admins, Follow-up and the credited Workers.
+  "appeals",
 ] as const;
 export type LiveArea = (typeof LIVE_AREAS)[number];
 
@@ -22,8 +26,11 @@ export type LiveSignal = Readonly<{
   /** The records concerned (card, vehicle, workshop, person, ticket). null: not named, so any. */
   refs: readonly string[] | null;
   branch: string | null;
-  /** Chat only: a new message, or a conversation read up to `at`. `by`: who; `contact`: the other person. */
-  chat: Readonly<{ event: "new" | "read"; by: string; contact: string; message: string | null; at: string | null }> | null;
+  /**
+   * Chat only: a new message, a conversation read up to `at`, or a message edited or deleted (`changed`, no `by`).
+   * `by`: who; `contact`: the other person, or the group (`group` true).
+   */
+  chat: Readonly<{ event: "new" | "read" | "changed"; by: string | null; contact: string; group: boolean; message: string | null; at: string | null }> | null;
 }>;
 
 /**
@@ -56,15 +63,18 @@ export function parseLiveSignal(topic: string, payload: unknown): LiveSignal | n
   if (!area) return null;
   const refs = Array.isArray(data.refs) ? data.refs.filter((ref): ref is string => typeof ref === "string") : [];
   const by = text(data.by);
-  const contact = text(data.with);
-  const event = data.event === "new" || data.event === "read" ? data.event : null;
+  const group = text(data.group);
+  const contact = text(data.with) ?? group;
+  const event = data.event === "new" || data.event === "read" || data.event === "changed" ? data.event : null;
   return {
     area,
     id: text(data.id),
     wide: !topic.startsWith("live:user:"),
     refs: refs.length > 0 ? refs : null,
     branch: text(data.branch),
-    chat: area === "messages" && event && by && contact ? { event, by, contact, message: text(data.message), at: text(data.at) } : null,
+    chat: area === "messages" && event && contact && (by || event === "changed")
+      ? { event, by, contact, group: group !== null && text(data.with) === null, message: text(data.message), at: text(data.at) }
+      : null,
   };
 }
 
@@ -90,12 +100,14 @@ export class SeenSignals {
 // ── What each server-rendered page shows ────────────────────────────────────
 
 const ADMIN_PAGES: Readonly<Record<string, readonly LiveArea[]>> = {
-  dashboard: ["fleet", "delays", "trips", "work", "holds", "tasks"],
+  dashboard: ["fleet", "delays", "trips", "work", "holds", "tasks", "appeals"],
   branches: ["fleet", "delays", "trips", "work", "people"],
   // The map reads positions itself; the road incidents and overdue trips above it are part of the page.
   trips: ["trips", "delays"],
   saved: ["fleet"],
+  // The Vault and its supervisor accounts tab (bank account entries signal "vault", 2026-12-22).
   vault: ["vault"],
+  inventory: ["inventory"],
   // The feed itself is read by its own component; the Accounts tab is part of the page.
   notifications: ["accounts"],
 };
@@ -117,11 +129,14 @@ const SUPERVISOR_PAGES: Readonly<Record<string, readonly LiveArea[]>> = {
   dashboard: ["fleet", "delays", "tasks", "trips", "holds"],
   "maintenance-cards": ["fleet", "delays", "tasks"],
   workshops: ["fleet"],
+  // Own bank account entries (2026-12-22) and the branch inventory.
+  "bank-account": ["vault"],
+  inventory: ["inventory"],
   trips: ["trips", "tasks"],
 };
 const FIELD_PAGES: Readonly<Record<string, readonly LiveArea[]>> = {
-  dashboard: ["work", "holds", "tasks", "trips", "delays"],
-  work: ["work", "holds", "tasks"],
+  dashboard: ["work", "holds", "tasks", "trips", "delays", "appeals"],
+  work: ["work", "holds", "tasks", "appeals"],
   trips: ["trips", "tasks"],
   vehicle: ["trips"],
 };

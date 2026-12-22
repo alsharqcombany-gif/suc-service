@@ -59,7 +59,7 @@ const BADGE_PERMISSION: Readonly<Record<NavBadgeKey, Permission | readonly Permi
 /**
  * The badges each role's sidebar shows. Only these are counted, so a role
  * never pays for a badge it has no navigation item for (the Developer holds
- * every permission but its sidebar has only Notifications and Support).
+ * the 49 permissions of its explicit list but its sidebar has only Notifications and Support).
  */
 const ROLE_BADGES: Readonly<Record<SystemRoleKey, readonly NavBadgeKey[]>> = {
   // Branches has no count (user request 2026-12-17): `delayedVehicles` is not shown, so it is not counted.

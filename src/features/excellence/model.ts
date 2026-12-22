@@ -1,12 +1,13 @@
 import { riyadhDateKey, riyadhDayStart } from "../reports/model";
 import { locales, type Locale } from "../../i18n/config";
 import { isTaskTypeKey, MAX_PHOTOS, TASK_TYPE_NAME_MAX, TASK_TYPE_NAME_MIN, TASK_TYPES, type TaskType, type PhotoMinimums, type TaskTypeNames, type WorkStatus } from "../work/model";
+import { DEFAULT_FAULT_ACTION, isFaultAction, type FaultAction } from "../faults/model";
 
 /**
  * Excellence & evaluation dashboard (لوحة التميز والتقييم) and the task-type
  * ratings behind it. User decisions 2026-12-09:
  *
- * - The Admin sets one rating from 1 to 5 per task type (Admin profile →
+ * - The Admin sets one rating from 1 to 10 per task type (1 to 5 until 2026-12-22; migration 20261222220000 doubled stored ratings) (Admin profile →
  *   "Tasks and Evaluations", which also adds and hides task types). When Follow-up approves a task,
  *   the Worker receives that type's rating; the database copies it onto the
  *   task at approval (migration 20261209120000), so it never changes later.
@@ -18,7 +19,7 @@ import { isTaskTypeKey, MAX_PHOTOS, TASK_TYPE_NAME_MAX, TASK_TYPE_NAME_MIN, TASK
  */
 
 export const RATING_MIN = 1;
-export const RATING_MAX = 5;
+export const RATING_MAX = 10;
 
 /**
  * A task type in "Tasks and Evaluations" (Admin profile): built-in or added
@@ -40,10 +41,12 @@ export type TaskTypeCard = Readonly<{
   branchId: string | null;
   /** Signed URL of the image the Admin uploaded; null = the built-in icon. */
   imageUrl: string | null;
+  /** What a fault report does to the task (2026-12-22): end it as transferred to maintenance, or let it continue. */
+  faultAction: FaultAction;
   updatedAt: string;
 }>;
 
-export type RatingError = "invalidTaskType" | "invalidRating" | "invalidNames" | "invalidPhotos" | "invalidTime" | "invalidBranch" | "inUse" | "builtin" | "notFound" | "forbidden" | "failed";
+export type RatingError = "invalidTaskType" | "invalidRating" | "invalidFaultAction" | "invalidNames" | "invalidPhotos" | "invalidTime" | "invalidBranch" | "inUse" | "builtin" | "notFound" | "forbidden" | "failed";
 
 /** Image of a task type (user request 2026-12-21): longest side sent by the device, and largest file accepted (mirror of the bucket's limit). */
 export const TASK_TYPE_IMAGE_EDGE = 256;
@@ -54,7 +57,7 @@ export type TaskTypeImageError = "invalidImage" | "imageTooLarge" | "notFound" |
 export const ALLOTTED_MINUTES_MAX = 1440;
 
 /** Allotted time and branch of any type (user decision 2026-12-12). */
-export type TaskTypeSettings = Readonly<{ allottedMinutes: number | null; branchId: string | null }>;
+export type TaskTypeSettings = Readonly<{ allottedMinutes: number | null; branchId: string | null; /** 2026-12-22; absent = "continue". */ faultAction: FaultAction }>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -75,7 +78,10 @@ export function parseTaskTypeSettings(raw: unknown): { ok: true; value: TaskType
   }
   const branch = typeof source.branchId === "string" ? source.branchId.trim() : source.branchId == null ? "" : null;
   if (branch === null || (branch !== "" && !UUID.test(branch))) return { ok: false, error: "invalidBranch" };
-  return { ok: true, value: { allottedMinutes, branchId: branch === "" ? null : branch.toLowerCase() } };
+  // What a fault report does to the task (2026-12-22): missing (an older form) = continue.
+  const faultAction = source.faultAction == null || source.faultAction === "" ? DEFAULT_FAULT_ACTION : source.faultAction;
+  if (!isFaultAction(faultAction)) return { ok: false, error: "invalidFaultAction" };
+  return { ok: true, value: { allottedMinutes, branchId: branch === "" ? null : branch.toLowerCase(), faultAction } };
 }
 
 /** Whether a Worker of `branchId` may use a type limited to `typeBranchId` (null = all branches). */
@@ -226,9 +232,10 @@ function average(values: readonly number[]): number | null {
 export function dailyLevel(completed: number, rating: number | null): DailyLevel {
   if (completed === 0 && rating === null) return "noActivity";
   if (rating === null) return "awaitingRating";
-  if (rating >= 4.5) return "excellent";
-  if (rating >= 3.5) return "veryGood";
-  if (rating >= 2.5) return "good";
+  // Out of 10 (user decision 2026-12-22): the former 4.5 / 3.5 / 2.5 out of 5, doubled.
+  if (rating >= 9) return "excellent";
+  if (rating >= 7) return "veryGood";
+  if (rating >= 5) return "good";
   return "needsImprovement";
 }
 

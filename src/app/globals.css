@@ -430,6 +430,19 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .account-profile-hero { min-height: 150px; display: flex; align-items: center; gap: 20px; padding: 24px; background: linear-gradient(110deg, var(--suc-color-accent-soft), var(--suc-color-surface) 45%, var(--suc-color-surface)); }
 .account-profile-avatar { width: 76px; height: 76px; flex: none; display: grid; place-items: center; border: 3px solid var(--suc-color-surface); border-radius: 50%; background: var(--suc-color-accent-soft); color: var(--suc-color-brand); font: var(--suc-weight-black) 26px var(--suc-font-display); box-shadow: 0 0 0 2px var(--suc-color-accent); }
 .account-profile-identity { flex: 1; min-width: 0; }
+/* Worker/Driver presence on their own profile (2026-12-22): a messaging-app style dot on the picture's corner. */
+.presence-avatar { position: relative; flex: none; display: inline-flex; }
+.presence-dot { --presence: var(--suc-color-text-secondary); display: inline-block; flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--presence); }
+.presence-avatar > .presence-dot { position: absolute; inset-block-end: 2px; inset-inline-end: 2px; border: 3px solid var(--suc-color-surface); box-shadow: 0 1px 3px rgb(0 0 0 / 0.18); }
+.presence-dot.sm { width: 9px; height: 9px; }
+.presence-dot.is-online { --presence: var(--suc-color-success); }
+.presence-dot.is-busy { --presence: var(--suc-color-warning); }
+.presence-dot.is-offline { --presence: var(--suc-color-text-tertiary); }
+.presence-avatar > .presence-dot.is-online::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid var(--presence); opacity: 0; animation: presence-pulse 2.4s ease-out infinite; }
+@keyframes presence-pulse { 0% { transform: scale(0.9); opacity: 0.6; } 100% { transform: scale(1.8); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .presence-avatar > .presence-dot.is-online::after { animation: none; } }
+.account-profile-identity .presence-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 10px 0 0; color: var(--suc-color-text); font-size: var(--suc-text-caption); }
+.account-profile-identity .presence-line small { color: var(--suc-color-text-secondary); }
 /* Profile picture (`components/people/avatar.tsx`): covers the initials of any avatar. */
 .has-picture { position: relative; overflow: hidden; }
 .has-picture > img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
@@ -568,14 +581,11 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .branch-profile-hero p { margin: 4px 0 0; color: var(--suc-color-text-secondary); font-size: 12px; }
 .suc-ds .branch-profile-avatar { width: 60px; height: 60px; background: var(--suc-color-accent-soft); color: var(--suc-color-brand); font-size: 18px; }
 .suc-ds .branch-profile-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block-start: 18px; border-block-start: 1px solid var(--suc-color-border-subtle); }
+.suc-ds .branch-profile-shift { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .suc-ds .branch-profile-overview ~ .panel { margin-block-end: var(--suc-layout-stack-gap); }
 /* Assigned tasks (إسناد مهمة, 2026-12-09): branch team button, branch list, assignee panel. */
 .suc-ds .assignment-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
 /* "My status" (available / on shift) on the Worker and Driver dashboards, and the notes under the "Add note" form (2026-12-20). */
-.suc-ds .shift-status { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--suc-layout-stack-gap); padding: 14px 20px; }
-.suc-ds .shift-status p { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
-.suc-ds .shift-status small { color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); }
-@media (max-width: 720px) { .suc-ds .shift-status { grid-template-columns: minmax(0, 1fr); } }
 /* Shift form (Admin profile), the active-task cards, and each hold's line in Follow-up's review (2026-12-20). */
 .suc-ds .shift-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
 .suc-ds .shift-days label, .suc-ds .shift-split { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
@@ -591,6 +601,8 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
   .suc-ds .assignment-list .assignment-actions { grid-column: 1 / -1; }
 }
 .suc-ds .hold-entry { display: block; color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); overflow-wrap: anywhere; }
+/* A task's appeal (2026-12-22): its state chip, then the reasons. */
+.suc-ds .work-appeal { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; overflow-wrap: anywhere; }
 .suc-ds .personal-notes { display: grid; gap: 8px; margin-block-start: var(--suc-layout-stack-gap); }
 .suc-ds .personal-notes h3 { margin: 0; font-size: 14px; }
 .suc-ds .personal-notes ol { display: grid; gap: 8px; max-height: 240px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
@@ -618,15 +630,29 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .communications-layout { display: grid; grid-template-columns: minmax(300px, 0.92fr) minmax(0, 1.75fr); gap: var(--suc-layout-stack-gap); height: calc(100dvh - 180px); min-height: 460px; direction: rtl; }
 .communications-list-panel, .communications-thread-panel { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .communications-count { flex: none; }
+.communications-layout.chat-layout { transition: grid-template-columns .2s ease; }
+.communications-list-actions { flex: none; display: flex; align-items: center; gap: 4px; }
+.communications-list-toggle { width: 36px; height: 36px; }
+.communications-list-toggle svg { width: 20px; height: 20px; }
+/* Collapsed list (wide screens): a rail of avatars; the name shows as a tooltip, unread as a badge on the avatar. */
+.chat-layout.is-list-collapsed { grid-template-columns: 76px minmax(0, 1fr); }
+.chat-layout.is-list-collapsed .communications-list-panel :is(.panel-title, .communications-count, .communications-list-tools, .communications-contact-body, .communications-list-empty) { display: none; }
+.chat-layout.is-list-collapsed .communications-list-panel .panel-head { justify-content: center; padding-inline: 0; }
+.chat-layout.is-list-collapsed .communications-contacts { padding-inline: 4px; justify-items: center; }
+.chat-layout.is-list-collapsed .communications-contact { position: relative; width: auto; justify-content: center; padding: 6px; }
+.communications-contact-dot { position: absolute; inset-block-start: 2px; inset-inline-end: 0; min-width: 18px; height: 18px; display: grid; place-items: center; padding-inline: 4px; border: 2px solid var(--suc-color-surface); border-radius: 999px; background: var(--suc-color-brand); color: #fff; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .communications-layout.chat-layout { transition: none; } }
 .communications-search-wrap { padding: var(--suc-layout-grid-gap); border-bottom: 1px solid var(--suc-color-border-subtle); }
-.communications-list-tools { display: flex; align-items: center; gap: 8px; }
-.communications-list-tools .communications-search { min-width: 0; flex: 1; }
+.communications-list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.communications-list-tools .communications-search { min-width: 0; flex: 1 1 200px; }
 .communications-role-filter { min-width: 0; flex: none; }
 .communications-role-filter .select { width: auto; min-width: 125px; max-width: 180px; height: var(--suc-control-height-compact); padding-block: 0; font-size: var(--suc-text-control); }
 .communications-search input:disabled, .communications-role-filter .select:disabled { cursor: not-allowed; }
 .communications-list-empty { flex: 1; align-content: center; padding: var(--suc-layout-stack-gap); }
 .communications-thread-head { flex: none; }
 .suc-ds .communications-thread-head { justify-content: flex-start; }
+/* The chat's tools (pin, archive, members) at the far end of its header: the left in Arabic (user request 2026-12-22). */
+.suc-ds .communications-thread-head > .communications-list-actions { margin-inline-start: auto; }
 .communications-thread-empty { min-height: 0; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: var(--suc-layout-stack-gap); text-align: center; }
 .communications-thread-empty strong { color: var(--suc-color-text); }
 .communications-thread-empty p { max-width: 420px; margin: 0; color: var(--suc-color-text-secondary); }
@@ -657,6 +683,9 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .communications-contact-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .communications-contact-line strong { min-width: 0; overflow: hidden; color: var(--suc-color-text); text-overflow: ellipsis; white-space: nowrap; }
 .communications-contact-line time { flex: none; color: var(--suc-color-text-tertiary); font-size: 12px; }
+/* A pinned chat (2026-12-22): a small pin after the name, the time stays at the end. */
+.communications-pinned { flex: none; display: inline-flex; margin-inline-start: auto; color: var(--suc-color-text-tertiary); }
+.communications-pinned svg { width: 14px; height: 14px; }
 .communications-contact-role { color: var(--suc-color-accent); font-size: 12px; }
 .communications-contact-preview { overflow: hidden; color: var(--suc-color-text-secondary); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .communications-messages { min-height: 0; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: var(--suc-layout-grid-gap); }
@@ -728,6 +757,22 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .chat-ticks.is-read { color: var(--suc-tone-info-text); }
 .chat-forwarded { display: flex; align-items: center; gap: 4px; margin-block-end: 2px; padding-inline-end: 26px; color: var(--suc-color-text-secondary); font-size: 12px; font-style: italic; }
 .chat-forwarded svg { width: 14px; height: 14px; }
+/* Group chats, deleted / edited messages (2026-12-22). */
+.chat-sender { display: block; margin-block-end: 2px; padding-inline-end: 26px; color: var(--suc-color-accent); font-size: 12.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-event span { max-width: min(90%, 520px); text-align: center; }
+.chat-event span::first-letter { text-transform: none; }
+.chat-bubble.is-deleted .chat-meta { float: none; margin: 0; }
+.chat-deleted { display: inline-flex; align-items: center; gap: 4px; color: var(--suc-color-text-secondary); font-size: 13px; font-style: italic; }
+.chat-deleted svg { width: 14px; height: 14px; }
+.chat-edited { font-style: italic; }
+.chat-menu button.is-danger, .chat-menu button.is-danger svg { color: var(--suc-color-danger); stroke: var(--suc-color-danger); }
+.communications-group-avatar svg, .communications-archive-icon svg { width: 20px; height: 20px; }
+.communications-archive-icon { background: var(--suc-color-surface-sunken); color: var(--suc-color-text-secondary); }
+.communications-archive-row strong { font-weight: 600; }
+.communications-closed-notice { text-align: center; }
+.chat-group-rename { display: flex; align-items: flex-end; gap: 8px; }
+.chat-group-rename .field { flex: 1 1 auto; min-width: 0; }
+.chat-group-members .chat-forward-contact { justify-content: space-between; cursor: default; }
 .chat-quote { width: 100%; min-width: 0; display: grid; gap: 1px; margin: 0 0 4px; padding: 5px 10px; border: 0; border-inline-start: 4px solid var(--suc-color-accent); border-radius: 6px; background: rgb(0 0 0 / 5%); color: inherit; font: inherit; font-size: 13px; text-align: start; }
 button.chat-quote { cursor: pointer; }
 button.chat-quote:focus-visible { outline: 2px solid var(--suc-color-focus-border); }
@@ -1178,6 +1223,14 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .task-card-label, .suc-ds .task-label { display: flex; align-items: center; gap: 10px; color: var(--suc-color-brand-deep); font-size: 16px; font-weight: 700; }
 .suc-ds .task-card-icon { display: inline-grid; color: var(--suc-color-brand); }
 .suc-ds .task-card .select { height: 48px; border-radius: 10px; background-color: var(--suc-color-surface); font-size: max(15px, var(--suc-text-control)); }
+/* Fault reports «اكتشاف عطل» (`components/fleet/fault-reports-panel.tsx`, 2026-12-22): the report's facts and reason in its dialog. */
+.suc-ds .icon-tile.tone-danger { background: var(--suc-tone-danger-bg); color: var(--suc-tone-danger-text); }
+.suc-ds .fault-report-detail { display: grid; gap: 14px; }
+.suc-ds .fault-report-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 16px; margin: 0; }
+.suc-ds .fault-report-facts dt { color: var(--suc-color-text-secondary); font-size: 12px; }
+.suc-ds .fault-report-facts dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.suc-ds .fault-report-reason { margin: 0; padding: 12px 14px; border-radius: var(--suc-radius-sm); background: var(--suc-color-surface-subtle); border: 1px solid var(--suc-color-border-subtle); white-space: pre-line; overflow-wrap: anywhere; }
+
 /* Plate number (`components/fleet/plate-input.tsx`): four one-digit slots, then one slot for the letters. */
 .suc-ds .plate-input { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; }
 .suc-ds .plate-digits { display: flex; flex: 1.6; gap: 6px; min-width: 0; max-width: 240px; }
@@ -1366,6 +1419,9 @@ form.developer-toolbar { justify-content: flex-start; }
   .communications-thread-panel { min-height: 480px; }
   /* Phones: the list or one conversation at a time, filling the screen. */
   .chat-layout { height: calc(100dvh - 96px); min-height: 420px; }
+  /* Phones show one panel at a time, so the list never folds. */
+  .chat-layout.is-list-collapsed { grid-template-columns: minmax(0, 1fr); }
+  .communications-list-toggle, .communications-contact-dot { display: none; }
   /* An open conversation takes the page title's place too. */
   :has(+ .chat-layout.has-thread) { display: none; }
   .chat-layout.has-thread { margin-block-start: 12px; }
@@ -1595,7 +1651,7 @@ form.developer-toolbar { justify-content: flex-start; }
 }
 /* Vehicle events (user request 2026-12-17): batches with "Load more", and the card never grows past the trips card
    beside it (height 0 + min-height 100%: the row takes the trips card's height, the events scroll inside). */
-.suc-ds .panel.fleet-vehicle-events { display: flex; flex-direction: column; max-height: var(--suc-panel-max, 640px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.suc-ds .panel.fleet-vehicle-events { display: flex; flex-direction: column; max-height: var(--suc-panel-max, 640px); overflow-y: auto; scrollbar-gutter: stable; }
 .suc-ds .panel.fleet-vehicle-events > .panel-head { position: sticky; top: 0; z-index: 2; background: var(--suc-color-surface); }
 @media (min-width: 1101px) {
   .suc-ds .fleet-detail-layout--quad .panel.fleet-vehicle-events { height: 0; min-height: 100%; max-height: none; }
@@ -1814,28 +1870,56 @@ form.developer-toolbar { justify-content: flex-start; }
   .suc-ds .supervisor-workshop-stats { grid-template-columns: 1fr; }
 }
 
-/* ── Excellence & evaluation dashboard (لوحة التميز والتقييم) ─────────────── */
-.suc-ds .excellence-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 16px; }
-.suc-ds .excellence-updated { color: var(--suc-color-text-tertiary); font-size: 12px; }
-.suc-ds .excellence-top { margin-bottom: 16px; }
-.suc-ds .excellence-leaders { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin: 0; padding: 0 20px 20px; list-style: none; }
-.suc-ds .excellence-leader { display: grid; gap: 14px; padding: 16px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); background: var(--suc-color-surface); }
-/* First place: a quiet brand edge, no decoration. */
-.suc-ds .excellence-leader.is-first { border-color: var(--suc-tone-brand-border); background: var(--suc-color-accent-wash); box-shadow: inset 0 3px 0 var(--suc-color-brand); }
-.suc-ds .excellence-leader-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.suc-ds .excellence-leader-name { display: grid; flex: 1; min-width: 0; }
-.suc-ds .excellence-leader-name strong { overflow: hidden; color: var(--suc-color-text-emphasis); font-size: 15px; font-weight: var(--suc-weight-bold); text-overflow: ellipsis; white-space: nowrap; }
-.suc-ds .excellence-leader-name small { color: var(--suc-color-text-tertiary); font-size: 12px; }
-.suc-ds .excellence-leader-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
-.suc-ds .excellence-leader-stats > div { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--suc-radius-md); background: var(--suc-color-surface-subtle); }
-.suc-ds .excellence-leader.is-first .excellence-leader-stats > div { background: var(--suc-color-surface); }
-.suc-ds .excellence-leader-stats dt { color: var(--suc-color-text-tertiary); font-size: 12px; }
-.suc-ds .excellence-leader-stats dd { margin: 0; color: var(--suc-color-text-emphasis); font-size: 16px; font-weight: var(--suc-weight-bold); font-variant-numeric: tabular-nums; }
-.suc-ds .excellence-leader-stats dd small { color: var(--suc-color-text-tertiary); font-size: 12px; font-weight: var(--suc-weight-semibold); }
-.suc-ds .excellence-person { display: inline-flex; align-items: center; gap: 10px; }
-.suc-ds .excellence-rank-badge { display: inline-grid; min-width: 32px; height: 32px; place-items: center; padding: 0 8px; border-radius: 999px; background: var(--suc-color-surface-subtle); color: var(--suc-color-text-secondary); font-weight: var(--suc-weight-bold); }
-.suc-ds .excellence-rank-badge.is-first { background: var(--suc-color-brand); color: var(--suc-color-text-on-brand); }
-.suc-ds .excellence-table tr.is-viewer > td { background: var(--suc-color-accent-wash); }
+/* ── Excellence & evaluation dashboard (لوحة التميز والتقييم, one panel after the user's reference 2026-12-22) ── */
+.suc-ds .excellence-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.suc-ds .excellence-toolbar .excellence-updated { font-variant-numeric: tabular-nums; }
+/* Podium section: no card around it (user request 2026-12-22); each place is its own tile. */
+.suc-ds .excellence-top { margin-bottom: 20px; }
+.suc-ds .excellence-top-head { display: grid; gap: 4px; margin-bottom: 16px; padding-inline: 2px; }
+.suc-ds .excellence-top-head h2 { margin: 0; color: var(--suc-color-text-emphasis); font-size: var(--suc-text-panel-title); font-weight: var(--suc-weight-extrabold); }
+.suc-ds .excellence-top-head p { margin: 0; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-panel-subtitle); }
+.suc-ds .excellence-top > .empty-state { margin: 0; }
+.suc-ds .excellence-daily-body { padding: 4px 20px 16px; }
+
+/* Podium: three centred columns, the leader raised in the middle (wider), second at the reading start, third at the end. */
+.suc-ds .excellence-leaders { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); align-items: end; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.suc-ds .excellence-leader[data-place="1"] { grid-column: 2; grid-row: 1; }
+.suc-ds .excellence-leader[data-place="2"] { grid-column: 1; grid-row: 1; }
+.suc-ds .excellence-leader[data-place="3"] { grid-column: 3; grid-row: 1; }
+.suc-ds .excellence-leader { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 18px 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-lg); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-tile); text-align: center; }
+.suc-ds .excellence-leader.is-top { padding: 24px 18px; border-color: var(--suc-tone-warning-border); background: var(--suc-tone-warning-bg); box-shadow: var(--suc-shadow-raised); }
+.suc-ds .excellence-leader.is-viewer:not(.is-top) { border-color: var(--suc-tone-brand-border); background: var(--suc-color-accent-wash); }
+.suc-ds .excellence-medal { display: inline-grid; width: 32px; height: 32px; place-items: center; border: 1px solid var(--suc-tone-neutral-border); border-radius: var(--suc-radius-round); background: var(--suc-tone-neutral-bg); color: var(--suc-tone-neutral-text); font-size: var(--suc-text-row-title); font-weight: var(--suc-weight-extrabold); font-variant-numeric: tabular-nums; }
+.suc-ds .excellence-leader.is-first .excellence-medal { border-color: var(--suc-tone-warning-border); background: var(--suc-tone-warning-text); color: var(--suc-color-surface); }
+.suc-ds .excellence-leader.is-top .excellence-medal { width: 40px; height: 40px; font-size: var(--suc-text-card-title); }
+.suc-ds .excellence-leader-place { color: var(--suc-color-text-emphasis); font-size: var(--suc-text-row-title); font-weight: var(--suc-weight-bold); }
+.suc-ds .excellence-leader .avatar { margin-block: 4px; }
+.suc-ds .excellence-leader-name { display: grid; max-width: 100%; color: var(--suc-color-text-secondary); font-size: var(--suc-text-body); font-weight: var(--suc-weight-semibold); overflow-wrap: anywhere; }
+.suc-ds .excellence-leader-name small, .suc-ds .excellence-row-main strong small { color: var(--suc-color-brand); font-size: var(--suc-text-strong-sm); font-weight: var(--suc-weight-bold); }
+.suc-ds .excellence-leader.is-top .excellence-leader-name { color: var(--suc-color-text-emphasis); font-size: var(--suc-text-row-title); }
+
+/* Today's ranking card: one line per employee. */
+.suc-ds .excellence-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.suc-ds .excellence-row { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 8px; border-bottom: 1px solid var(--suc-color-border-faint); }
+.suc-ds .excellence-rows > .excellence-row:last-child { border-bottom: 0; }
+.suc-ds .excellence-row.is-viewer { border-radius: var(--suc-radius-md); background: var(--suc-color-accent-wash); }
+.suc-ds .excellence-rank-badge { display: inline-grid; flex: none; min-width: 30px; height: 30px; place-items: center; padding: 0 8px; border-radius: var(--suc-radius-pill); background: var(--suc-color-surface-subtle); color: var(--suc-color-text-secondary); font-size: var(--suc-text-body); font-weight: var(--suc-weight-bold); font-variant-numeric: tabular-nums; }
+.suc-ds .excellence-rank-badge[data-rank] { background: var(--suc-tone-brand-bg); color: var(--suc-tone-brand-text); box-shadow: inset 0 0 0 1px var(--suc-tone-brand-border); }
+.suc-ds .excellence-rank-badge[data-rank="1"] { background: var(--suc-tone-warning-text); color: var(--suc-color-surface); box-shadow: none; }
+.suc-ds .excellence-row-main { display: grid; flex: 1; gap: 4px; min-width: 0; }
+.suc-ds .excellence-row-main > strong { display: flex; align-items: baseline; gap: 8px; min-width: 0; color: var(--suc-color-text-emphasis); font-size: var(--suc-text-row-title); font-weight: var(--suc-weight-bold); }
+.suc-ds .excellence-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--suc-color-text-secondary); font-size: var(--suc-text-strong-sm); }
+.suc-ds .excellence-row-meta .is-muted { color: var(--suc-color-text-tertiary); }
+.suc-ds .excellence-score { display: inline-flex; align-items: baseline; gap: 3px; white-space: nowrap; }
+.suc-ds .excellence-score b { color: var(--suc-color-text-emphasis); font-weight: var(--suc-weight-bold); font-variant-numeric: tabular-nums; }
+.suc-ds .excellence-score small { color: var(--suc-color-text-tertiary); }
+.suc-ds .excellence-row-value { display: flex; flex: none; align-items: baseline; gap: 6px; }
+.suc-ds .excellence-row-value b { color: var(--suc-color-text-emphasis); font-size: var(--suc-text-stat-value); font-weight: var(--suc-weight-extrabold); line-height: 1; font-variant-numeric: tabular-nums; }
+.suc-ds .excellence-row-value small { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-strong-sm); }
+.suc-ds .excellence-row.is-idle .excellence-row-main > strong { color: var(--suc-color-text-secondary); font-weight: var(--suc-weight-semibold); }
+.suc-ds .excellence-row.is-idle .excellence-row-value b { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-cell-primary); }
+.suc-ds .excellence-group { margin: 8px 0 0; padding: 8px 10px; border-radius: var(--suc-radius-sm); background: var(--suc-color-surface-subtle); color: var(--suc-color-text-secondary); font-size: var(--suc-text-strong-sm); font-weight: var(--suc-weight-bold); }
+.suc-ds .excellence-group small { margin-inline-start: 6px; padding: 1px 8px; border-radius: var(--suc-radius-pill); background: var(--suc-color-surface); color: var(--suc-color-text-tertiary); font-variant-numeric: tabular-nums; }
 
 /* ── Admin profile: evaluation cards ─────────────────────────────────────── */
 .suc-ds .evaluation-cards .panel-head { align-items: flex-start; gap: 12px; }
@@ -1924,6 +2008,38 @@ form.developer-toolbar { justify-content: flex-start; }
   .suc-ds .vault-form { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* ── Supervisor bank account and branch inventory (2026-12-22) ───────────── */
+.suc-ds .wallet-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.suc-ds .wallet-form > .wallet-span { grid-column: 1 / -1; }
+.suc-ds .wallet-invoice { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.suc-ds .wallet-invoice .btn.is-disabled { opacity: .6; pointer-events: none; }
+.suc-ds .wallet-invoice-preview { display: block; width: 96px; height: 96px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); overflow: hidden; background: var(--suc-color-surface-muted, #f4f6f8); }
+.suc-ds .wallet-invoice-preview img { width: 100%; height: 100%; object-fit: cover; }
+.suc-ds .wallet-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-top: 10px; }
+.suc-ds .wallet-form .check-field { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-weight: var(--suc-weight-semibold); }
+.suc-ds .wallet-form .check-field input { width: 18px; height: 18px; accent-color: var(--suc-color-brand); }
+.suc-ds .wallet-link { display: grid; gap: 12px; padding: 4px 17px 17px; }
+.suc-ds .wallet-link-bank { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; }
+.suc-ds .wallet-link-bank strong { color: var(--suc-color-text-emphasis); }
+.suc-ds .wallet-link-actions, .suc-ds .wallet-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.suc-ds .wallet-address { display: flex; gap: 8px; }
+.suc-ds .wallet-address .input { flex: 1; min-width: 0; font-family: var(--suc-font-mono, monospace); font-size: 13px; }
+.suc-ds .wallet-setup { display: grid; gap: 14px; }
+.suc-ds .wallet-setup-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.suc-ds .wallet-setup-steps h3 { margin: 0 0 6px; font-size: 15px; color: var(--suc-color-text-emphasis); }
+.suc-ds .wallet-setup-steps ol { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; color: var(--suc-color-text-secondary); }
+.suc-ds .wallet-messages { list-style: none; margin: 0; padding: 0 17px 17px; display: grid; gap: 10px; }
+.suc-ds .wallet-messages li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-bottom: 10px; border-bottom: 1px solid var(--suc-color-border-subtle); }
+.suc-ds .wallet-messages li:last-child { border-bottom: 0; padding-bottom: 0; }
+.suc-ds .wallet-messages small { color: var(--suc-color-text-tertiary); }
+.suc-ds .wallet-messages p { flex-basis: 100%; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--suc-color-text-secondary); font-size: var(--suc-text-row-meta); }
+.suc-ds .wallet-message summary { cursor: pointer; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-row-meta); }
+.suc-ds .wallet-message p { margin: 6px 0 0; white-space: pre-wrap; font-size: var(--suc-text-row-meta); }
+.suc-ds .wallet-entries-table tr.is-highlighted td, .suc-ds table tr.is-highlighted td { background: var(--suc-color-accent-soft); }
+@media (max-width: 640px) {
+  .suc-ds .wallet-form, .suc-ds .wallet-setup-steps { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* Admin dashboard: the eight operational and four money cards in one grid, six per row from 1400px (two rows of six, user request 2026-12-13), four from 1101px, two below, phones as the other metrics. */
 @media (min-width: 1101px) {
   .suc-ds .metrics.metrics-admin { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -1968,7 +2084,10 @@ form.developer-toolbar { justify-content: flex-start; }
      "Load more", a long list or a tab switch never changes the card's shape (2026-12-15/16/17 rules, now per card).
    - page: the one full-width register a page exists for; it grows with the page, which scrolls.
    - content: charts, maps, forms and media keep their natural height. */
-.suc-ds .panel[data-card="list"] { max-height: var(--suc-panel-max, 640px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; min-height: 0; }
+/* Scroll chaining (user report 2026-12-22: the page could not be scrolled with the pointer or finger on a card): a card's
+   inner scroll never contains the gesture, so once the card is at its top or bottom the page scrolls on. On touch
+   layouts list cards do not scroll inside at all (responsive.css › "Cards on touch layouts"). */
+.suc-ds .panel[data-card="list"] { max-height: var(--suc-panel-max, 640px); overflow-y: auto; scrollbar-gutter: stable; min-height: 0; }
 .suc-ds .panel[data-card="list"] > .panel-head { position: sticky; top: 0; z-index: 2; background: var(--suc-color-surface); }
 /* A list card with a "Load more" bar lays its content out in a column, so the bar sits at the card's bottom edge and
    lines up with the bar of the card beside it (2026-12-17 rule, now for every list card). */
@@ -1983,7 +2102,7 @@ form.developer-toolbar { justify-content: flex-start; }
 @media (min-width: 1024px) {
   .suc-ds .panel[data-card="list"]:has(> .table-scroll) { display: flex; flex-direction: column; overflow: hidden; }
   .suc-ds .panel[data-card="list"]:has(> .table-scroll) > * { flex-shrink: 0; }
-  .suc-ds .panel[data-card="list"]:has(> .table-scroll) > .table-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  .suc-ds .panel[data-card="list"]:has(> .table-scroll) > .table-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
   .suc-ds .panel[data-card="list"]:has(> .table-scroll) > .table-scroll > table > thead th { position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px 0 var(--suc-color-border); }
 }
 /* Tabbed cards: one tab bar (`TabBar`) at the end of the header; the shown tab fills the card, so its "Load more" bar sits
@@ -2190,3 +2309,16 @@ form.developer-toolbar { justify-content: flex-start; }
 /* Info grids (2026-12-22): a long value (email, address) wraps instead of overflowing; `.info-grid-wide` spans every column. */
 .suc-ds .info-grid :is(dd, strong) { min-width: 0; overflow-wrap: anywhere; }
 .suc-ds .info-grid > .info-grid-wide { grid-column: 1 / -1; }
+
+/* Stat tiles (UX sweep 2026-12-22, Vault on a phone): the text column may shrink below its content, so a long amount
+   ("2,342,000.00 ر.س.") wraps at its space inside the tile instead of running past the tile's edge. */
+.suc-ds .stat-card.with-icon { grid-template-columns: 28px minmax(0, 1fr); }
+.suc-ds .stat-card :is(.stat-value, .stat-label) { min-width: 0; overflow-wrap: break-word; }
+/* Narrow tiles (two per row on a phone): the icon sits beside the label and the amount takes the tile's full width,
+   so "2,342,000.00 ر.س." fits on one line instead of breaking inside the currency. */
+@media (max-width: 480px) {
+  .suc-ds .stat-card.with-icon { grid-template-rows: auto; align-items: center; }
+  .suc-ds .stat-card.with-icon .icon-tile { grid-row: 1; }
+  .suc-ds .stat-card.with-icon > :not(.icon-tile, .stat-label) { grid-column: 1 / -1; }
+  .suc-ds .stat-card.with-icon .stat-value { font-size: clamp(13px, 3.9vw, 19px); white-space: nowrap; overflow-wrap: normal; }
+}

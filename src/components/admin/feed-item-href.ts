@@ -14,6 +14,8 @@ export type FeedLinkSection = "admin" | "followup" | "applications" | "superviso
  *   Applications):
  *   live while under way, the trip in their movement history once ended. The traveler opens their own Trips page,
  *   where their trip under way is.
+ * - A bank account entry (2026-12-22) opens that entry: the supervisor's own account page, the Admin's
+ *   supervisor accounts tab of the Vault.
  * - An assigned task opens that task, highlighted where it is listed (`?task=`): the assignee's dashboard; for the
  *   Admin who assigned it, the branch page; a driver task set from a card, that card for its supervisor.
  */
@@ -25,6 +27,10 @@ export function feedItemHref(item: FeedItem, linkSection: FeedLinkSection): stri
       return `/support?ticket=${encodeURIComponent(item.ticketId)}`;
     case "direct":
       if (item.entityType === "assigned_task" && item.entityId) return taskHref(item.entityId);
+      if (item.entityType === "wallet_entry" && item.entityId) return walletEntryHref(item.entityId, linkSection);
+      // A fault report (2026-12-22) opens on the Supervisor's maintenance cards page.
+      if (item.entityType === "vehicle_fault" && item.entityId) return linkSection === "supervisor" ? `/maintenance-cards?fault=${encodeURIComponent(item.entityId)}` : null;
+      if (item.entityType === "inventory_item") return linkSection === "admin" || linkSection === "supervisor" ? "/inventory" : null;
       if (item.category === "tasks") return "/";
       return item.entityType === "maintenance_card" && item.entityId ? cardHref(item.entityId, linkSection) : null;
     case "support": {
@@ -42,6 +48,9 @@ export function feedItemHref(item: FeedItem, linkSection: FeedLinkSection): stri
       // The request on the decider's dashboard; the decision on the person's task (own, or assigned since 2026-12-22).
       if (!item.mine) return `/?hold=${encodeURIComponent(item.holdId)}`;
       return item.assignedTaskId ? taskHref(item.assignedTaskId) : item.reportId ? `/?work=${encodeURIComponent(item.reportId)}` : null;
+    case "appeal":
+      // The open appeal on the Admin's dashboard; the decision on the Worker's task.
+      return item.mine ? `/?work=${encodeURIComponent(item.reportId)}` : `/?appeal=${encodeURIComponent(item.appealId)}`;
     case "task":
       if (item.mine) return taskHref(item.taskId);
       if (linkSection === "admin") return `/branches?branch=${encodeURIComponent(item.branchId)}&task=${encodeURIComponent(item.taskId)}`;
@@ -58,6 +67,13 @@ const tracks = (linkSection: FeedLinkSection) => linkSection === "admin" || link
 export function tripHref(userId: string, tripId: string | null, ended: boolean): string {
   const base = `/trips/${encodeURIComponent(userId)}`;
   return ended && tripId ? `${base}/history?trip=${encodeURIComponent(tripId)}` : base;
+}
+
+/** A supervisor bank account entry, highlighted where it is listed. */
+export function walletEntryHref(entryId: string, linkSection: FeedLinkSection): string | null {
+  if (linkSection === "supervisor") return `/bank-account?entry=${encodeURIComponent(entryId)}`;
+  if (linkSection === "admin") return `/vault?tab=accounts&entry=${encodeURIComponent(entryId)}`;
+  return null;
 }
 
 /** An assigned task on its assignee's dashboard, scrolled to and highlighted. */

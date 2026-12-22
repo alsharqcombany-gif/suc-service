@@ -18,8 +18,11 @@ import type { driver as driverSource } from "@/i18n/messages/driver/ar";
 import type { applications as applicationsSource } from "@/i18n/messages/applications/ar";
 import type { viewAs as viewAsSource } from "@/i18n/messages/view-as/ar";
 import type { vault as vaultSource } from "@/i18n/messages/vault/ar";
+import type { wallet as walletSource } from "@/i18n/messages/wallet/ar";
 import type { delays as delaysSource } from "@/i18n/messages/delays/ar";
 import type { operations as operationsSource } from "@/i18n/messages/operations/ar";
+import type { appeals as appealsSource } from "@/i18n/messages/appeals/ar";
+import type { faults as faultsSource } from "@/i18n/messages/faults/ar";
 
 /** Car Washes (Workers, 2026-12-15); the Arabic dictionary defines the keys. */
 /** Maintenance cards, workshops, and My Trips strings; the Arabic dictionary defines the keys. */
@@ -36,11 +39,17 @@ export type AssignmentMessages = typeof assignmentsSource;
 export type ViewAsMessages = typeof viewAsSource;
 /** Vault (الخزنة, Admin money ledger); the Arabic dictionary defines the keys. */
 export type VaultMessages = typeof vaultSource;
+/** Supervisor bank account and branch inventory (2026-12-22); the Arabic dictionary defines the keys. */
+export type WalletMessages = typeof walletSource;
 
 /** Delay monitoring: types come from the Arabic source dictionary. */
 export type DelayMessages = typeof delaysSource;
 /** Task holds, availability, task acceptance, trip closing, notes; the Arabic dictionary defines the keys. */
 export type OperationsMessages = typeof operationsSource;
+/** Appeals against a poor evaluation (2026-12-22); the Arabic dictionary defines the keys. */
+export type AppealMessages = typeof appealsSource;
+/** Fault reports «اكتشاف عطل» (2026-12-22); the Arabic dictionary defines the keys. */
+export type FaultMessages = typeof faultsSource;
 /** Driver dashboard, trips, and vehicle pages; the Arabic dictionary defines the keys. */
 export type DriverMessages = typeof driverSource;
 /** Applications Department dashboard, Drivers directory and profile (2026-12-22); the Arabic dictionary defines the keys. */
@@ -49,7 +58,7 @@ export type ApplicationsMessages = typeof applicationsSource;
 export type BranchProfileMessages = typeof branchProfilesSource;
 
 export type AuthFieldKey = "email" | "password";
-export type NotificationCategory = "maintenance" | "workshop" | "parts" | "trips" | "approvals" | "messages" | "support" | "tasks";
+export type NotificationCategory = "maintenance" | "workshop" | "parts" | "trips" | "approvals" | "messages" | "support" | "tasks" | "finance";
 export type NotificationPeriod = "today" | "yesterday" | "earlier";
 export type AdminDashboardMetricId =
   | "vehicles" | "openCards" | "alerts" | "waitingWorkshop" | "needsAction"
@@ -69,8 +78,11 @@ export type Messages = {
   branchProfiles: BranchProfileMessages;
   viewAs: ViewAsMessages;
   vault: VaultMessages;
+  wallet: WalletMessages;
   delays: DelayMessages;
   operations: OperationsMessages;
+  appeals: AppealMessages;
+  faults: FaultMessages;
   adminDashboardMetrics: readonly {
     /** Which live figure the card shows (see `components/dashboard/admin-dashboard.tsx`). */
     id: AdminDashboardMetricId;
@@ -509,7 +521,7 @@ export type Messages = {
       previousMonth: string;
       nextMonth: string;
       tabsLabel: string;
-      tabs: Record<"overview" | "employees", string>;
+      tabs: Record<"overview" | "employees" | "accounts", string>;
       groups: Record<"fleet" | "maintenance" | "trips" | "staff" | "work" | "assigned" | "financial", string>;
       branchesTitle: string;
       branchesDescription: string;
@@ -701,6 +713,12 @@ export type Messages = {
     connectionLostHelp: string;
     unsupportedHelp: string;
     cameraDenied: string;
+    /** A trip was refused: no Location (user decision 2026-12-22: no trip without Location and Camera). */
+    tripNeedsLocation: string;
+    /** A trip was refused: no Camera. */
+    tripNeedsCamera: string;
+    /** An open trip lacks Location or Camera: shown in the access dialog. */
+    tripNeedsAccess: string;
     cameraStatus: { unknown: string; prompt: string; granted: string; denied: string; unavailable: string; in_use: string; unsupported: string };
     cameraHelp: { denied: string; unavailable: string; in_use: string; unsupported: string };
     enableCamera: string;
@@ -963,6 +981,9 @@ export type Messages = {
     searchPlaceholder: string;
     roleFilter: string;
     allRoles: string;
+    branchFilter: string;
+    allBranches: string;
+    noBranch: string;
     noConversationsTitle: string;
     noConversationsDescription: string;
     threadTitle: string;
@@ -1012,6 +1033,8 @@ export type Messages = {
     voiceUnsupported: string;
     voiceDenied: string;
     you: string;
+    collapseList: string;
+    expandList: string;
     backToList: string;
     unreadCount: string;
     messageActions: string;
@@ -1044,6 +1067,8 @@ export type Messages = {
     locationAccuracy: string;
     locationDenied: string;
     locationUnavailable: string;
+    /** Group chats, personal archive, Admin moderation (2026-12-22). */
+    groupChat: Record<"newGroup" | "newGroupDescription" | "groupName" | "groupBranch" | "chooseBranch" | "members" | "membersCount" | "memberCount" | "candidatesEmpty" | "candidatesLoading" | "chooseBranchFirst" | "selectedCount" | "tooMany" | "create" | "created" | "failed" | "groupLabel" | "join" | "joinHint" | "joined" | "leave" | "leaveConfirmTitle" | "leaveConfirmMessage" | "left" | "remove" | "removeConfirmTitle" | "removeConfirmMessage" | "addMembers" | "add" | "rename" | "renameSave" | "renamed" | "closeGroup" | "closeConfirmTitle" | "closeConfirmMessage" | "closedNotice" | "closedLabel" | "membersTitle" | "youMember" | "formerMember" | "eventCreated" | "eventJoined" | "eventAdded" | "eventRemoved" | "eventLeft" | "eventAutoRemoved" | "eventRenamed" | "eventArchived" | "editMessage" | "editTitle" | "editSave" | "edited" | "deleteMessage" | "deleteConfirmTitle" | "deleteConfirmMessage" | "deletedMessage" | "editedLabel" | "moderationFailed" | "chatActions" | "archive" | "unarchive" | "archivedSection" | "archivedTitle" | "archivedEmpty" | "backFromArchive" | "archivedDone" | "unarchivedDone" | "pin" | "unpin" | "pinnedDone" | "unpinnedDone" | "pinnedLabel" | "notAdmin", string>;
   };
   supportPage: {
     description: string;

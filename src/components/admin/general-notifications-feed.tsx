@@ -69,6 +69,13 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale): { 
         description: [item.task, item.vehicle].filter(Boolean).join(" · "),
       };
     }
+    case "appeal": {
+      const feed = messages.appeals.feed;
+      return {
+        title: item.state === "open" ? feed.open.replace("{name}", item.worker) : feed[item.state],
+        description: [item.task, item.vehicle].filter(Boolean).join(" · "),
+      };
+    }
     case "task": {
       const feed = messages.operations.feed;
       if (item.alert === "offer") return { title: item.acceptBy ? feed.offer.replace("{time}", deadlineLabel(item.acceptBy, locale)) : copy.taskAssignedTitle, description: item.description };
@@ -87,6 +94,9 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale): { 
     case "direct":
       // A task notification stores only the task's text: say what it is, the text below.
       if (item.entityType === "assigned_task") return { title: copy.taskAssignedTitle, description: [item.title, item.body].filter(Boolean).join(" · ") };
+      // A fault report (2026-12-22) stores the plate as its title and the Worker's reason as its body.
+      if (item.entityType === "vehicle_fault") return { title: messages.faults.feed[item.priority === "urgent" ? "critical" : "normal"].replace("{plate}", item.title), description: item.body ?? "" };
+      if (item.entityType === "wallet_entry") return describeWallet(item.title, item.body, messages, locale) ?? { title: item.title, description: "" };
       return { title: item.title, description: item.body ?? "" };
     case "trip": {
       const trip = copy.tripStarted;
@@ -108,6 +118,21 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale): { 
         description: [item.subject, item.requester].filter(Boolean).join(" · "),
       };
   }
+}
+
+/**
+ * A supervisor bank account notification (2026-12-22): the title is a key (`wallet:in|out|reversed`) and the
+ * body its figures, written here in the reader's language. null: an unknown shape (shown as stored).
+ */
+function describeWallet(title: string, body: string | null, messages: Messages, locale: Locale): { title: string; description: string } | null {
+  const kind = title.startsWith("wallet:") ? title.slice(7) : null;
+  if (kind !== "in" && kind !== "out" && kind !== "reversed") return null;
+  let data: { amount?: unknown; name?: unknown; number?: unknown } = {};
+  try { data = body ? JSON.parse(body) as typeof data : {}; } catch { return null; }
+  const amount = new Intl.NumberFormat(locale, { style: "currency", currency: "SAR", maximumFractionDigits: 2 }).format(Number(data.amount ?? 0));
+  const copy = messages.wallet.notifications;
+  const text = copy[kind].replace("{amount}", amount).replace("{name}", typeof data.name === "string" ? data.name : "—").replace("{code}", `SA-${Number(data.number ?? 0)}`);
+  return { title: text, description: kind === "out" ? copy.outHint : `SA-${Number(data.number ?? 0)}` };
 }
 
 /** A deadline: date and time in Saudi time. */
@@ -152,6 +177,8 @@ export function NotificationIcon({ category }: Readonly<{ category: keyof Messag
       return <><path d="M9 4h6v3H9zM7 5H5v16h14V5h-2" /><path d="m9 14 2 2 4-4" /></>;
     case "approvals":
       return <><path d="M7 3h7l5 5v13H7zM14 3v6h5" /><path d="m10 15 2 2 4-4" /></>;
+    case "finance":
+      return <><path d="M3 10 12 4l9 6" /><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18" /></>;
   }
   return null;
 }

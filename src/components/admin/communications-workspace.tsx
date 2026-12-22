@@ -1,16 +1,19 @@
 "use client";
 
 import { Avatar } from "@/components/people/avatar";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type ClipboardEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ClipboardEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
-import { loadContacts, loadThread, loadThreadSince, sendTextTo } from "@/components/communications/chat-api";
+import { loadContactList, loadContacts, loadGroups, loadThread, loadThreadSince, sendTextTo } from "@/components/communications/chat-api";
 import { liveState } from "@/components/layout/live-connection";
 import { useLiveUpdates } from "@/components/layout/live-updates";
 import { onConversationActivity, onMessagesArrived, pulseNow, setViewingConversation } from "@/components/layout/notification-pulse";
 import {
-  addMessages, ATTACHMENT_MAX_BYTES, markReadUpTo, matchesContactSearch, MESSAGE_MAX_LENGTH, VOICE_MESSAGE_MAX_SECONDS,
-  type CommunicationContact, type CommunicationError, type CommunicationMessage, type QuotedMessage,
+  addMessages, ATTACHMENT_MAX_BYTES, hideDeletedQuotes, markReadUpTo, matchesContactSearch, matchesGroupSearch, MESSAGE_MAX_LENGTH, pinnedFirst, VOICE_MESSAGE_MAX_SECONDS,
+  type ChatPin, type ChatRef, type CommunicationContact, type CommunicationError, type CommunicationGroup, type CommunicationMessage, type QuotedMessage,
 } from "@/features/communications/model";
+import { deleteChatMessage, joinChatGroup, setChatArchived, setChatPinned } from "@/features/communications/group-actions";
+import { CreateGroupDialog, EditMessageDialog, MembersDialog } from "@/components/communications/group-dialogs";
+import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { useVoiceRecorder, voiceClock } from "@/components/media/use-voice-recorder";
 import { MicIcon, StopIcon, TrashIcon } from "@/components/media/voice-icons";
 import { CameraCapture, cameraSupported, type CameraProblem } from "@/components/media/camera-capture";
@@ -20,7 +23,7 @@ import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
 import { useClock } from "@/components/layout/use-clock";
 import { useToast } from "@/components/fleet/toast";
-import { AttachIcon, BackArrowIcon, CloseIcon, PhotoIcon, PinIcon } from "@/components/communications/chat-icons";
+import { ArchiveIcon, AttachIcon, BackArrowIcon, ChatPinIcon, CloseIcon, GroupIcon, NewGroupIcon, PhotoIcon, PinIcon, SidebarIcon } from "@/components/communications/chat-icons";
 import { ForwardDialog } from "@/components/communications/forward-dialog";
 import { LocationDialog } from "@/components/communications/location-dialog";
 import { dayLabel, MessageList, QuoteText, summaryOf, type OutgoingMessage } from "@/components/communications/message-list";
@@ -30,7 +33,7 @@ import { FEED_TIME_ZONE, feedPeriod } from "@/features/notifications/model";
 export type CommunicationsState =
   | { kind: "loading" }
   | { kind: "error"; reason: "forbidden" | "notConfigured" | "unavailable" | "viewOnly" }
-  | { kind: "ready"; currentUserId: string; contacts: CommunicationContact[]; threadFeatures: boolean };
+  | { kind: "ready"; currentUserId: string; contacts: CommunicationContact[]; groups: CommunicationGroup[]; pins?: ChatPin[]; isAdmin: boolean; threadFeatures: boolean };
 
 /** `initialContactId`: open this contact's conversation on load (e.g. from Admin Trips), if it is an eligible contact. */
 type Props = Readonly<{ messages: Messages; locale: Locale; state: CommunicationsState; retryHref?: string; initialContactId?: string; }>;
@@ -44,9 +47,9 @@ const ATTACHMENT_RESIGN_MS = 40 * 60_000;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 /** Sends one image or voice recording with optional text (multipart route; text-only messages use `sendTextTo`). */
-async function sendAttachment(contactId: string, body: string, file: Blob, replyTo: string | null): Promise<{ ok: true; message: CommunicationMessage } | { ok: false; error: CommunicationError }> {
+async function sendAttachment(chat: ChatRef, body: string, file: Blob, replyTo: string | null): Promise<{ ok: true; message: CommunicationMessage } | { ok: false; error: CommunicationError }> {
   const form = new FormData();
-  form.set("contactId", contactId);
+  form.set(chat.kind === "group" ? "groupId" : "contactId", chat.id);
   form.set("body", body);
   if (replyTo) form.set("replyTo", replyTo);
   form.set("attachment", file);
@@ -68,8 +71,16 @@ type Thread =
 
 const currentTime = () => Date.now();
 
-/** What the reader would notice: new messages, and messages the contact has read since. */
-const threadState = (list: readonly CommunicationMessage[]) => `${list.length}:${list[list.length - 1]?.id}:${list.filter((message) => message.read).length}`;
+/** What the reader would notice: new messages, messages the contact has read since, and edits or deletes. */
+const threadState = (list: readonly CommunicationMessage[]) => `${list.length}:${list[list.length - 1]?.id}:${list.filter((message) => message.read).length}:${list.filter((message) => message.edited).length}:${list.filter((message) => message.deleted).length}`;
+
+/** One row of the list: a person or a group. */
+type Entry = Readonly<{ kind: "direct"; contact: CommunicationContact } | { kind: "group"; group: CommunicationGroup }>;
+const entryOf = (entry: Entry) => (entry.kind === "direct" ? entry.contact : entry.group);
+const activity = (entry: Entry) => {
+  const chat = entryOf(entry);
+  return Date.parse(chat.lastMessageAt ?? (entry.kind === "group" ? entry.group.createdAt : "")) || 0;
+};
 
 /** The newly read thread, keeping the file links already in use (no re-download) unless they are near their expiry. */
 function mergeThread(current: readonly CommunicationMessage[], next: readonly CommunicationMessage[], resign: boolean): CommunicationMessage[] {
@@ -84,13 +95,51 @@ function mergeThread(current: readonly CommunicationMessage[], next: readonly Co
 /** Phones and tablets: Enter starts a new line and the send button sends. With a keyboard, Enter sends and Shift+Enter starts a line. */
 const touchKeyboard = () => window.matchMedia("(pointer: coarse)").matches;
 
+const LIST_COLLAPSED_KEY = "suc.chat.listCollapsed";
+const listCollapsedListeners = new Set<() => void>();
+function subscribeListCollapsed(listener: () => void) {
+  listCollapsedListeners.add(listener);
+  return () => { listCollapsedListeners.delete(listener); };
+}
+function readListCollapsed() {
+  try { return window.localStorage.getItem(LIST_COLLAPSED_KEY) === "1"; } catch { return false; }
+}
+function toggleList() {
+  const next = !readListCollapsed();
+  try {
+    if (next) window.localStorage.setItem(LIST_COLLAPSED_KEY, "1");
+    else window.localStorage.removeItem(LIST_COLLAPSED_KEY);
+  } catch {}
+  listCollapsedListeners.forEach((listener) => listener());
+}
+
 export function CommunicationsWorkspace({ messages, locale, state, retryHref, initialContactId }: Props) {
   const copy = messages.communicationsPage;
   const ready = state.kind === "ready";
   const [contacts, setContacts] = useState<CommunicationContact[]>(ready ? state.contacts : []);
+  const [groups, setGroups] = useState<CommunicationGroup[]>(ready ? state.groups : []);
+  // The reader's pinned chats (2026-12-22): chat id → when pinned. Their own; read with the whole list.
+  const [pins, setPins] = useState<ReadonlyMap<string, string>>(() => new Map((ready ? state.pins ?? [] : []).map((pin) => [pin.chatId, pin.pinnedAt])));
+  /** Groups an Admin closed: read only when the Archived section is opened. */
+  const [closedGroups, setClosedGroups] = useState<CommunicationGroup[] | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  /** The open group's people, by id (senders and system lines). */
+  const [threadNames, setThreadNames] = useState<Readonly<Record<string, string>>>({});
+  const [newGroupOpen, setNewGroupOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [editing, setEditing] = useState<CommunicationMessage | null>(null);
+  const [confirm, confirmNode] = useConfirm();
+  const isAdmin = ready && state.isAdmin;
+  const groupIdsRef = useRef(new Set<string>());
+  useEffect(() => { groupIdsRef.current = new Set([...groups, ...(closedGroups ?? [])].map((group) => group.id)); }, [groups, closedGroups]);
+  /** A contact or a group, by id. */
+  const chatOf = (id: string): ChatRef => ({ kind: groupIdsRef.current.has(id) ? "group" : "direct", id });
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<CommunicationContact["role"] | "all">("all");
+  const [branchFilter, setBranchFilter] = useState<string>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The list folds to a rail of avatars on wide screens; the choice is kept per browser.
+  const listCollapsed = useSyncExternalStore(subscribeListCollapsed, readListCollapsed, () => false);
   const [thread, setThread] = useState<Thread | null>(null);
   const [draft, setDraft] = useState("");
   const [sendError, setSendError] = useState<CommunicationError | null>(null);
@@ -196,16 +245,61 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   }, [photoMenuOpen]);
 
   const roleLabel = (contact: CommunicationContact) => messages.navigation.roles[contact.role];
-  const preview = (contact: CommunicationContact) => summaryOf({ body: contact.lastMessage ?? "", kind: contact.lastMessageKind }, copy);
+  /** Role, then the branch when the contact has one ("Worker · Riyadh"). */
+  const roleWithBranch = (contact: CommunicationContact) => (contact.branchName ? `${roleLabel(contact)} · ${contact.branchName}` : roleLabel(contact));
+  const preview = (contact: CommunicationContact) => (contact.lastMessageDeleted ? copy.groupChat.deletedMessage : summaryOf({ body: contact.lastMessage ?? "", kind: contact.lastMessageKind }, copy));
   const displayName = (contact: CommunicationContact) => contact.name ?? contact.username ?? copy.unnamedContact;
-  const visible = useMemo(
-    () => contacts.filter((contact) => (roleFilter === "all" || contact.role === roleFilter)
-      && matchesContactSearch(contact, messages.navigation.roles[contact.role], query)),
-    [contacts, query, roleFilter, messages.navigation.roles],
-  );
+  const allGroups = useMemo(() => [...groups, ...(closedGroups ?? []).filter((closed) => !groups.some((group) => group.id === closed.id))], [groups, closedGroups]);
+  const branchMatches = (branchId: string | null) => branchFilter === "all" || (branchFilter === "none" ? branchId === null : branchId === branchFilter);
+  /** People and groups together, newest activity first (archived ones only in the Archived section, closed groups there too). */
+  const visible = useMemo((): Entry[] => {
+    const people: Entry[] = contacts.filter((contact) => contact.archived === showArchived
+      && (roleFilter === "all" || contact.role === roleFilter)
+      && branchMatches(contact.branchId)
+      && matchesContactSearch(contact, messages.navigation.roles[contact.role], query)).map((contact) => ({ kind: "direct", contact }));
+    const teams: Entry[] = roleFilter !== "all" ? [] : allGroups.filter((group) => (showArchived ? group.archived || group.closed : !group.archived && !group.closed)
+      && branchMatches(group.branchId) && matchesGroupSearch(group, query)).map((group) => ({ kind: "group", group }));
+    // Stable: people with no messages keep the server's order (by name) after the rest.
+    // Pinned chats on top (the latest pinned first), then by activity.
+    return pinnedFirst([...teams, ...people].sort((a, b) => activity(b) - activity(a)), (entry) => entryOf(entry).id, pins);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- branchMatches reads branchFilter
+  }, [contacts, allGroups, query, roleFilter, branchFilter, showArchived, messages.navigation.roles, pins]);
+  const archivedUnread = contacts.filter((contact) => contact.archived && contact.unreadCount > 0).length + groups.filter((group) => group.archived && group.unreadCount > 0).length;
+  const contactsById = useMemo(() => new Map(contacts.map((contact) => [contact.id, contact])), [contacts]);
   const availableRoles = useMemo(() => [...new Set(contacts.map((contact) => contact.role))], [contacts]);
-  const conversationCount = contacts.filter((contact) => contact.lastMessageAt !== null).length;
-  const selected = contacts.find((contact) => contact.id === selectedId) ?? null;
+  const availableBranches = useMemo(() => {
+    const byId = new Map<string, string>();
+    for (const contact of contacts) if (contact.branchId && contact.branchName) byId.set(contact.branchId, contact.branchName);
+    for (const group of groups) if (group.branchId && group.branchName) byId.set(group.branchId, group.branchName);
+    return [...byId].sort((a, b) => a[1].localeCompare(b[1], locale));
+  }, [contacts, groups, locale]);
+  const hasUnbranched = contacts.some((contact) => contact.branchId === null);
+  const conversationCount = contacts.filter((contact) => contact.lastMessageAt !== null).length + groups.filter((group) => group.isMember).length;
+  const selectedContact = contacts.find((contact) => contact.id === selectedId) ?? null;
+  const selectedGroup = selectedContact ? null : allGroups.find((group) => group.id === selectedId) ?? null;
+  /** The open conversation, person or group, as the header and composer show it. */
+  const selected = selectedContact
+    ? { id: selectedContact.id, name: displayName(selectedContact), avatarUrl: selectedContact.avatarUrl, description: roleWithBranch(selectedContact), archived: selectedContact.archived }
+    : selectedGroup
+      ? {
+        id: selectedGroup.id, name: selectedGroup.name, avatarUrl: null, archived: selectedGroup.archived,
+        description: [copy.groupChat.groupLabel, selectedGroup.branchName, (selectedGroup.memberCount === 1 ? copy.groupChat.memberCount : copy.groupChat.membersCount).replace("{count}", String(selectedGroup.memberCount)), selectedGroup.closed ? copy.groupChat.closedLabel : null].filter(Boolean).join(" · "),
+      }
+      : null;
+  /** An Admin looking at a group it has not joined: name and size only, a Join button instead of the messages. */
+  const mustJoin = selectedGroup !== null && !selectedGroup.isMember;
+  const groupPreview = (group: CommunicationGroup) => {
+    if (group.lastMessageAt === null || !group.isMember) return copy.groupChat.groupLabel;
+    if (group.lastMessageDeleted) return copy.groupChat.deletedMessage;
+    const mine = group.lastMessageSenderId === currentUserId;
+    const sender = mine ? copy.you : (group.lastMessageSenderId && contactsById.get(group.lastMessageSenderId) ? displayName(contactsById.get(group.lastMessageSenderId)!) : null);
+    if (group.lastMessageEvent) {
+      const key = ({ created: "eventCreated", joined: "eventJoined", added: "eventAdded", removed: "eventRemoved", left: "eventLeft", auto_removed: "eventAutoRemoved", renamed: "eventRenamed", archived: "eventArchived" } as const)[group.lastMessageEvent];
+      return copy.groupChat[key].replace("{actor}", sender ?? copy.groupChat.formerMember).replace(" {target}", "").replace("{target}", "").replace("{name}", group.lastMessage ?? "").trim();
+    }
+    const line = summaryOf({ body: group.lastMessage ?? "", kind: group.lastMessageKind }, copy);
+    return sender ? `${sender}: ${line}` : line;
+  };
   const timeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: FEED_TIME_ZONE }), [locale]);
   /** The time today, then "Yesterday", then the date. */
   const listTime = (at: number) => (feedPeriod(at, now) === "today" ? timeFormat.format(at) : dayLabel(at, now, locale, "short"));
@@ -230,32 +324,80 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
 
   async function refreshContacts() {
     const request = ++contactsRequestRef.current;
-    const next = await loadContacts();
+    const [list, nextGroups] = await Promise.all([loadContactList(), loadGroups(), showArchivedRef.current ? refreshClosedGroups() : undefined]);
     // Only the newest answer counts.
-    if (next && request === contactsRequestRef.current) setContacts(next.map((contact) => (contact.id === selectedIdRef.current ? { ...contact, unreadCount: 0 } : contact)));
+    if (request !== contactsRequestRef.current) return;
+    const next = list?.contacts;
+    if (list?.pins) setPins(new Map(list.pins.map((pin) => [pin.chatId, pin.pinnedAt])));
+    if (next) setContacts(next.map((contact) => (contact.id === selectedIdRef.current ? { ...contact, unreadCount: 0 } : contact)));
+    if (nextGroups) applyGroups(nextGroups);
+  }
+
+  /** The groups again (a message, a member or a name changed): one read for all of them. */
+  async function refreshGroups() {
+    const next = await loadGroups();
+    if (next) applyGroups(next);
+  }
+
+  function applyGroups(next: CommunicationGroup[]) {
+    setGroups(next.map((group) => (group.id === selectedIdRef.current ? { ...group, unreadCount: 0 } : group)));
+    const open = selectedIdRef.current;
+    if (!open || !groupIdsRef.current.has(open) || next.some((group) => group.id === open && group.isMember)) return;
+    // The open group left the list: closed by an Admin (still readable, under Archived), or the reader was removed.
+    void loadGroups(true).then((closed) => {
+      if (closed) setClosedGroups(closed);
+      if (open !== selectedIdRef.current || closed?.some((group) => group.id === open && group.isMember)) return;
+      requestRef.current++;
+      setThread(null);
+      // An Admin still sees the group, to join it again.
+      setSelectedId(next.some((group) => group.id === open) ? open : null);
+    });
+  }
+
+  async function refreshClosedGroups() {
+    const next = await loadGroups(true);
+    if (next) setClosedGroups(next);
+  }
+  const showArchivedRef = useRef(showArchived);
+  useEffect(() => { showArchivedRef.current = showArchived; }, [showArchived]);
+  const closedGroupsRef = useRef(closedGroups);
+  useEffect(() => { closedGroupsRef.current = closedGroups; }, [closedGroups]);
+
+  function openArchive(next: boolean) {
+    setShowArchived(next);
+    if (next && closedGroups === null) void refreshClosedGroups();
   }
 
   /** One contact read again (a message came or went): it moves to the top. */
   async function refreshContact(contactId: string) {
+    if (groupIdsRef.current.has(contactId)) return refreshGroups();
     if (!contacts.some((contact) => contact.id === contactId)) return refreshContacts();
     const next = (await loadContacts(contactId))?.find((contact) => contact.id === contactId);
     if (!next) return;
     setContacts((current) => {
-      const avatarUrl = current.find((contact) => contact.id === contactId)?.avatarUrl ?? null;
-      return [{ ...next, avatarUrl, unreadCount: contactId === selectedIdRef.current ? 0 : next.unreadCount }, ...current.filter((contact) => contact.id !== contactId)];
+      const known = current.find((contact) => contact.id === contactId);
+      return [{ ...next, avatarUrl: known?.avatarUrl ?? null, branchId: known?.branchId ?? null, branchName: known?.branchName ?? null, unreadCount: contactId === selectedIdRef.current ? 0 : next.unreadCount }, ...current.filter((contact) => contact.id !== contactId)];
     });
   }
 
   // Messages in other conversations: the list shows them (order, preview, unread count) without a reload.
   // (With a live connection, the change itself says which contact.)
-  useEffect(() => onMessagesArrived(() => { if (liveState() !== "live") void refreshContacts(); }), []);
+  const refreshContactsRef = useRef(refreshContacts);
+  useEffect(() => { refreshContactsRef.current = refreshContacts; });
+  useEffect(() => onMessagesArrived(() => { if (liveState() !== "live") void refreshContactsRef.current(); }), []);
 
   /** Shows a message as its conversation's latest, at the top of the list. */
   function showAsLatest(contactId: string, message: CommunicationMessage) {
+    if (groupIdsRef.current.has(contactId)) {
+      setGroups((current) => current.map((group) => (group.id === contactId && group.lastMessageAt !== message.createdAt
+        ? { ...group, lastMessage: message.body.slice(0, 200), lastMessageAt: message.createdAt, lastMessageSenderId: message.senderId, lastMessageKind: message.attachment?.kind ?? null, lastMessageEvent: message.event, lastMessageDeleted: message.deleted }
+        : group)));
+      return;
+    }
     setContacts((current) => {
       const contact = current.find((entry) => entry.id === contactId);
       if (!contact || contact.lastMessageAt === message.createdAt) return current;
-      const updated = { ...contact, lastMessage: message.body.slice(0, 200), lastMessageAt: message.createdAt, lastMessageMine: message.senderId === (ready ? state.currentUserId : null), lastMessageKind: message.attachment?.kind ?? null };
+      const updated = { ...contact, lastMessage: message.body.slice(0, 200), lastMessageAt: message.createdAt, lastMessageMine: message.senderId === (ready ? state.currentUserId : null), lastMessageKind: message.attachment?.kind ?? null, lastMessageDeleted: message.deleted };
       return [updated, ...current.filter((entry) => entry.id !== contactId)];
     });
   }
@@ -277,7 +419,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   function deliver(message: OutgoingMessage) {
     setOutgoing((current) => [...current.filter((entry) => entry.id !== message.id), { ...message, failed: false }]);
     sendQueue.current = sendQueue.current.then(async () => {
-      const result = await sendTextTo(message.contactId, message.body, message.replyTo?.id ?? null);
+      const result = await sendTextTo(chatOf(message.contactId), message.body, message.replyTo?.id ?? null);
       if (!result.ok) {
         setOutgoing((current) => current.map((entry) => (entry.id === message.id ? { ...entry, failed: true } : entry)));
         return;
@@ -301,27 +443,41 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
     requestRef.current++;
     setSelectedId(null);
     setThread(null);
+    setThreadNames({});
+    setMembersOpen(false);
     setReply(null);
     setSendError(null);
     clearAttachments();
   }
 
-  function openContact(contactId: string) {
-    if (contactId === selectedId && thread?.status !== "error") return;
+  /** `member`: just joined, so read it whatever the list still says. */
+  function openContact(contactId: string, member = false) {
+    if (contactId === selectedId && thread?.status !== "error" && !member) return;
     const request = ++requestRef.current;
     if (selectedId && selectedId !== contactId) draftsRef.current.set(selectedId, draft);
     setSelectedId(contactId);
     setReply(null);
     setContacts((current) => current.map((contact) => (contact.id === contactId && contact.unreadCount > 0 ? { ...contact, unreadCount: 0 } : contact)));
-    setThread({ status: "loading" });
+    setGroups((current) => current.map((group) => (group.id === contactId && group.unreadCount > 0 ? { ...group, unreadCount: 0 } : group)));
     setSendError(null);
-    if (selectedId !== contactId) setDraft(draftsRef.current.get(contactId) ?? "");
+    if (selectedId !== contactId) {
+      setDraft(draftsRef.current.get(contactId) ?? "");
+      setThreadNames({});
+    }
     clearAttachments();
-    void loadThread(contactId).then(
+    // An Admin not in the group: nothing to read until it joins.
+    const group = allGroups.find((entry) => entry.id === contactId);
+    if (group && !group.isMember && !member) {
+      setThread(null);
+      return;
+    }
+    setThread({ status: "loading" });
+    void loadThread(chatOf(contactId)).then(
       (result) => {
         if (request !== requestRef.current) return;
         loadedAtRef.current = Date.now();
         setThread(result.ok ? { status: "ready", messages: result.messages } : { status: "error" });
+        if (result.ok && result.names) setThreadNames(result.names);
         // Opening the conversation read its messages (on the server): the badges update now, not at the next pulse.
         if (result.ok) lastSeenRef.current = result.messages[result.messages.length - 1]?.createdAt ?? null;
         if (result.ok && liveState() !== "live" && result.messages.some((message) => message.senderId !== currentUserId)) void pulseNow(["message"]);
@@ -334,7 +490,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
 
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected || thread?.status !== "ready" || sending || recorder.state === "recording") return;
+    if (!selected || !canWrite || thread?.status !== "ready" || sending || recorder.state === "recording") return;
     const body = voice ? "" : draft.trim();
     const file = voice ?? image?.file ?? null;
     if ((!body && !file) || body.length > MESSAGE_MAX_LENGTH) {
@@ -354,7 +510,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
       return;
     }
     startSending(async () => {
-      const result = await sendAttachment(contactId, body, file, reply?.id ?? null);
+      const result = await sendAttachment(chatOf(contactId), body, file, reply?.id ?? null);
       if (!result.ok) {
         setSendError(result.error);
         return;
@@ -399,7 +555,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
     const startedAt = currentTime();
     const resign = startedAt - loadedAtRef.current > ATTACHMENT_RESIGN_MS;
     const last = shown.messages[shown.messages.length - 1];
-    const change = resign || !last ? null : await loadThreadSince(contactId, last.createdAt);
+    const change = resign || !last ? null : await loadThreadSince(chatOf(contactId), last.createdAt);
     if (stale() || (change && !change.ok)) return;
     let apply: (current: CommunicationMessage[]) => CommunicationMessage[];
     let latest: CommunicationMessage | undefined;
@@ -407,12 +563,16 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
       const { contactReadAt } = change.update;
       // A text still being sent is shown already; its own answer replaces it.
       const arrived = change.update.messages.filter((message) => message.senderId !== currentUserId || !outgoingRef.current.some((sent) => sent.contactId === contactId && sent.body === message.body));
-      apply = (current) => markReadUpTo(addMessages(current, arrived), currentUserId, contactReadAt);
-      latest = arrived[arrived.length - 1];
+      apply = (current) => hideDeletedQuotes(markReadUpTo(addMessages(current, arrived), currentUserId, contactReadAt));
+      const names = change.update.names;
+      if (names && Object.keys(names).length > 0) setThreadNames((current) => ({ ...current, ...names }));
+      // Only a new message moves the conversation up the list (not an edit of an older one).
+      latest = arrived.filter((message) => Date.parse(message.createdAt) > Date.parse(last.createdAt)).at(-1);
     } else {
-      const whole = await loadThread(contactId);
+      const whole = await loadThread(chatOf(contactId));
       if (stale() || !whole.ok) return;
       if (resign) loadedAtRef.current = startedAt;
+      if (whole.names) setThreadNames(whole.names);
       apply = (current) => (!resign && threadState(current) === threadState(whole.messages) ? current : mergeThread(current, whole.messages, resign));
       latest = whole.messages[whole.messages.length - 1];
     }
@@ -444,14 +604,16 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   }, [selectedId, threadReady]);
 
   useLiveUpdates(["messages"], async (signals) => {
-    if (signals === null) return refreshThread();
+    if (signals === null || signals.some((signal) => !signal.chat || signal.chat.event !== "new")) return refreshThread();
     const news = signals.filter((signal) => signal.chat?.event === "new");
     // A message of this tab is shown by its own answer; it is not asked for again.
     if (news.some((signal) => signal.chat?.by === currentUserId?.toLowerCase())) await sendQueue.current;
     if (news.some((signal) => !signal.chat?.message || !knownMessages.current.has(signal.chat.message))) await refreshThread();
   }, {
     enabled: ready && threadReady,
-    match: (signal) => !signal.chat || (signal.chat.event === "new" && signal.chat.contact === selectedId?.toLowerCase()),
+    // New, edited or deleted messages here; in a group also someone else reading (the ticks need every member).
+    match: (signal) => !signal.chat || (signal.chat.contact === selectedId?.toLowerCase()
+      && (signal.chat.event === "new" || signal.chat.event === "changed" || (signal.chat.group && signal.chat.event === "read" && signal.chat.by !== currentUserId?.toLowerCase()))),
     minGapMs: 0,
     baseMs: THREAD_REFRESH_MS,
     liveMs: THREAD_LIVE_MS,
@@ -463,10 +625,17 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
     const news = new Set<string>();
     for (const { chat } of signals) {
       if (!chat) continue;
-      if (chat.event === "read" && chat.by === currentUserId?.toLowerCase()) {
+      if (chat.event === "changed") {
+        // An edit or delete: the list's preview may be that message.
+        news.add(chat.contact);
+      } else if (chat.event === "read" && chat.by === currentUserId?.toLowerCase()) {
         // Read on another device or tab.
         setContacts((current) => (current.some((contact) => contact.id === chat.contact && contact.unreadCount > 0)
           ? current.map((contact) => (contact.id === chat.contact ? { ...contact, unreadCount: 0 } : contact)) : current));
+        setGroups((current) => (current.some((group) => group.id === chat.contact && group.unreadCount > 0)
+          ? current.map((group) => (group.id === chat.contact ? { ...group, unreadCount: 0 } : group)) : current));
+      } else if (chat.event === "read" && chat.group) {
+        // Another member read: the open group's ticks follow from its own handler.
       } else if (chat.event === "read" && chat.contact === selectedIdRef.current && currentUserId) {
         setThread((current) => {
           if (current?.status !== "ready") return current;
@@ -476,23 +645,79 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
       } else if (chat.event === "new" && chat.contact !== selectedIdRef.current) news.add(chat.contact);
     }
     if (signals.some((signal) => signal.chat?.event === "new" && signal.chat.by === currentUserId?.toLowerCase())) await sendQueue.current;
-    for (const { chat } of signals) if (chat?.message && knownMessages.current.has(chat.message)) news.delete(chat.contact);
+    for (const { chat } of signals) if (chat?.event === "new" && chat.message && knownMessages.current.has(chat.message)) news.delete(chat.contact);
     if (news.size > 3) return refreshContacts();
-    await Promise.all([...news].map(refreshContact));
+    // Groups are read again together, once.
+    const people = [...news].filter((id) => !groupIdsRef.current.has(id));
+    await Promise.all([...people.map(refreshContact), people.length < news.size ? refreshGroups() : undefined]);
   }, { enabled: ready, minGapMs: 0 });
 
   // Open the requested conversation once, when that person is in the eligible list.
   const openedInitial = useRef(false);
   useEffect(() => {
-    if (openedInitial.current || !initialContactId || !contacts.some((contact) => contact.id === initialContactId)) return;
+    if (openedInitial.current || !initialContactId || !(contacts.some((contact) => contact.id === initialContactId) || groups.some((group) => group.id === initialContactId))) return;
     openedInitial.current = true;
     openContact(initialContactId);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once for the initial contact
-  }, [initialContactId, contacts]);
+  }, [initialContactId, contacts, groups]);
 
   const features = ready && state.threadFeatures;
   const waiting = outgoing.filter((message) => message.contactId === selectedId);
-  const canWrite = selected !== null && thread?.status === "ready";
+  const groupReadOnly = selectedGroup !== null && (selectedGroup.closed || !selectedGroup.isMember);
+  const canWrite = selected !== null && thread?.status === "ready" && !groupReadOnly;
+
+  async function join() {
+    if (!selectedGroup) return;
+    const result = await joinChatGroup(selectedGroup.id).catch(() => null);
+    if (!result?.ok) return showToast(copy.groupChat.failed);
+    showToast(copy.groupChat.joined);
+    const next = await loadGroups();
+    if (next) setGroups(next);
+    // Now a member: its messages from now on.
+    groupIdsRef.current.add(selectedGroup.id);
+    openContact(selectedGroup.id, true);
+  }
+
+  async function togglePin() {
+    if (!selected) return;
+    const chatId = selected.id;
+    const next = !pins.has(chatId);
+    const result = await setChatPinned(chatId, next).catch(() => null);
+    if (!result?.ok) return showToast(copy.groupChat.failed);
+    setPins((current) => {
+      const updated = new Map(current);
+      if (next) updated.set(chatId, new Date().toISOString()); else updated.delete(chatId);
+      return updated;
+    });
+    showToast(next ? copy.groupChat.pinnedDone : copy.groupChat.unpinnedDone);
+  }
+
+  async function toggleArchive() {
+    if (!selected) return;
+    const next = !selected.archived;
+    const result = await setChatArchived(selected.id, next).catch(() => null);
+    if (!result?.ok) return showToast(copy.groupChat.failed);
+    setContacts((current) => current.map((contact) => (contact.id === selected.id ? { ...contact, archived: next } : contact)));
+    setGroups((current) => current.map((group) => (group.id === selected.id ? { ...group, archived: next } : group)));
+    showToast(next ? copy.groupChat.archivedDone : copy.groupChat.unarchivedDone);
+  }
+
+  async function removeMessage(message: CommunicationMessage) {
+    const chatId = selectedIdRef.current;
+    if (!chatId) return;
+    if (!(await confirm({ title: copy.groupChat.deleteConfirmTitle, message: copy.groupChat.deleteConfirmMessage, confirmLabel: copy.groupChat.deleteMessage, cancelLabel: copy.cancelCamera }))) return;
+    const result = await deleteChatMessage(chatOf(chatId).kind === "group", message.id).catch(() => null);
+    if (!result?.ok) return showToast(copy.groupChat.moderationFailed);
+    updateMessage(chatId, message.id, (entry) => ({ ...entry, body: "", attachment: null, deleted: true, replyTo: entry.replyTo }));
+  }
+
+  /** Changes one shown message (after an Admin edit or delete), then reads what else changed. */
+  function updateMessage(chatId: string, messageId: string, change: (message: CommunicationMessage) => CommunicationMessage) {
+    setThread((current) => (current?.status === "ready" && chatId === selectedIdRef.current
+      ? { status: "ready", messages: hideDeletedQuotes(current.messages.map((entry) => (entry.id === messageId ? change(entry) : entry))) }
+      : current));
+    void refreshContact(chatId);
+  }
 
   return (
     <>
@@ -504,8 +729,12 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
         showHeaderImage={false}
         action={state.kind === "error" && state.reason === "notConfigured" ? <span className="status tone-neutral">{copy.sourcePending}</span> : undefined}
       />
-      <section className={`communications-layout chat-layout${selected ? " has-thread" : ""}`} aria-label={copy.title}>
-        <Card as="aside" kind="content" className="communications-list-panel" titleId="communications-list-title" title={copy.title} description={copy.listDescription} actions={<span className="status tone-brand communications-count" aria-label={copy.conversationCount.replace("{count}", String(conversationCount))}>{conversationCount}</span>} aria-labelledby="communications-list-title"><div className="communications-search-wrap communications-list-tools">
+      <section className={`communications-layout chat-layout${selected ? " has-thread" : ""}${listCollapsed ? " is-list-collapsed" : ""}`} aria-label={copy.title}>
+        <Card as="aside" kind="content" className="communications-list-panel" titleId="communications-list-title" title={copy.title} description={copy.listDescription} actions={<div className="communications-list-actions">
+            <span className="status tone-brand communications-count" aria-label={copy.conversationCount.replace("{count}", String(conversationCount))}>{conversationCount}</span>
+            {isAdmin ? <button type="button" className="communications-icon-button is-quiet" onClick={() => setNewGroupOpen(true)} aria-label={copy.groupChat.newGroup} title={copy.groupChat.newGroup}><NewGroupIcon /></button> : null}
+            <button type="button" className="communications-icon-button is-quiet communications-list-toggle" onClick={toggleList} aria-expanded={!listCollapsed} aria-controls="communications-list-body" aria-label={listCollapsed ? copy.expandList : copy.collapseList} title={listCollapsed ? copy.expandList : copy.collapseList}><SidebarIcon /></button>
+          </div>} aria-labelledby="communications-list-title"><div className="communications-search-wrap communications-list-tools">
             <label className="search-control communications-search">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m16 16 4 4" /></svg>
               <span className="sr-only">{copy.searchLabel}</span>
@@ -513,11 +742,21 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
             </label>
             <label className="communications-role-filter">
               <span className="sr-only">{copy.roleFilter}</span>
-              <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value as CommunicationContact["role"] | "all")} disabled={!ready}>
+              <select className="select" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value as CommunicationContact["role"] | "all")} disabled={!ready}>
                 <option value="all">{copy.allRoles}</option>
                 {availableRoles.map((role) => <option key={role} value={role}>{messages.navigation.roles[role]}</option>)}
               </select>
             </label>
+            {availableBranches.length > 0 ? (
+              <label className="communications-role-filter">
+                <span className="sr-only">{copy.branchFilter}</span>
+                <select className="select" value={branchFilter} onChange={(event) => setBranchFilter(event.target.value)} disabled={!ready}>
+                  <option value="all">{copy.allBranches}</option>
+                  {availableBranches.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                  {hasUnbranched ? <option value="none">{copy.noBranch}</option> : null}
+                </select>
+              </label>
+            ) : null}
           </div>{state.kind === "loading" ? (
             <ListMessage role="status" busy title={copy.loading} />
           ) : state.kind === "error" ? (
@@ -527,52 +766,93 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
               description={state.reason === "viewOnly" ? messages.viewAs.communicationsDescription : state.reason === "notConfigured" ? copy.notConfiguredDescription : state.reason === "unavailable" ? copy.loadErrorDescription : undefined}
               action={state.reason === "unavailable" ? <a className="btn secondary" href={retryHref ?? `/communications`}>{copy.retry}</a> : undefined}
             />
-          ) : contacts.length === 0 ? (
+          ) : contacts.length === 0 && groups.length === 0 && !showArchived ? (
             <ListMessage title={copy.noConversationsTitle} description={copy.noConversationsDescription} />
-          ) : visible.length === 0 ? (
-            <ListMessage role="status" title={copy.noSearchResults} />
           ) : (
-            <ul className="communications-contacts">
-              {visible.map((contact) => (
-                <li key={contact.id}>
-                  <button
-                    type="button"
-                    className="communications-contact"
-                    aria-current={contact.id === selectedId ? "true" : undefined}
-                    onClick={() => openContact(contact.id)}
-                  >
-                    <Avatar className="communications-contact-avatar" url={contact.avatarUrl} fallback={displayName(contact).trim().charAt(0)} />
-                    <span className="communications-contact-body">
-                      <span className="communications-contact-line">
-                        <strong>{displayName(contact)}</strong>
-                        {contact.lastMessageAt ? <time dateTime={contact.lastMessageAt} suppressHydrationWarning>{listTime(Date.parse(contact.lastMessageAt))}</time> : null}
-                      </span>
-                      <span className="communications-contact-role">{roleLabel(contact)}</span>
-                      <span className="communications-contact-line">
-                        <span className="communications-contact-preview">
-                          {contact.lastMessageAt !== null ? `${contact.lastMessageMine ? copy.youPrefix : ""}${preview(contact)}` : copy.startConversation}
-                        </span>
-                        {contact.unreadCount > 0 ? <span className="chat-unread" role="img" aria-label={copy.unreadCount.replace("{count}", String(contact.unreadCount))}>{contact.unreadCount > 99 ? "99+" : contact.unreadCount}</span> : null}
-                      </span>
+            <ul className="communications-contacts" id="communications-list-body">
+              {/* WhatsApp style: the Archived row heads the list; inside it, a row back. */}
+              <li>
+                <button type="button" className="communications-contact communications-archive-row" onClick={() => openArchive(!showArchived)} title={listCollapsed ? (showArchived ? copy.groupChat.backFromArchive : copy.groupChat.archivedSection) : undefined}>
+                  <span className="communications-contact-avatar communications-archive-icon" aria-hidden="true">{showArchived ? <BackArrowIcon /> : <ArchiveIcon />}</span>
+                  <span className="communications-contact-body">
+                    <span className="communications-contact-line">
+                      <strong>{showArchived ? copy.groupChat.backFromArchive : copy.groupChat.archivedSection}</strong>
+                      {!showArchived && archivedUnread > 0 ? <span className="chat-unread" role="img" aria-label={copy.unreadCount.replace("{count}", String(archivedUnread))}>{archivedUnread}</span> : null}
                     </span>
-                  </button>
-                </li>
-              ))}
+                  </span>
+                </button>
+              </li>
+              {visible.length === 0 ? (
+                <li><ListMessage role="status" title={showArchived && !query ? copy.groupChat.archivedEmpty : copy.noSearchResults} /></li>
+              ) : visible.map((entry) => {
+                const chat = entryOf(entry);
+                const name = entry.kind === "direct" ? displayName(entry.contact) : entry.group.name;
+                return (
+                  <li key={chat.id}>
+                    <button
+                      type="button"
+                      className="communications-contact"
+                      aria-current={chat.id === selectedId ? "true" : undefined}
+                      onClick={() => openContact(chat.id)}
+                      title={listCollapsed ? name : undefined}
+                    >
+                      {entry.kind === "direct"
+                        ? <Avatar className="communications-contact-avatar" url={entry.contact.avatarUrl} fallback={name.trim().charAt(0)} />
+                        : <span className="communications-contact-avatar communications-group-avatar" aria-hidden="true"><GroupIcon /></span>}
+                      {listCollapsed && chat.unreadCount > 0 ? <span className="communications-contact-dot" aria-hidden="true">{chat.unreadCount > 99 ? "99+" : chat.unreadCount}</span> : null}
+                      <span className="communications-contact-body">
+                        <span className="communications-contact-line">
+                          <strong>{name}</strong>
+                          {pins.has(chat.id) ? <span className="communications-pinned" role="img" aria-label={copy.groupChat.pinnedLabel} title={copy.groupChat.pinnedLabel}><ChatPinIcon /></span> : null}
+                          {chat.lastMessageAt ? <time dateTime={chat.lastMessageAt} suppressHydrationWarning>{listTime(Date.parse(chat.lastMessageAt))}</time> : null}
+                        </span>
+                        <span className="communications-contact-role">
+                          {entry.kind === "direct" ? roleWithBranch(entry.contact) : [copy.groupChat.groupLabel, entry.group.branchName, entry.group.closed ? copy.groupChat.closedLabel : null].filter(Boolean).join(" · ")}
+                        </span>
+                        <span className="communications-contact-line">
+                          <span className="communications-contact-preview">
+                            {entry.kind === "group" ? groupPreview(entry.group)
+                              : entry.contact.lastMessageAt !== null ? `${entry.contact.lastMessageMine ? copy.youPrefix : ""}${preview(entry.contact)}` : copy.startConversation}
+                          </span>
+                          {chat.unreadCount > 0 ? <span className="chat-unread" role="img" aria-label={copy.unreadCount.replace("{count}", String(chat.unreadCount))}>{chat.unreadCount > 99 ? "99+" : chat.unreadCount}</span> : null}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}</Card>
 
         <Card kind="content" className="communications-thread-panel" headClassName="communications-thread-head" lead={selected ? (
             <>
               <button type="button" className="communications-icon-button is-quiet chat-back" onClick={closeContact} aria-label={copy.backToList} title={copy.backToList}><BackArrowIcon /></button>
-              <Avatar className="communications-contact-avatar" url={selected.avatarUrl} fallback={displayName(selected).trim().charAt(0)} />
+              {selectedGroup
+                ? <span className="communications-contact-avatar communications-group-avatar" aria-hidden="true"><GroupIcon /></span>
+                : <Avatar className="communications-contact-avatar" url={selected.avatarUrl} fallback={selected.name.trim().charAt(0)} />}
             </>
-          ) : undefined} titleId="communications-thread-title" title={selected ? displayName(selected) : copy.threadTitle} description={selected ? roleLabel(selected) : copy.threadDescription} aria-labelledby="communications-thread-title">{selected && ready && thread?.status === "ready" && thread.messages.length + waiting.length > 0 ? (
+          ) : undefined} actions={selected ? (
+            <div className="communications-list-actions">
+              {selectedGroup && selectedGroup.isMember ? <button type="button" className="communications-icon-button is-quiet" onClick={() => setMembersOpen(true)} aria-label={copy.groupChat.membersTitle} title={copy.groupChat.membersTitle}><GroupIcon /></button> : null}
+              {/* The reader's own pin and archive: an existing conversation (or a group they are in). */}
+              {(selectedGroup ? selectedGroup.isMember && !selectedGroup.closed : selectedContact?.lastMessageAt) ? (
+                <button type="button" className="communications-icon-button is-quiet" onClick={() => void togglePin()} aria-pressed={pins.has(selected.id)} aria-label={pins.has(selected.id) ? copy.groupChat.unpin : copy.groupChat.pin} title={pins.has(selected.id) ? copy.groupChat.unpin : copy.groupChat.pin}><ChatPinIcon /></button>
+              ) : null}
+              {(selectedGroup ? selectedGroup.isMember && !selectedGroup.closed : selectedContact?.lastMessageAt) ? (
+                <button type="button" className="communications-icon-button is-quiet" onClick={() => void toggleArchive()} aria-pressed={selected.archived} aria-label={selected.archived ? copy.groupChat.unarchive : copy.groupChat.archive} title={selected.archived ? copy.groupChat.unarchive : copy.groupChat.archive}><ArchiveIcon /></button>
+              ) : null}
+            </div>
+          ) : undefined} titleId="communications-thread-title" title={selected ? selected.name : copy.threadTitle} description={selected ? selected.description : copy.threadDescription} aria-labelledby="communications-thread-title">{selected && ready && thread?.status === "ready" && thread.messages.length + waiting.length > 0 ? (
             <MessageList
               key={selected.id}
               messages={messages}
               locale={locale}
               currentUserId={state.currentUserId}
-              contactName={displayName(selected)}
+              contactName={selected.name}
+              names={selectedGroup ? threadNames : undefined}
+              readOnly={groupReadOnly}
+              onEdit={isAdmin && !groupReadOnly ? setEditing : undefined}
+              onDelete={isAdmin && !groupReadOnly ? (message) => void removeMessage(message) : undefined}
               thread={thread.messages}
               outgoing={waiting}
               now={now}
@@ -590,6 +870,12 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
               </span>
               {!selected ? (
                 <><strong>{copy.noThreadTitle}</strong><p>{copy.noThreadDescription}</p></>
+              ) : mustJoin ? (
+                <>
+                  <strong>{selected.name}</strong>
+                  <p>{isAdmin ? copy.groupChat.joinHint : copy.groupChat.notAdmin}</p>
+                  {isAdmin && !selectedGroup?.closed ? <button className="btn primary" type="button" onClick={() => void join()}><GroupIcon />{copy.groupChat.join}</button> : null}
+                </>
               ) : thread?.status === "loading" ? (
                 <strong>{copy.threadLoading}</strong>
               ) : thread?.status === "error" ? (
@@ -601,7 +887,9 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                 <><strong>{copy.noMessagesTitle}</strong><p>{copy.noMessagesDescription}</p></>
               )}
             </div>
-          )}{/* The composer exists only for an open conversation. */}{selected ? (
+          )}{/* The composer exists only for an open conversation one may write in. */}{selectedGroup?.closed ? (
+            <p className="communications-send-error communications-closed-notice" role="status">{copy.groupChat.closedNotice}</p>
+          ) : selected && !mustJoin ? (
             <>
               {sendError ? (
                 <p className="communications-send-error" role="alert">
@@ -618,7 +906,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
               ) : null}
               {reply ? (
                 <div className="chat-reply-bar">
-                  <div className="chat-quote"><QuoteText quoted={reply} name={reply.senderId === currentUserId ? copy.you : displayName(selected)} copy={copy} /></div>
+                  <div className="chat-quote"><QuoteText quoted={reply} name={reply.senderId === currentUserId ? copy.you : selectedGroup ? threadNames[reply.senderId] ?? copy.groupChat.formerMember : selected.name} copy={copy} /></div>
                   <button type="button" className="communications-icon-button is-quiet" onClick={() => setReply(null)} aria-label={copy.cancelReply} title={copy.cancelReply}><CloseIcon /></button>
                 </div>
               ) : null}
@@ -743,6 +1031,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
         message={forwarding}
         summary={forwarding ? summaryOf({ body: forwarding.body, kind: forwarding.attachment?.kind ?? null }, copy) : ""}
         fromContactId={selectedId}
+        fromGroup={selectedGroup !== null}
         contacts={contacts}
         displayName={displayName}
         onClose={() => setForwarding(null)}
@@ -754,6 +1043,33 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
           if (asked === 1 && sent.length === 1) openContact(sent[0].contactId);
         }}
       />
+      {ready && isAdmin ? (
+        <CreateGroupDialog open={newGroupOpen} messages={messages} branches={availableBranches} onClose={() => setNewGroupOpen(false)}
+          onCreated={(groupId) => {
+            setNewGroupOpen(false);
+            showToast(copy.groupChat.created);
+            void loadGroups().then((next) => {
+              if (!next) return;
+              setGroups(next);
+              groupIdsRef.current = new Set([...next.map((group) => group.id), ...(closedGroups ?? []).map((group) => group.id)]);
+              setShowArchived(false);
+              openContact(groupId);
+            });
+          }} />
+      ) : null}
+      {ready ? (
+        <MembersDialog group={membersOpen ? selectedGroup : null} messages={messages} currentUserId={state.currentUserId} isAdmin={isAdmin}
+          onClose={() => setMembersOpen(false)} notify={showToast}
+          onChanged={() => { void refreshGroups(); void refreshThreadRef.current?.(); if (showArchived) void refreshClosedGroups(); }}
+          onGone={() => { setMembersOpen(false); closeContact(); void refreshGroups(); }} />
+      ) : null}
+      <EditMessageDialog message={editing} group={selectedGroup !== null} messages={messages} onClose={() => setEditing(null)}
+        onSaved={(message, body) => {
+          setEditing(null);
+          showToast(copy.groupChat.edited);
+          if (selectedId) updateMessage(selectedId, message.id, (entry) => ({ ...entry, body, edited: true }));
+        }} />
+      {confirmNode}
       {toast}
     </>
   );

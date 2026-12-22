@@ -8,7 +8,7 @@ import type { FleetMessages } from "@/i18n/types";
 const SLOTS = Array.from({ length: PLATE_DIGITS }, (_, index) => index);
 
 /**
- * Plate number in every form (user request 2026-12-21): four slots of one digit each, then one slot for the letters.
+ * Plate number in every form (user request 2026-12-21): four slots of one digit each, typed right to left, then one slot for the letters.
  * Typing moves to the next slot, Backspace in an empty slot to the previous one, and a pasted or suggested whole
  * plate fills every slot. `name` sends the composed plate with the form; `onChange` gets it too, "" while incomplete.
  * To clear it, change its `key`. It holds several inputs, so do not wrap it in a `<label>`.
@@ -81,8 +81,8 @@ export function PlateInput({ id, name, label, copy, defaultValue = "", suggestio
       update(digits.map((digit, slot) => (slot === index - 1 ? "" : digit)), letters);
       focus(index - 1);
     } else if (index < PLATE_DIGITS && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
-      // The digits read left to right in every language.
-      const next = index + (event.key === "ArrowRight" ? 1 : -1);
+      // The digits are typed right to left in every language (user request 2026-12-22): the first slot is the rightmost.
+      const next = index + (event.key === "ArrowLeft" ? 1 : -1);
       if (next < 0 || next >= PLATE_DIGITS) return;
       event.preventDefault();
       focus(next);
@@ -94,7 +94,7 @@ export function PlateInput({ id, name, label, copy, defaultValue = "", suggestio
 
   return (
     <div className="plate-input" role="group" aria-label={label} aria-describedby={describedBy}>
-      <div className="plate-digits" dir="ltr">
+      <div className="plate-digits" dir="rtl">
         {SLOTS.map((index) => (
           <input
             key={index}

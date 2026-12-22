@@ -71,11 +71,14 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
   // Never while offline: a failed refresh would navigate away and stop tracking (QA-GPS-01).
   useSafeRefresh(REFRESH_MS, { live: data.activeTripId === null });
 
-  function start(event: FormEvent<HTMLFormElement>) {
+  async function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const fix = access?.fix;
-    if (!fix) return setError(text.needLocation);
     const values = Object.fromEntries(new FormData(event.currentTarget).entries());
+    // Location (and Camera) are asked for only now, when the trip is started (user decision 2026-12-22).
+    setError(null);
+    const ready = await access?.prepareTrip();
+    if (!ready?.ok) return setError(ready?.message ?? text.needLocation);
+    const fix = ready.fix;
     const [type, id] = String(values.destination ?? "").split(":");
     startTransition(async () => {
       const result = await startOwnTrip({
@@ -85,7 +88,10 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
         cardId,
         expectedArrival: values.expectedArrival ?? "",
       });
-      if (!result.ok) return setError(text.errors[result.error]);
+      if (!result.ok) {
+        access?.cancelTripStart();
+        return setError(text.errors[result.error]);
+      }
       setError(null);
       setVehicleId("");
       setCardId("");
@@ -122,7 +128,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
   ];
 
   const startForm = (
-    <form className="fleet-filters" onSubmit={start} aria-busy={pending || undefined}>
+    <form className="fleet-filters" onSubmit={(event) => void start(event)} aria-busy={pending || undefined}>
       <label className="field compact">
         {text.destination}
         <select className="select" name="destination" required defaultValue="">
@@ -162,10 +168,10 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
         <input className="input" name="expectedArrival" type="datetime-local" aria-describedby="fleet-arrival-hint" />
       </label>
       <div className="fleet-filter-action">
-        <button type="submit" className="btn primary" disabled={pending || !access?.fix} aria-busy={pending || undefined}>{pending ? copy.common.saving : text.start}</button>
+        <button type="submit" className="btn primary" disabled={pending || access?.locating} aria-busy={pending || access?.locating || undefined}>{pending ? copy.common.saving : text.start}</button>
       </div>
       <p className="hint fleet-form-hint" id="fleet-arrival-hint">
-        {text.expectedArrivalHint} {text.cardAdvanceNote} {!access?.fix ? text.locating : ""}
+        {text.expectedArrivalHint} {text.cardAdvanceNote} {access?.locating ? text.locating : ""}
       </p>
     </form>
   );

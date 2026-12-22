@@ -680,7 +680,7 @@ export function summarizeBranchMonth(input: Readonly<{
 
 // ── Page state (tab, month, filters) carried in the URL ────────────────────
 
-export const REPORT_TABS = ["overview", "employees"] as const;
+export const REPORT_TABS = ["overview", "employees", "accounts"] as const;
 export type ReportTab = (typeof REPORT_TABS)[number];
 export const DEFAULT_REPORT_TAB: ReportTab = "overview";
 

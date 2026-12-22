@@ -195,6 +195,8 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                     <small>{[report.vehicle, format.dateTime(taskTime(report)), decided && report.reviewedAt ? `${work.statuses[report.status]} · ${format.dateTime(report.reviewedAt)}` : null].filter(Boolean).join(" · ")}</small>
                   </div>
                   <div className="worker-task-card-controls">
+                    {/* Sent back by the Admin after a Worker's appeal (2026-12-22): reviewed again. */}
+                    {report.reopenedCount ? <span className="status sm tone-info no-dot">{messages.appeals.reopened}</span> : null}
                     <span className={`status sm ${STATUS_TONE[report.status]}`}>{work.statuses[report.status]}</span>
                     <button
                       type="button"

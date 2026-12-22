@@ -9,6 +9,7 @@ import { editWorkTask } from "@/features/work/actions";
 import { NOTES_MAX, participantNames, photoRuleText, taskTypeName, VOICE_MAX_BYTES, type WorkError, type WorkReport } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { FaultReportButton } from "./fault-report-dialog";
 import { TaskDescription } from "./task-description";
 import { TaskPhotoField, useTaskPhotos } from "./task-photos";
 import { DescriptionComposer } from "./voice-recorder";
@@ -35,7 +36,8 @@ async function sendNotesVoice(reportId: string, recording: Blob | null): Promise
  * The Worker's active task, as large as the "Add new task" card (user request 2026-12-20): named by its
  * type, with the description read only (user request 2026-12-21); the notes (text or
  * recording) and final photos are completed while working and saved by themselves, then "Finish". "Higher-priority
- * task" pauses it for another one; a paused task is locked and offers to add that task instead.
+ * task" pauses it for another one; a paused task is locked and offers to add that task instead. "Fault detected"
+ * (2026-12-22) reports the vehicle to its maintenance supervisor.
  * `behind`: the first task this one goes before.
  */
 export function ActiveReportCard({ report, behind, locale, messages, actions, addTask }: Readonly<{
@@ -212,6 +214,8 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
               <ModalActions>
                 <button type="button" className="btn primary" onClick={() => void finish()} disabled={busy || recording} aria-busy={finishing || undefined}><FlagIcon />{copy.finishAction}</button>
                 {asks.holds.requested || asks.interrupts ? null : <button type="button" className="btn secondary" onClick={() => actions.askPause(asks)} disabled={busy || recording}><ClockIcon />{asks.holds.priorityOpen ? holds.request : holds.add}</button>}
+                {/* «اكتشاف عطل» (2026-12-22): hands the vehicle to the maintenance supervisor; only for a task on a vehicle. */}
+                <FaultReportButton report={report} locale={locale} messages={messages} disabled={busy || recording} />
                 <button type="button" className="btn secondary" onClick={() => void actions.cancel(report)} disabled={busy}><CancelIcon />{copy.cancelAction}</button>
               </ModalActions>
             </fieldset>

@@ -23,7 +23,8 @@ export async function downloadCurrentReport(raw: Readonly<{ locale?: unknown; ta
   if (!auth.ok) return { ok: false, error: "forbidden" };
   const input = raw && typeof raw === "object" ? raw : {};
   const locale = typeof input.locale === "string" && isLocale(input.locale) ? input.locale : "ar";
-  const tab = isReportTab(input.tab) ? input.tab : "overview";
+  // The supervisor accounts tab (2026-12-22) has no download of its own.
+  const tab = isReportTab(input.tab) && input.tab !== "accounts" ? input.tab : "overview";
   const role = tab === "employees" && isEmployeeRole(input.role) ? input.role : null;
   const { now, month, range } = resolveReportPeriod(input.month);
 

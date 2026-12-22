@@ -101,7 +101,7 @@ export async function FollowupDashboardPage({ locale, messages, user, branch, pe
   const [result, feed, activity, holds] = await Promise.all([
     attempt((error) => reportMonitorError("dashboard", error), () => loadFollowupDashboard(viewerOf(user))),
     canNotify && role !== null
-      ? loadFeedFor({ id: user.id, role }).then(
+      ? loadFeedFor({ id: user.id, role, viewedBy: user.viewedBy }).then(
         (value): FeedSummary => feedSummary(value.items),
         (error: unknown) => { reportNotificationError("dashboard", error); return null; },
       )

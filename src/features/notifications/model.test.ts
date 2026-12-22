@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DAY_MS, POPUP_MS, STALE_TICKET_DAYS, URGENT_REPEAT_MS, cursorAfter, isCritical, popupLevel, readOnView, feedDayStart, feedPage, feedPeriod, isAfterCursor, parseFeedCursor, feedPulse, idleDays, isAlarming, urgentRepeatDue, pulseTone, messagePreview, parseFeedId, sortFeed, staleItemId, taskItemId, tripItemId, holdItemId, type FeedItem, delayItemId, extensionItemId, FEED_SOURCES, mergePulse, sourcesOf, touchesFeed,
+  DAY_MS, POPUP_MS, STALE_TICKET_DAYS, URGENT_REPEAT_MS, cursorAfter, isCritical, popupLevel, readOnView, feedDayStart, feedPage, feedPeriod, isAfterCursor, parseFeedCursor, feedPulse, idleDays, isAlarming, urgentRepeatDue, pulseTone, messagePreview, parseFeedId, sortFeed, staleItemId, taskItemId, tripItemId, holdItemId, appealItemId, type FeedItem, delayItemId, extensionItemId, FEED_SOURCES, mergePulse, sourcesOf, touchesFeed,
 } from "./model";
 
 const HOUR = 60 * 60_000;
@@ -47,6 +47,11 @@ test("feed ids", () => {
   assert.deepEqual(parseFeedId(`r:${ID.toUpperCase()}`), { source: "trip", id: ID, key: `r:${ID}` });
   assert.equal(tripItemId(ID.toUpperCase()), `r:${ID}`);
   assert.equal(parseFeedId(`r:${ID}:1`), null);
+  // Appeals (2026-12-22): open, kept, modified, reopened; each state is news again.
+  assert.deepEqual(parseFeedId(`p:${ID.toUpperCase()}:m`), { source: "appeal", id: ID, key: `p:${ID}:m` });
+  assert.equal(appealItemId(ID.toUpperCase(), "open"), `p:${ID}:o`);
+  assert.notEqual(appealItemId(ID, "kept"), appealItemId(ID, "reopened"));
+  assert.equal(parseFeedId(`p:${ID}:w`), null);
   for (const bad of ["t:42", `c:${ID}:1765000000000`, `d:${ID}:4`, `d:${ID}`, `x:${ID}:q`, `s:${ID}:99999999999999999`, "m:not-a-uuid", `x:${ID}`, 42, null]) {
     assert.equal(parseFeedId(bad), null, String(bad));
   }
@@ -121,6 +126,10 @@ test("critical: level-3 delays and road incidents only; other urgent items are u
   assert.equal(isCritical(delay(2, "maintenance")), false);
   const lateTask: FeedItem = { id: `n:${ID}`, source: "direct", category: "tasks", priority: "urgent", occurredAt: "2026-12-12T09:00:00.000Z", read: false, title: "t", body: null };
   assert.equal(isCritical(lateTask), false);
+  // A fault report in a critical category (2026-12-22) is stored urgent; a normal one is not critical.
+  const fault: FeedItem = { ...lateTask, category: "maintenance", entityType: "vehicle_fault", entityId: ID };
+  assert.equal(isCritical(fault), true);
+  assert.equal(isCritical({ ...fault, priority: "normal" }), false);
   assert.equal(popupLevel({ urgent: true, critical: true }), "critical");
   assert.equal(popupLevel({ urgent: true }), "urgent");
   assert.equal(popupLevel({ urgent: false }), "normal");
@@ -260,6 +269,7 @@ test("a change reads only its sources, and only when it can matter to the reader
   assert.equal(touchesFeed(chat("new", "me"), "me"), false, "one's own message");
   assert.equal(touchesFeed(chat("read", "me"), "me"), true, "read on another device");
   assert.equal(touchesFeed(chat("read", "other"), "me"), false, "a tick");
+  assert.equal(touchesFeed(signal("messages", { chat: { event: "changed", by: null, contact: "c", group: false, message: "m", at: null } }), "me"), true, "an edit or delete may change a count");
   assert.equal(touchesFeed(signal("vault"), "me"), false);
   assert.equal(touchesFeed(signal("tasks", { wide: true }), "me"), false, "told to the people of the task themselves");
 });

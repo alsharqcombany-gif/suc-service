@@ -33,8 +33,6 @@ type Props = Readonly<{
   assignments?: AssignedTask[] | null;
   /** Open assigned tasks due today and past due (server time); null when the assignments could not be loaded. */
   due?: Readonly<{ dueToday: number; overdue: number }> | null;
-  /** "My status" (available, on shift); omitted for accounts without one (Car Wash). */
-  shiftCard?: ReactNode;
 }>;
 
 function Dots() {
@@ -55,7 +53,7 @@ const NO_TASKS: WorkReport[] = [];
 // The first page comes with the dashboard; the hook asks only for the pages after it.
 const nextOwnTasks = (after: WorkReport | null) => (after ? loadMoreOwnTasks({ createdAt: after.createdAt, id: after.id }) : Promise.resolve({ ok: false } as const));
 
-export function WorkerDashboard({ locale, messages, vehicles, participants, branches, taskTypes, data, tasks, userId, assignments, due, shiftCard = null }: Props) {
+export function WorkerDashboard({ locale, messages, vehicles, participants, branches, taskTypes, data, tasks, userId, assignments, due }: Props) {
   const copy = messages.monitor.workerDashboard;
   const roleName = messages.navigation.roles.worker;
   const addTask = useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes });
@@ -107,7 +105,6 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
       </section>
 
       <section className="content-grid" aria-label={roleName}>
-        {shiftCard}
         <Card as="article" titleId="worker-tasks-title" title={copy.tasksTitle} description={copy.tasksDescription} aria-labelledby="worker-tasks-title">{tasks === null ? (
             <p className="notice tone-warning" role="status">{copy.loadError}</p>
           ) : ownTasks.items.length === 0 ? (

@@ -22,6 +22,7 @@ import { loadAccounts } from "@/features/auth/account-directory";
 import { heldMs, holdErrorOf, summarizeHolds } from "./holds";
 import { loadHolds } from "./holds-server";
 import { isActiveTaskRefusal, loadTaskLock } from "@/features/availability/server";
+import { transferredTaskIds } from "@/features/faults/server";
 
 /**
  * Worker tasks: server-only tables `worker_work_reports` and
@@ -88,9 +89,11 @@ type ReportRow = {
   min_photos_after: number | null;
   allotted_minutes: number | null;
   interrupts: string | null;
+  /** Times the task went back to Follow-up after an appeal (migration 20261223110000). */
+  reopened_count?: number | null;
 };
 
-const REPORT_COLUMNS = "id,worker_id,title,task_type,started_at,duration_minutes,completed_at,notes,photo_path,voice_path,final_voice_path,odometer_km,fuel_level,condition_check,damage_notes,participant_ids,car_wash_participants,status,review_note,followup_rating,followup_stars,reviewed_by,reviewed_at,created_at,task_type_names,min_photos_before,min_photos_after,allotted_minutes,interrupts,vehicle:vehicles(plate_number)";
+const REPORT_COLUMNS = "id,worker_id,title,task_type,started_at,duration_minutes,completed_at,notes,photo_path,voice_path,final_voice_path,odometer_km,fuel_level,condition_check,damage_notes,participant_ids,car_wash_participants,status,review_note,followup_rating,followup_stars,reviewed_by,reviewed_at,created_at,task_type_names,min_photos_before,min_photos_after,allotted_minutes,interrupts,reopened_count,vehicle:vehicles(plate_number)";
 
 /** The task's own photo minimums; older reports use their type's defaults. */
 function taskMinimums(row: Pick<ReportRow, "task_type" | "min_photos_before" | "min_photos_after">): PhotoMinimums {
@@ -121,11 +124,14 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
   }
 
   const now = Date.now();
-  const [signedPhotos, signedVoices, names, holds] = await Promise.all([
+  const cancelled = rows.filter((row) => row.status === "cancelled").map((row) => row.id);
+  const [signedPhotos, signedVoices, names, holds, transferred] = await Promise.all([
     allPhotos.length ? client.storage.from(PHOTO_BUCKET).createSignedUrls(allPhotos, SIGNED_URL_SECONDS) : Promise.resolve({ data: [] }),
     voices.length ? client.storage.from(VOICE_BUCKET).createSignedUrls(voices, SIGNED_URL_SECONDS) : Promise.resolve({ data: [] }),
     displayNames(client, [...people]),
     loadHolds(client, rows.map((row) => row.id)),
+    // Cancelled tasks that a fault report transferred to maintenance (2026-12-22); before that migration, none.
+    transferredTaskIds(cancelled).catch((error: unknown) => { reportWorkError("transferred", error); return new Set<string>(); }),
   ]);
   const urls = new Map([...(signedPhotos.data ?? []), ...(signedVoices.data ?? [])].map((entry) => [entry.path, entry.signedUrl]));
   const signed = (paths: readonly string[]) => paths.map((path) => urls.get(path)).filter((url): url is string => Boolean(url));
@@ -153,6 +159,7 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
     afterPhotoUrls: signed(photoPaths.get(row.id)?.after ?? []),
     participants: (row.participant_ids ?? []).map((id) => names.get(id)?.name ?? "—"),
     carWashParticipants: row.car_wash_participants ?? [],
+    reopenedCount: row.reopened_count ?? 0,
     voiceUrl: row.voice_path ? urls.get(row.voice_path) ?? null : null,
     notesVoiceUrl: row.final_voice_path ? urls.get(row.final_voice_path) ?? null : null,
     inspection: row.odometer_km !== null && row.fuel_level !== null && row.condition_check !== null
@@ -160,6 +167,7 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
       : null,
     interrupts: row.interrupts,
     holds: summarizeHolds(holds.get(row.id) ?? [], now),
+    ...(transferred.has(row.id) ? { transferred: true } : {}),
   }));
 }
 

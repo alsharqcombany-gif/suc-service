@@ -1,8 +1,8 @@
 "use client";
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { WarningIcon } from "@/components/fleet/modal-icons";
-import type { AttachmentKind, CommunicationMessage, QuotedMessage } from "@/features/communications/model";
+import { EditIcon, TrashIcon, WarningIcon } from "@/components/fleet/modal-icons";
+import type { AttachmentKind, CommunicationMessage, GroupEvent, QuotedMessage } from "@/features/communications/model";
 import { messageSummary, readSharedLocation, splitLinks } from "@/features/communications/text";
 import { FEED_TIME_ZONE, feedPeriod } from "@/features/notifications/model";
 import type { Locale } from "@/i18n/config";
@@ -35,7 +35,19 @@ type Props = Readonly<{
   onCopy: (text: string) => void;
   onRetry: (message: OutgoingMessage) => void;
   onDiscard: (message: OutgoingMessage) => void;
+  /** Group chat: the people's names by id (senders, system lines); others' messages show who wrote them. */
+  names?: Readonly<Record<string, string>>;
+  /** No replies (a closed group). */
+  readOnly?: boolean;
+  /** Admin moderation: edit or delete any message (the database checks the same). */
+  onEdit?: (message: CommunicationMessage) => void;
+  onDelete?: (message: CommunicationMessage) => void;
 }>;
+
+const EVENT_TEXT: Record<GroupEvent, "eventCreated" | "eventJoined" | "eventAdded" | "eventRemoved" | "eventLeft" | "eventAutoRemoved" | "eventRenamed" | "eventArchived"> = {
+  created: "eventCreated", joined: "eventJoined", added: "eventAdded", removed: "eventRemoved",
+  left: "eventLeft", auto_removed: "eventAutoRemoved", renamed: "eventRenamed", archived: "eventArchived",
+};
 
 /** Within this distance of the end, new messages keep the end in view. */
 const NEAR_END_PX = 80;
@@ -55,7 +67,7 @@ export function summaryOf(message: Readonly<{ body: string; kind: AttachmentKind
 }
 
 /** The open conversation: day separators, grouped bubbles, and a list that stays at its end unless the reader scrolled up. */
-export function MessageList({ messages, locale, currentUserId, contactName, thread, outgoing, now, features, onReply, onForward, onCopy, onRetry, onDiscard }: Props) {
+export function MessageList({ messages, locale, currentUserId, contactName, thread, outgoing, now, features, onReply, onForward, onCopy, onRetry, onDiscard, names, readOnly, onEdit, onDelete }: Props) {
   const copy = messages.communicationsPage;
   const boxRef = useRef<HTMLDivElement>(null);
   const streamRef = useRef<HTMLDivElement>(null);
@@ -142,7 +154,12 @@ export function MessageList({ messages, locale, currentUserId, contactName, thre
     setHighlighted(id);
   }
 
-  const nameOf = (senderId: string) => (senderId === currentUserId ? copy.you : contactName);
+  const group = names !== undefined;
+  const nameOf = (senderId: string) => (senderId === currentUserId ? copy.you : group ? names[senderId] ?? copy.groupChat.formerMember : contactName);
+  const eventText = (message: CommunicationMessage) => copy.groupChat[EVENT_TEXT[message.event!]]
+    .replace("{actor}", nameOf(message.senderId))
+    .replace("{target}", message.eventTarget ? nameOf(message.eventTarget) : copy.groupChat.formerMember)
+    .replace("{name}", message.body);
   const act = (action: () => void) => () => { setMenu(null); action(); };
 
   return (
@@ -155,29 +172,46 @@ export function MessageList({ messages, locale, currentUserId, contactName, thre
             const newDay = !previous || dayKey.format(Date.parse(previous.createdAt)) !== dayKey.format(at);
             const mine = message.senderId === currentUserId;
             const open = menu?.id === message.id;
+            const dayLine = newDay ? <p className="chat-day" suppressHydrationWarning><span>{dayLabel(at, now, locale, "long")}</span></p> : null;
+            // A group's system line (member added, left, …): centred like the day, no bubble.
+            if (message.event) return <Fragment key={message.id}>{dayLine}<p className="chat-day chat-event" id={`chat-message-${message.id}`} dir="auto"><span>{eventText(message)}</span></p></Fragment>;
+            const first = newDay || previous.senderId !== message.senderId || previous.event !== null;
+            const moderate = !message.deleted && onEdit && onDelete;
+            const actions = !message.deleted && (features || message.body || moderate);
             return (
               <Fragment key={message.id}>
-                {newDay ? <p className="chat-day" suppressHydrationWarning><span>{dayLabel(at, now, locale, "long")}</span></p> : null}
+                {dayLine}
                 <div
                   id={`chat-message-${message.id}`}
-                  className={["chat-bubble", mine ? "is-mine" : "", newDay || previous.senderId !== message.senderId ? "is-first" : "", highlighted === message.id ? "is-highlighted" : ""].filter(Boolean).join(" ")}
+                  className={["chat-bubble", mine ? "is-mine" : "", first ? "is-first" : "", highlighted === message.id ? "is-highlighted" : "", message.deleted ? "is-deleted" : ""].filter(Boolean).join(" ")}
                 >
+                  {group && !mine && first ? <span className="chat-sender" dir="auto">{nameOf(message.senderId)}</span> : null}
+                  {message.deleted ? (
+                    <Body body="" messages={messages}>
+                      <span className="chat-deleted"><TrashIcon />{copy.groupChat.deletedMessage}</span>
+                      <time dir="auto" dateTime={message.createdAt}>{time.format(at)}</time>
+                    </Body>
+                  ) : <>
                   {message.forwarded ? <span className="chat-forwarded"><ForwardIcon />{copy.forwardedLabel}</span> : null}
                   {message.replyTo ? <Quote quoted={message.replyTo} name={nameOf(message.replyTo.senderId)} copy={copy} onOpen={() => goTo(message.replyTo!.id)} /> : null}
                   {message.attachment ? <Attachment kind={message.attachment.kind} url={message.attachment.url} copy={copy} /> : null}
                   <Body body={message.body} messages={messages}>
+                    {message.edited ? <span className="chat-edited">{copy.groupChat.editedLabel}</span> : null}
                     <time dir="auto" dateTime={message.createdAt}>{time.format(at)}</time>
                     {mine ? <Ticks read={message.read} copy={copy} /> : null}
                   </Body>
-                  {features || message.body ? (
+                  </>}
+                  {actions ? (
                     <div className={`chat-menu-wrap${open ? " is-open" : ""}`}>
                       <button type="button" id={`chat-menu-${message.id}`} className="chat-menu-button" aria-haspopup="menu" aria-expanded={open} aria-label={copy.messageActions} title={copy.messageActions}
                         onClick={(event) => openMenu(message.id, event.currentTarget)}><ChevronDownIcon /></button>
                       {open ? (
                         <div className={`communications-photo-menu chat-menu${menu.up ? " is-up" : ""}`} role="menu" aria-label={copy.messageActions}>
-                          {features ? <button type="button" role="menuitem" autoFocus onClick={act(() => onReply(message))}><ReplyIcon />{copy.reply}</button> : null}
-                          {features ? <button type="button" role="menuitem" onClick={act(() => onForward(message))}><ForwardIcon />{copy.forward}</button> : null}
+                          {features && !readOnly ? <button type="button" role="menuitem" autoFocus onClick={act(() => onReply(message))}><ReplyIcon />{copy.reply}</button> : null}
+                          {features ? <button type="button" role="menuitem" autoFocus={readOnly} onClick={act(() => onForward(message))}><ForwardIcon />{copy.forward}</button> : null}
                           {message.body ? <button type="button" role="menuitem" autoFocus={!features} onClick={act(() => onCopy(message.body))}><CopyIcon />{copy.copyText}</button> : null}
+                          {moderate && message.body ? <button type="button" role="menuitem" autoFocus={!features && !message.body} onClick={act(() => onEdit(message))}><EditIcon />{copy.groupChat.editMessage}</button> : null}
+                          {moderate ? <button type="button" role="menuitem" className="is-danger" autoFocus={!features && !message.body} onClick={act(() => onDelete(message))}><TrashIcon />{copy.groupChat.deleteMessage}</button> : null}
                         </div>
                       ) : null}
                     </div>
@@ -250,7 +284,8 @@ export function QuoteText({ quoted, name, copy }: Readonly<{ quoted: QuotedMessa
       <strong>{name}</strong>
       <span className="chat-quote-text" dir="auto">
         {quoted.kind === "image" ? <PhotoIcon /> : quoted.kind === "voice" ? <VoiceIcon /> : null}
-        {summaryOf(quoted, copy)}
+        {/* Nothing left of it: it was deleted. */}
+        {summaryOf(quoted, copy) || copy.groupChat.deletedMessage}
       </span>
     </>
   );

@@ -22,11 +22,11 @@ type Namespace = "admin" | "followup" | "applications" | "supervisor" | "develop
 
 /** Top-level clean segments served from each internal namespace. */
 const NAMESPACE_SEGMENTS: Readonly<Record<Namespace, ReadonlySet<string>>> = {
-  admin: new Set(["branches", "reports", "trips", "cards", "saved", "communications", "vault", "support", "registration-requests"]),
+  admin: new Set(["branches", "reports", "trips", "cards", "saved", "communications", "vault", "inventory", "support", "registration-requests"]),
   followup: new Set(["vehicles", "cards", "worker-evaluation", "maintenance-centers", "notifications", "trips", "saved", "communications", "support"]),
   // Applications Department (2026-12-22): Drivers and their trips.
   applications: new Set(["drivers", "trips", "notifications", "communications", "support"]),
-  supervisor: new Set(["maintenance-cards", "workshops", "trips", "communications", "notifications", "support"]),
+  supervisor: new Set(["maintenance-cards", "workshops", "bank-account", "inventory", "trips", "communications", "notifications", "support"]),
   developer: new Set(["users", "activity"]),
   field: new Set(["work", "excellence", "trips", "vehicle", "communications", "notifications"]),
 };

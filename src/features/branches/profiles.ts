@@ -3,8 +3,8 @@ import { authorize } from "@/features/auth/session";
 import { hasPermission, travelerRolesFor, resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { readAccountProfile } from "@/features/auth/profile";
 import { loadBranchTeam, type BranchTeamMember } from "@/features/assignments/server";
-import type { ShiftNames } from "@/features/availability/model";
-import { loadPersonShift, reportAvailabilityError } from "@/features/availability/server";
+import type { ShiftNames, WorkShift } from "@/features/availability/model";
+import { listWorkShifts, loadPersonShift, reportAvailabilityError } from "@/features/availability/server";
 import { loadVehicleDetail, type VehicleDetail } from "@/features/monitor/server";
 import { isInternalEmail } from "@/features/registration/model";
 import type { TaskType, TaskTypeNames, WorkStatus } from "@/features/work/model";
@@ -88,9 +88,12 @@ export type BranchPerson = Readonly<{
   age: number | null;
   phone: string | null;
   email: string | null;
-  /** The shift they picked; null when none. `shift` is the text saved in their profile. */
+  /** The shift they are on (picked, or assigned by the Admin); null when none. `shift` is the text saved in their profile. */
+  shiftId: string | null;
   shiftNames: ShiftNames | null;
   shift: string | null;
+  /** The shifts the Admin can put this person on; null when they could not be loaded. */
+  shifts: WorkShift[] | null;
   /** Only Workers receive ratings. */
   rating: PersonRating | null;
   vehicles: PersonVehicle[];
@@ -103,6 +106,16 @@ export type ProfileResult<T> = { ok: true; value: T | null } | { ok: false; reas
 
 function logError(source: string, error: unknown) {
   console.error(JSON.stringify({ level: "error", source: `branches:${source}`, message: error instanceof Error ? error.message.slice(0, 200) : undefined }));
+}
+
+/** True when this person is on this branch's team (the people its page lists). Callers authorize first. */
+export async function isBranchTeamMember(branchId: string, userId: string): Promise<boolean> {
+  if (!UUID.test(branchId) || !UUID.test(userId)) return false;
+  const client = createSupabaseAdminClient();
+  const context = await branchContext(client, branchId.toLowerCase());
+  if (!context) return false;
+  const team = await loadBranchTeam(client, branchId.toLowerCase(), context.supervisors);
+  return team.some((item) => item.id === userId.toLowerCase());
 }
 
 /** One member of the branch team; null when the person is not on this branch's team. */
@@ -120,9 +133,10 @@ export async function loadBranchPerson(branchParam: string, userParam: string): 
     const member = team.find((item) => item.id === userId);
     if (!member) return { ok: true, value: null };
 
-    const [account, picked, vehicles, trips, tasks] = await Promise.all([
+    const [account, picked, shifts, vehicles, trips, tasks] = await Promise.all([
       client.auth.admin.getUserById(userId),
       loadPersonShift(userId).catch((error: unknown) => { reportAvailabilityError("branchPerson", error); return null; }),
+      listWorkShifts().catch((error: unknown) => { reportAvailabilityError("branchPersonShifts", error); return null; }),
       client.from("vehicles").select("id,plate_number,description,status,branch_id,branch:branches(name)").eq("supervisor_id", userId).order("plate_number").limit(HISTORY_LIMIT),
       client.from("trips").select("id,trip_number,destination,started_at,ended_at,vehicle:vehicles(plate_number)").eq("driver_id", userId).order("created_at", { ascending: false }).limit(HISTORY_LIMIT),
       client.from("worker_work_reports").select("id,title,task_type,task_type_names,status,rating,completed_at,created_at,vehicle:vehicles(plate_number)").eq("worker_id", userId).order("created_at", { ascending: false }).limit(HISTORY_LIMIT),
@@ -148,8 +162,10 @@ export async function loadBranchPerson(branchParam: string, userParam: string): 
         age: profile?.age ?? null,
         phone,
         email: user?.email && !isInternalEmail(user.email) ? user.email : null,
+        shiftId: picked?.id ?? null,
         shiftNames: picked?.names ?? null,
         shift: profile?.shift ?? null,
+        shifts,
         rating,
         vehicles: ((vehicles.data ?? []) as unknown as { id: string; plate_number: string; description: string | null; status: string; branch_id: string | null; branch: { name: string } | null }[])
           .map((row) => ({ id: row.id, plate: row.plate_number, description: row.description, status: row.status, branchId: row.branch_id, branchName: row.branch?.name ?? null })),

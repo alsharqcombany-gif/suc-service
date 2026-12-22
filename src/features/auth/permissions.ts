@@ -199,6 +199,31 @@ export const PERMISSIONS = [
    * user decision 2026-12-20). The database closes every trip still open after 5 hours.
    */
   "trips:close",
+  /**
+   * My bank account (حسابي البنكي, user request 2026-12-22): the Maintenance Supervisor links their bank
+   * account; the bank's texts (forwarded by the phone or pasted) record money in and out at once; they
+   * add the invoice photo and purpose of each spending entry and record cash spending by hand.
+   */
+  "wallet:own",
+  /**
+   * Supervisors' bank accounts (2026-12-22): read every supervisor's received, spent and balance, every
+   * entry with its invoice, and reverse an entry with a reason. Admin (and Developer).
+   */
+  "wallet:review",
+  /**
+   * Branch inventory (المخزون, 2026-12-22): the spare parts of the account's own server-held branch; add
+   * items and record parts in and out (optionally on a maintenance card of the branch). Maintenance Supervisor.
+   */
+  "inventory:manage",
+  /** Every branch's inventory, read only (2026-12-22). Admin (and Developer). */
+  "inventory:view",
+  /**
+   * Appeal a poor evaluation of one's own task (user decision 2026-12-22, M3): rejected tasks, and those
+   * rated below the Admin's thresholds; within 7 days, one appeal a week (Sunday–Saturday, Riyadh). Worker.
+   */
+  "appeals:submit",
+  /** Decide appeals (keep, modify or reopen for re-review) and set the appeal thresholds (2026-12-22). Admin only. */
+  "appeals:decide",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -209,30 +234,57 @@ export type Permission = (typeof PERMISSIONS)[number];
  * 2026-12-12); no role gains another role's permissions.
  *
  * Developer is the protected system-level role (system developer and technical
- * support): it holds every permission, including any added later, except those
- * in `DEVELOPER_EXCLUDED_PERMISSIONS`. It is honored only for the designated
- * account (see `resolveEffectiveRole`).
+ * support). It is honored only for the designated account (see `resolveEffectiveRole`).
  */
 /**
- * Permissions the Developer does not hold, by explicit user decision. Empty since the Workers'
- * car wash directory was removed (2026-12-19).
+ * The Developer's permissions, listed one by one (user decision 2026-12-22, Admin/Developer
+ * separation, step 1). Exactly the 49 permissions it held when it received "every permission":
+ * nothing was removed. A permission added later is NOT granted to the Developer unless the
+ * user approves it by name; add it here only then.
  */
-export const DEVELOPER_EXCLUDED_PERMISSIONS: readonly Permission[] = [];
+export const DEVELOPER_PERMISSIONS: readonly Permission[] = [
+  "dashboard:admin", "dashboard:followup", "dashboard:supervisor", "dashboard:worker", "dashboard:driver", "dashboard:carwash", "dashboard:applications",
+  "accounts:review", "accounts:view-as", "branches:manage", "communications:manage",
+  "tracking:report", "tracking:manage", "tracking:geofences", "trips:monitor-drivers", "trips:monitor-staff", "drivers:view",
+  "maintenance-photos:upload", "support:use", "support:manage", "reports:view", "reports:financial",
+  "maintenance:manage", "workshops:manage", "trips:own", "fleet:view", "maintenance:request-update",
+  "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "saved:use",
+  "notifications:operational", "notifications:own", "work:submit", "work:review", "evaluations:manage", "fault-types:manage",
+  "excellence:view", "tasks:assign", "tasks:assigned", "tasks:assign-transport", "vault:manage", "trips:start-alerts",
+  "work:hold-decide", "trips:close", "wallet:own", "wallet:review", "inventory:manage", "inventory:view",
+];
 
 export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permission[]>> = {
-  admin: ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "tracking:geofences", "trips:monitor-drivers", "trips:monitor-staff", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide"],
+  admin: ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "tracking:geofences", "trips:monitor-drivers", "trips:monitor-staff", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide", "wallet:review", "inventory:view", "appeals:decide"],
   // Follow-up (2026-12-22): trips of Maintenance Supervisors and Workers only; Drivers moved to the Applications Department.
   followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "tracking:geofences", "trips:monitor-staff", "fleet:view", "maintenance:request-update", "maintenance:extension-decide", "saved:use", "notifications:operational", "work:review", "trips:start-alerts", "work:hold-decide", "trips:close"],
-  supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own", "notifications:own", "tasks:assigned", "tasks:assign-transport"],
-  worker: ["dashboard:worker", "support:use", "work:submit", "trips:own", "tracking:report", "excellence:view", "notifications:own", "tasks:assigned", "communications:manage"],
+  supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own", "notifications:own", "tasks:assigned", "tasks:assign-transport", "wallet:own", "inventory:manage"],
+  worker: ["dashboard:worker", "support:use", "work:submit", "trips:own", "tracking:report", "excellence:view", "notifications:own", "tasks:assigned", "communications:manage", "appeals:submit"],
   // Driver trips (user decision 2026-12-10): same concept as Worker, plus required odometer readings and a vehicle.
   driver: ["dashboard:driver", "support:use", "trips:own", "tracking:report", "notifications:own", "tasks:assigned", "communications:manage"],
   // Car Wash (user decision 2026-12-19): wash tasks like a Worker's (for the Workers of the Sakaka branches), no trips or excellence board.
   carwash: ["dashboard:carwash", "support:use", "work:submit", "notifications:own", "communications:manage"],
   // Applications Department (user request 2026-12-22): Drivers and their trips in every branch, read only for driver records; no money, fleet, or maintenance.
   applications: ["dashboard:applications", "communications:manage", "support:use", "tracking:manage", "trips:monitor-drivers", "trips:start-alerts", "trips:close", "notifications:operational", "drivers:view"],
-  developer: PERMISSIONS.filter((permission) => !DEVELOPER_EXCLUDED_PERMISSIONS.includes(permission)),
+  developer: DEVELOPER_PERMISSIONS,
 };
+
+/**
+ * Field operations the Developer may look at but never perform (user decision 2026-12-22, R2):
+ * the Developer keeps these permissions for cross-branch read-only monitoring, but the server
+ * refuses every write under them (`authorize` without `readOnly`), so it never acts as a
+ * Supervisor, Worker, or Driver, bypasses branch isolation, or creates records under their
+ * responsibilities. Nothing was removed from its permission list.
+ */
+export const DEVELOPER_READ_ONLY_PERMISSIONS: readonly Permission[] = [
+  "tracking:report", "maintenance-photos:upload", "maintenance:manage", "workshops:manage", "trips:own",
+  "work:submit", "tasks:assigned", "tasks:assign-transport", "wallet:own", "inventory:manage",
+];
+
+/** Whether the role may perform (not only read) what the permission covers. */
+export function mayWrite(role: SystemRoleKey | null, permission: Permission): boolean {
+  return hasPermission(role, permission) && !(role === "developer" && DEVELOPER_READ_ONLY_PERMISSIONS.includes(permission));
+}
 
 export function isPermission(value: string): value is Permission {
   return PERMISSIONS.some((permission) => permission === value);

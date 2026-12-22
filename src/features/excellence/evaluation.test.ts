@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildEvaluationResults, buildWorkerGroupResults, DEFAULT_CRITERIA, evaluationWindows, parseCriteria, parseEvaluation, parseStarValues, resolveEvaluationWindow,
-  dailyPoints, followupInputs, pointsFor, scoreBuckets, starsFor, type EvaluationCriteria, type TaskBucket,
+  dailyPoints, followupInputs, pointsFor, scoreBuckets, type EvaluationCriteria, type TaskBucket,
 } from "./evaluation";
 
 const BRANCH_A = "00000000-0000-4000-8000-00000000000a";
@@ -10,10 +10,18 @@ const BRANCH_B = "00000000-0000-4000-8000-00000000000b";
 const bucket = (patch: Partial<TaskBucket> & Pick<TaskBucket, "workerId">): TaskBucket => ({
   day: "2026-12-01", taskType: "standard_wash", status: "approved", rating: null, followupRating: null, followupStars: null, onTime: null, tasks: 1, stars: 0, starred: 0, ...patch,
 });
-const only = (patch: Partial<{ [K in keyof EvaluationCriteria]: Partial<EvaluationCriteria[K]> }>): EvaluationCriteria => {
-  const off = Object.fromEntries(Object.entries(DEFAULT_CRITERIA).map(([key, value]) => [key, { ...value, enabled: false }]));
-  return Object.fromEntries(Object.entries(off).map(([key, value]) => [key, { ...value, ...(patch as Record<string, object>)[key] }])) as unknown as EvaluationCriteria;
+type CriteriaPatch = Partial<{ [K in keyof EvaluationCriteria]: Partial<EvaluationCriteria[K]> }>;
+/** Every criterion off except those patched. */
+const only = (patch: CriteriaPatch): EvaluationCriteria => {
+  const result = Object.fromEntries(Object.entries(DEFAULT_CRITERIA).map(([key, value]) => {
+    const own = (patch as Record<string, object | undefined>)[key];
+    if (key === "taskPoints") return [key, { ...value, ...own }];
+    return [key, { ...value, enabled: false, ...own }];
+  }));
+  return result as unknown as EvaluationCriteria;
 };
+/** Task points: standard wash 1 point each, no harder tier. */
+const VOLUME = only({ taskPoints: { types: { standard_wash: 1 }, other: 0 }, volume: { enabled: true, hardFrom: 1000, hardShare: 100 } });
 
 test("star values: 0–100 with up to two decimals; empty clears; only task types are read", () => {
   assert.deepEqual(parseStarValues({ types: { standard_wash: "0.5", deep_wash: 1.25, refueling: "" } }),
@@ -23,162 +31,166 @@ test("star values: 0–100 with up to two decimals; empty clears; only task type
   assert.deepEqual(parseStarValues({ types: { painting: "1" } }), { ok: false, error: "invalidTaskType" });
 });
 
-test("only approved tasks score; type stars no longer count (criterion removed 2026-12-19)", () => {
-  const buckets = [bucket({ workerId: "w", tasks: 2, stars: 5, starred: 2, rating: 4 }), bucket({ workerId: "w", status: "pending", tasks: 3, rating: 1 }), bucket({ workerId: "w", status: "rejected", rating: 1 })];
-  const score = scoreBuckets(buckets, only({ volume: { enabled: true, weight: 1, tasks: 1, points: 1, pointsPerStar: 1 } }));
-  assert.equal(score.total, 2, "2 approved tasks = 2 points = 2 stars");
-  assert.deepEqual(score.parts, { volume: 2, stars: null, timeQuality: null });
-  assert.deepEqual(score.facts, { finished: 6, approved: 2, rejected: 1, averageRating: null, averageStars: null, dailyAverage: 2, onTimeRate: null, approvalRate: 2 / 3, points: 2, pointStars: 2 });
-});
-
-test("weights multiply each criterion; the score is their sum", () => {
-  // 21 approved tasks at 7 tasks = 10 points, 10 points a star: 3 stars. Every task approved: approval stars 3.
-  const buckets = [bucket({ workerId: "w", tasks: 11, stars: 7.5, rating: 4 }), bucket({ workerId: "w", tasks: 10, rating: 2 })];
-  const score = scoreBuckets(buckets, only({ volume: { enabled: true, weight: 0.5 }, timeQuality: { enabled: true, weight: 2, onTimeStars: 0, approvalStars: 3 } }));
-  assert.deepEqual(score.parts, { volume: 1.5, stars: null, timeQuality: 6 });
-  assert.equal(score.total, 7.5);
-});
-
-test("time & quality: on-time share of finished timed tasks and approval share of reviewed tasks", () => {
+test("every criterion pays points per event, without limit (user decisions 2026-12-22)", () => {
+  const criteria = only({
+    taskPoints: { types: { standard_wash: 2 }, other: 0 },
+    target: { enabled: true, tasks: 2, points: 10 },
+    stars: { enabled: true, points: 1 },
+    timeQuality: { enabled: true, onTimePoints: 2, approvalPoints: 1 },
+    comparison: { enabled: true },
+  });
+  // 10 worked days, 8 reaching 2 approved tasks (18 in all; 16 on time); 2 rejected; Follow-up gave 9 stars on 5 tasks.
+  const days = Array.from({ length: 10 }, (_, index) => `2026-12-${String(index + 1).padStart(2, "0")}`);
   const buckets = [
-    bucket({ workerId: "w", onTime: true, tasks: 3 }),
-    bucket({ workerId: "w", status: "pending", onTime: false, tasks: 1 }),
-    bucket({ workerId: "w", status: "rejected", onTime: true, tasks: 1 }), // rejected: not on-time evidence, counts against approval
-    bucket({ workerId: "w", onTime: null, tasks: 4 }),
+    ...days.map((day, index) => bucket({ workerId: "m", day, tasks: index < 8 ? 2 : 1, onTime: index < 8 })),
+    bucket({ workerId: "m", day: days[8], status: "rejected" }), bucket({ workerId: "m", day: days[9], status: "rejected" }),
   ];
-  const score = scoreBuckets(buckets, only({ timeQuality: { enabled: true, weight: 1, onTimeStars: 4, approvalStars: 2 } }));
-  assert.equal(score.facts.onTimeRate, 0.75);
-  assert.equal(score.facts.approvalRate, 7 / 8);
-  assert.equal(score.parts.timeQuality, 4.75);
-  assert.equal(scoreBuckets([], only({ timeQuality: { enabled: true, weight: 1, onTimeStars: 4, approvalStars: 2 } })).total, 0, "no tasks: no stars, never NaN");
+  const starred = buckets.map((entry, index) => (index === 0 ? { ...entry, followupStars: 9, tasks: 2 } : entry));
+  const score = scoreBuckets([...starred, bucket({ workerId: "m", day: days[0], followupStars: 9, tasks: 3 })], criteria);
+  assert.deepEqual(score.parts, { volume: null, target: 80, stars: 45, timeQuality: 16 * 2 + 21, comparison: 42 },
+    "8 days × 10; 9 stars × 5 tasks; on time 16 × 2 + approved 21 × 1; 21 washes × 2");
+  assert.equal(score.earned, 220);
+  assert.equal(score.total, 10, "alone, the best of their group");
+  assert.deepEqual([score.facts.targetDays, score.facts.workedDays], [8, 10]);
 });
 
-const RULE = { tasks: 7, points: 10, pointsPerStar: 10, hardFrom: 7, hardTasks: 15, followupPoints: false };
-/** One task = one point = one star (no harder tier): scores equal approved tasks, at most 10. */
-const ONE = only({ volume: { enabled: true, weight: 1, tasks: 1, points: 1, pointsPerStar: 1, hardFrom: 10, hardTasks: 1 } });
-
-test("points: proportional to approved tasks, harder from the threshold, stars capped at 10", () => {
-  assert.equal(pointsFor(RULE, 0), 0);
-  assert.equal(pointsFor(RULE, 7), 10, "the user's example: 7 tasks = 10 points");
-  assert.equal(pointsFor(RULE, 14), 20);
-  assert.equal(Math.round(pointsFor(RULE, 4) * 100) / 100, 5.71, "below the target: proportional, no floor");
-  assert.equal(pointsFor(RULE, 49), 70, "7 stars = 70 points at 7 tasks per 10 points");
-  assert.equal(pointsFor(RULE, 64), 80, "then 15 tasks per 10 points");
-  assert.equal(pointsFor(RULE, 94), 100);
-  assert.equal(starsFor(RULE, 80), 8);
-  assert.equal(starsFor(RULE, 135), 10, "never above 10 stars");
-  assert.equal(pointsFor({ ...RULE, hardTasks: 7 }, 70), 100, "hard tasks = tasks: no harder tier");
+test("only approved tasks earn; pending ones wait, rejected ones lower the approval share", () => {
+  const buckets = [bucket({ workerId: "w", tasks: 2 }), bucket({ workerId: "w", status: "pending", tasks: 3 }), bucket({ workerId: "w", status: "rejected" })];
+  const score = scoreBuckets(buckets, VOLUME);
+  assert.deepEqual([score.facts.points, score.parts.volume, score.earned], [2, 2, 2], "2 approved tasks = 2 points");
+  assert.equal(score.facts.approvalRate, 2 / 3);
+  assert.equal(scoreBuckets([], VOLUME).total, 0, "no work: 0, never NaN");
 });
 
-test("points: accumulate over the period with a daily history; a branch averages its Workers", () => {
-  const volume = only({ volume: { enabled: true, weight: 1, ...RULE } });
-  const days = [
-    bucket({ workerId: "w", day: "2026-12-02", tasks: 7 }),
-    bucket({ workerId: "w", day: "2026-12-01", tasks: 42 }),
-    bucket({ workerId: "w", day: "2026-12-02", status: "rejected", tasks: 2 }),
-    bucket({ workerId: "w", day: "2026-12-03", status: "pending", tasks: 5 }),
-    bucket({ workerId: "w", day: "2026-12-04", tasks: 15 }),
-  ];
-  const score = scoreBuckets(days, volume);
-  assert.equal(score.facts.points, 80, "42 + 7 tasks = 70 points, then 15 hard tasks = 10");
-  assert.equal(score.facts.pointStars, 8);
-  assert.equal(score.parts.volume, 8);
-  assert.deepEqual(score.days, [
-    { day: "2026-12-01", approved: 42, followup: null, points: 60, cumulative: 60 },
-    { day: "2026-12-02", approved: 7, followup: null, points: 10, cumulative: 70 },
-    { day: "2026-12-03", approved: 0, followup: null, points: 0, cumulative: 70 },
-    { day: "2026-12-04", approved: 15, followup: null, points: 10, cumulative: 80 },
-  ]);
-  assert.deepEqual(dailyPoints(RULE, []), []);
-  // Two workers pooled in one branch: the average of their points and stars, not the sum.
-  const pooled = [bucket({ workerId: "a", tasks: 7 }), bucket({ workerId: "b", tasks: 21 })];
-  const branch = scoreBuckets(pooled, volume);
-  assert.equal(branch.facts.points, 20);
-  assert.equal(branch.parts.volume, 2);
-  assert.deepEqual(branch.days, [], "no daily history for several Workers together");
-  assert.equal(scoreBuckets([], volume).total, 0, "no tasks: no stars, never NaN");
-  assert.equal(scoreBuckets(days, only({ timeQuality: { enabled: true, weight: 1, onTimeStars: 1, approvalStars: 1 } })).facts.points, null, "criterion off: no points");
-});
-
-test("Follow-up points (0–10 per approved task) join the same points pool when the rule adds them", () => {
+test("time & quality: points per approved task on time and per approved task", () => {
   const buckets = [
-    bucket({ workerId: "w", day: "2026-12-01", tasks: 7, followupRating: 10 }),
-    bucket({ workerId: "w", day: "2026-12-02", tasks: 1, followupRating: null }), // no points from Follow-up: left out of their average
-    bucket({ workerId: "w", day: "2026-12-02", status: "rejected", tasks: 1, followupRating: null }),
+    bucket({ workerId: "w", onTime: true, tasks: 3 }), bucket({ workerId: "w", onTime: false }),
+    bucket({ workerId: "w", status: "pending", onTime: true }), bucket({ workerId: "w", status: "rejected", onTime: true }),
   ];
-  const off = scoreBuckets(buckets, only({ volume: { enabled: true, weight: 1, ...RULE } }));
-  assert.equal(off.facts.points, 11.43, "task points only: 8 tasks");
-  assert.equal(off.facts.averageRating, 10, "the average is shown either way");
-  const on = scoreBuckets(buckets, only({ volume: { enabled: true, weight: 1, ...RULE, followupPoints: true } }));
-  // Raw 11.43 task points + 70 Follow-up points; above 70 (7 stars) points count 7/15: 70 + 11.43 × 7/15 = 75.33.
-  assert.equal(on.facts.points, 75.33);
-  assert.equal(on.facts.pointStars, 7.53);
-  assert.deepEqual(on.days.map((day) => [day.day, day.followup, day.points, day.cumulative]), [["2026-12-01", 70, 74.67, 74.67], ["2026-12-02", 0, 0.67, 75.33]]);
-  const lots = Array.from({ length: 5 }, (_, day) => bucket({ workerId: "w", day: `2026-12-0${day + 1}`, tasks: 7, followupRating: 10 }));
-  assert.equal(scoreBuckets(lots, only({ volume: { enabled: true, weight: 1, ...RULE, followupPoints: true } })).facts.pointStars, 10, "never above 10 stars");
-  assert.equal(pointsFor({ ...RULE, followupPoints: true }, 0, 30), 30);
-  assert.equal(pointsFor(RULE, 0, 30), 0, "ignored when the rule does not add them");
+  const score = scoreBuckets(buckets, only({ timeQuality: { enabled: true, onTimePoints: 2, approvalPoints: 1 } }));
+  assert.equal(score.facts.onTimeRate, 0.8, "4 of 5 finished timed tasks (rejected left out)");
+  assert.equal(score.parts.timeQuality, 10, "3 on time × 2 + 4 approved × 1");
 });
 
-test("Follow-up stars: average 1–10 of approved tasks that have them, weighted", () => {
+test("task points: per type, no ceiling, harder after the threshold, daily history", () => {
+  const rule = { hardFrom: 70, hardShare: 50, followupPoints: false, followupMax: 5 };
+  assert.equal(pointsFor(rule, 60), 60);
+  assert.equal(pointsFor(rule, 90), 80, "70 in full, then 20 at 50%");
+  assert.equal(pointsFor({ ...rule, hardShare: 100 }, 5000), 5000, "no ceiling");
+  const criteria = only({ taskPoints: { types: { standard_wash: 2, deep_wash: 5 }, other: 0 }, volume: { enabled: true, ...rule } });
+  const buckets = [bucket({ workerId: "w", day: "2026-12-02", tasks: 5 }), bucket({ workerId: "w", day: "2026-12-01", taskType: "deep_wash", tasks: 2 }), bucket({ workerId: "w", taskType: "refueling", tasks: 4 })];
+  const score = scoreBuckets(buckets, criteria);
+  assert.deepEqual([score.facts.points, score.parts.volume], [20, 20], "5 × 2 + 2 × 5 (refueling has no points)");
+  assert.deepEqual(dailyPoints(criteria, buckets).map((day) => [day.day, day.approved, day.points, day.cumulative]), [["2026-12-01", 6, 10, 10], ["2026-12-02", 5, 10, 20]]);
+});
+
+test("Follow-up points: each 0–10 rating earns that tenth of the Admin's maximum", () => {
+  const criteria = only({ taskPoints: { types: { standard_wash: 1 }, other: 0 }, volume: { enabled: true, hardFrom: 1000, hardShare: 100, followupPoints: true, followupMax: 5 } });
+  const score = scoreBuckets([bucket({ workerId: "w", followupRating: 8, tasks: 2 })], criteria);
+  assert.equal(score.facts.points, 10, "2 tasks × 1 + 2 × 8/10 × 5");
+  const parsed = parseCriteria({ taskPoints: { types: { standard_wash: "1" } }, volume: { enabled: true, hardFrom: "100", hardShare: "100", followupPoints: true, followupMax: "5" } });
+  assert.ok(parsed.ok);
+  assert.equal(parsed.value.volume.followupMax, 5);
+});
+
+test("daily target: points per worked day reaching it; days awaiting review only are left out", () => {
+  const criteria = only({ target: { enabled: true, tasks: 3, points: 10 } });
   const buckets = [
-    bucket({ workerId: "w", tasks: 3, followupStars: 8 }),
-    bucket({ workerId: "w", tasks: 1, followupStars: 4 }),
-    bucket({ workerId: "w", tasks: 2, followupStars: null }), // no stars: left out
-    bucket({ workerId: "w", status: "rejected", tasks: 1, followupStars: null }),
+    bucket({ workerId: "w", day: "2026-12-01", tasks: 3 }), bucket({ workerId: "w", day: "2026-12-02", tasks: 2 }),
+    bucket({ workerId: "w", day: "2026-12-02", status: "rejected" }), bucket({ workerId: "w", day: "2026-12-03", status: "pending", tasks: 9 }),
   ];
-  const score = scoreBuckets(buckets, only({ stars: { enabled: true, weight: 2 } }));
-  assert.equal(score.facts.averageStars, 7, "(8×3 + 4) / 4");
-  assert.deepEqual(score.parts, { volume: null, stars: 14, timeQuality: null });
-  assert.equal(scoreBuckets([], only({ stars: { enabled: true, weight: 1 } })).total, 0, "no stars yet: 0, never NaN");
-  assert.deepEqual(parseCriteria({ stars: { enabled: true, weight: "1.5" } }).ok, true, "the stars criterion alone is enough");
+  const score = scoreBuckets(buckets, criteria);
+  assert.deepEqual([score.facts.targetDays, score.facts.workedDays, score.parts.target], [1, 2, 10]);
+  assert.deepEqual(parseCriteria({ target: { enabled: true, tasks: "0", points: "10" } }), { ok: false, error: "invalidTarget" });
+  assert.deepEqual(parseCriteria({ target: { enabled: true, tasks: "7", points: "0" } }), { ok: false, error: "invalidTarget" });
+});
+
+test("Follow-up stars: points per star given to approved tasks", () => {
+  const buckets = [bucket({ workerId: "w", followupStars: 8, tasks: 3 }), bucket({ workerId: "w", followupStars: 4 }), bucket({ workerId: "w", status: "rejected", followupStars: null })];
+  const score = scoreBuckets(buckets, only({ stars: { enabled: true, points: 0.5 } }));
+  assert.equal(score.facts.averageStars, 7);
+  assert.equal(score.parts.stars, 14, "(8 × 3 + 4) × 0.5");
+});
+
+test("competition: the task-type points alone; the most = 10 stars (user's example)", () => {
+  const criteria = only({ taskPoints: { types: { standard_wash: 2, deep_wash: 5 }, other: 0 }, comparison: { enabled: true } });
+  const workers = [{ id: "m", name: "Mohamed", branchId: BRANCH_A }, { id: "a", name: "Ali", branchId: BRANCH_A }, { id: "s", name: "Sami", branchId: BRANCH_B }];
+  // Mohamed: 5 washes at 2 = 10 points; Ali: 3 deep washes at 5 = 15; Sami: 5 washes = 10.
+  const buckets = [bucket({ workerId: "m", tasks: 5 }), bucket({ workerId: "a", taskType: "deep_wash", tasks: 3 }), bucket({ workerId: "s", tasks: 5 })];
+  const group = buildWorkerGroupResults({ evaluation: { workerIds: ["m", "a", "s"], criteria }, branches: [], workers, buckets, locale: "en" });
+  assert.deepEqual(group.map((worker) => [worker.name, worker.rank, worker.score.earned, worker.score.total]), [["Ali", 1, 15, 10], ["Mohamed", 2, 10, 6.67], ["Sami", 2, 10, 6.67]]);
+  const branches = buildEvaluationResults({ evaluation: { branchIds: [], aggregate: "total", criteria }, branches: [{ id: BRANCH_A, name: "A" }, { id: BRANCH_B, name: "B" }], workers, buckets, locale: "en" });
+  assert.deepEqual(branches.map((row) => [row.branchName, row.rank, row.score.earned, row.score.total]), [["A", 1, 12.5, 10], ["B", 2, 10, 8]], "a branch: its active Workers' average");
+  assert.deepEqual(parseEvaluation({ name: "Compare", period: "month", criteria: { comparison: { enabled: true }, taskPoints: { types: { standard_wash: "0" } } } }), { ok: false, error: "invalidTaskPoints" });
+});
+
+test("criteria stored before 2026-12-22 still load", () => {
+  const parsed = parseCriteria({
+    volume: { enabled: true, weight: 2, tasks: 7, points: 10.5, pointsPerStar: 10, hardFrom: 7, hardTasks: 14, followupPoints: true },
+    comparison: { enabled: true, types: { standard_wash: 20 } },
+    timeQuality: { enabled: true, weight: 1, onTimeStars: 5, approvalStars: 5 },
+  });
+  assert.ok(parsed.ok);
+  assert.deepEqual(parsed.value.volume, { enabled: true, hardFrom: 70, hardShare: 50, followupPoints: true, followupMax: 10 }, "7 stars of 10 points = 70 points");
+  assert.deepEqual(parsed.value.taskPoints, { types: { standard_wash: 2 }, other: 1.5 }, "20% = 2 points; 7 tasks = 10.5 points for every other type");
+  assert.deepEqual(parsed.value.timeQuality, { enabled: true, onTimePoints: 1, approvalPoints: 1 });
+  assert.deepEqual(parseCriteria({ ratings: { enabled: true, weight: 1 } }), { ok: false, error: "noCriteria" }, "removed criteria are ignored");
+});
+
+test("criteria: valid values", () => {
+  assert.deepEqual(parseCriteria({}), { ok: false, error: "noCriteria" });
+  assert.deepEqual(parseCriteria({ stars: { enabled: true, points: "0" } }), { ok: false, error: "invalidPoints" });
+  const volume = { enabled: true, hardFrom: "70", hardShare: "50" };
+  assert.ok(parseCriteria({ volume, taskPoints: { types: { standard_wash: "2" } } }).ok);
+  assert.deepEqual(parseCriteria({ volume: { ...volume, hardShare: "0" } }), { ok: false, error: "invalidVolume" });
+  assert.deepEqual(parseCriteria({ volume: { ...volume, hardFrom: "0" } }), { ok: false, error: "invalidVolume" });
+  assert.deepEqual(parseCriteria({ volume, taskPoints: { types: { standard_wash: "1.234" } } }), { ok: false, error: "invalidTaskPoints" });
+  assert.deepEqual(parseCriteria({ volume, taskPoints: { types: { painting: "1" } } }), { ok: false, error: "invalidTaskType" });
+  assert.deepEqual(parseCriteria({ timeQuality: { enabled: true, onTimePoints: 0, approvalPoints: 0 } }), { ok: false, error: "invalidStars" });
 });
 
 test("Follow-up inputs: points and/or stars from the active evaluations covering the task's Workers", () => {
-  const off = { volume: { ...DEFAULT_CRITERIA.volume }, stars: { enabled: false, weight: 1 }, timeQuality: DEFAULT_CRITERIA.timeQuality, comparison: DEFAULT_CRITERIA.comparison };
+  const off = only({});
   const pointsOn = { ...off, volume: { ...off.volume, enabled: true, followupPoints: true } };
-  const starsOn = { ...off, stars: { enabled: true, weight: 1 } };
+  const starsOn = { ...off, stars: { ...off.stars, enabled: true } };
   const evaluation = (patch: object) => ({ active: true, scope: "branches" as const, branchIds: [] as string[], workerIds: [] as string[], criteria: off, ...patch });
   const worker = [{ id: "w1", branchId: BRANCH_A }];
-  assert.deepEqual(followupInputs([], worker), { points: false, stars: false }, "no evaluation: approve without either");
-  assert.deepEqual(followupInputs([evaluation({ criteria: pointsOn })], worker), { points: true, stars: false }, "every branch");
+  assert.deepEqual(followupInputs([], worker), { points: false, stars: false });
+  assert.deepEqual(followupInputs([evaluation({ criteria: pointsOn })], worker), { points: true, stars: false });
   assert.deepEqual(followupInputs([evaluation({ criteria: starsOn, branchIds: [BRANCH_B] })], worker), { points: false, stars: false }, "another branch");
-  assert.deepEqual(followupInputs([evaluation({ criteria: starsOn, branchIds: [BRANCH_A] }), evaluation({ criteria: pointsOn, scope: "workers", workerIds: ["w1"] })], worker), { points: true, stars: true }, "branch and by name: both");
-  assert.deepEqual(followupInputs([evaluation({ criteria: starsOn, active: false })], worker), { points: false, stars: false }, "paused evaluations need nothing");
-  assert.deepEqual(followupInputs([evaluation({ criteria: { ...pointsOn, volume: { ...pointsOn.volume, followupPoints: false } } })], worker), { points: false, stars: false }, "task points without Follow-up points");
-  assert.deepEqual(followupInputs([evaluation({ criteria: starsOn })], [{ id: "x", branchId: null }]), { points: false, stars: false }, "no branch: not covered by branch evaluations");
+  assert.deepEqual(followupInputs([evaluation({ criteria: starsOn, branchIds: [BRANCH_A] }), evaluation({ criteria: pointsOn, scope: "workers", workerIds: ["w1"] })], worker), { points: true, stars: true });
+  assert.deepEqual(followupInputs([evaluation({ criteria: starsOn, active: false })], worker), { points: false, stars: false }, "paused");
 });
 
-test("criteria: at least one scoring criterion, valid weights, targets and values", () => {
-  assert.deepEqual(parseCriteria({ comparison: { enabled: true } }), { ok: false, error: "noCriteria" }, "worker comparison alone awards nothing");
-  assert.deepEqual(parseCriteria({ timeQuality: { enabled: true, weight: "0", onTimeStars: 1, approvalStars: 1 } }), { ok: false, error: "invalidWeight" });
-  assert.deepEqual(parseCriteria({ timeQuality: { enabled: true, weight: "11", onTimeStars: 1, approvalStars: 1 } }), { ok: false, error: "invalidWeight" });
-  assert.deepEqual(parseCriteria({ ratings: { enabled: true, weight: 1, source: "followup" } }), { ok: false, error: "noCriteria" }, "task ratings criterion no longer exists");
-  assert.deepEqual(parseCriteria({ volume: { enabled: true, weight: 1, every: "5", stars: 1 } }), { ok: false, error: "invalidVolume" }, "the old shape is refused");
-  const rule = { enabled: true, weight: 1, tasks: "7", points: "10", pointsPerStar: "10", hardFrom: "7", hardTasks: "15" };
-  assert.deepEqual(parseCriteria({ volume: { enabled: true, weight: 1, minimum: "7", target: "10", full: "15" } }), { ok: false, error: "invalidVolume" }, "the daily-target shape is refused");
-  assert.deepEqual(parseCriteria({ volume: { ...rule, tasks: "0" } }), { ok: false, error: "invalidVolume" });
-  assert.deepEqual(parseCriteria({ volume: { ...rule, tasks: "7.5" } }), { ok: false, error: "invalidVolume" }, "whole tasks");
-  assert.deepEqual(parseCriteria({ volume: { ...rule, points: "0" } }), { ok: false, error: "invalidVolume" });
-  assert.deepEqual(parseCriteria({ volume: { ...rule, pointsPerStar: "1000" } }), { ok: false, error: "invalidVolume" });
-  assert.deepEqual(parseCriteria({ volume: { ...rule, hardFrom: "11" } }), { ok: false, error: "invalidVolume" }, "the threshold is within 10 stars");
-  assert.deepEqual(parseCriteria({ volume: { ...rule, hardTasks: "6" } }), { ok: false, error: "invalidVolume" }, "harder means at least as many tasks");
-  assert.deepEqual(parseCriteria({ timeQuality: { enabled: true, weight: 1, onTimeStars: 0, approvalStars: 0 } }), { ok: false, error: "invalidStars" });
-  assert.deepEqual(parseCriteria({ rules: { enabled: true, weight: 1, list: [] } }), { ok: false, error: "noCriteria" }, "custom rules no longer exist");
-  assert.deepEqual(parseCriteria({ taskStars: { enabled: true, weight: 1 } }), { ok: false, error: "noCriteria" }, "task type stars no longer exist");
-  const parsed = parseCriteria({
-    taskStars: { enabled: true, weight: "1.5" }, ratings: { enabled: true, weight: "junk", source: "followup" }, timeQuality: { enabled: false, weight: "junk" },
-    volume: { enabled: true, weight: 1, tasks: "7", points: "10.5", pointsPerStar: "10", hardFrom: "7", hardTasks: "15", followupPoints: true }, rules: { enabled: true, weight: 1, list: [] },
-  });
-  assert.ok(parsed.ok);
-  assert.ok(!("taskStars" in parsed.value), "a stored task stars criterion is dropped");
-  assert.ok(!("ratings" in parsed.value), "a stored task ratings criterion is dropped");
-  assert.deepEqual(parsed.value.timeQuality, { enabled: false, weight: 1, onTimeStars: 0, approvalStars: 0 }, "disabled criteria keep defaults");
-  assert.deepEqual(parsed.value.volume, { enabled: true, weight: 1, tasks: 7, points: 10.5, pointsPerStar: 10, hardFrom: 7, hardTasks: 15, followupPoints: true });
-  assert.ok(!("rules" in parsed.value), "a stored rules criterion is dropped");
-  const followup = (value: unknown) => { const result = parseCriteria({ volume: { ...rule, followupPoints: value } }); return result.ok ? result.value.volume.followupPoints : null; };
-  assert.equal(followup(undefined), false, "stored before the choice existed: task points only");
-  assert.equal(followup("true"), false, "only a real true");
+test("results: branches in scope, ranks by rating, other branches' tasks ignored, equal scores share a rank", () => {
+  const workers = [
+    { id: "a1", name: "أحمد", branchId: BRANCH_A }, { id: "a2", name: "بدر", branchId: BRANCH_A }, { id: "a3", name: "خالد", branchId: BRANCH_A },
+    { id: "b1", name: "سعد", branchId: BRANCH_B }, { id: "x", name: "بلا فرع", branchId: null },
+  ];
+  const buckets = [bucket({ workerId: "a1", tasks: 6 }), bucket({ workerId: "a2", tasks: 2 }), bucket({ workerId: "b1", tasks: 5 }), bucket({ workerId: "x", tasks: 50 })];
+  const branches = [{ id: BRANCH_A, name: "الرياض" }, { id: BRANCH_B, name: "جدة" }, { id: "00000000-0000-4000-8000-00000000000c", name: "الدمام" }];
+  const total = buildEvaluationResults({ evaluation: { branchIds: [], aggregate: "total", criteria: VOLUME }, branches, workers, buckets, locale: "ar" });
+  assert.deepEqual(total.map((row) => [row.branchName, row.rank, row.score.total, row.activeWorkers]), [["جدة", 1, 10, 1], ["الرياض", 2, 8, 2], ["الدمام", null, 0, 0]], "a branch's task points: its Workers' average (5 vs 4)");
+  assert.deepEqual(total[1].workers.map((worker) => [worker.name, worker.rank, worker.score.earned, worker.score.total]), [["أحمد", 1, 6, 10], ["بدر", 2, 2, 3.33], ["خالد", null, 0, 0]]);
+  const one = buildEvaluationResults({ evaluation: { branchIds: [BRANCH_B], aggregate: "total", criteria: VOLUME }, branches, workers, buckets, locale: "ar" });
+  assert.deepEqual(one.map((row) => row.branchId), [BRANCH_B]);
+  const tie = [bucket({ workerId: "a1", tasks: 2 }), bucket({ workerId: "a2", tasks: 2 }), bucket({ workerId: "a3", tasks: 1 })];
+  const [riyadh] = buildEvaluationResults({ evaluation: { branchIds: [BRANCH_A], aggregate: "total", criteria: VOLUME }, branches, workers, buckets: tie, locale: "ar" });
+  assert.deepEqual(riyadh.workers.map((worker) => worker.rank), [1, 1, 3]);
+});
+
+test("a task not accepted in time takes a star off the Worker's rating and rank, not the branch's (2026-12-20)", () => {
+  const criteria = only({ stars: { enabled: true, points: 1 } });
+  const branches = [{ id: "b", name: "B" }];
+  const workers = [{ id: "w1", name: "A", branchId: "b" }, { id: "w2", name: "Z", branchId: "b" }];
+  const buckets = [bucket({ workerId: "w1", followupStars: 8 }), bucket({ workerId: "w2", followupStars: 8 })];
+  const evaluation = { branchIds: [], workerIds: ["w1", "w2"], aggregate: "total" as const, criteria };
+  const without = buildEvaluationResults({ evaluation, branches, workers, buckets, locale: "en" });
+  const result = buildEvaluationResults({ evaluation, branches, workers, buckets, penalties: new Map([["w1", 1]]), locale: "en" });
+  assert.equal(result[0].score.total, without[0].score.total);
+  assert.deepEqual(result[0].workers.map((worker) => [worker.id, worker.rank, worker.score.total, worker.penalty]), [["w2", 1, 10, 0], ["w1", 2, 9, 1]]);
+  const group = buildWorkerGroupResults({ evaluation, branches, workers, buckets, penalties: new Map([["w1", 20]]), locale: "en" });
+  assert.deepEqual(group.map((worker) => [worker.id, worker.score.total]), [["w2", 10], ["w1", 0]], "never below zero");
 });
 
 test("evaluation: name, branch, period (custom range up to 367 days) and aggregate", () => {
@@ -220,29 +232,6 @@ test("periods: Riyadh months and quarters, most recent first; custom range is in
   assert.equal(resolveEvaluationWindow({ period: "month", periodStart: null, periodEnd: null }, "2020-01", now)?.key, "2027-01", "unknown key → current period");
 });
 
-test("results: branches in scope, total vs per-worker, ranks, other branches' tasks ignored", () => {
-  const workers = [
-    { id: "a1", name: "أحمد", branchId: BRANCH_A }, { id: "a2", name: "بدر", branchId: BRANCH_A }, { id: "a3", name: "خالد", branchId: BRANCH_A },
-    { id: "b1", name: "سعد", branchId: BRANCH_B }, { id: "x", name: "بلا فرع", branchId: null },
-  ];
-  const buckets = [
-    bucket({ workerId: "a1", tasks: 6, rating: 5 }), bucket({ workerId: "a2", tasks: 2, rating: 2 }),
-    bucket({ workerId: "b1", tasks: 5, rating: 4 }), bucket({ workerId: "x", tasks: 50, rating: 1 }),
-  ];
-  const branches = [{ id: BRANCH_A, name: "الرياض" }, { id: BRANCH_B, name: "جدة" }, { id: "00000000-0000-4000-8000-00000000000c", name: "الدمام" }];
-  const criteria = ONE;
-  const total = buildEvaluationResults({ evaluation: { branchIds: [], aggregate: "total", criteria }, branches, workers, buckets, locale: "ar" });
-  assert.deepEqual(total.map((row) => [row.branchName, row.rank, row.score.total, row.activeWorkers]), [["جدة", 1, 5, 1], ["الرياض", 2, 4, 2], ["الدمام", null, 0, 0]], "a branch's points: the average of its Workers'");
-  assert.deepEqual(total[1].workers.map((worker) => [worker.name, worker.rank, worker.score.total]), [["أحمد", 1, 6], ["بدر", 2, 2], ["خالد", null, 0]]);
-  const perWorker = buildEvaluationResults({ evaluation: { branchIds: [], aggregate: "per_worker", criteria }, branches, workers, buckets, locale: "ar" });
-  assert.deepEqual(perWorker.map((row) => [row.branchName, row.rank, row.score.total]), [["جدة", 1, 5], ["الرياض", 2, 4], ["الدمام", null, 0]], "average over active workers");
-  assert.equal(perWorker[1].score.facts.approved, 8, "facts stay the branch's pooled facts");
-  const one = buildEvaluationResults({ evaluation: { branchIds: [BRANCH_B], aggregate: "total", criteria }, branches, workers, buckets, locale: "ar" });
-  assert.deepEqual(one.map((row) => row.branchId), [BRANCH_B]);
-  const two = buildEvaluationResults({ evaluation: { branchIds: [BRANCH_B, BRANCH_A], aggregate: "total", criteria }, branches, workers, buckets, locale: "ar" });
-  assert.deepEqual(two.map((row) => row.branchId), [BRANCH_B, BRANCH_A], "chosen branches, ranked (B: 5, A: 4)");
-});
-
 test("evaluation: scope of chosen branches or chosen Workers", () => {
   const base = { name: "تقييم", period: "month", aggregate: "total", criteria: { timeQuality: { enabled: true, weight: 1, onTimeStars: 1, approvalStars: 1 } } };
   const worker = "00000000-0000-4000-8000-0000000000f1";
@@ -253,9 +242,9 @@ test("evaluation: scope of chosen branches or chosen Workers", () => {
   const workers = parseEvaluation({ ...base, scope: "workers", workerIds: [worker], branchIds: [BRANCH_A] });
   assert.ok(workers.ok);
   assert.deepEqual([workers.value.scope, workers.value.workerIds, workers.value.branchIds], ["workers", [worker], []]);
-  const drivers = parseEvaluation({ ...base, scope: "drivers", workerIds: [worker], criteria: { ...base.criteria, stars: { enabled: true, weight: 1 }, comparison: { enabled: true, weight: 1 } } });
+  const drivers = parseEvaluation({ ...base, scope: "drivers", workerIds: [worker], criteria: { ...base.criteria, stars: { enabled: true, weight: 1 }, comparison: { enabled: true, weight: 1 }, taskPoints: { types: {}, other: "1" } } });
   assert.ok(drivers.ok);
-  assert.deepEqual([drivers.value.scope, drivers.value.criteria.stars.enabled, drivers.value.criteria.comparison.enabled], ["drivers", false, false], "nobody reviews a Driver's work");
+  assert.deepEqual([drivers.value.scope, drivers.value.criteria.stars.enabled, drivers.value.criteria.comparison.enabled], ["drivers", false, true], "nobody reviews a Driver's work; competition still applies");
   assert.deepEqual(parseEvaluation({ ...base, scope: "drivers", workerIds: [] }), { ok: false, error: "invalidWorkers" });
   assert.deepEqual(parseEvaluation({ ...base, scope: "workers", workerIds: [] }), { ok: false, error: "invalidWorkers" });
   assert.deepEqual(parseEvaluation({ ...base, scope: "workers" }), { ok: false, error: "invalidWorkers" });
@@ -265,37 +254,9 @@ test("evaluation: scope of chosen branches or chosen Workers", () => {
   assert.ok(parseEvaluation({ ...base, scope: "workers", workerIds: many.slice(0, 500) }).ok);
 });
 
-test("results: chosen Workers ranked together across branches", () => {
-  const workers = [
-    { id: "a1", name: "أحمد", branchId: BRANCH_A }, { id: "a2", name: "بدر", branchId: BRANCH_A },
-    { id: "b1", name: "سعد", branchId: BRANCH_B }, { id: "x", name: "بلا فرع", branchId: null },
-  ];
-  const buckets = [bucket({ workerId: "a1", tasks: 3 }), bucket({ workerId: "a2", tasks: 5 }), bucket({ workerId: "b1", tasks: 5 }), bucket({ workerId: "x", tasks: 1 })];
-  const rows = buildWorkerGroupResults({
-    evaluation: { workerIds: ["a1", "b1", "x", "gone"], criteria: only({ volume: { enabled: true, weight: 2, tasks: 1, points: 1, pointsPerStar: 1, hardFrom: 10, hardTasks: 1 } }) },
-    branches: [{ id: BRANCH_A, name: "الرياض" }, { id: BRANCH_B, name: "جدة" }], workers, buckets, locale: "ar",
-  });
-  assert.deepEqual(rows.map((row) => [row.name, row.branchName, row.rank, row.score.total]), [["سعد", "جدة", 1, 10], ["أحمد", "الرياض", 2, 6], ["بلا فرع", null, 3, 2]],
-    "unchosen Workers and removed accounts left out");
-});
-
-test("results: equal scores share a rank", () => {
-  const workers = [{ id: "a", name: "أ", branchId: BRANCH_A }, { id: "b", name: "ب", branchId: BRANCH_A }, { id: "c", name: "ج", branchId: BRANCH_A }];
-  const buckets = [bucket({ workerId: "a", tasks: 2 }), bucket({ workerId: "b", tasks: 2 }), bucket({ workerId: "c", tasks: 1 })];
-  const [branch] = buildEvaluationResults({ evaluation: { branchIds: [], aggregate: "total", criteria: ONE }, branches: [{ id: BRANCH_A, name: "A" }], workers, buckets, locale: "ar" });
-  assert.deepEqual(branch.workers.map((worker) => worker.rank), [1, 1, 3]);
-});
-
-test("a task not accepted in time takes a star off the Worker's total and rank, not the branch's (2026-12-20)", () => {
-  const criteria = { ...DEFAULT_CRITERIA, volume: { ...DEFAULT_CRITERIA.volume, enabled: false }, stars: { enabled: true, weight: 1 }, timeQuality: { ...DEFAULT_CRITERIA.timeQuality, enabled: false } };
-  const branches = [{ id: "b", name: "B" }];
-  const workers = [{ id: "w1", name: "A", branchId: "b" }, { id: "w2", name: "Z", branchId: "b" }];
-  const buckets = [bucket({ workerId: "w1", followupStars: 8 }), bucket({ workerId: "w2", followupStars: 8 })];
-  const evaluation = { branchIds: [], workerIds: ["w1", "w2"], aggregate: "total" as const, criteria };
-  const without = buildEvaluationResults({ evaluation, branches, workers, buckets, locale: "en" });
-  const result = buildEvaluationResults({ evaluation, branches, workers, buckets, penalties: new Map([["w1", 1]]), locale: "en" });
-  assert.equal(result[0].score.total, without[0].score.total);
-  assert.deepEqual(result[0].workers.map((worker) => [worker.id, worker.rank, worker.score.total, worker.penalty]), [["w2", 1, 8, 0], ["w1", 2, 7, 1]]);
-  const group = buildWorkerGroupResults({ evaluation, branches, workers, buckets, penalties: new Map([["w1", 20]]), locale: "en" });
-  assert.deepEqual(group.map((worker) => [worker.id, worker.score.total]), [["w2", 8], ["w1", 0]], "never below zero");
+test("points have no ceiling; the most points = 10 stars, the others their share (user's example 2026-12-22)", () => {
+  const workers = [{ id: "a", name: "Ali", branchId: BRANCH_A }, { id: "m", name: "Mohamed", branchId: BRANCH_A }];
+  const buckets = [bucket({ workerId: "a", tasks: 140 }), bucket({ workerId: "m", tasks: 70 })];
+  const group = buildWorkerGroupResults({ evaluation: { workerIds: ["a", "m"], criteria: VOLUME }, branches: [], workers, buckets, locale: "en" });
+  assert.deepEqual(group.map((worker) => [worker.name, worker.score.earned, worker.score.total]), [["Ali", 140, 10], ["Mohamed", 70, 5]]);
 });

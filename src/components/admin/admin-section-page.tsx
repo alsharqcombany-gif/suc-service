@@ -7,6 +7,7 @@ import { ReportsLoading, ReportsPage, type ReportsQuery } from "@/components/adm
 import { SupportPage } from "@/components/support/support-page";
 import { FollowupLoading, SavedPage } from "@/components/followup/pages";
 import { VaultPage, type VaultQuery } from "@/components/admin/vault-page";
+import { InventoryLoading, InventoryPage } from "@/components/inventory/inventory-page";
 import type { CurrentUser } from "@/features/auth/session";
 import type { Locale } from "@/i18n/config";
 import type { AdminSectionKey } from "@/i18n/config";
@@ -26,9 +27,11 @@ type Props = Readonly<{
   reportsQuery?: ReportsQuery;
   /** Vault history filters from the URL (validated on the server). */
   vaultQuery?: VaultQuery;
+  /** Inventory branch filter from the URL (validated on the server). */
+  inventoryBranch?: string;
 }>;
 
-export function AdminSectionPage({ title, section, locale, messages, initialContactId, user, initialTicketId, reportsQuery, vaultQuery }: Props) {
+export function AdminSectionPage({ title, section, locale, messages, initialContactId, user, initialTicketId, reportsQuery, vaultQuery, inventoryBranch }: Props) {
   const isBranchesPage = section === "branches";
 
   if (isBranchesPage) {
@@ -51,6 +54,15 @@ export function AdminSectionPage({ title, section, locale, messages, initialCont
     return (
       <Suspense key={JSON.stringify(vaultQuery ?? {})} fallback={<VaultLoading title={title} messages={messages} />}>
         <VaultPage locale={locale} messages={messages} query={vaultQuery ?? {}} />
+      </Suspense>
+    );
+  }
+
+  // Branch inventory, every branch read-only (2026-12-22).
+  if (section === "inventory" && user) {
+    return (
+      <Suspense key={inventoryBranch ?? ""} fallback={<InventoryLoading title={title} messages={messages} />}>
+        <InventoryPage locale={locale} messages={messages} user={user} mode="view" branchFilter={inventoryBranch ?? null} />
       </Suspense>
     );
   }
