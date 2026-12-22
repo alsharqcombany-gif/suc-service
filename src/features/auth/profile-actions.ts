@@ -11,7 +11,7 @@ import { parseAccountProfile, readAccountProfile, type ProfileError } from "./pr
 import { listWorkShifts, pickShift, reportAvailabilityError } from "@/features/availability/server";
 import { loadBranchOptions } from "@/features/branches/server";
 import { isInternalEmail } from "@/features/registration/model";
-import { isSakakaBranchName, SAKAKA_ALL_BRANCHES_LABEL } from "@/lib/roles";
+import { isSakakaBranchName, profileBranchRule, SAKAKA_ALL_BRANCHES_LABEL } from "@/lib/roles";
 import type { User } from "@supabase/supabase-js";
 
 export type ProfileFormState = Readonly<{ error?: ProfileError }> | undefined;
@@ -84,8 +84,11 @@ async function persistProfile(formData: FormData): Promise<ProfileFormState> {
     registeredPhone = contactPhone.trim();
   }
 
-  const lockedBranchId = lockedBranchIdOf(user);
-  const carWash = effectiveRoleOf(user) === "carwash";
+  const role = effectiveRoleOf(user);
+  if (!role) return { error: "forbidden" };
+  const branchRule = profileBranchRule(role);
+  const lockedBranchId = branchRule === "none" ? null : lockedBranchIdOf(user);
+  const carWash = branchRule === "allSakaka";
   const parsed = parseAccountProfile({
     age: read(formData, "age"),
     phone: registeredPhone ?? read(formData, "phone"),
@@ -96,42 +99,55 @@ async function persistProfile(formData: FormData): Promise<ProfileFormState> {
     // A Car Wash account has no branch to choose (every Sakaka branch).
     branch: carWash ? SAKAKA_ALL_BRANCHES_LABEL : lockedBranchId ?? read(formData, "branch"),
     shift: read(formData, "shift"),
-  });
+    idNumber: read(formData, "idNumber"),
+  }, role);
   if ("error" in parsed) return { error: parsed.error };
 
+  // undefined: no branch (a role without one, or an Admin who chose none).
   let branch: { id: string; name: string } | undefined;
-  if (carWash) {
+  if (branchRule === "none") {
+    branch = undefined;
+  } else if (carWash) {
     const held = await carWashBranch(lockedBranchId);
     if (held === "failed") return { error: "failed" };
+    if (!held) return { error: "invalidBranch" };
     branch = held;
   } else if (lockedBranchId) {
     // The kept branch, even if it was deactivated since.
     const { data, error } = await createSupabaseAdminClient().from("branches").select("id,name").eq("id", lockedBranchId).maybeSingle();
     if (error) return { error: "failed" };
     branch = (data as { id: string; name: string } | null) ?? undefined;
-  } else {
+    if (!branch) return { error: "invalidBranch" };
+  } else if (parsed.profile.branch) {
     // The form submits a branch id; only an active branch from the database is accepted.
     const branches = await loadBranchOptions();
     if (!branches.ok) return { error: "failed" };
     branch = branches.options.find((option) => option.id === parsed.profile.branch);
+    if (!branch) return { error: "invalidBranch" };
   }
-  if (!branch) return { error: "invalidBranch" };
+  // Only an Admin reaches here with no branch chosen (`optional`); every other branch-scoped role was refused above.
 
   const shift = await resolveShift(user.id, parsed.profile.shift, readAccountProfile(user.user_metadata)?.shift);
   if ("error" in shift) return shift;
-  const profile = { ...parsed.profile, branch: branch.name, branchId: branch.id, shift: shift.name };
+  // The submitted branch (an id) is replaced by the resolved branch's name and id, or dropped.
+  const profile = { ...parsed.profile, branch: branch?.name, branchId: branch?.id, shift: shift.name };
+  if (!branch) { delete profile.branch; delete profile.branchId; }
 
   try {
     const existingMetadata = user.user_metadata && typeof user.user_metadata === "object"
       ? user.user_metadata
       : {};
+    // `profile` replaces the stored one whole, so a cleared address, city or (Admin) branch is removed.
     const { error } = await supabase.auth.updateUser({
       data: { ...existingMetadata, profile },
     });
     if (error) return { error: "failed" };
-    if (serverBranchId(user.app_metadata) !== branch.id) {
+    // Roles without a branch keep whatever server-held branch they have (they see every branch anyway);
+    // an Admin who chose none has it cleared.
+    const nextBranchId = branch ? branch.id : branchRule === "optional" ? null : serverBranchId(user.app_metadata);
+    if (serverBranchId(user.app_metadata) !== nextBranchId) {
       // app_metadata keys are merged; the role and other keys are kept.
-      const admin = await createSupabaseAdminClient().auth.admin.updateUserById(user.id, { app_metadata: { branch_id: branch.id } });
+      const admin = await createSupabaseAdminClient().auth.admin.updateUserById(user.id, { app_metadata: { branch_id: nextBranchId } });
       if (admin.error) return { error: "failed" };
       // New tokens carry the branch (Realtime authorization reads it from the JWT).
       await supabase.auth.refreshSession();

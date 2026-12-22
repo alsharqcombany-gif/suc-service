@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { waitsForShift, awaitsAcceptance, canAccept, canAdvance, countByStatus, dueCounts, mustAccept, nextStatus, parseAssignmentInput, parseDueAt, parseTransportInput, sortAssignments, type AssignedTask } from "./model";
+import { waitsForShift, awaitsAcceptance, canAccept, canAdvance, canHold, canResume, countByStage, countByStatus, handover, startsLater, taskStage, NO_HOLDS, dueCounts, mustAccept, nextStatus, parseAssignmentInput, parseDueAt, parseTransportInput, sortAssignments, type AssignedTask } from "./model";
 
 const BRANCH = "11111111-1111-4111-8111-111111111111";
 const ALI = "22222222-2222-4222-8222-222222222222";
@@ -9,7 +9,7 @@ const OTHER = "44444444-4444-4444-8444-444444444444";
 
 test("parseAssignmentInput accepts a description with optional type and backup", () => {
   const minimal = parseAssignmentInput({ branchId: BRANCH, assigneeId: ALI, description: "  نظّف   المستودع  " });
-  assert.deepEqual(minimal, { ok: true, value: { branchId: BRANCH, assigneeId: ALI, backupId: null, taskType: null, description: "نظّف المستودع", vehicleId: null, dueAt: null, multiDay: false, durationMinutes: null } });
+  assert.deepEqual(minimal, { ok: true, value: { branchId: BRANCH, assigneeId: ALI, backupId: null, taskType: null, description: "نظّف المستودع", vehicleId: null, dueAt: null, scheduledAt: null, multiDay: false, durationMinutes: null } });
 
   const full = parseAssignmentInput({ branchId: BRANCH.toUpperCase(), assigneeId: ALI, backupId: SARA, taskType: "standard_wash", description: "Wash the van" });
   assert.equal(full.ok, true);
@@ -55,7 +55,7 @@ function task(id: string, status: AssignedTask["status"], createdAt: string, com
   return {
     id, branchId: BRANCH, branch: "الدمام", taskType: null, taskTypeNames: null, description: id,
     assigneeId: ALI, assignee: "Ali", backupId: SARA, backup: "Sara", status, createdBy: "Admin", createdAt,
-    startedAt: null, startedBy: null, completedAt, completedBy: null, dueAt: null, vehicleId: null, plate: null, cardNumber: null, acceptBy: null, acceptedAt: null, awaitsShift: false, startsAt: null, multiDay: false, durationMinutes: null,
+    startedAt: null, startedBy: null, startedById: null, completedAt, completedBy: null, dueAt: null, vehicleId: null, plate: null, cardNumber: null, acceptBy: null, acceptedAt: null, awaitsShift: false, startsAt: null, multiDay: false, durationMinutes: null, scheduledAt: null, hold: NO_HOLDS,
   };
 }
 
@@ -143,4 +143,62 @@ test("the Admin's time for a task is optional, 5 to 1440 whole minutes", () => {
     assert.equal(parsed.ok && parsed.value.durationMinutes, expected);
   }
   for (const durationMinutes of ["4", "1441", "10.5", "abc", -5]) assert.deepEqual(parseAssignmentInput({ ...base, durationMinutes }), { ok: false, error: "invalidDuration" });
+});
+
+test("the live stage follows the start time, shift, acceptance, hold and status by itself", () => {
+  const now = Date.parse("2026-12-20T08:01:00.000Z");
+  const base = task("a", "new", "2026-12-20T08:00:00.000Z");
+  assert.equal(taskStage(base, now), "not_started", "no acceptance needed");
+  assert.equal(taskStage({ ...base, awaitsShift: true }, now), "awaiting_shift");
+  assert.equal(taskStage({ ...base, acceptBy: "2026-12-20T08:10:00.000Z" }, now), "awaiting_acceptance");
+  assert.equal(taskStage({ ...base, acceptBy: "2026-12-20T08:10:00.000Z", acceptedAt: "2026-12-20T08:05:00.000Z" }, now), "not_started", "accepted, not started");
+  const scheduled = { ...base, scheduledAt: "2026-12-20T10:00:00.000Z", awaitsShift: true };
+  assert.equal(taskStage(scheduled, now), "scheduled", "its start time has not come");
+  assert.equal(taskStage(scheduled, Date.parse("2026-12-20T10:00:01.000Z")), "awaiting_shift", "then it waits to be offered");
+  const running = task("b", "in_progress", "2026-12-20T08:00:00.000Z");
+  assert.equal(taskStage(running, now), "in_progress");
+  assert.equal(taskStage({ ...running, hold: { ...NO_HOLDS, paused: true } }, now), "on_hold");
+  assert.equal(taskStage(task("c", "completed", "2026-12-20T08:00:00.000Z", "2026-12-20T09:00:00.000Z"), now), "completed");
+  assert.deepEqual(countByStage([base, scheduled, running, { ...running, hold: { ...NO_HOLDS, paused: true } }], now), { scheduled: 1, awaiting_shift: 0, awaiting_acceptance: 0, not_started: 1, in_progress: 1, on_hold: 1, completed: 0 });
+});
+
+test("a start time: nobody starts the task before it; only a new task waits", () => {
+  const at = Date.parse("2026-12-20T09:00:00.000Z");
+  const scheduled = { ...task("a", "new", "2026-12-20T08:00:00.000Z"), scheduledAt: "2026-12-20T10:00:00.000Z" };
+  assert.equal(startsLater(scheduled, at), true);
+  assert.equal(startsLater(scheduled, Date.parse("2026-12-20T10:00:00.000Z")), false, "from the start time on");
+  assert.equal(startsLater({ ...scheduled, status: "in_progress" }, at), false);
+  assert.equal(startsLater(task("b", "new", "2026-12-20T08:00:00.000Z"), at), false, "no start time: as before");
+});
+
+test("only the person carrying out a task in progress holds and resumes it", () => {
+  const running = { ...task("a", "in_progress", "2026-12-20T08:00:00.000Z"), startedById: ALI };
+  assert.equal(canHold(running, ALI), true);
+  assert.equal(canHold(running, SARA), false, "not the backup person who did not start it");
+  assert.equal(canHold(running, OTHER), false, "never someone else's task");
+  assert.equal(canHold({ ...running, status: "new" }, ALI), false, "only in progress");
+  assert.equal(canHold({ ...running, hold: { ...NO_HOLDS, paused: true } }, ALI), false, "already on hold");
+  assert.equal(canHold({ ...running, hold: { ...NO_HOLDS, requested: true } }, ALI), false, "a request waits");
+  assert.equal(canResume({ ...running, hold: { ...NO_HOLDS, paused: true } }, ALI), true);
+  assert.equal(canResume({ ...running, hold: { ...NO_HOLDS, paused: true } }, OTHER), false);
+  assert.equal(canResume(running, ALI), false, "nothing to resume");
+});
+
+test("parseAssignmentInput: an optional start time, ahead and before the due date", () => {
+  const now = Date.parse("2026-12-20T06:00:00.000Z");
+  const base = { branchId: BRANCH, assigneeId: ALI, description: "نظف" };
+  const ok = parseAssignmentInput({ ...base, scheduledAt: "2026-12-20T12:00" }, now);
+  assert.equal(ok.ok && ok.value.scheduledAt, "2026-12-20T09:00:00.000Z", "Saudi time");
+  assert.equal(parseAssignmentInput(base, now).ok && (parseAssignmentInput(base, now) as { ok: true; value: { scheduledAt: string | null } }).value.scheduledAt, null);
+  assert.deepEqual(parseAssignmentInput({ ...base, scheduledAt: "2026-12-20T08:00" }, now), { ok: false, error: "invalidStartTime" }, "in the past");
+  assert.deepEqual(parseAssignmentInput({ ...base, scheduledAt: "2026-12-20T12:00", dueAt: "2026-12-20T11:00" }, now), { ok: false, error: "invalidStartTime" }, "after the due date");
+  assert.deepEqual(parseAssignmentInput({ ...base, scheduledAt: "2026-12-20T12:00", dueAt: "2026-12-20T12:00" }, now), { ok: false, error: "invalidStartTime" }, "at the due date");
+  assert.equal(parseAssignmentInput({ ...base, scheduledAt: "2026-12-20T12:00", dueAt: "2026-12-20T13:00" }, now).ok, true);
+});
+
+test("a task handed to someone else, or carried out by the backup person, says so", () => {
+  const base = task("a", "in_progress", "2026-12-20T08:00:00.000Z");
+  assert.equal(handover({ ...base, startedById: ALI }), null);
+  assert.equal(handover({ ...base, startedById: SARA }), "backup");
+  assert.equal(handover({ ...task("b", "new", "2026-12-20T08:00:00.000Z"), reassigned: true }), "reassigned");
 });

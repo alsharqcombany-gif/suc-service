@@ -37,7 +37,7 @@ test("settings validation", () => {
 });
 
 test("who hears a delay: responsible from L1, Follow-up from L2, Admin at L3", () => {
-  const delay = (level: 1 | 2 | 3) => ({ level, responsibleId: "sup", status: "detected" as const });
+  const delay = (level: 1 | 2 | 3) => ({ level, responsibleId: "sup", status: "detected" as const, kind: "maintenance" as const, travelerRole: null });
   assert.equal(hearsDelay("sup", "supervisor", delay(1)), true);
   assert.equal(hearsDelay("other", "supervisor", delay(3)), false);
   assert.equal(hearsDelay("f", "followup", delay(1)), false);
@@ -45,4 +45,25 @@ test("who hears a delay: responsible from L1, Follow-up from L2, Admin at L3", (
   assert.equal(hearsDelay("a", "admin", delay(2)), false);
   assert.equal(hearsDelay("a", "admin", delay(3)), true);
   assert.equal(hearsDelay("sup", "supervisor", { ...delay(1), status: "resolved" }), false);
+});
+
+test("road incidents reach the department of the traveler (2026-12-22)", () => {
+  const road = (travelerRole: string | null, level: 1 | 2 | 3 = 2) => ({ level, responsibleId: "t", status: "detected" as const, kind: "road" as const, travelerRole });
+  // A Driver's trip: Applications from L2, never Follow-up.
+  assert.equal(hearsDelay("ap", "applications", road("driver")), true);
+  assert.equal(hearsDelay("f", "followup", road("driver")), false);
+  assert.equal(hearsDelay("f", "followup", road("driver", 3)), false);
+  // A Supervisor's or Worker's trip: Follow-up from L2, never Applications.
+  assert.equal(hearsDelay("f", "followup", road("worker")), true);
+  assert.equal(hearsDelay("f", "followup", road("supervisor")), true);
+  assert.equal(hearsDelay("ap", "applications", road("worker")), false);
+  // Admin at L3 for both; an unknown traveler reaches Admin only.
+  assert.equal(hearsDelay("a", "admin", road("driver", 3)), true);
+  assert.equal(hearsDelay("a", "admin", road("driver", 2)), false);
+  assert.equal(hearsDelay("f", "followup", road(null)), false);
+  assert.equal(hearsDelay("ap", "applications", road(null)), false);
+  // Maintenance delays never reach Applications.
+  assert.equal(hearsDelay("ap", "applications", { ...road(null, 3), kind: "maintenance" as const }), false);
+  // The traveler always hears their own.
+  assert.equal(hearsDelay("t", "driver", road("driver", 1)), true);
 });

@@ -183,6 +183,12 @@ export const operations: OperationsMessages = {
   feed: {
     offer: "New task: accept it before {time}",
     missed: "You did not accept a task within 10 minutes",
+    /** Reminders before a scheduled task (2026-12-22). */
+    dueSoon: "Reminder: a task assigned to you is due {time}",
+    startsSoon: "Reminder: a task assigned to you starts with your shift {time}",
+    holdPendingTask: "{name} asks to put an assigned task on hold",
+    holdApprovedTask: "Approved: your task is on hold",
+    scheduledSoon: "Reminder: a task assigned to you starts {time}",
     missedStar: "One star was taken off your evaluation",
     holdPending: "{name} asks to pause their task for a higher-priority one",
     holdApproved: "Approved: add your higher-priority task now",

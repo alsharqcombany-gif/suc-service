@@ -24,15 +24,18 @@ import type { Locale } from "@/i18n/config";
 import {
   ADMIN_PAGE_KEYS,
   FOLLOWUP_PAGE_KEYS,
+  APPLICATIONS_PAGE_KEYS,
   SUPERVISOR_PAGE_KEYS,
   DEVELOPER_PAGE_KEYS,
   getDeveloperPagePath,
   getAdminPagePath,
   getFollowupPagePath,
+  getApplicationsPagePath,
   getSupervisorPagePath,
   getLocalizedPath,
   type AdminPageKey,
   type FollowupPageKey,
+  type ApplicationsPageKey,
   type SupervisorPageKey,
   type DeveloperPageKey,
 } from "@/i18n/config";
@@ -67,6 +70,8 @@ type AppShellProps = Readonly<{
   activeRole?: SystemRoleKey;
   activeAdminPage?: AdminPageKey | null;
   activeFollowupPage?: FollowupPageKey | "dashboard";
+  /** Active page of the Applications Department (2026-12-22). */
+  activeApplicationsPage?: ApplicationsPageKey | "dashboard";
   activeSupervisorPage?: SupervisorPageKey | "dashboard";
   activeDeveloperPage?: DeveloperPageKey;
   activeProfile?: boolean;
@@ -108,6 +113,14 @@ function FollowupNavigationIcon({ page }: Readonly<{ page: FollowupPageKey | "da
   if (page === "maintenance-centers") return <><path d="M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5l-2.5 2.5-3-3 2.5-2.5Z" /></>;
   const map: Record<Exclude<FollowupPageKey, "vehicles" | "worker-evaluation" | "maintenance-centers"> | "dashboard", AdminPageKey> = {
     dashboard: "dashboard", notifications: "notifications", trips: "trips", saved: "saved", communications: "communications", support: "support",
+  };
+  return <AdminNavigationIcon page={map[page]} />;
+}
+
+function ApplicationsNavigationIcon({ page }: Readonly<{ page: ApplicationsPageKey | "dashboard" }>) {
+  if (page === "drivers") return <><circle cx="9" cy="7" r="4" /><path d="M3 21v-1.5A5.5 5.5 0 0 1 8.5 14H10" /><circle cx="17" cy="17" r="4" /><circle cx="17" cy="17" r="1" /><path d="M17 13v3M13.5 18.5l2.6-1M20.5 18.5l-2.6-1" /></>;
+  const map: Record<Exclude<ApplicationsPageKey, "drivers"> | "dashboard", AdminPageKey> = {
+    dashboard: "dashboard", trips: "trips", notifications: "notifications", communications: "communications", support: "support",
   };
   return <AdminNavigationIcon page={map[page]} />;
 }
@@ -156,11 +169,11 @@ function NavCount({ value, label }: Readonly<{ value: number | null | undefined;
   return <span className="nav-badge alert" aria-label={label.replace("{count}", String(value))}>{text}</span>;
 }
 
-export function AppShell({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeFieldPage, user, taskOnly = false }: AppShellProps) {
+export function AppShell({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeApplicationsPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeFieldPage, user, taskOnly = false }: AppShellProps) {
   const currentRole = activeRole ?? user.role ?? "followup";
   // Changes made by others show at once (user request 2026-12-21): the badges, the feed, and the page itself.
   useLiveConnection({ id: user.id, role: user.role, branchId: user.branchId, viewed: Boolean(user.viewedBy) });
-  const livePage = currentRole === "admin" || currentRole === "developer" ? activeAdminPage : currentRole === "followup" ? activeFollowupPage : currentRole === "supervisor" ? activeSupervisorPage : activeFieldPage;
+  const livePage = currentRole === "admin" || currentRole === "developer" ? activeAdminPage : currentRole === "followup" ? activeFollowupPage : currentRole === "applications" ? activeApplicationsPage : currentRole === "supervisor" ? activeSupervisorPage : activeFieldPage;
   useLivePage(livePageAreas(currentRole, activeProfile || activeDeveloperPage || (activeFieldPage === "support") ? null : livePage));
   // Every other sidebar badge (2026-12-17): one request for the role's counts, checked on the server.
   const badges = useNavBadges(user.role !== null && !taskOnly, user.id, user.role);
@@ -201,6 +214,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
       default: return sharedNavCount(page);
     }
   };
+  const applicationsNavCount = (page: ApplicationsPageKey | "dashboard") => (page === "trips" ? badge("onTheRoad", badgeLabels.onTheRoad) : page === "dashboard" ? null : sharedNavCount(page));
   const supervisorNavCount = (page: SupervisorPageKey | "dashboard") => {
     const labels = messages.supervisor.nav;
     switch (page) {
@@ -220,6 +234,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
   const onSupportPage = activeFieldPage === "support"
     || (activeRole === "admin" && activeAdminPage === "support")
     || (activeRole === "followup" && activeFollowupPage === "support")
+    || (activeRole === "applications" && activeApplicationsPage === "support")
     || (activeRole === "supervisor" && activeSupervisorPage === "support")
     || (user.role === "developer" && activeAdminPage === "support");
   const onDeveloperNotifications = user.role === "developer" && activeAdminPage === "notifications" && !activeDeveloperPage;
@@ -401,6 +416,15 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
                 {followupNavCount(page)}
               </Link>
             );
+          }) : user.role === "applications" ? (["dashboard", ...APPLICATIONS_PAGE_KEYS] as const).map((page) => {
+            const isActive = !activeProfile && activeApplicationsPage === page;
+            return (
+              <Link className={isActive ? "active" : ""} href={getApplicationsPagePath(locale, page)} aria-current={isActive ? "page" : undefined} key={page} onClick={() => setMobileOpen(false)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><ApplicationsNavigationIcon page={page} /></svg>
+                {page === "dashboard" ? messages.navigation.adminPages.dashboard : messages.navigation.applicationsPages[page]}
+                {applicationsNavCount(page)}
+              </Link>
+            );
           }) : user.role === "supervisor" ? (["dashboard", ...SUPERVISOR_PAGE_KEYS] as const).map((page) => {
             const isActive = activeSupervisorPage === page;
             const href = getSupervisorPagePath(locale, page);
@@ -492,7 +516,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
 
 /** The pages feed items open for the role being shown (Developer works from Admin's pages). */
 function feedLinkSection(role: string): FeedLinkSection {
-  if (role === "followup" || role === "supervisor") return role;
+  if (role === "followup" || role === "supervisor" || role === "applications") return role;
   if (role === "worker" || role === "driver" || role === "carwash") return "field";
   return "admin";
 }

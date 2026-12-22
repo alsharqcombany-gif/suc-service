@@ -8,11 +8,16 @@ import type { NotificationPriority } from "@/i18n/types";
  * User request 2026-12-20 (a Worker or Driver must accept a task within 10 minutes):
  *   - the person being asked: the offer, urgent, until they accept or it goes to someone else;
  *   - each person who did not accept in time: that the task moved on (`missedOfferAlert`).
+ * User request 2026-12-22 (a heads-up before a task the Admin scheduled), for the
+ * responsible and backup person, REMINDER_LEAD_MS ahead:
+ *   - `dueSoon`: an open task's due time is near (until it is due; then `late`);
+ *   - `startsSoon`: a task starts at `startsAt`: the start time the Admin set (2026-12-22),
+ *     or, without one, the shift a waiting task is offered in (the backup person is not told).
  * Maintenance card alerts are delay records since 2026-12-13 (see
  * `features/delays/model.ts` and the database monitor).
  */
 
-export type TaskAlertKind = "started" | "completed" | "late" | "offer" | "missed";
+export type TaskAlertKind = "started" | "completed" | "late" | "offer" | "missed" | "dueSoon" | "startsSoon";
 
 export type TaskAlertInput = Readonly<{
   status: "new" | "in_progress" | "completed";
@@ -24,7 +29,13 @@ export type TaskAlertInput = Readonly<{
   dueAt: string | null;
   acceptBy: string | null;
   acceptedAt: string | null;
+  createdAt: string;
+  /** When a new task starts for the responsible person: its start time, or the shift it waits for (null: neither). */
+  startsAt: string | null;
 }>;
+
+/** How long before a scheduled time the person is reminded. */
+export const REMINDER_LEAD_MS = 30 * 60_000;
 
 /** Time to accept (the database's limit): an offer began this long before its deadline. */
 export const OFFER_MS = 10 * 60_000;
@@ -56,5 +67,13 @@ export function taskAlertsFor(readerId: string, task: TaskAlertInput, now: numbe
     if (at >= since || task.acceptedAt === null) alerts.push({ kind: "offer", priority: task.acceptedAt === null ? "urgent" : "normal", at });
   }
   if ((assigner || doer) && isTaskLate(task, now)) alerts.push({ kind: "late", priority: "urgent", at: Date.parse(task.dueAt!) });
+  // A reminder is dated when it became due, never before the task existed (a task assigned less than the lead ahead).
+  const remindAt = (value: string) => Math.max(Date.parse(value) - REMINDER_LEAD_MS, Date.parse(task.createdAt));
+  if (doer && task.status !== "completed" && task.dueAt !== null && !isTaskLate(task, now) && remindAt(task.dueAt) <= now) {
+    alerts.push({ kind: "dueSoon", priority: "normal", at: remindAt(task.dueAt) });
+  }
+  if (task.assigneeId === readerId && task.status === "new" && task.startsAt !== null && Date.parse(task.startsAt) > now && remindAt(task.startsAt) <= now) {
+    alerts.push({ kind: "startsSoon", priority: "normal", at: remindAt(task.startsAt) });
+  }
   return alerts;
 }

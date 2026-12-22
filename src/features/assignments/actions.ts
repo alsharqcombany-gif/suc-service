@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { authorize } from "@/features/auth/session";
 import { ASSIGNMENT_STATUSES, parseAssignmentInput, parseTransportInput, type AssignmentError, type AssignmentStatus } from "./model";
-import { acceptAssignment, advanceAssignment, createAssignment, createTransportAssignment, reportAssignmentError } from "./server";
+import { acceptAssignment, advanceAssignment, createAssignment, createTransportAssignment, holdAssignment, reportAssignmentError, resumeAssignment } from "./server";
+import { parseHoldReason, type HoldError } from "@/features/work/holds";
 
 /** Assigns a task to a member of a branch team (`tasks:assign`, Admin). */
 export async function assignTask(raw: Readonly<Record<string, unknown>>): Promise<{ ok: true } | { ok: false; error: AssignmentError }> {
@@ -66,6 +67,43 @@ export async function assignCardDriver(raw: Readonly<Record<string, unknown>>): 
     return result.ok ? { ok: true } : result;
   } catch (error) {
     reportAssignmentError("transport", error);
+    return { ok: false, error: "failed" };
+  }
+}
+
+const TASK_ID = /^[0-9a-f-]{36}$/i;
+
+/**
+ * Puts one of the caller's assigned tasks on hold (`tasks:assigned`, 2026-12-22): the person who started
+ * it (Worker, Driver or Maintenance Supervisor), with a reason, for 15 minutes or open-ended.
+ */
+export async function holdMyTask(taskId: unknown, reason: unknown, openEnded: unknown): Promise<{ ok: true; outcome: "granted" | "requested" } | { ok: false; error: HoldError }> {
+  if (typeof taskId !== "string" || !TASK_ID.test(taskId)) return { ok: false, error: "notFound" };
+  const why = parseHoldReason(reason);
+  if (why === null || typeof openEnded !== "boolean") return { ok: false, error: "reason" };
+  const auth = await authorize("tasks:assigned", { duringTask: true });
+  if (!auth.ok) return { ok: false, error: "forbidden" };
+  try {
+    const result = await holdAssignment(auth.user.id, taskId.toLowerCase(), why, openEnded);
+    if (result.ok) revalidatePath("/[locale]", "layout");
+    return result;
+  } catch (error) {
+    reportAssignmentError("hold", error);
+    return { ok: false, error: "failed" };
+  }
+}
+
+/** Resumes one of the caller's assigned tasks on hold (`tasks:assigned`). */
+export async function resumeMyTask(taskId: unknown): Promise<{ ok: true } | { ok: false; error: HoldError }> {
+  if (typeof taskId !== "string" || !TASK_ID.test(taskId)) return { ok: false, error: "notFound" };
+  const auth = await authorize("tasks:assigned", { duringTask: true });
+  if (!auth.ok) return { ok: false, error: "forbidden" };
+  try {
+    const result = await resumeAssignment(auth.user.id, taskId.toLowerCase());
+    if (result.ok) revalidatePath("/[locale]", "layout");
+    return result;
+  } catch (error) {
+    reportAssignmentError("resume", error);
     return { ok: false, error: "failed" };
   }
 }

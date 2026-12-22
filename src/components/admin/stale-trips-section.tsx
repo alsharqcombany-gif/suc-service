@@ -1,7 +1,7 @@
 import "server-only";
 import { fill, formatters } from "@/components/fleet/format";
 import { authorize } from "@/features/auth/session";
-import { hasPermission } from "@/features/auth/permissions";
+import { hasPermission, travelerRolesFor } from "@/features/auth/permissions";
 import { CloseTripButton } from "@/components/admin/close-trip-button";
 import { riyadhDateKey } from "@/features/reports/model";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
@@ -11,7 +11,8 @@ import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
 
 /**
- * Trips still open long after they started (Admin, Follow-up: `tracking:manage`).
+ * Trips still open long after they started (Admin, Follow-up, Applications: `tracking:manage`),
+ * of the travelers the reader monitors (`travelerRolesFor`, 2026-12-22).
  * Shown so someone follows up with the driver; Follow-up may close them
  * (`trips:close`), and the database closes a trip at 5 hours (user decision
  * 2026-12-20). Renders nothing when there are none (or
@@ -22,7 +23,7 @@ export async function StaleTripsSection({ locale, messages, tripsPath }: Readonl
   if (!auth.ok) return null;
   let loaded: Awaited<ReturnType<typeof loadStaleTrips>>;
   try {
-    loaded = await loadStaleTrips();
+    loaded = await loadStaleTrips(travelerRolesFor(auth.user.role));
   } catch (error) {
     reportTrackingError("staleTripsSection", error);
     return null;

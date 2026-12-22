@@ -1,3 +1,4 @@
+import { ApplicationsDashboardPage } from "@/components/applications/pages";
 import "server-only";
 import { AppShell } from "@/components/layout/app-shell";
 import { AdminDashboard } from "@/components/dashboard/admin-dashboard";
@@ -53,6 +54,13 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
     return (
       <AppShell locale={locale} messages={messages} activeRole={role} activeFollowupPage="dashboard" user={user}>
         <FollowupDashboardPage locale={locale} messages={messages} user={user} branch={single(query.branch)} period={single(query.period)} />
+      </AppShell>
+    );
+  }
+  if (role === "applications") {
+    return (
+      <AppShell locale={locale} messages={messages} activeRole={role} activeApplicationsPage="dashboard" user={user}>
+        <ApplicationsDashboardPage locale={locale} messages={messages} />
       </AppShell>
     );
   }

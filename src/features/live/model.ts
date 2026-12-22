@@ -38,7 +38,9 @@ export function liveTopics(user: Readonly<{ id: string; role: SystemRoleKey | nu
   switch (user.role) {
     case "admin": return [own, "live:role:admin"];
     case "followup": return [own, "live:role:followup"];
-    case "developer": return [own, "live:role:developer", "live:role:admin", "live:role:followup"];
+    // Applications Department (2026-12-22): Drivers' trips and road incidents, every branch.
+    case "applications": return [own, "live:role:applications"];
+    case "developer": return [own, "live:role:developer", "live:role:admin", "live:role:followup", "live:role:applications"];
     case "supervisor": return user.branchId ? [own, `live:branch:${user.branchId.toLowerCase()}`] : [own];
     default: return [own];
   }
@@ -105,8 +107,14 @@ const FOLLOWUP_PAGES: Readonly<Record<string, readonly LiveArea[]>> = {
   trips: ["trips", "delays"],
   saved: ["fleet"],
 };
+const APPLICATIONS_PAGES: Readonly<Record<string, readonly LiveArea[]>> = {
+  dashboard: ["trips", "delays"],
+  drivers: ["trips"],
+  trips: ["trips", "delays"],
+};
 const SUPERVISOR_PAGES: Readonly<Record<string, readonly LiveArea[]>> = {
-  dashboard: ["fleet", "delays", "tasks", "trips"],
+  // "holds": the Supervisor's own assigned tasks can be on hold (2026-12-22).
+  dashboard: ["fleet", "delays", "tasks", "trips", "holds"],
   "maintenance-cards": ["fleet", "delays", "tasks"],
   workshops: ["fleet"],
   trips: ["trips", "tasks"],
@@ -126,6 +134,6 @@ const NONE: readonly LiveArea[] = [];
  */
 export function livePageAreas(role: SystemRoleKey, page: string | null | undefined): readonly LiveArea[] {
   if (!page) return NONE;
-  const pages = role === "admin" || role === "developer" ? ADMIN_PAGES : role === "followup" ? FOLLOWUP_PAGES : role === "supervisor" ? SUPERVISOR_PAGES : FIELD_PAGES;
+  const pages = role === "admin" || role === "developer" ? ADMIN_PAGES : role === "followup" ? FOLLOWUP_PAGES : role === "applications" ? APPLICATIONS_PAGES : role === "supervisor" ? SUPERVISOR_PAGES : FIELD_PAGES;
   return pages[page] ?? NONE;
 }

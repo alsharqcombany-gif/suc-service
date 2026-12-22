@@ -5,7 +5,7 @@ import type { ProfileError } from "@/features/auth/profile";
 import type { BranchFormError } from "@/features/branches/model";
 import type { BranchStatus } from "@/data/branch-directory";
 import type { SupportError, SupportStatus, TicketFilter } from "@/features/support/model";
-import type { AdminPageKey, DeveloperPageKey, FollowupPageKey, SupervisorPageKey } from "@/i18n/config";
+import type { AdminPageKey, ApplicationsPageKey, DeveloperPageKey, FollowupPageKey, SupervisorPageKey } from "@/i18n/config";
 import type { FieldPageKey } from "@/features/field/dashboard";
 import type { DashboardKey, SystemRoleKey } from "@/lib/roles";
 import type { fleet as fleetSource } from "@/i18n/messages/fleet/ar";
@@ -15,6 +15,7 @@ import type { excellence as excellenceSource } from "@/i18n/messages/excellence/
 import type { assignments as assignmentsSource } from "@/i18n/messages/assignments/ar";
 import type { branchProfiles as branchProfilesSource } from "@/i18n/messages/branch-profiles/ar";
 import type { driver as driverSource } from "@/i18n/messages/driver/ar";
+import type { applications as applicationsSource } from "@/i18n/messages/applications/ar";
 import type { viewAs as viewAsSource } from "@/i18n/messages/view-as/ar";
 import type { vault as vaultSource } from "@/i18n/messages/vault/ar";
 import type { delays as delaysSource } from "@/i18n/messages/delays/ar";
@@ -42,6 +43,8 @@ export type DelayMessages = typeof delaysSource;
 export type OperationsMessages = typeof operationsSource;
 /** Driver dashboard, trips, and vehicle pages; the Arabic dictionary defines the keys. */
 export type DriverMessages = typeof driverSource;
+/** Applications Department dashboard, Drivers directory and profile (2026-12-22); the Arabic dictionary defines the keys. */
+export type ApplicationsMessages = typeof applicationsSource;
 /** Admin branch page cards and team member / vehicle profiles; the Arabic dictionary defines the keys. */
 export type BranchProfileMessages = typeof branchProfilesSource;
 
@@ -62,6 +65,7 @@ export type Messages = {
   excellence: ExcellenceMessages;
   assignments: AssignmentMessages;
   driver: DriverMessages;
+  applications: ApplicationsMessages;
   branchProfiles: BranchProfileMessages;
   viewAs: ViewAsMessages;
   vault: VaultMessages;
@@ -131,6 +135,7 @@ export type Messages = {
     dashboard: string;
     adminPages: Record<AdminPageKey, string>;
     followupPages: Record<FollowupPageKey, string>;
+    applicationsPages: Record<ApplicationsPageKey, string>;
     supervisorPages: Record<SupervisorPageKey | "dashboard", string>;
     developerPages: Record<DeveloperPageKey, string>;
     fieldPages: Record<FieldPageKey, string>;
@@ -354,6 +359,12 @@ export type Messages = {
     cityPlaceholder: string;
     branch: string;
     branchPlaceholder: string;
+    /** Iqama or Saudi national ID (user decision 2026-12-22). */
+    idNumber: string;
+    idNumberPlaceholder: string;
+    idNumberHint: string;
+    /** Appended to the label of a field that may be left empty. */
+    optional: string;
     shift: string;
     shiftPlaceholder: string;
     shiftOptions: { morning: string; evening: string; both: string };

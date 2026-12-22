@@ -5,7 +5,7 @@ import {
   communicationPairAllowed, eligibleContacts, isAttachmentKind, isCommunicationContactRole, isContactId, matchesContactSearch, parseCaption, parseForwardTargets, parseMessageBody, MESSAGE_MAX_LENGTH, addMessages, markReadUpTo, type CommunicationMessage,
 } from "./model";
 
-const account = (role: "admin" | "followup" | "supervisor" | "worker" | "driver" | "carwash" | "developer", branchId: string | null = null, branchName: string | null = null) => ({ role, branchId, branchName });
+const account = (role: "admin" | "followup" | "supervisor" | "worker" | "driver" | "carwash" | "applications" | "developer", branchId: string | null = null, branchName: string | null = null) => ({ role, branchId, branchName });
 
 test("every role may be contacted, Worker and Driver included (2026-12-17)", () => {
   const allowed = ROLE_KEYS.filter((role) => isCommunicationContactRole(role));
@@ -68,6 +68,19 @@ test("existing Driver, Supervisor, Admin, and Developer communication rules rema
   assert.equal(communicationPairAllowed(developer, worker), false);
   assert.equal(communicationPairAllowed(worker, developer), false);
   assert.equal(communicationPairAllowed(account("followup"), account("supervisor")), true);
+});
+
+test("Follow-up reaches Workers of every branch, still not Drivers or Car Wash (2026-12-22)", () => {
+  const followup = account("followup");
+  for (const branch of ["sakaka-a", "riyadh", null]) {
+    const worker = account("worker", branch, branch === "sakaka-a" ? "Sakaka North" : "Riyadh");
+    assert.equal(communicationPairAllowed(followup, worker), true);
+    assert.equal(communicationPairAllowed(worker, followup), true);
+  }
+  assert.equal(communicationPairAllowed(followup, account("driver", "riyadh")), false);
+  assert.equal(communicationPairAllowed(account("driver", "riyadh"), followup), false);
+  assert.equal(communicationPairAllowed(followup, account("carwash", "sakaka-a", "Sakaka North")), false);
+  assert.equal(communicationPairAllowed(account("carwash", "sakaka-a", "Sakaka North"), followup), false);
 });
 
 test("validates contact ids", () => {
@@ -133,4 +146,20 @@ test("new messages join the thread in order, once; ticks follow the time read", 
   assert.deepEqual(read.map((entry) => entry.read), [true, false, false]);
   assert.equal(markReadUpTo(read, "me", "2026-12-21T10:02:30.000Z"), read);
   assert.equal(markReadUpTo(thread, "me", null), thread);
+});
+
+test("the Applications Department reaches Drivers of every branch, Admin and Follow-up only (2026-12-22)", () => {
+  const apps = account("applications", "hq", "Riyadh");
+  const allowed = [account("driver", "tabuk", "Tabuk"), account("driver", "sakaka", "Sakaka North"), account("admin", null, null), account("followup", "hq", "Riyadh")];
+  const refused = [account("worker", "hq", "Riyadh"), account("supervisor", "hq", "Riyadh"), account("carwash", "sakaka", "Sakaka North"), account("developer", null, null), account("applications", "hq", "Riyadh")];
+  for (const other of allowed) {
+    assert.equal(communicationPairAllowed(apps, other), true, other.role);
+    assert.equal(communicationPairAllowed(other, apps), true, `${other.role} → applications`);
+  }
+  for (const other of refused) {
+    assert.equal(communicationPairAllowed(apps, other), false, other.role);
+    assert.equal(communicationPairAllowed(other, apps), false, `${other.role} → applications`);
+  }
+  // Follow-up still does not reach Drivers.
+  assert.equal(communicationPairAllowed(account("followup", "hq", "Riyadh"), account("driver", "hq", "Riyadh")), false);
 });

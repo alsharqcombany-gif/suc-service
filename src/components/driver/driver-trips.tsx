@@ -85,7 +85,7 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
           <p className="empty-state">{copy.empty}</p>
         ) : (
           <>
-            <div className="row-list" id="driver-log-list">
+            <div className="row-list row-grid" id="driver-log-list">
               {trips.map((trip) => (
                 <div className="row-item" key={trip.id}>
                   <div className="row-text">

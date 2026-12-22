@@ -462,7 +462,7 @@ export function selectableMonths(now: number): string[] {
 // ── Monthly employee report (Employees tab) ────────────────────────────────
 
 /** Business roles covered by the employee report; Admin and Developer are not staff. */
-export const EMPLOYEE_ROLES = ["supervisor", "worker", "driver", "followup"] as const;
+export const EMPLOYEE_ROLES = ["supervisor", "worker", "driver", "followup", "applications"] as const;
 export type EmployeeRole = (typeof EMPLOYEE_ROLES)[number];
 
 export function isEmployeeRole(value: unknown): value is EmployeeRole {

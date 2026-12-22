@@ -11,6 +11,7 @@ export const viewAs: ViewAsMessages = {
     followup: { title: "Follow-up department", description: "Manage follow-up requests, communication, and escalation.", person: "Follow-up account" },
     driver: { title: "Driver account", description: "See trips and delivery status.", person: "Driver" },
     carwash: { title: "Car Wash account", description: "See the Sakaka branches' wash tasks.", person: "Car Wash" },
+    applications: { title: "Applications Department", description: "Follow the Drivers and their trips in every branch.", person: "Applications account" },
   },
   chooseBranch: "Choose branch",
   noBranch: "No branch",

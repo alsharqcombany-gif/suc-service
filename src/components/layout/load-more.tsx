@@ -44,6 +44,13 @@ type FitState = Readonly<{ key: unknown; count: number | null; done: boolean }>;
 export const DASHBOARD_PAGE_SIZE = 5;
 
 /**
+ * Rows per batch in a page's own full-width register (`Card kind="page"`: fleet log, worker directory,
+ * notifications, workshop directory…). The page scrolls, so a batch is a screenful or two, not a card's worth
+ * (UI review 2026-12-22: registers drew every row at once, e.g. 133 vehicles or 548 cards in one table).
+ */
+export const REGISTER_PAGE_SIZE = 20;
+
+/**
  * Shows `pageSize` items, then `pageSize` more per call to `more()`. When
  * `resetKey` changes (e.g. a search or filter), the list starts again from the
  * first batch, keeping the caller's sorting and filtering.

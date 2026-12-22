@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { authorize } from "@/features/auth/session";
-import { hasPermission } from "@/features/auth/permissions";
+import { hasPermission, travelerRolesFor } from "@/features/auth/permissions";
 import { isUuid } from "@/features/maintenance/model";
 import { listEscalationsPage, reportDelayError } from "@/features/delays/server";
 import { ESCALATIONS_PAGE_SIZE, type Delay } from "@/features/delays/model";
@@ -31,6 +31,7 @@ export async function loadActivityEvents(filter: unknown, after: unknown): Promi
   try {
     const page = await loadActivityPage(
       { branchId: branchId.toLowerCase(), period: period as DashboardPeriod },
+      travelerRolesFor(auth.user.role),
       ACTIVITY_PAGE_SIZE,
       cursor ? { createdAt: cursor.createdAt as string, id: cursor.id as number } : null,
     );

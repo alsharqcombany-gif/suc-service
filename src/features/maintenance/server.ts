@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { findVehicleByPlate } from "@/features/vehicles/register";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { serverBranchOf } from "@/features/auth/server-branch";
+import type { TravelerRole } from "@/lib/roles";
 
 export { serverBranchOf };
 import { displayNames, endCardTrips, endTrip, startLinkedTrip, type LinkedTripTarget } from "@/features/tracking/server";
@@ -271,7 +272,14 @@ export async function cardInScope(client: Client, actor: Actor, cardId: string):
   return data === true;
 }
 
-export async function loadCardDetail(actor: Actor, cardId: string): Promise<CardDetail | null> {
+/**
+ * One card with its tasks, timeline and linked trips. `travelers` (the monitoring
+ * departments' view, 2026-12-22): only trips of these traveller roles are listed, and the
+ * "trip started" timeline entries of the other trips are left out, so Follow-up never sees
+ * a Driver's trip on a card (Applications owns those). Omitted: every linked trip (the
+ * card's own branch: Admin, Supervisor).
+ */
+export async function loadCardDetail(actor: Actor, cardId: string, travelers?: readonly TravelerRole[]): Promise<CardDetail | null> {
   const client = createSupabaseAdminClient();
   if (!(await cardInScope(client, actor, cardId))) return null;
   const columns = `${SUMMARY_COLUMNS.replace("vehicle:vehicles(plate_number)", "vehicle:vehicles(plate_number,status,description)")},description,transport_by,expected_duration_hours,technicians,notes,paid_sar,opened_by,closed_by,inspection_result,inspection_resolved,inspection_recurring,inspection_notes,inspection_by,inspection_at,final_inspection_approved_at`;
@@ -279,7 +287,7 @@ export async function loadCardDetail(actor: Actor, cardId: string): Promise<Card
     client.from("maintenance_cards").select(columns).eq("id", cardId).maybeSingle(),
     client.from("maintenance_tasks").select("id,title,completed_at,completed_by,created_at").eq("card_id", cardId).order("created_at").limit(200),
     client.from("maintenance_card_events").select("id,kind,from_stage,to_stage,hold_reason,note,actor_id,created_at").eq("card_id", cardId).order("created_at", { ascending: false }).limit(200),
-    client.from("trips").select("id,trip_number,driver_id,destination,started_at,ended_at").eq("maintenance_card_id", cardId).order("created_at", { ascending: false }).limit(50),
+    client.from("trips").select("id,trip_number,driver_id,destination,started_at,ended_at,traveler_role").eq("maintenance_card_id", cardId).order("created_at", { ascending: false }).limit(50),
   ]);
   if (card.error) throw new MaintenanceStoreError("detail", card.error.code);
   if (tasks.error) throw new MaintenanceStoreError("tasks", tasks.error.code);
@@ -289,10 +297,16 @@ export async function loadCardDetail(actor: Actor, cardId: string): Promise<Card
   const row = card.data as unknown as DetailRow;
   type TaskRow = { id: string; title: string; completed_at: string | null; completed_by: string | null; created_at: string };
   type EventRow = { id: number; kind: string; from_stage: Stage | null; to_stage: Stage | null; hold_reason: HoldReason | null; note: string | null; actor_id: string | null; created_at: string };
-  type TripRow = { id: string; trip_number: number; driver_id: string; destination: string | null; started_at: string | null; ended_at: string | null };
+  type TripRow = { id: string; trip_number: number; driver_id: string; destination: string | null; started_at: string | null; ended_at: string | null; traveler_role: string | null };
   const taskRows = (tasks.data ?? []) as TaskRow[];
-  const eventRows = (events.data ?? []) as EventRow[];
-  const tripRows = (trips.data ?? []) as TripRow[];
+  const allTrips = (trips.data ?? []) as TripRow[];
+  const inScope = (trip: TripRow) => travelers === undefined || travelers.some((role) => role === trip.traveler_role);
+  const tripRows = allTrips.filter(inScope);
+  const hidden = allTrips.filter((trip) => !inScope(trip));
+  const hiddenTravelers = new Set(hidden.map((trip) => trip.driver_id));
+  const hiddenNumbers = new Set(hidden.map((trip) => `TR-${trip.trip_number}`));
+  const eventRows = ((events.data ?? []) as EventRow[]).filter((event) => event.kind !== "trip_started"
+    || !((event.actor_id !== null && hiddenTravelers.has(event.actor_id)) || (event.note !== null && hiddenNumbers.has(event.note))));
   const ids = [row.opened_by, row.closed_by, row.inspection_by, ...taskRows.map((task) => task.completed_by), ...eventRows.map((event) => event.actor_id), ...tripRows.map((trip) => trip.driver_id)]
     .filter((id): id is string => typeof id === "string");
   const [names, photos] = await Promise.all([displayNames(client, [...new Set(ids)]), listCardPhotosForViewer(cardId)]);

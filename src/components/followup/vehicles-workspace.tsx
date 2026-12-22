@@ -16,6 +16,7 @@ import { SaveToggle } from "./save-toggle";
 import { faultTypeLabel, faultTypeOptions } from "@/features/maintenance/fault-types";
 import { Card } from "@/components/layout/card";
 import { TabBar, TabPanel } from "@/components/layout/tabs";
+import { LoadMoreButton, REGISTER_PAGE_SIZE, useLoadMore } from "@/components/layout/load-more";
 
 type Tab = "vehicles" | "cards";
 
@@ -47,6 +48,9 @@ export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props)
     for (const row of data.vehicles) if (row.supervisorId && row.supervisorName) map.set(row.supervisorId, row.supervisorName);
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], locale));
   }, [data.vehicles, locale]);
+  // Batches of rows; a new search or filter starts again from the first batch.
+  const vehiclePage = useLoadMore(vehicles, REGISTER_PAGE_SIZE, filters);
+  const cardPage = useLoadMore(cards, REGISTER_PAGE_SIZE, cardFilters);
   const vehicleFiltering = Object.values(filters).some(Boolean);
   const cardFiltering = Object.values(cardFilters).some(Boolean);
 
@@ -125,12 +129,12 @@ export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props)
               </div>
             ) : (
               <div className="table-scroll table-cards">
-                <table style={{ ["--table-min-width" as string]: "1180px" }}>
+                <table className="table-fit" style={{ ["--table-min-width" as string]: "1180px", ["--table-fit-min" as string]: "940px" }}>
                   <thead>
                     <tr>{vehicleColumns.map((label) => <th key={label} scope="col">{label}</th>)}</tr>
                   </thead>
-                  <tbody>
-                    {vehicles.map((row) => {
+                  <tbody id="followup-vehicle-rows">
+                    {vehiclePage.visible.map((row) => {
                       const href = `/vehicles/${row.id}`;
                       return (
                         <tr key={row.id} className="is-clickable" onClick={() => router.push(href)}>
@@ -159,6 +163,7 @@ export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props)
                 </table>
               </div>
             )}
+            {vehiclePage.hasMore ? <LoadMoreButton messages={messages} onClick={vehiclePage.more} shown={format.number(vehiclePage.visible.length)} total={format.number(vehiclePage.total)} controls="followup-vehicle-rows" /> : null}
           </>
         ) : (
           <>
@@ -199,12 +204,12 @@ export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props)
               </div>
             ) : (
               <div className="table-scroll table-cards">
-                <table style={{ ["--table-min-width" as string]: "900px" }}>
+                <table className="table-fit" style={{ ["--table-min-width" as string]: "900px", ["--table-fit-min" as string]: "760px" }}>
                   <thead>
                     <tr>{cardColumns.map((label) => <th key={label} scope="col">{label}</th>)}</tr>
                   </thead>
-                  <tbody>
-                    {cards.map((card) => {
+                  <tbody id="followup-card-rows">
+                    {cardPage.visible.map((card) => {
                       const href = `/cards/${card.id}`;
                       const late = isPastDue(card, now);
                       return (
@@ -230,6 +235,7 @@ export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props)
                 </table>
               </div>
             )}
+            {cardPage.hasMore ? <LoadMoreButton messages={messages} onClick={cardPage.more} shown={format.number(cardPage.visible.length)} total={format.number(cardPage.total)} controls="followup-card-rows" /> : null}
           </>
         )}</TabPanel>
       </Card>

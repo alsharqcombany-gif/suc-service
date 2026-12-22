@@ -14,6 +14,8 @@ import { readAll } from "@/lib/supabase/read-all";
 import { inChunks } from "@/lib/supabase/in-chunks";
 import type { Availability } from "@/features/availability/model";
 import { isActiveTaskRefusal, loadAvailability } from "@/features/availability/server";
+import { holdErrorOf, summarizeHolds, NO_HOLDS, type HoldError } from "@/features/work/holds";
+import { loadHolds } from "@/features/work/holds-server";
 
 /**
  * Assigned tasks (server-only table `assigned_tasks`, migration
@@ -117,6 +119,7 @@ type TaskRow = {
   started_at: string | null; started_by: string | null; completed_at: string | null; completed_by: string | null;
   vehicle_id: string | null;
   due_at: string | null;
+  scheduled_at: string | null;
   accept_by: string | null;
   accepted_at: string | null;
   awaits_shift: boolean;
@@ -126,15 +129,19 @@ type TaskRow = {
   vehicle: { plate_number: string } | null;
   card: { card_number: number | string } | null;
 };
-const TASK_COLUMNS = "id,branch_id,task_type,task_type_names,description,assignee_id,backup_id,status,created_by,created_at,started_at,started_by,completed_at,completed_by,vehicle_id,due_at,accept_by,accepted_at,awaits_shift,multi_day_maintenance,duration_minutes,branch:branches(name),vehicle:vehicles(plate_number),card:maintenance_cards(card_number)";
+const TASK_COLUMNS = "id,branch_id,task_type,task_type_names,description,assignee_id,backup_id,status,created_by,created_at,started_at,started_by,completed_at,completed_by,vehicle_id,due_at,scheduled_at,accept_by,accepted_at,awaits_shift,multi_day_maintenance,duration_minutes,branch:branches(name),vehicle:vehicles(plate_number),card:maintenance_cards(card_number)";
 
 async function toTasks(client: Client, rows: readonly TaskRow[]): Promise<AssignedTask[]> {
   const people = new Set<string>();
   for (const row of rows) for (const id of [row.assignee_id, row.backup_id, row.created_by, row.started_by, row.completed_by]) if (id) people.add(id);
   const waiting = rows.filter((row) => row.awaits_shift).map((row) => row.assignee_id);
-  const [names, shifts] = await Promise.all([
+  // Holds (2026-12-22) are read for tasks in progress only: nothing else can be on hold or wait for a decision.
+  const active = rows.filter((row) => row.status === "in_progress").map((row) => row.id);
+  const now = Date.now();
+  const [names, shifts, holds] = await Promise.all([
     displayNames(client, [...people]),
     loadAvailability(waiting).catch((error: unknown) => { reportAssignmentError("nextShift", error); return new Map<string, Availability>(); }),
+    active.length > 0 ? loadHolds(client, active, "assigned_task_id") : Promise.resolve(new Map()),
   ]);
   const name = (id: string | null) => (id ? names.get(id)?.name ?? "—" : null);
   return sortAssignments(rows.map((row) => ({
@@ -153,9 +160,12 @@ async function toTasks(client: Client, rows: readonly TaskRow[]): Promise<Assign
     createdAt: row.created_at,
     startedAt: row.started_at,
     startedBy: name(row.started_by),
+    startedById: row.started_by,
     completedAt: row.completed_at,
     completedBy: name(row.completed_by),
     dueAt: row.due_at,
+    scheduledAt: row.scheduled_at,
+    hold: holds.has(row.id) ? summarizeHolds(holds.get(row.id)!, now) : NO_HOLDS,
     vehicleId: row.vehicle_id,
     plate: row.vehicle?.plate_number ?? null,
     cardNumber: row.card ? Number(row.card.card_number) : null,
@@ -168,7 +178,7 @@ async function toTasks(client: Client, rows: readonly TaskRow[]): Promise<Assign
   })));
 }
 
-/** Adds, per task, the people who did not accept it in time. */
+/** Adds, per task, the people who did not accept it in time, and whether it went to someone else. */
 async function withMissedOffers(client: Client, tasks: readonly AssignedTask[]): Promise<AssignedTask[]> {
   const asked = tasks.filter((task) => task.acceptBy !== null).map((task) => task.id);
   if (asked.length === 0) return [...tasks];
@@ -178,7 +188,9 @@ async function withMissedOffers(client: Client, tasks: readonly AssignedTask[]):
   const names = await displayNames(client, [...new Set(rows.map((row) => row.user_id))]);
   const missed = new Map<string, { name: string; starLost: boolean }[]>();
   for (const row of rows) missed.set(row.task_id, [...(missed.get(row.task_id) ?? []), { name: names.get(row.user_id)?.name ?? "—", starLost: row.penalty_stars > 0 }]);
-  return tasks.map((task) => ({ ...task, missed: missed.get(task.id) ?? [] }));
+  // The first person's offer lapsed and the task now has someone else: it was handed on.
+  const firstPerson = new Map(rows.filter((row) => row.position === 1).map((row) => [row.task_id, row.user_id]));
+  return tasks.map((task) => ({ ...task, missed: missed.get(task.id) ?? [], reassigned: (firstPerson.get(task.id) ?? task.assigneeId) !== task.assigneeId }));
 }
 
 const LIST_LIMIT = 200;
@@ -244,6 +256,7 @@ export async function createAssignment(adminId: string, input: AssignmentInput):
     backup_id: input.backupId,
     vehicle_id: input.vehicleId,
     due_at: input.dueAt,
+    scheduled_at: input.scheduledAt,
     // Any value asks for acceptance; the database sets the deadline from its own clock.
     accept_by: needsAcceptance ? new Date().toISOString() : null,
     multi_day_maintenance: needsAcceptance && input.multiDay,
@@ -334,7 +347,7 @@ export async function acceptAssignment(userId: string, taskId: string): Promise<
   const { data, error } = await createSupabaseAdminClient().rpc("assigned_task_accept", { p_task: taskId, p_actor: userId });
   if (error) throw new AssignmentStoreError("accept", error.code);
   if (data === "accepted") return { ok: true };
-  return { ok: false, error: data === "waiting" ? "shiftNotStarted" : data === "busy" ? "activeTask" : data === "expired" ? "offerExpired" : data === "moved" ? "alreadyMoved" : "notFound" };
+  return { ok: false, error: data === "scheduled" ? "notYet" : data === "waiting" ? "shiftNotStarted" : data === "busy" ? "activeTask" : data === "expired" ? "offerExpired" : data === "moved" ? "alreadyMoved" : "notFound" };
 }
 
 /**
@@ -346,11 +359,13 @@ export async function advanceAssignment(userId: string, taskId: string, from: As
   const to = nextStatus(from);
   if (!to) return { ok: false, error: "alreadyMoved" };
   const client = createSupabaseAdminClient();
-  const current = await client.from("assigned_tasks").select("status,assignee_id,backup_id,accept_by,accepted_at,awaits_shift").eq("id", taskId).maybeSingle();
+  const current = await client.from("assigned_tasks").select("status,assignee_id,backup_id,accept_by,accepted_at,awaits_shift,scheduled_at").eq("id", taskId).maybeSingle();
   if (current.error) throw new AssignmentStoreError("task", current.error.code);
-  const row = current.data as { status: AssignmentStatus; assignee_id: string; backup_id: string | null; accept_by: string | null; accepted_at: string | null; awaits_shift: boolean } | null;
+  const row = current.data as { status: AssignmentStatus; assignee_id: string; backup_id: string | null; accept_by: string | null; accepted_at: string | null; awaits_shift: boolean; scheduled_at: string | null } | null;
   if (!row || (row.assignee_id !== userId && row.backup_id !== userId)) return { ok: false, error: "notFound" };
   if (row.status !== from) return { ok: false, error: "alreadyMoved" };
+  // Nobody starts a task before its start time (2026-12-22; also enforced by the database).
+  if (from === "new" && row.scheduled_at && Date.parse(row.scheduled_at) > Date.now()) return { ok: false, error: "notYet" };
   // The responsible person accepts first (also enforced by the database); the backup person accepts by starting.
   if (from === "new" && row.awaits_shift && row.assignee_id === userId) return { ok: false, error: "shiftNotStarted" };
   if (from === "new" && row.accept_by && !row.accepted_at && row.assignee_id === userId) return { ok: false, error: "acceptFirst" };
@@ -362,7 +377,35 @@ export async function advanceAssignment(userId: string, taskId: string, from: As
   if (error) {
     if (error.code === "23514") return { ok: false, error: "alreadyMoved" };
     if (isActiveTaskRefusal(error)) return { ok: false, error: "activeTask" };
+    if (error.message?.includes("suc:not_yet")) return { ok: false, error: "notYet" };
+    if (error.message?.includes("suc:on_hold")) return { ok: false, error: "onHold" };
     throw new AssignmentStoreError("advance", error.code);
   }
   return (data ?? []).length === 1 ? { ok: true, status: to } : { ok: false, error: "alreadyMoved" };
+}
+
+/**
+ * Holds on assigned tasks (2026-12-22): the database checks that the caller started the task, that it
+ * is theirs and in progress, and applies the Workers' rules (first 15 minutes at once, the rest by
+ * request). Returns "granted" or "requested".
+ */
+export async function holdAssignment(userId: string, taskId: string, reason: string, openEnded: boolean): Promise<{ ok: true; outcome: "granted" | "requested" } | { ok: false; error: HoldError }> {
+  const { data, error } = await createSupabaseAdminClient().rpc("assigned_task_hold_add", { p_task: taskId, p_actor: userId, p_reason: reason, p_open_ended: openEnded });
+  if (error) {
+    const known = holdErrorOf(error.message);
+    if (known) return { ok: false, error: known };
+    throw new AssignmentStoreError("hold", error.code);
+  }
+  return { ok: true, outcome: data === "requested" ? "requested" : "granted" };
+}
+
+/** Ends the caller's running hold on their task; nothing to do when it already ended. */
+export async function resumeAssignment(userId: string, taskId: string): Promise<{ ok: true } | { ok: false; error: HoldError }> {
+  const { error } = await createSupabaseAdminClient().rpc("assigned_task_hold_resume", { p_task: taskId, p_actor: userId });
+  if (error) {
+    const known = holdErrorOf(error.message);
+    if (known) return { ok: false, error: known };
+    throw new AssignmentStoreError("resume", error.code);
+  }
+  return { ok: true };
 }

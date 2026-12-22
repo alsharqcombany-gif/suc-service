@@ -183,6 +183,12 @@ export const operations: OperationsMessages = {
   feed: {
     offer: "نیا کام: {time} سے پہلے قبول کریں",
     missed: "آپ نے 10 منٹ میں کام قبول نہیں کیا",
+    /** Reminders before a scheduled task (2026-12-22). */
+    dueSoon: "یاد دہانی: آپ کو سونپا گیا کام {time} تک مقررہ ہے",
+    startsSoon: "یاد دہانی: آپ کو سونپا گیا کام آپ کی شفٹ کے ساتھ {time} شروع ہوگا",
+    holdPendingTask: "{name} ایک سونپا گیا کام روکنے کی درخواست کرتے ہیں",
+    holdApprovedTask: "منظور: آپ کا کام رکا ہوا ہے",
+    scheduledSoon: "یاد دہانی: آپ کو سونپا گیا کام {time} شروع ہوگا",
     missedStar: "آپ کی کارکردگی سے ایک ستارہ کم ہوا",
     holdPending: "{name} کی زیادہ ترجیح والے کام کے لیے اپنا کام روکنے کی درخواست",
     holdApproved: "منظور: زیادہ ترجیح والا کام ابھی شامل کریں",

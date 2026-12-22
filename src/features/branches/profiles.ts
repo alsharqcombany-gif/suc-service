@@ -1,6 +1,6 @@
 import "server-only";
 import { authorize } from "@/features/auth/session";
-import { hasPermission, resolveRoleFromAppMetadata } from "@/features/auth/permissions";
+import { hasPermission, travelerRolesFor, resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { readAccountProfile } from "@/features/auth/profile";
 import { loadBranchTeam, type BranchTeamMember } from "@/features/assignments/server";
 import type { ShiftNames } from "@/features/availability/model";
@@ -185,7 +185,7 @@ export async function loadBranchVehicle(branchParam: string, vehicleParam: strin
     const branchName = (branch.data as { name: string } | null)?.name;
     if (!branchName || (vehicle.data as { branch_id: string | null } | null)?.branch_id !== branchId) return { ok: true, value: null };
     const showMoney = hasPermission(auth.user.role, "reports:financial");
-    const detail = await loadVehicleDetail({ id: auth.user.id, showMoney }, vehicleId);
+    const detail = await loadVehicleDetail({ id: auth.user.id, showMoney, travelers: travelerRolesFor(auth.user.role), role: auth.user.role }, vehicleId);
     return { ok: true, value: detail ? { branchId, branchName, detail, showMoney } : null };
   } catch (error) {
     logError("vehicle", error);

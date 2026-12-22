@@ -9,6 +9,7 @@ import { vault } from "@/i18n/messages/vault/ur";
 import { delays } from "@/i18n/messages/delays/ur";
 import { operations } from "@/i18n/messages/operations/ur";
 import { driver } from "@/i18n/messages/driver/ur";
+import { applications } from "@/i18n/messages/applications/ur";
 import { branchProfiles } from "@/i18n/messages/branch-profiles/ur";
 
 export const messages: Messages = {
@@ -23,6 +24,7 @@ export const messages: Messages = {
   delays,
   operations,
   driver,
+  applications,
   branchProfiles,
   adminDashboardMetrics: [
     { id: "vehicles", label: "رجسٹر میں گاڑیاں", details: ["برانچیں", "ورکشاپس میں"] },
@@ -111,6 +113,13 @@ export const messages: Messages = {
       communications: "رابطہ",
       support: "تکنیکی معاونت",
     },
+    applicationsPages: {
+      drivers: "ڈرائیور",
+      trips: "سفر",
+      notifications: "اطلاعات",
+      communications: "رابطہ",
+      support: "تکنیکی معاونت",
+    },
     supervisorPages: {
       dashboard: "ڈیش بورڈ",
       "maintenance-cards": "مینٹیننس کارڈز",
@@ -129,6 +138,7 @@ export const messages: Messages = {
       worker: "ورکر",
       driver: "ڈرائیور",
       carwash: "کار واش",
+      applications: "ایپلیکیشنز شعبہ",
       developer: "ڈیولپر",
     },
     badges: {
@@ -341,6 +351,17 @@ export const messages: Messages = {
       ],
       responsibility: "ایڈمن سکاکا کی کسی شاخ کے لیے کار واش اکاؤنٹ بناتا ہے؛ اس کے دھلائی کے کام شریک کارکنوں کے لیے شمار ہوتے ہیں۔",
     },
+    applications: {
+      description: "ہر شاخ میں ڈرائیوروں اور ان کے سفروں کی نگرانی: حالت، جاری اور مکمل سفر، اور سڑک کے انتباہات۔",
+      summaryLabel: "ایپلیکیشنز شعبہ کا خلاصہ",
+      metrics: ["ڈرائیور", "جاری سفر", "سڑک کے انتباہات"],
+      panels: [
+        { title: "ڈرائیور", description: "ڈرائیوروں کی پروفائل، حالت اور سفر۔" },
+        { title: "سفر", description: "براہِ راست نقشہ، ہر سفر کی تفصیل اور نقل و حرکت کا ریکارڈ۔" },
+        { title: "انتباہات", description: "سفر کا آغاز، سڑک کے واقعات، اور دیر سے کھلے سفر۔" },
+      ],
+      responsibility: "ڈرائیور اور ان کے سفر صرف ایپلیکیشنز شعبہ کی ذمہ داری ہیں؛ فالو اَپ باقی کرداروں کو دیکھتا ہے۔",
+    },
   },
   dashboard: {
     eyebrow: "فالو اَپ شعبہ",
@@ -506,6 +527,10 @@ export const messages: Messages = {
     cityPlaceholder: "اپنا شہر درج کریں",
     branch: "متعلقہ برانچ",
     branchPlaceholder: "برانچ منتخب کریں",
+    idNumber: "اقامہ / قومی شناختی نمبر",
+    idNumberPlaceholder: "10 ہندسے",
+    idNumberHint: "اقامہ 2 سے شروع ہوتا ہے؛ سعودی قومی شناخت 1 سے۔",
+    optional: "اختیاری",
     shift: "شفٹ",
     shiftPlaceholder: "شفٹ منتخب کریں",
     shiftOptions: { morning: "صبح کی شفٹ", evening: "شام کی شفٹ", both: "دونوں شفٹیں" },
@@ -518,6 +543,7 @@ export const messages: Messages = {
       forbidden: "آپ کا سیشن ختم ہو گیا ہے۔ دوبارہ سائن اِن کریں۔",
       invalidBranch: "فہرست سے ایک برانچ منتخب کریں۔",
       invalidShift: "فہرست سے ایک شفٹ منتخب کریں۔",
+      invalidIdNumber: "درست اقامہ یا قومی شناختی نمبر درج کریں: 2 (اقامہ) یا 1 (قومی شناخت) سے شروع ہونے والے 10 ہندسے۔",
     },
     branchesUnavailable: "برانچ کی فہرست لوڈ نہیں ہو سکی۔ صفحہ ریفریش کر کے دوبارہ کوشش کریں۔",
     shiftsUnavailable: "شفٹوں کی فہرست لوڈ نہیں ہو سکی۔ صفحہ ریفریش کر کے دوبارہ کوشش کریں۔",

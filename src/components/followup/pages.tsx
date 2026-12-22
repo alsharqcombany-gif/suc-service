@@ -5,7 +5,7 @@ import { CardDetailView, CardStatusSummary } from "@/components/fleet/card-detai
 import { WorkshopDetailView } from "@/components/fleet/workshop-detail";
 import { WorkshopsWorkspace } from "@/components/fleet/workshops-workspace";
 import type { FleetView } from "@/components/fleet/view";
-import { hasPermission, type Permission } from "@/features/auth/permissions";
+import { hasPermission, travelerRolesFor, type Permission } from "@/features/auth/permissions";
 import type { CurrentUser } from "@/features/auth/session";
 import { loadActivityPage, loadFollowupDashboard, loadFollowupQueue, loadMonitorCard, loadMonitorWorkshop, loadMonitorWorkshops, loadVehicleDetail, loadVehiclesWorkspace, reportMonitorError, type Viewer } from "@/features/monitor/server";
 import { ACTIVITY_PAGE_SIZE, parsePeriod } from "@/features/monitor/dashboard";
@@ -42,7 +42,7 @@ import { Card } from "@/components/layout/card";
 type Base = Readonly<{ locale: Locale; messages: Messages; user: CurrentUser }>;
 
 function viewerOf(user: CurrentUser): Viewer {
-  return { id: user.id, showMoney: hasPermission(user.role, "reports:financial") };
+  return { id: user.id, showMoney: hasPermission(user.role, "reports:financial"), travelers: travelerRolesFor(user.role), role: user.role };
 }
 
 function fleetViewOf(user: CurrentUser): FleetView {
@@ -106,12 +106,12 @@ export async function FollowupDashboardPage({ locale, messages, user, branch, pe
         (error: unknown) => { reportNotificationError("dashboard", error); return null; },
       )
       : Promise.resolve(null),
-    loadActivityPage(activityFilter, ACTIVITY_PAGE_SIZE).catch((error: unknown) => { reportMonitorError("events", error); return null; }),
+    loadActivityPage(activityFilter, travelerRolesFor(role), ACTIVITY_PAGE_SIZE).catch((error: unknown) => { reportMonitorError("events", error); return null; }),
     allowed(user, "work:hold-decide") ? listHoldRequests(user.id).catch((error: unknown) => { reportHoldError("dashboard", error); return null; }) : Promise.resolve(undefined),
   ]);
   if (!result) return <LoadError messages={messages} href={"/"} />;
   // "Support requests": the late cards Follow-up must act on; fails on its own (the card shows an error).
-  const queue = await loadFollowupQueue().catch((error: unknown) => { reportMonitorError("followup-queue", error); return null; });
+  const queue = await loadFollowupQueue(viewerOf(user)).catch((error: unknown) => { reportMonitorError("followup-queue", error); return null; });
   return (
     <FollowupDashboard
       locale={locale}

@@ -2,8 +2,9 @@ import "server-only";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { displayNames } from "@/features/tracking/server";
 import { readAll } from "@/lib/supabase/read-all";
+import type { SystemRoleKey } from "@/lib/roles";
 import {
-  delaySettingsOrDefault, type Delay, type DelayCursor, type DelayPage, type DelayEvent, type DelayEventKind, type DelayKind, type DelayLevel, type DelayResolution,
+  delaySettingsOrDefault, hearsDelay, type Delay, type DelayCursor, type DelayPage, type DelayEvent, type DelayEventKind, type DelayKind, type DelayLevel, type DelayResolution,
   type DelaySettings, type DelayStatus, type DelayType, type DelayWriteError, type ExtensionReason, type ExtensionRequest, type ExtensionStatus,
 } from "./model";
 
@@ -34,12 +35,13 @@ export function reportDelayError(source: string, error: unknown) {
 
 type Client = ReturnType<typeof createSupabaseAdminClient>;
 
-const DELAY_COLUMNS = "id,kind,type,level,status,paused,clock_from,detected_at,level_at,responsible_id,reason,reason_by,reason_at,resolved_at,resolution,card_id,trip_id,vehicle_id,branch_id,card:maintenance_cards(card_number),vehicle:vehicles(plate_number),branch:branches(name)";
+const DELAY_COLUMNS = "id,kind,type,level,status,paused,clock_from,detected_at,level_at,responsible_id,reason,reason_by,reason_at,resolved_at,resolution,card_id,trip_id,vehicle_id,branch_id,card:maintenance_cards(card_number),vehicle:vehicles(plate_number),branch:branches(name),trip:trips(traveler_role)";
 type DelayRow = {
   id: string; kind: DelayKind; type: DelayType; level: DelayLevel; status: DelayStatus; paused: boolean; clock_from: string; detected_at: string; level_at: string;
   responsible_id: string | null; reason: string | null; reason_by: string | null; reason_at: string | null; resolved_at: string | null; resolution: DelayResolution | null;
   card_id: string | null; trip_id: string | null; vehicle_id: string | null; branch_id: string | null;
   card: { card_number: number | string } | null; vehicle: { plate_number: string } | null; branch: { name: string } | null;
+  trip: { traveler_role: string | null } | null;
 };
 
 async function toDelays(client: Client, rows: readonly DelayRow[]): Promise<Delay[]> {
@@ -54,6 +56,7 @@ async function toDelays(client: Client, rows: readonly DelayRow[]): Promise<Dela
     resolvedAt: row.resolved_at, resolution: row.resolution,
     cardId: row.card_id, cardNumber: row.card ? Number(row.card.card_number) : null, tripId: row.trip_id,
     vehicleId: row.vehicle_id, plate: row.vehicle?.plate_number ?? null, branchId: row.branch_id, branchName: row.branch?.name ?? null,
+    travelerRole: row.kind === "road" ? row.trip?.traveler_role ?? null : null,
   }));
 }
 
@@ -62,9 +65,11 @@ const OPEN_LIMIT = 2000;
 /**
  * Open delays, highest level and longest at it first. `minLevel`: only from
  * that level; `responsibleId`: only theirs; `orResponsible`: that person's own
- * delays at any level in addition to `minLevel` ones.
+ * delays at any level in addition to `minLevel` ones. `hearing`: only those
+ * this reader hears about (`hearsDelay`: by department, traveler and level,
+ * 2026-12-22); pass it whenever the list is shown to a reader.
  */
-export async function listOpenDelays(options: Readonly<{ minLevel?: DelayLevel; responsibleId?: string; orResponsible?: string; kind?: DelayKind }> = {}): Promise<Delay[]> {
+export async function listOpenDelays(options: Readonly<{ minLevel?: DelayLevel; responsibleId?: string; orResponsible?: string; kind?: DelayKind; hearing?: Readonly<{ id: string; role: SystemRoleKey | null }> }> = {}): Promise<Delay[]> {
   const client = createSupabaseAdminClient();
   let query = client.from("delays").select(DELAY_COLUMNS).neq("status", "resolved");
   if (options.kind) query = query.eq("kind", options.kind);
@@ -73,7 +78,9 @@ export async function listOpenDelays(options: Readonly<{ minLevel?: DelayLevel; 
   else if (options.minLevel) query = query.gte("level", options.minLevel);
   const { data, error } = await query.order("level", { ascending: false }).order("level_at", { ascending: true }).limit(OPEN_LIMIT);
   if (error) throw new DelayStoreError("open", error.code);
-  return toDelays(client, (data ?? []) as unknown as DelayRow[]);
+  const delays = await toDelays(client, (data ?? []) as unknown as DelayRow[]);
+  const hearing = options.hearing;
+  return hearing ? delays.filter((delay) => hearsDelay(hearing.id, hearing.role, delay)) : delays;
 }
 
 /**
@@ -110,11 +117,16 @@ export type CardDelays = Readonly<{
   originalDueAt: string | null;
 }>;
 
-/** The delay picture of one card (caller checked the card is in the reader's scope). */
+/**
+ * The delay picture of one card (caller checked the card is in the reader's scope).
+ * Maintenance delays only: a card's delays belong to the card's workflow, never a
+ * traveller's road incident, which only the department monitoring that traveller
+ * hears (2026-12-22, `delayAudienceLevel`).
+ */
 export async function loadCardDelays(cardId: string): Promise<CardDelays> {
   const client = createSupabaseAdminClient();
   const [delays, extensions, card] = await Promise.all([
-    client.from("delays").select(DELAY_COLUMNS).eq("card_id", cardId).order("detected_at", { ascending: false }).limit(10),
+    client.from("delays").select(DELAY_COLUMNS).eq("card_id", cardId).eq("kind", "maintenance").order("detected_at", { ascending: false }).limit(10),
     listExtensions(client, { cardId }),
     client.from("maintenance_cards").select("original_due_at").eq("id", cardId).maybeSingle(),
   ]);

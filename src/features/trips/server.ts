@@ -574,13 +574,15 @@ async function startDriverTrip(client: Client, actor: Actor, destination: TripDe
   let acceptTask = false;
   if (links.assignedTaskId) {
     const { data, error } = await client.from("assigned_tasks")
-      .select("status,assignee_id,backup_id,accept_by,accepted_at,awaits_shift,vehicle_id,maintenance_card_id,card:maintenance_cards(status)")
+      .select("status,assignee_id,backup_id,accept_by,accepted_at,awaits_shift,scheduled_at,vehicle_id,maintenance_card_id,card:maintenance_cards(status)")
       .eq("id", links.assignedTaskId).maybeSingle();
     if (error) throw new TripsStoreError("task", error.code);
-    const task = data as unknown as { status: string; assignee_id: string; backup_id: string | null; accept_by: string | null; accepted_at: string | null; awaits_shift: boolean; vehicle_id: string | null; maintenance_card_id: string | null; card: { status: string } | null } | null;
+    const task = data as unknown as { status: string; assignee_id: string; backup_id: string | null; accept_by: string | null; accepted_at: string | null; awaits_shift: boolean; scheduled_at: string | null; vehicle_id: string | null; maintenance_card_id: string | null; card: { status: string } | null } | null;
     if (!task || (task.assignee_id !== actor.id && task.backup_id !== actor.id) || task.status === "completed" || !task.vehicle_id) return { ok: false as const, error: "task" as const };
     // Their shift has not begun: the task is not theirs to start yet (the backup person may step in).
     if (task.awaits_shift && task.assignee_id === actor.id) return { ok: false as const, error: "task" as const };
+    // Nobody starts it before its start time (2026-12-22), the backup person included.
+    if (task.status === "new" && task.scheduled_at && Date.parse(task.scheduled_at) > Date.now()) return { ok: false as const, error: "task" as const };
     if (vehicleId !== null && vehicleId !== task.vehicle_id) return { ok: false as const, error: "vehicle" as const };
     vehicleId = task.vehicle_id;
     // The card is linked only while it is still open.

@@ -57,10 +57,14 @@ export type FeedItem =
     acceptBy?: string | null;
     /** Alert "missed": a star was taken off the reader's evaluation. */
     starLost?: boolean;
+    /** Alert "startsSoon": when the task starts; `scheduled`: at the start time the Admin set, else with the person's shift. */
+    startsAt?: string | null;
+    scheduled?: boolean;
   }>)
   | (Base & Readonly<{
     /** A Worker's request for a further 15-minute hold (2026-12-20): pending for whoever decides it, the decision for the Worker. */
-    source: "hold"; holdId: string; reportId: string; state: "pending" | "approved" | "rejected"; worker: string; task: string | null; vehicle: string | null; mine: boolean;
+    /** A Worker's own task (`reportId`) or, since 2026-12-22, an assigned task (`assignedTaskId`). */
+    source: "hold"; holdId: string; reportId: string | null; assignedTaskId?: string | null; state: "pending" | "approved" | "rejected"; worker: string; task: string | null; vehicle: string | null; mine: boolean;
   }>)
   | (Base & Readonly<{ source: "support"; subject: string; idleDays: number }>)
   | (Base & Readonly<{ source: "direct"; title: string; body: string | null; /** What it is about (for example "maintenance_card"), and its id; null for general notices. */ entityType?: string | null; entityId?: string | null }>)
@@ -103,7 +107,7 @@ export type FeedRef =
 
 /**
  * Feed ids: "m:<contact>", "d:<delay>:<level>", "x:<extension request>:<p|a|r>", "s:<ticket>:<last activity ms>",
- * "n:<notification>", "t:<support ticket>", "a:<assigned task>:<s|c|l|o|m>:<event ms>" (started, completed, late, offered, missed),
+ * "n:<notification>", "t:<support ticket>", "a:<assigned task>:<s|c|l|o|m|u|w>:<event ms>" (started, completed, late, offered, missed, due soon, starts soon),
  * "r:<trip>" (trip started), "r:<trip>:l" (open for more than 3 hours), "h:<hold request>:<p|a|r>".
  * A delay's id carries its level, so each escalation is unread again; an extension request's id carries its state
  * (pending, approved, rejected); a stalled support ticket's id carries its last activity.
@@ -121,7 +125,7 @@ export function parseFeedId(value: unknown): FeedRef | null {
   if (match) return { source: "extension", id: match[1], key: lower };
   match = new RegExp(`^h:(${UUID}):[par]$`).exec(lower);
   if (match) return { source: "hold", id: match[1], key: lower };
-  match = new RegExp(`^a:(${UUID}):[sclom]:([1-9][0-9]{0,15})$`).exec(lower);
+  match = new RegExp(`^a:(${UUID}):[sclomuw]:([1-9][0-9]{0,15})$`).exec(lower);
   if (match && Number.isSafeInteger(Number(match[2]))) return { source: "task", id: match[1], key: lower };
   match = new RegExp(`^r:(${UUID})(?::l)?$`).exec(lower);
   if (match) return { source: "trip", id: match[1], key: lower };
@@ -153,7 +157,7 @@ export function tripItemId(id: string, long = false): string {
   return `r:${id.toLowerCase()}${long ? ":l" : ""}`;
 }
 
-const TASK_ALERT_CODES: Record<TaskAlertKind, "s" | "c" | "l" | "o" | "m"> = { started: "s", completed: "c", late: "l", offer: "o", missed: "m" };
+const TASK_ALERT_CODES: Record<TaskAlertKind, "s" | "c" | "l" | "o" | "m" | "u" | "w"> = { started: "s", completed: "c", late: "l", offer: "o", missed: "m", dueSoon: "u", startsSoon: "w" };
 
 export function taskItemId(id: string, alert: TaskAlertKind, at: number): string {
   return `a:${id.toLowerCase()}:${TASK_ALERT_CODES[alert]}:${at}`;

@@ -11,6 +11,7 @@ export const viewAs: ViewAsMessages = {
     followup: { title: "फ़ॉलो-अप विभाग", description: "फ़ॉलो-अप अनुरोध, संचार और एस्केलेशन संभालें।", person: "फ़ॉलो-अप खाता" },
     driver: { title: "ड्राइवर खाता", description: "यात्राएँ और डिलीवरी की स्थिति देखें।", person: "ड्राइवर" },
     carwash: { title: "कार वॉश खाता", description: "सकाका शाखाओं के धुलाई कार्य देखें।", person: "कार वॉश" },
+    applications: { title: "एप्लिकेशन विभाग", description: "हर शाखा में चालकों और उनकी यात्राओं पर नज़र रखें।", person: "एप्लिकेशन खाता" },
   },
   chooseBranch: "शाखा चुनें",
   noBranch: "बिना शाखा",

@@ -1,6 +1,7 @@
 "use server";
 
 import { authorize } from "@/features/auth/session";
+import { travelerRolesFor } from "@/features/auth/permissions";
 import { listCardPhotos, reportPhotoError } from "@/features/photos/server";
 import type { UploadedPhoto } from "@/features/photos/model";
 import { isUuid, parseZoneInput } from "./model";
@@ -39,13 +40,13 @@ export async function endFieldTrip(): Promise<TripActionResult> {
   }
 }
 
-/** Closes another account's trip open for more than 3 hours (`trips:close`, Follow-up). */
+/** Closes another account's trip open for more than 3 hours (`trips:close`: Follow-up for its travelers, Applications for Drivers). */
 export async function closeLongTrip(tripId: unknown): Promise<{ ok: true } | { ok: false; error: CloseTripError | "forbidden" }> {
   if (!isUuid(tripId)) return { ok: false, error: "invalid" };
   const auth = await authorize("trips:close");
   if (!auth.ok) return { ok: false, error: "forbidden" };
   try {
-    return await closeTrip(auth.user.id, tripId);
+    return await closeTrip(auth.user.id, tripId, travelerRolesFor(auth.user.role));
   } catch (error) {
     reportTrackingError("closeTrip", error);
     return { ok: false, error: "failed" };
@@ -69,7 +70,7 @@ export async function fetchLiveTracking(): Promise<{ ok: true; data: LiveTrackin
   const auth = await authorize("tracking:manage", { readOnly: true });
   if (!auth.ok) return { ok: false, error: "forbidden" };
   try {
-    return { ok: true, data: await loadLiveTracking() };
+    return { ok: true, data: await loadLiveTracking(travelerRolesFor(auth.user.role)) };
   } catch (error) {
     reportTrackingError("live", error);
     return { ok: false, error: "failed" };
@@ -79,7 +80,7 @@ export async function fetchLiveTracking(): Promise<{ ok: true; data: LiveTrackin
 export type ZoneSaveResult = Readonly<{ ok: true } | { ok: false; error: "invalid" | "notFound" | "forbidden" | "failed" }>;
 
 export async function saveGeofence(input: { type: string; id: string; lat: string; lng: string; radius: string }): Promise<ZoneSaveResult> {
-  const auth = await authorize("tracking:manage");
+  const auth = await authorize("tracking:geofences");
   if (!auth.ok) return { ok: false, error: "forbidden" };
   const parsed = parseZoneInput({
     type: String(input?.type ?? ""), id: String(input?.id ?? ""), lat: String(input?.lat ?? ""), lng: String(input?.lng ?? ""), radius: String(input?.radius ?? ""),
@@ -111,7 +112,7 @@ export async function fetchTripDetail(userId: unknown): Promise<{ ok: true; data
   if (!auth.ok) return { ok: false, error: "forbidden" };
   if (!isUuid(userId)) return { ok: false, error: "notFound" };
   try {
-    const data = await loadTripDetail(userId);
+    const data = await loadTripDetail(userId, travelerRolesFor(auth.user.role));
     return data ? { ok: true, data } : { ok: false, error: "notFound" };
   } catch (error) {
     reportTrackingError("detail", error);
@@ -126,7 +127,7 @@ export async function saveTripNote(userId: unknown, body: unknown): Promise<{ ok
   const text = parseNoteBody(body);
   if (text === null) return { ok: false, error: "invalid" };
   try {
-    return (await addTripNote(userId, auth.user.id, text)) === "saved" ? { ok: true } : { ok: false, error: "notFound" };
+    return (await addTripNote(userId, auth.user.id, text, travelerRolesFor(auth.user.role))) === "saved" ? { ok: true } : { ok: false, error: "notFound" };
   } catch (error) {
     reportTrackingError("addNote", error);
     return { ok: false, error: "failed" };
@@ -139,7 +140,7 @@ export async function fetchHistoryRoute(userId: unknown, tripId: unknown): Promi
   if (!auth.ok) return { ok: false, error: "forbidden" };
   if (!isUuid(userId) || !isUuid(tripId)) return { ok: false, error: "notFound" };
   try {
-    const route = await loadHistoryRoute(userId, tripId);
+    const route = await loadHistoryRoute(userId, tripId, travelerRolesFor(auth.user.role));
     return route ? { ok: true, route } : { ok: false, error: "notFound" };
   } catch (error) {
     reportTrackingError("historyRoute", error);

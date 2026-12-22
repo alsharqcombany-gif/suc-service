@@ -17,8 +17,11 @@ import { isSakakaBranchName, isSystemRoleKey, type SystemRoleKey } from "../../l
  * same-branch Workers, Drivers and Supervisor plus Admin; Car Wash reaches
  * Sakaka Car Wash accounts and Workers plus Admin; the Developer and Admins reach each other,
  * and no other role reaches the Developer.
+ * The Applications Department (2026-12-22) reaches Drivers of every branch, Admin and Follow-up only,
+ * and only they reach it (migration 20261222150000). Follow-up and Workers of every branch reach each
+ * other (2026-12-22, migration 20261222180000); Follow-up still does not reach Drivers or Car Wash.
  */
-export const COMMUNICATION_CONTACT_ROLES = ["admin", "followup", "supervisor", "worker", "driver", "carwash", "developer"] as const satisfies readonly SystemRoleKey[];
+export const COMMUNICATION_CONTACT_ROLES = ["admin", "followup", "supervisor", "worker", "driver", "carwash", "applications", "developer"] as const satisfies readonly SystemRoleKey[];
 
 export type CommunicationContactRole = (typeof COMMUNICATION_CONTACT_ROLES)[number];
 
@@ -85,10 +88,17 @@ export function communicationPairAllowed(
   const { role: a } = caller;
   const { role: b } = contact;
   if (a === "developer" || b === "developer") return a === "admin" || b === "admin";
+  // Applications Department (2026-12-22): Drivers (every branch), Admin, and Follow-up.
+  if (a === "applications" || b === "applications") {
+    const other = a === "applications" ? b : a;
+    return other === "driver" || other === "admin" || other === "followup";
+  }
 
   const inFieldReach = ["worker", "driver", "carwash"].includes(a) || ["worker", "driver", "carwash"].includes(b);
   if (inFieldReach) {
     if (a === "admin" || b === "admin") return true;
+    // Follow-up ↔ Worker, every branch (user decision 2026-12-22, migration 20261222180000).
+    if ((a === "followup" && b === "worker") || (a === "worker" && b === "followup")) return true;
     if ((a === "carwash" && (b === "carwash" || b === "worker")) || (b === "carwash" && a === "worker")) {
       return isSakakaBranchName(caller.branchName) && isSakakaBranchName(contact.branchName);
     }

@@ -3,7 +3,7 @@
 import { Avatar } from "@/components/people/avatar";
 import type { HoldSummary } from "@/features/work/holds";
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { fill, formatters } from "@/components/fleet/format";
@@ -14,7 +14,7 @@ import { StarRatingInput } from "@/components/fleet/star-rating-input";
 import type { FollowupInputs } from "@/features/excellence/evaluation";
 import { useToast } from "@/components/fleet/toast";
 import { reviewWorkReport } from "@/features/work/actions";
-import { CONDITION_ITEMS, finishedOnTime, participantNames, REVIEW_NOTE_MAX, REVIEW_POINTS_MAX, REVIEW_STARS_MAX, sortForReview, sortWorkers, taskTypeName, type WorkDecision, type WorkerSummary, type WorkReport, type WorkStatus } from "@/features/work/model";
+import { CONDITION_ITEMS, finishedOnTime, participantNames, REVIEW_NOTE_MAX, REVIEW_POINTS_MAX, REVIEW_STARS_MAX, sortForReview, sortWorkers, taskTime, taskTypeName, type WorkDecision, type WorkerSummary, type WorkReport, type WorkStatus } from "@/features/work/model";
 import type { WorkerReports } from "@/features/work/server";
 import type { Locale } from "@/i18n/config";
 import { TaskDescription } from "@/components/worker/task-description";
@@ -23,6 +23,7 @@ import { useViewOnly } from "@/components/layout/view-only";
 import { refreshNavBadges } from "@/components/layout/nav-badges";
 import { BackLink } from "@/components/layout/back-link";
 import { Card } from "@/components/layout/card";
+import { LoadMoreButton, REGISTER_PAGE_SIZE, useLoadMore } from "@/components/layout/load-more";
 
 const STATUS_TONE: Readonly<Record<WorkStatus, string>> = { in_progress: "tone-info", pending: "tone-warning", approved: "tone-success", rejected: "tone-danger", recorded: "tone-success", cancelled: "tone-neutral" };
 
@@ -30,34 +31,93 @@ function initials(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0)).join(" ") || "?";
 }
 
-/** Worker directory: each Worker with the number of jobs waiting for review. */
+/**
+ * Worker directory: each Worker with the review status, the latest submitted task and the latest decision.
+ * A full-width register (UI review 2026-12-22): it was a capped list card showing names only, alphabetically,
+ * scrolling 133 rows inside 640px with the rest of the screen empty. Now it is a table that the page scrolls,
+ * newest activity first, with search, an "awaiting review" filter and "Load more".
+ */
 export function WorkerDirectory({ locale, messages, workers }: Readonly<{ locale: Locale; messages: Messages; workers: WorkerSummary[] }>) {
   const copy = messages.monitor.review;
+  const columns = copy.directoryColumns;
   const format = formatters(locale);
-  const list = sortWorkers(workers, locale);
+  const router = useRouter();
+  const [query, setQuery] = useState("");
+  const [onlyPending, setOnlyPending] = useState(false);
+  const sorted = useMemo(() => sortWorkers(workers, locale), [workers, locale]);
+  const list = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase(locale);
+    return sorted.filter((worker) => (!onlyPending || worker.pending > 0)
+      && (!needle || `${worker.name} ${worker.branch ?? ""}`.toLocaleLowerCase(locale).includes(needle)));
+  }, [sorted, query, onlyPending, locale]);
+  const page = useLoadMore(list, REGISTER_PAGE_SIZE, `${query}|${onlyPending}`);
+  const pendingWorkers = workers.filter((worker) => worker.pending > 0).length;
   return (
     <>
       <DashboardHeader title={copy.title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} />
-      <Card as="article" span title={copy.directoryTitle} description={copy.directoryDescription} actions={<span className="status sm no-dot">{fill(copy.workerCount, { count: format.number(list.length) })}</span>}>{list.length === 0 ? (
-          <div className="empty-state centered"><strong>{copy.emptyWorkers}</strong></div>
-        ) : (
-          <div className="row-list">
-            {list.map((worker) => (
-              <Link className="row-item worker-directory-person" key={worker.id} href={`/worker-evaluation/${worker.id}`}>
-                <Avatar url={worker.avatarUrl} fallback={initials(worker.name)} />
-                <span className="row-text">
-                  <strong>{worker.name}</strong>
-                  <small>{worker.branch ?? "—"}</small>
-                </span>
-                <span className={`status sm ${worker.pending > 0 ? "tone-warning" : "tone-neutral"}`}>
-                  {worker.pending > 0
-                    ? fill(copy.pendingCount, { count: format.number(worker.pending) })
-                    : worker.total > 0 ? fill(copy.allReviewed, { count: format.number(worker.total) }) : copy.noneRecorded}
-                </span>
-                <span className="text-link" aria-hidden="true">{copy.viewWork}</span>
-              </Link>
-            ))}
+      <Card as="article" kind="page" span headClassName="fleet-register-head" title={copy.directoryTitle}
+        description={fill(copy.directoryShown, { shown: format.number(list.length), total: format.number(workers.length) })} descriptionLive
+        actions={workers.length > 0 ? (
+          <div className="fleet-head-tools">
+            <select className={`select${onlyPending ? " is-filtered" : ""}`} aria-label={columns.status} value={onlyPending ? "pending" : ""} onChange={(event) => setOnlyPending(event.currentTarget.value === "pending")}>
+              <option value="">{copy.directoryFilters.all}</option>
+              <option value="pending">{copy.directoryFilters.pending} ({format.number(pendingWorkers)})</option>
+            </select>
+            <label className="search-control">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m16 16 4 4" /></svg>
+              <span className="sr-only">{copy.directorySearch}</span>
+              <input type="search" value={query} placeholder={copy.directorySearch} onChange={(event) => setQuery(event.currentTarget.value)} autoComplete="off" />
+            </label>
           </div>
+        ) : undefined}>{workers.length === 0 ? (
+          <div className="empty-state centered"><strong>{copy.emptyWorkers}</strong></div>
+        ) : list.length === 0 ? (
+          <div className="empty-state centered"><strong>{copy.directoryNoMatches}</strong></div>
+        ) : (
+          <>
+            <div className="table-scroll table-cards">
+              <table className="worker-directory-table" style={{ ["--table-min-width" as string]: "860px" }}>
+                <thead>
+                  <tr>
+                    <th scope="col">{columns.worker}</th>
+                    <th scope="col">{columns.status}</th>
+                    <th scope="col">{columns.lastSubmitted}</th>
+                    <th scope="col">{columns.lastReviewed}</th>
+                    <th scope="col"><span className="sr-only">{copy.viewWork}</span></th>
+                  </tr>
+                </thead>
+                <tbody id="worker-directory-rows">
+                  {page.visible.map((worker) => {
+                    const href = `/worker-evaluation/${worker.id}`;
+                    return (
+                      <tr key={worker.id} className="is-clickable" onClick={() => router.push(href)}>
+                        <td>
+                          <span className="excellence-person">
+                            <Avatar className="avatar sm" url={worker.avatarUrl} fallback={initials(worker.name)} />
+                            <span className="cell-primary">
+                              <Link href={href} onClick={(event) => event.stopPropagation()}><strong>{worker.name}</strong></Link>
+                              <small>{worker.branch ?? "—"}</small>
+                            </span>
+                          </span>
+                        </td>
+                        <td data-label={columns.status}>
+                          <span className={`status sm ${worker.pending > 0 ? "tone-warning" : worker.total > 0 ? "tone-success" : "tone-neutral"}`}>
+                            {worker.pending > 0
+                              ? fill(copy.pendingCount, { count: format.number(worker.pending) })
+                              : worker.total > 0 ? fill(copy.allReviewed, { count: format.number(worker.total) }) : copy.noneRecorded}
+                          </span>
+                        </td>
+                        <td data-label={columns.lastSubmitted}>{worker.lastSubmittedAt ? format.dateTime(worker.lastSubmittedAt) : <span className="cell-muted">—</span>}</td>
+                        <td data-label={columns.lastReviewed}>{worker.lastReviewedAt ? format.dateTime(worker.lastReviewedAt) : <span className="cell-muted">{worker.total > 0 ? copy.notReviewedYet : "—"}</span>}</td>
+                        <td className="cell-action"><span className="text-link" aria-hidden="true">{copy.viewWork}</span></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {page.hasMore ? <LoadMoreButton messages={messages} onClick={page.more} shown={format.number(page.visible.length)} total={format.number(page.total)} controls="worker-directory-rows" /> : null}
+          </>
         )}</Card>
     </>
   );
@@ -130,7 +190,9 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
               <Card as="article" kind="content" className="worker-task-card" key={report.id}><header className="worker-task-card-head">
                   <div>
                     <h2>{report.taskType ? taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes) : report.title ?? work.voiceDescription}</h2>
-                    <small>{[data.worker.name, report.vehicle, data.worker.branch].filter(Boolean).join(" · ")}</small>
+                    {/* When it happened and when it was decided, visible while the task is collapsed (UI review 2026-12-22); the
+                        worker's name is the page title already. */}
+                    <small>{[report.vehicle, format.dateTime(taskTime(report)), decided && report.reviewedAt ? `${work.statuses[report.status]} · ${format.dateTime(report.reviewedAt)}` : null].filter(Boolean).join(" · ")}</small>
                   </div>
                   <div className="worker-task-card-controls">
                     <span className={`status sm ${STATUS_TONE[report.status]}`}>{work.statuses[report.status]}</span>

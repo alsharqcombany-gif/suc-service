@@ -16,6 +16,10 @@ import { WorkshopFormDialog } from "./workshop-form-dialog";
 import { fleetPaths, SUPERVISOR_VIEW, type FleetView } from "./view";
 import { useViewOnly } from "@/components/layout/view-only";
 import { Card } from "@/components/layout/card";
+import { LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
+
+/** Workshop cards per batch: four rows of the three-column grid. */
+const WORKSHOP_BATCH = 12;
 
 type Props = Readonly<{ locale: Locale; messages: Messages; data: WorkshopsData; view?: FleetView; title?: string; description?: string }>;
 
@@ -38,6 +42,7 @@ export function WorkshopsWorkspace({ locale, messages, data, view: viewProp = SU
   const [formKey, setFormKey] = useState(0);
 
   const list = useMemo(() => searchWorkshops(data.workshops, query, kind, state), [data.workshops, query, kind, state]);
+  const page = useLoadMore(list, WORKSHOP_BATCH, `${query}|${kind}|${state}`);
   const active = data.workshops.filter((workshop) => workshop.status === "active");
   const ratedAverages = data.workshops.map((workshop) => workshop.ratingAverage).filter((value): value is number => value !== null);
   const overall = ratedAverages.length ? Math.round((ratedAverages.reduce((sum, value) => sum + value, 0) / ratedAverages.length) * 10) / 10 : null;
@@ -90,8 +95,9 @@ export function WorkshopsWorkspace({ locale, messages, data, view: viewProp = SU
         ) : list.length === 0 ? (
           <div className="empty-state centered"><strong>{text.noMatches}</strong></div>
         ) : (
-          <div className="card-grid">
-            {list.map((workshop) => (
+          <>
+          <div className="card-grid" id="workshop-cards">
+            {page.visible.map((workshop) => (
               <article className="entity-card" key={workshop.id}>
                 <Link className="entity-card-link" href={paths.workshop(workshop.id)}>
                 <div className="entity-card-title">
@@ -122,6 +128,8 @@ export function WorkshopsWorkspace({ locale, messages, data, view: viewProp = SU
               </article>
             ))}
           </div>
+          {page.hasMore ? <LoadMoreButton messages={messages} onClick={page.more} shown={format.number(page.visible.length)} total={format.number(page.total)} controls="workshop-cards" /> : null}
+          </>
         )}</Card>
 
       {view.readOnly ? null : <WorkshopFormDialog

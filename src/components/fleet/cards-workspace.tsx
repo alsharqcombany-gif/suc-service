@@ -11,7 +11,6 @@ import {
   filterCards,
   isPastDue,
   nextFollowUpAt,
-  paginate,
   PRIORITIES,
   sortCards,
   STAGES,
@@ -33,8 +32,7 @@ import { faultTone, PRIORITY_TONE, STAGE_TONE } from "./tones";
 import { faultTypeLabel, faultTypeOptions } from "@/features/maintenance/fault-types";
 import { useViewOnly } from "@/components/layout/view-only";
 import { Card } from "@/components/layout/card";
-
-const PAGE_SIZE = 20;
+import { LoadMoreButton, REGISTER_PAGE_SIZE, useLoadMore } from "@/components/layout/load-more";
 
 type Props = Readonly<{ locale: Locale; messages: Messages; data: CardsData }>;
 
@@ -49,14 +47,14 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
   const now = Date.parse(data.generatedAt);
   const [filters, setFilters] = useState<CardFilters>(EMPTY_FILTERS);
   const [sort, setSort] = useState<CardSort>("updated");
-  const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
   const [quickCard, setQuickCard] = useState<CardSummary | null>(null);
 
   const stats = cardStats(data.cards, now);
   const filtered = useMemo(() => sortCards(filterCards(data.cards, filters), sort), [data.cards, filters, sort]);
-  const view = paginate(filtered, page, PAGE_SIZE);
+  // One list with "Load more", like every other register (it had numbered pages); filters and sort restart it.
+  const view = useLoadMore(filtered, REGISTER_PAGE_SIZE, `${JSON.stringify(filters)}|${sort}`);
   const usedCenters = useMemo(() => {
     const map = new Map<string, string>();
     for (const center of data.centers) map.set(center.id, center.name);
@@ -72,7 +70,6 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
 
   function update<K extends keyof CardFilters>(key: K, value: CardFilters[K]) {
     setFilters((current) => ({ ...current, [key]: value }));
-    setPage(1);
   }
 
   function openCreate() {
@@ -150,7 +147,7 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
           </label>
           <label className="field compact">
             {text.sortLabel}
-            <select className="select" value={sort} onChange={(event) => { setSort(event.currentTarget.value as CardSort); setPage(1); }}>
+            <select className="select" value={sort} onChange={(event) => { setSort(event.currentTarget.value as CardSort); }}>
               {CARD_SORTS.map((value) => <option key={value} value={value}>{text.sorts[value]}</option>)}
             </select>
           </label>
@@ -163,7 +160,7 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
         ) : filtered.length === 0 ? (
           <div className="empty-state centered">
             <strong>{text.noMatches}</strong>
-            {filtering ? <button type="button" className="btn secondary" onClick={() => { setFilters(EMPTY_FILTERS); setPage(1); }}>{text.clearFilters}</button> : null}
+            {filtering ? <button type="button" className="btn secondary" onClick={() => { setFilters(EMPTY_FILTERS); }}>{text.clearFilters}</button> : null}
           </div>
         ) : (
           <>
@@ -174,8 +171,8 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
                     {Object.values(text.columns).map((label) => <th key={label} scope="col">{label}</th>)}
                   </tr>
                 </thead>
-                <tbody>
-                  {view.items.map((card) => {
+                <tbody id="fleet-card-rows">
+                  {view.visible.map((card) => {
                     const followUp = nextFollowUpAt(card);
                     const late = isPastDue(card, now);
                     const followUpDue = followUp !== null && Date.parse(followUp) < now;
@@ -223,13 +220,7 @@ export function CardsWorkspace({ locale, messages, data }: Props) {
                 </tbody>
               </table>
             </div>
-            {view.pages > 1 ? (
-              <nav className="fleet-pagination" aria-label={text.registerTitle}>
-                <button type="button" className="btn sm secondary" disabled={view.page <= 1} onClick={() => setPage(view.page - 1)}>{copy.common.previous}</button>
-                <span aria-live="polite">{fill(copy.common.pageOf, { page: format.number(view.page), pages: format.number(view.pages) })}</span>
-                <button type="button" className="btn sm secondary" disabled={view.page >= view.pages} onClick={() => setPage(view.page + 1)}>{copy.common.next}</button>
-              </nav>
-            ) : null}
+            {view.hasMore ? <LoadMoreButton messages={messages} onClick={view.more} shown={format.number(view.visible.length)} total={format.number(view.total)} controls="fleet-card-rows" /> : null}
           </>
         )}</Card>
 

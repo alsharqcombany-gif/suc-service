@@ -15,7 +15,8 @@ import type { LiveArea, LiveSignal } from "../live/model";
  * - `delayedVehicles`: vehicles with an unresolved delay, per branch — the
  *   sum of the Branches page's "delayed vehicles" column.
  * - `onTheRoad`: accounts with an open trip (one open trip per account) — the
- *   people the Trips map shows as travelling now.
+ *   people the Trips map shows as travelling now, among the travelers the
+ *   reader monitors (Drivers: Applications; Supervisors, Workers: Follow-up).
  * - `vehiclesNeedingAction`: vehicles whose open card is past due or that are
  *   flagged for follow-up — the Vehicles page's "needs action" figure.
  * - `lateWorkshops`: active workshops holding a past-due open card in the
@@ -70,6 +71,8 @@ const ROLE_BADGES: Readonly<Record<SystemRoleKey, readonly NavBadgeKey[]>> = {
   driver: ["support", "newTasks"],
   // Car Wash (2026-12-19): no assigned tasks, so no dashboard badge.
   carwash: ["support"],
+  // Applications Department (2026-12-22): Drivers on a trip now.
+  applications: ["support", "onTheRoad"],
 };
 
 /** Badges to count for a role: shown in its sidebar and allowed by its permissions. */

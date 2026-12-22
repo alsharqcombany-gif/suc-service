@@ -9,6 +9,7 @@ import { vault } from "@/i18n/messages/vault/en";
 import { delays } from "@/i18n/messages/delays/en";
 import { operations } from "@/i18n/messages/operations/en";
 import { driver } from "@/i18n/messages/driver/en";
+import { applications } from "@/i18n/messages/applications/en";
 import { branchProfiles } from "@/i18n/messages/branch-profiles/en";
 
 export const messages: Messages = {
@@ -23,6 +24,7 @@ export const messages: Messages = {
   delays,
   operations,
   driver,
+  applications,
   branchProfiles,
   adminDashboardMetrics: [
     { id: "vehicles", label: "Vehicles in registry", details: ["Branches", "In workshops"] },
@@ -111,6 +113,13 @@ export const messages: Messages = {
       communications: "Communication",
       support: "Technical support",
     },
+    applicationsPages: {
+      drivers: "Drivers",
+      trips: "Trips",
+      notifications: "Notifications",
+      communications: "Communication",
+      support: "Technical support",
+    },
     supervisorPages: {
       dashboard: "Dashboard",
       "maintenance-cards": "Maintenance cards",
@@ -129,6 +138,7 @@ export const messages: Messages = {
       worker: "Worker",
       driver: "Driver",
       carwash: "Car Wash",
+      applications: "Applications Department",
       developer: "Developer",
     },
     badges: {
@@ -341,6 +351,17 @@ export const messages: Messages = {
       ],
       responsibility: "The Admin creates the Car Wash account for one of the Sakaka branches; its wash tasks count for the workers who take part.",
     },
+    applications: {
+      description: "Follow the Drivers and their trips in every branch: status, ongoing and completed trips, and road alerts.",
+      summaryLabel: "Applications Department summary",
+      metrics: ["Drivers", "Ongoing trips", "Road alerts"],
+      panels: [
+        { title: "Drivers", description: "Driver profiles, status, and trips." },
+        { title: "Trips", description: "Live map, each trip's detail, and movement history." },
+        { title: "Alerts", description: "Trip starts, road incidents, and trips open too long." },
+      ],
+      responsibility: "The Applications Department alone is responsible for Drivers and their trips; Follow-up follows the other roles.",
+    },
   },
   dashboard: {
     eyebrow: "Follow-up Department",
@@ -506,6 +527,10 @@ export const messages: Messages = {
     cityPlaceholder: "Enter your city",
     branch: "Assigned branch",
     branchPlaceholder: "Choose a branch",
+    idNumber: "Iqama / National ID",
+    idNumberPlaceholder: "10 digits",
+    idNumberHint: "An iqama starts with 2; a Saudi national ID starts with 1.",
+    optional: "optional",
     shift: "Shift",
     shiftPlaceholder: "Choose a shift",
     shiftOptions: { morning: "Morning shift", evening: "Evening shift", both: "Both shifts" },
@@ -518,6 +543,7 @@ export const messages: Messages = {
       forbidden: "Your session has expired. Sign in again.",
       invalidBranch: "Choose a branch from the list.",
       invalidShift: "Choose a shift from the list.",
+      invalidIdNumber: "Enter a valid iqama or national ID: 10 digits starting with 2 (iqama) or 1 (national ID).",
     },
     branchesUnavailable: "The branch list could not be loaded. Refresh the page and try again.",
     shiftsUnavailable: "The shift list could not be loaded. Refresh the page and try again.",

@@ -48,11 +48,15 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
   const savedCards = new Set(detail.savedCards);
   const statusLabel = vehicle.late ? messages.monitor.vehicles.late : fleet.vehicleStatuses[vehicle.status];
   const statusTone = vehicle.late ? "tone-danger" : STATUS_TONE[vehicle.status];
-  const columns = Object.entries(copy.maintenanceColumns).filter(([key]) => showMoney || key !== "estimate").map(([, label]) => label);
+  // Compact history (UI review 2026-12-22): the table sits in half the page, where eight columns needed 760px and
+  // scrolled sideways with clipped headers. The workshop moves under the title and the priority under the status.
+  const head = copy.maintenanceColumns;
+  const columns = [head.card, head.faultType, head.stage, head.due, ...(showMoney ? [head.estimate] : [])];
   const backLink = back ?? { href: "/vehicles", label: copy.back };
   const eventsPanel = useRef<HTMLElement>(null);
   const eventPage = useFittedLoadMore(events, eventsPanel);
 
+  const vehicleColumns = messages.monitor.vehicles.columns;
   const info: [string, string][] = [
     [copy.info.plate, vehicle.plate],
     [copy.info.description, vehicle.description ?? "—"],
@@ -60,6 +64,13 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
     [copy.info.status, statusLabel],
     [copy.info.supervisor, vehicle.supervisorName ?? messages.monitor.vehicles.unassigned],
     [copy.info.cards, format.number(vehicle.cardCount)],
+    // The open card's workshop facts, as in the fleet log row (UI review 2026-12-22: missing from the record).
+    ...(vehicle.openCardId ? [
+      [vehicleColumns.workshop, vehicle.centerName ?? "—"],
+      [vehicleColumns.faultType, vehicle.faultType ? faultTypeLabel(vehicle.faultType, vehicle.faultTypeNames, locale, fleet.faultTypes) : "—"],
+      [vehicleColumns.entry, format.date(vehicle.workshopEntryAt)],
+      [vehicleColumns.due, `${format.date(vehicle.dueAt)}${vehicle.late ? ` · ${messages.monitor.vehicles.late}` : ""}`],
+    ] as [string, string][] : []),
     [copy.info.updated, `${format.dateTime(vehicle.lastActivityAt)} · ${format.ago(vehicle.lastActivityAt, now)}`],
   ];
 
@@ -88,21 +99,19 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
 
           <Card className="fleet-vehicle-maintenance" compact title={copy.maintenanceTitle} description={fill(copy.maintenanceCount, { count: format.number(cards.length) })}>{cards.length === 0 ? <p className="empty-state">{copy.noCards}</p> : (
               <div className="table-scroll table-cards">
-                <table style={{ ["--table-min-width" as string]: "760px" }}>
-                  <thead><tr>{columns.map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+                <table className="table-fit">
+                  <thead><tr>{columns.map((label) => <th key={label} scope="col">{label}</th>)}{canSaveCards ? <th scope="col"><span className="sr-only">{head.save}</span></th> : null}</tr></thead>
                   <tbody>
                     {cards.map((card) => {
                       const href = cardHref ? cardHref(card.id) : null;
                       const late = isPastDue(card, now);
                       return (
                         <tr key={card.id} className={href ? "is-clickable" : undefined} onClick={href ? () => router.push(href) : undefined}>
-                          <td><span className="cell-primary">{href ? <Link href={href} onClick={(event) => event.stopPropagation()}><strong>{cardCode(card.number)}</strong></Link> : <strong>{cardCode(card.number)}</strong>}<small>{card.title}</small></span></td>
+                          <td><span className="cell-primary">{href ? <Link href={href} onClick={(event) => event.stopPropagation()}><strong>{cardCode(card.number)}</strong></Link> : <strong>{cardCode(card.number)}</strong>}<small>{card.title}</small>{card.centerName ? <small>{head.workshop}: {card.centerName}</small> : null}</span></td>
                           <td data-label={columns[1]}><span className={`status xs no-dot ${faultTone(card.faultType)}`}>{faultTypeLabel(card.faultType, card.faultTypeNames, locale, fleet.faultTypes)}</span></td>
-                          <td data-label={columns[2]}><span className={`status sm ${PRIORITY_TONE[card.priority]}`}>{fleet.priorities[card.priority]}</span></td>
-                          <td data-label={columns[3]}><span className={`status sm ${STAGE_TONE[card.stage]}`}>{fleet.stages[card.stage]}</span></td>
-                          <td data-label={columns[4]}>{card.centerName ?? "—"}</td>
-                          <td className={late ? "cell-overdue" : undefined} data-label={columns[5]}>{format.date(card.dueAt)}</td>
-                          {showMoney ? <td className="num" data-label={columns[6]}>{format.money(card.estimatedCost)}</td> : null}
+                          <td data-label={columns[2]}><span className="badge-stack"><span className={`status sm ${STAGE_TONE[card.stage]}`}>{fleet.stages[card.stage]}</span><span className={`status sm ${PRIORITY_TONE[card.priority]}`} title={head.priority}>{fleet.priorities[card.priority]}</span></span></td>
+                          <td className={late ? "cell-overdue cell-nowrap" : "cell-nowrap"} data-label={columns[3]}>{format.date(card.dueAt)}</td>
+                          {showMoney ? <td className="num" data-label={columns[4]}>{format.money(card.estimatedCost)}</td> : null}
                           {canSaveCards ? <td className="cell-action"><SaveToggle kind="maintenance_card" id={card.id} initial={savedCards.has(card.id)} messages={messages} compact onError={toast.show} /></td> : null}
                         </tr>
                       );

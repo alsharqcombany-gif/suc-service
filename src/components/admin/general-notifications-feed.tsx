@@ -63,13 +63,17 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale): { 
     case "hold": {
       const feed = messages.operations.feed;
       return {
-        title: item.state === "pending" ? feed.holdPending.replace("{name}", item.worker) : item.state === "approved" ? feed.holdApproved : feed.holdRejected,
+        // A hold on an assigned task (2026-12-22) is a pause of that task, not room for a higher-priority one.
+        title: item.state === "pending" ? (item.assignedTaskId ? feed.holdPendingTask : feed.holdPending).replace("{name}", item.worker)
+          : item.state === "approved" ? (item.assignedTaskId ? feed.holdApprovedTask : feed.holdApproved) : feed.holdRejected,
         description: [item.task, item.vehicle].filter(Boolean).join(" · "),
       };
     }
     case "task": {
       const feed = messages.operations.feed;
       if (item.alert === "offer") return { title: item.acceptBy ? feed.offer.replace("{time}", deadlineLabel(item.acceptBy, locale)) : copy.taskAssignedTitle, description: item.description };
+      if (item.alert === "dueSoon") return { title: feed.dueSoon.replace("{time}", item.dueAt ? deadlineLabel(item.dueAt, locale) : "—"), description: item.description };
+      if (item.alert === "startsSoon") return { title: (item.scheduled ? feed.scheduledSoon : feed.startsSoon).replace("{time}", item.startsAt ? deadlineLabel(item.startsAt, locale) : "—"), description: item.description };
       if (item.alert === "missed") return { title: feed.missed, description: [item.starLost ? feed.missedStar : null, item.description].filter(Boolean).join(" · ") };
       const due = item.dueAt ? deadlineLabel(item.dueAt, locale) : "—";
       const key = item.alert === "late" && item.mine ? "lateMine" : item.alert;

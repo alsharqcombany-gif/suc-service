@@ -304,9 +304,6 @@
   .suc-ds :is(.metrics, .stat-grid) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 146px), 1fr)); }
   .suc-ds .info-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
   /* Person rows: the name gets the full line; badges and actions wrap beneath it. */
-  .suc-ds .worker-directory-person { flex-wrap: wrap; row-gap: 8px; }
-  .suc-ds .worker-directory-person .row-text { flex: 1 1 calc(100% - 56px); }
-  .suc-ds .worker-directory-person > .status { margin-inline-start: 48px; }
   .suc-ds .trip-live-card-top { flex-wrap: wrap; row-gap: 8px; }
   .suc-ds .trip-live-copy { flex: 1 1 calc(100% - 48px); }
   .suc-ds .trip-live-copy strong { white-space: normal; }

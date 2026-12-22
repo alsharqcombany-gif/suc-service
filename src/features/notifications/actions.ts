@@ -1,7 +1,7 @@
 "use server";
 
 import { authorize } from "@/features/auth/session";
-import { hasPermission } from "@/features/auth/permissions";
+import { hasPermission, travelerRolesFor } from "@/features/auth/permissions";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { hearsDelay } from "@/features/delays/model";
 import { getDelay, getExtension } from "@/features/delays/server";
@@ -113,7 +113,7 @@ async function markOne(feedId: unknown): Promise<{ ok: true } | { ok: false; err
       const decides = hasPermission(auth.user.role, "maintenance:extension-decide");
       if (!request || !(request.requestedBy === auth.user.id || decides)) return { ok: false, error: "invalid" };
     }
-    const found = ref.source === "direct" ? await markDirectRead(auth.user.id, ref.id) : await markStalledRead(auth.user.id, ref.source, ref.id, ref.key, hasPermission(auth.user.role, "work:hold-decide"));
+    const found = ref.source === "direct" ? await markDirectRead(auth.user.id, ref.id) : await markStalledRead(auth.user.id, ref.source, ref.id, ref.key, hasPermission(auth.user.role, "work:hold-decide"), travelerRolesFor(auth.user.role));
     return found ? { ok: true } : { ok: false, error: "invalid" };
   } catch (error) {
     reportNotificationError("markRead", error);

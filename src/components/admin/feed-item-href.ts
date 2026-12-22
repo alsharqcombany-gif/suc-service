@@ -1,7 +1,7 @@
 import { parseFeedId, type FeedItem } from "../../features/notifications/model";
 
 /** Section whose pages a feed item opens: the reader's own role pages. */
-export type FeedLinkSection = "admin" | "followup" | "supervisor" | "field";
+export type FeedLinkSection = "admin" | "followup" | "applications" | "supervisor" | "field";
 
 /**
  * Where a feed item opens, shared by the notifications page, the header inbox, and the pop-ups; null when it
@@ -10,7 +10,8 @@ export type FeedLinkSection = "admin" | "followup" | "supervisor" | "field";
  * - A message opens its conversation; a support ticket that ticket.
  * - A maintenance card (delay, extension request, direct notification) opens that card: Follow-up and the Admin
  *   read-only (`/cards/{id}`), the Supervisor their own card.
- * - A trip (trip start, road incident) opens the traveler's tracking page for those who track (Admin, Follow-up):
+ * - A trip (trip start, road incident) opens the traveler's tracking page for those who track (Admin, Follow-up,
+ *   Applications):
  *   live while under way, the trip in their movement history once ended. The traveler opens their own Trips page,
  *   where their trip under way is.
  * - An assigned task opens that task, highlighted where it is listed (`?task=`): the assignee's dashboard; for the
@@ -38,8 +39,9 @@ export function feedItemHref(item: FeedItem, linkSection: FeedLinkSection): stri
     case "extension":
       return cardHref(item.cardId, linkSection);
     case "hold":
-      // The request on the decider's dashboard; the decision on the Worker's task.
-      return item.mine ? `/?work=${encodeURIComponent(item.reportId)}` : `/?hold=${encodeURIComponent(item.holdId)}`;
+      // The request on the decider's dashboard; the decision on the person's task (own, or assigned since 2026-12-22).
+      if (!item.mine) return `/?hold=${encodeURIComponent(item.holdId)}`;
+      return item.assignedTaskId ? taskHref(item.assignedTaskId) : item.reportId ? `/?work=${encodeURIComponent(item.reportId)}` : null;
     case "task":
       if (item.mine) return taskHref(item.taskId);
       if (linkSection === "admin") return `/branches?branch=${encodeURIComponent(item.branchId)}&task=${encodeURIComponent(item.taskId)}`;
@@ -49,8 +51,8 @@ export function feedItemHref(item: FeedItem, linkSection: FeedLinkSection): stri
   return null;
 }
 
-/** Admin and Follow-up open a traveler's tracking page (`tracking:manage`). */
-const tracks = (linkSection: FeedLinkSection) => linkSection === "admin" || linkSection === "followup";
+/** Admin, Follow-up and the Applications Department open a traveler's tracking page (`tracking:manage`; each sees only its own travelers). */
+const tracks = (linkSection: FeedLinkSection) => linkSection === "admin" || linkSection === "followup" || linkSection === "applications";
 
 /** One traveler's tracking: live, or one ended trip in their movement history. */
 export function tripHref(userId: string, tripId: string | null, ended: boolean): string {

@@ -1,4 +1,5 @@
 import type { SystemRoleKey } from "../../lib/roles";
+import { monitorsTraveler, travelerRolesFor } from "../auth/permissions";
 
 /**
  * Delay monitoring (pure, no I/O). User decisions 2026-12-13; the database
@@ -9,7 +10,10 @@ import type { SystemRoleKey } from "../../lib/roles";
  * `delay_thresholds` (used to preview settings; keep the two in step).
  *
  * Levels: L1 the responsible person (the vehicle's Maintenance Supervisor, or
- * whoever is on the trip), L2 Follow-up, L3 Admin. Road incidents start at L2.
+ * whoever is on the trip), L2 the monitoring department, L3 Admin. Road incidents
+ * start at L2. L2 of a maintenance delay is Follow-up; L2 of a road incident is
+ * the department that monitors the traveler (2026-12-22): the Applications
+ * Department for a Driver's trip, Follow-up for a Supervisor's or Worker's.
  */
 
 export const MAINTENANCE_DELAY_TYPES = ["not_started", "stalled", "on_hold", "overdue"] as const;
@@ -65,6 +69,8 @@ export type Delay = Readonly<{
   plate: string | null;
   branchId: string | null;
   branchName: string | null;
+  /** Road incidents: the traveler's role on that trip (`trips.traveler_role`); null for maintenance delays or when unknown. */
+  travelerRole: string | null;
 }>;
 
 export type DelayEvent = Readonly<{ id: number; kind: DelayEventKind; level: DelayLevel | null; actor: string | null; note: string | null; createdAt: string }>;
@@ -93,13 +99,14 @@ export type ExtensionRequest = Readonly<{
 // ── Audience ────────────────────────────────────────────────────────────────
 
 /**
- * The lowest level a role hears about (any delay it can see), or null:
- * Follow-up from L2, Admin and Developer at L3. The responsible person hears
- * about their own delays from L1 whatever their role.
+ * The lowest level at which a role hears about any delay, or null (a database
+ * pre-filter; `delayAudienceLevel` decides each delay): the monitoring
+ * departments (Follow-up, Applications) from L2, Admin and Developer at L3.
  */
-export function delayAudienceLevel(role: SystemRoleKey | null): 2 | 3 | null {
+export function delayFloor(role: SystemRoleKey | null): 2 | 3 | null {
   switch (role) {
     case "followup":
+    case "applications":
       return 2;
     case "admin":
     case "developer":
@@ -109,11 +116,26 @@ export function delayAudienceLevel(role: SystemRoleKey | null): 2 | 3 | null {
   }
 }
 
+/**
+ * The level from which a role hears about this delay by its role, or null:
+ * Admin and Developer at L3 (every delay); Follow-up from L2 for maintenance
+ * delays and for road incidents of the travelers it monitors (Supervisors,
+ * Workers); the Applications Department from L2 for road incidents of Drivers
+ * only (2026-12-22). A road incident whose traveler is unknown reaches Admin
+ * only. The responsible person hears about their own delays from L1 whatever
+ * their role (`hearsDelay`).
+ */
+export function delayAudienceLevel(role: SystemRoleKey | null, delay: Pick<Delay, "kind" | "travelerRole">): 2 | 3 | null {
+  if (role === "admin" || role === "developer") return 3;
+  if (delay.kind === "maintenance") return role === "followup" ? 2 : null;
+  return delayFloor(role) === 2 && monitorsTraveler(travelerRolesFor(role), delay.travelerRole) ? 2 : null;
+}
+
 /** Whether a reader hears about this delay now. */
-export function hearsDelay(readerId: string, role: SystemRoleKey | null, delay: Pick<Delay, "level" | "responsibleId" | "status">): boolean {
+export function hearsDelay(readerId: string, role: SystemRoleKey | null, delay: Pick<Delay, "level" | "responsibleId" | "status" | "kind" | "travelerRole">): boolean {
   if (delay.status === "resolved") return false;
   if (delay.responsibleId === readerId) return true;
-  const from = delayAudienceLevel(role);
+  const from = delayAudienceLevel(role, delay);
   return from !== null && delay.level >= from;
 }
 

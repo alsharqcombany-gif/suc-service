@@ -4,16 +4,18 @@ import { TripDetailWorkspace } from "@/components/admin/trip-detail-workspace";
 import { listUserPhotos, reportPhotoError } from "@/features/photos/server";
 import { loadMovementHistory, loadTripDetail, reportTrackingError, type MovementHistory } from "@/features/tracking/server";
 import { isUuid } from "@/features/tracking/model";
-import { hasPermission } from "@/features/auth/permissions";
+import { hasPermission, travelerRolesFor } from "@/features/auth/permissions";
 import { getCurrentRole } from "@/features/auth/session";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
 
 /**
- * Trip detail and movement history bodies shared by Admin and Follow-up
- * Trips (same data and behavior; user decision 2026-12-07). The route checks
- * the section's dashboard permission and `tracking:manage` before rendering.
+ * Trip detail and movement history bodies shared by Admin, Follow-up and the
+ * Applications Department Trips (same behavior; user decision 2026-12-07). The
+ * route checks the section's dashboard permission and `tracking:manage` before
+ * rendering; the data is limited to the reader's travelers (`travelerRolesFor`,
+ * 2026-12-22): another department's traveler is "not found".
  */
 
 type Base = Readonly<{ locale: Locale; messages: Messages; userId: string }>;
@@ -31,10 +33,11 @@ function Missing({ title, description, failed, backHref, backLabel }: Readonly<{
 export async function TripDetailContent({ locale, messages, userId }: Base) {
   const copy = messages.tripDetail;
   const tripsPath = "/trips";
+  const role = await getCurrentRole();
   let detail = null;
   let failed = false;
   try {
-    detail = await loadTripDetail(userId);
+    detail = await loadTripDetail(userId, travelerRolesFor(role));
   } catch (error) {
     reportTrackingError("detailPage", error);
     failed = true;
@@ -43,7 +46,7 @@ export async function TripDetailContent({ locale, messages, userId }: Base) {
   if (!detail) {
     return <Missing title={failed ? copy.loadError : copy.notFoundTitle} description={copy.notFoundDescription} failed={failed} backHref={tripsPath} backLabel={copy.back} />;
   }
-  return <TripDetailWorkspace locale={locale} messages={messages} userId={userId} initial={detail} photos={photos} tripsPath={tripsPath} canCloseTrip={hasPermission(await getCurrentRole(), "trips:close")} />;
+  return <TripDetailWorkspace locale={locale} messages={messages} userId={userId} initial={detail} photos={photos} tripsPath={tripsPath} canCloseTrip={hasPermission(role, "trips:close")} />;
 }
 
 export async function MovementHistoryContent({ locale, messages, userId, month, trip }: Base & Readonly<{ month: string | undefined; trip: string | undefined }>) {
@@ -52,7 +55,7 @@ export async function MovementHistoryContent({ locale, messages, userId, month, 
   let history: MovementHistory | null = null;
   let failed = false;
   try {
-    history = await loadMovementHistory(userId, month, isUuid(trip) ? trip : null);
+    history = await loadMovementHistory(userId, month, isUuid(trip) ? trip : null, travelerRolesFor(await getCurrentRole()));
   } catch (error) {
     reportTrackingError("historyPage", error);
     failed = true;

@@ -348,7 +348,11 @@ export type WorkReport = Readonly<{
   holds: HoldSummary;
 }>;
 
-export type WorkerSummary = Readonly<{ id: string; name: string; /** Address of the profile picture; none when absent. */ avatarUrl?: string | null; branch: string | null; pending: number; total: number }>;
+export type WorkerSummary = Readonly<{
+  id: string; name: string; /** Address of the profile picture; none when absent. */ avatarUrl?: string | null; branch: string | null; pending: number; total: number;
+  /** When the latest finished task was submitted, and when Follow-up last decided one (ISO); null when none. */
+  lastSubmittedAt?: string | null; lastReviewedAt?: string | null;
+}>;
 
 /** Pending first (oldest first), then decided (newest decision first). */
 export function sortForReview(reports: readonly WorkReport[]): WorkReport[] {
@@ -359,9 +363,23 @@ export function sortForReview(reports: readonly WorkReport[]): WorkReport[] {
   });
 }
 
-/** Workers with work waiting first, then by name. */
+/** A worker's latest activity: the newer of the last submission and the last decision (ms), or -Infinity. */
+export function workerLastActivity(worker: WorkerSummary): number {
+  const times = [worker.lastSubmittedAt, worker.lastReviewedAt].map((value) => (value ? Date.parse(value) : Number.NaN)).filter(Number.isFinite);
+  return times.length > 0 ? Math.max(...times) : Number.NEGATIVE_INFINITY;
+}
+
+/**
+ * Workers with work waiting first (latest submission first), then the rest by latest activity
+ * (submission or decision, newest first), then those with nothing recorded by name (UI review 2026-12-22;
+ * before: by pending count, then by name, so recent evaluations were buried in the alphabet).
+ */
 export function sortWorkers(workers: readonly WorkerSummary[], locale: string): WorkerSummary[] {
-  return [...workers].sort((a, b) => Number(b.pending > 0) - Number(a.pending > 0) || b.pending - a.pending || a.name.localeCompare(b.name, locale));
+  const submitted = (worker: WorkerSummary) => (worker.lastSubmittedAt ? Date.parse(worker.lastSubmittedAt) : Number.NEGATIVE_INFINITY);
+  const newer = (a: number, b: number) => (a === b ? 0 : b > a ? 1 : -1);
+  return [...workers].sort((a, b) => Number(b.pending > 0) - Number(a.pending > 0)
+    || (a.pending > 0 ? newer(submitted(a), submitted(b)) : newer(workerLastActivity(a), workerLastActivity(b)))
+    || a.name.localeCompare(b.name, locale));
 }
 
 /** Everyone who took part besides the task's Worker: fellow Workers, then car-wash staff labelled with `carWashLabel` ("{name} · car wash"). */

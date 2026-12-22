@@ -68,7 +68,7 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
           <p className="empty-state">{copy.empty}</p>
         ) : (
           <>
-            <div className="row-list" id="worker-trips-list">
+            <div className="row-list row-grid" id="worker-trips-list">
               {trips.map((trip) => (
                 <div className="row-item" key={trip.id}>
                   <div className="row-text">

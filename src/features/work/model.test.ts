@@ -166,11 +166,15 @@ test("review order: pending oldest first, then newest decisions; workers with pe
   ]);
   assert.deepEqual(sorted.map((item) => item.id), ["pending-old", "pending-new", "decided-new", "decided-old"]);
   const workers = sortWorkers([
-    { id: "a", name: "Zaid", branch: null, pending: 0, total: 3 },
+    { id: "a", name: "Zaid", branch: null, pending: 0, total: 3, lastSubmittedAt: "2026-12-01T00:00:00Z", lastReviewedAt: "2026-12-04T00:00:00Z" },
     { id: "b", name: "Ali", branch: null, pending: 0, total: 0 },
-    { id: "c", name: "Omar", branch: null, pending: 2, total: 2 },
+    { id: "c", name: "Omar", branch: null, pending: 2, total: 2, lastSubmittedAt: "2026-12-02T00:00:00Z" },
+    { id: "d", name: "Badr", branch: null, pending: 1, total: 1, lastSubmittedAt: "2026-12-05T00:00:00Z" },
+    { id: "e", name: "Hadi", branch: null, pending: 0, total: 5, lastSubmittedAt: "2026-12-06T00:00:00Z", lastReviewedAt: "2026-12-06T01:00:00Z" },
+    { id: "f", name: "Basel", branch: null, pending: 0, total: 0 },
   ], "en");
-  assert.deepEqual(workers.map((worker) => worker.id), ["c", "b", "a"]);
+  // Pending first (latest submission first), then latest activity first, then nothing recorded by name.
+  assert.deepEqual(workers.map((worker) => worker.id), ["d", "c", "e", "a", "b", "f"]);
 });
 
 test("summarizeToday: in progress first, each task once, cancelled hidden; only today's finished tasks count", () => {

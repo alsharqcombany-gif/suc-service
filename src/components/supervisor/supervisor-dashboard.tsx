@@ -190,11 +190,10 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
             <>
               <div className="table-scroll table-cards">
                 {/* Fits its half of the dashboard without scrolling (user request 2026-12-13): related columns share a cell. */}
-                <table className="supervisor-cards-table">
+                <table className="supervisor-cards-table table-fit">
                   <thead>
                     <tr>
                       <th scope="col">{copy.table.columns.card}</th>
-                      <th scope="col">{copy.table.columns.vehicle}</th>
                       <th scope="col">{faultHeader}</th>
                       <th scope="col">{statusHeader}</th>
                       <th scope="col">{dueHeader}</th>
@@ -212,13 +211,13 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
                             <div className="supervisor-card-cell">
                               <span className="cell-primary">
                                 <Link href={href} onClick={(event) => event.stopPropagation()} aria-label={fill(copy.table.openCard, { code })}><strong>{code}</strong></Link>
-                                <small>{format.date(card.openedAt)}</small>
+                                {/* The vehicle shares the card's cell (UI review 2026-12-22): as its own column in half the
+                                    dashboard, the plate broke one letter per line. */}
+                                <small className="supervisor-plate">{card.plate}</small>
+                                <small>{[card.branchName, format.date(card.openedAt)].filter(Boolean).join(" · ")}</small>
                               </span>
                               {lateDays ? <span className="status xs tone-danger">{fill(copy.table.lateDays, { days: n(lateDays) })}</span> : null}
                             </div>
-                          </td>
-                          <td data-label={copy.table.columns.vehicle}>
-                            <span className="cell-primary"><strong>{card.plate}</strong><small>{card.branchName}</small></span>
                           </td>
                           <td data-label={faultHeader}>
                             <span className="supervisor-cell-stack">

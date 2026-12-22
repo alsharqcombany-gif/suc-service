@@ -185,6 +185,12 @@ export const operations = {
   feed: {
     offer: "مهمة جديدة: اقبلها قبل {time}",
     missed: "لم تقبل المهمة خلال 10 دقائق",
+    /** Reminders before a scheduled task (2026-12-22). */
+    dueSoon: "تذكير: مهمة مسندة إليك موعد تسليمها {time}",
+    startsSoon: "تذكير: مهمة مسندة إليك تبدأ مع ورديتك {time}",
+    holdPendingTask: "{name} يطلب إيقاف مهمة مسندة مؤقتًا",
+    holdApprovedTask: "تمت الموافقة: مهمتك متوقفة مؤقتًا",
+    scheduledSoon: "تذكير: مهمة مسندة إليك تبدأ {time}",
     missedStar: "خُصمت نجمة واحدة من تقييمك",
     holdPending: "{name} يطلب إيقاف مهمته لتنفيذ مهمة ذات أولوية أعلى",
     holdApproved: "تمت الموافقة: أضف المهمة ذات الأولوية الآن",

@@ -54,7 +54,7 @@ type Props = Readonly<{
   title?: string;
   description?: string;
   /** Section whose Communications and Support pages items open ("admin" by default). */
-  linkSection?: "admin" | "followup" | "supervisor" | "field";
+  linkSection?: "admin" | "followup" | "applications" | "supervisor" | "field";
 }>;
 
 export function NotificationsTabs({
@@ -218,7 +218,9 @@ export function NotificationsTabs({
           </div>
         )}
       />
-      <Card as="article" className="notification-center-panel"><section
+      {/* The page's own feed, like a social app's notifications page: the page scrolls and "Load more" ends the list
+          (UI review 2026-12-22: a capped list card left half of the screen empty under it). */}
+      <Card as="article" kind="page" className="notification-center-panel"><section
           className="notifications-tab-panel"
           id="notifications-feed-panel"
           role="tabpanel"

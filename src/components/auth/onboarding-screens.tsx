@@ -7,7 +7,7 @@ import type { AccountProfile } from "@/features/auth/profile";
 import { loginPath } from "@/features/auth/routes";
 import { getLocalizedPath, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
-import type { SystemRoleKey } from "@/lib/roles";
+import { profileBranchRule, profileRequiresIdNumber, type SystemRoleKey } from "@/lib/roles";
 import { AccountProfileForm, type BranchOptionsResult, type ShiftOptionsResult } from "./account-profile-form";
 import { AuthNotice } from "./auth-notice";
 import { ProfileCell, type ProfileCellIcon } from "./profile-cell";
@@ -88,7 +88,7 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
   if (!profile) {
     return (
       <AuthScreen locale={locale} messages={messages} title={copy.profileTitle} description={copy.profileDescription} cardClassName="account-profile-completion-card" afterCard={shiftManagement}>
-        <AccountProfileForm locale={locale} messages={messages} initialPhone={phone} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} allSakakaBranches={role === "carwash"} />
+        <AccountProfileForm locale={locale} messages={messages} initialPhone={phone} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} role={role} />
       </AuthScreen>
     );
   }
@@ -99,16 +99,18 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
     email: { label: locale === "ar" ? "البريد الإلكتروني" : "Email", value: email ?? placeholder },
     role: { label: locale === "ar" ? "الدور الوظيفي" : "Role", value: messages.navigation.roles[role] },
   };
-  const fields: readonly { label: string; value: string; icon: ProfileCellIcon }[] = [
+  // Branch and ID number only for the roles asked for them (user decision 2026-12-22); empty optional details show "Not added".
+  const fields: readonly ({ label: string; value: string; icon: ProfileCellIcon } | null)[] = [
     { ...fixed.name, icon: "person" },
-    { label: copy.age, value: profile ? String(profile.age) : placeholder, icon: "calendar" },
+    { label: copy.age, value: String(profile.age), icon: "calendar" },
     { ...fixed.email, icon: "mail" },
     { label: copy.phone, value: profile.phone, icon: "phone" },
+    profileRequiresIdNumber(role) ? { label: copy.idNumber, value: profile.idNumber ?? placeholder, icon: "id" } : null,
     { label: copy.nationality, value: profile.nationality, icon: "globe" },
-    { label: copy.address, value: profile.address, icon: "pin" },
-    { label: copy.city, value: profile.city, icon: "pin" },
-    { label: copy.branch, value: profile?.branch ?? placeholder, icon: "globe" },
-    { label: copy.shift, value: shiftName ?? profile?.shift ?? placeholder, icon: "briefcase" },
+    { label: copy.address, value: profile.address ?? placeholder, icon: "pin" },
+    { label: copy.city, value: profile.city ?? placeholder, icon: "pin" },
+    profileBranchRule(role) === "none" ? null : { label: copy.branch, value: profile.branch ?? placeholder, icon: "globe" },
+    { label: copy.shift, value: shiftName ?? profile.shift ?? placeholder, icon: "briefcase" },
     { ...fixed.role, icon: "role" },
   ];
 
@@ -133,11 +135,11 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
         {editing ? (
           <Card kind="content" className="account-profile-info account-profile-edit" aria-labelledby="profile-edit-title"><header className="panel-head">
               <span className="panel-title-group"><h2 className="panel-title" id="profile-edit-title">{copy.profileEditTitle}</h2><span className="panel-subtitle">{copy.profileEditDescription}</span></span>
-            </header><AccountProfileForm locale={locale} messages={messages} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} edit={{ profile, cancelHref: profilePath, lockedBranch: branchLocked, fixed }} allSakakaBranches={role === "carwash"} /></Card>
+            </header><AccountProfileForm locale={locale} messages={messages} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} edit={{ profile, cancelHref: profilePath, lockedBranch: branchLocked, fixed }} role={role} /></Card>
         ) : (
         <details className="panel account-profile-info" open>
           <summary className="panel-head"><span><span className="panel-title">{copy.personalInformation}</span><span className="panel-subtitle">{copy.profileViewDescription}</span></span><span className="account-profile-disclosure" aria-hidden="true">⌄</span></summary>
-          <dl>{fields.map((field) => <ProfileCell key={field.label} icon={field.icon} label={field.label}>{field.value}</ProfileCell>)}</dl>
+          <dl>{fields.filter((field) => field !== null).map((field) => <ProfileCell key={field.label} icon={field.icon} label={field.label}>{field.value}</ProfileCell>)}</dl>
         </details>
         )}
       </div>

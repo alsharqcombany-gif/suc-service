@@ -9,6 +9,7 @@ import { vault } from "@/i18n/messages/vault/hi";
 import { delays } from "@/i18n/messages/delays/hi";
 import { operations } from "@/i18n/messages/operations/hi";
 import { driver } from "@/i18n/messages/driver/hi";
+import { applications } from "@/i18n/messages/applications/hi";
 import { branchProfiles } from "@/i18n/messages/branch-profiles/hi";
 
 export const messages: Messages = {
@@ -23,6 +24,7 @@ export const messages: Messages = {
   delays,
   operations,
   driver,
+  applications,
   branchProfiles,
   adminDashboardMetrics: [
     { id: "vehicles", label: "रजिस्ट्री में वाहन", details: ["शाखाएँ", "वर्कशॉप में"] },
@@ -111,6 +113,13 @@ export const messages: Messages = {
       communications: "संचार",
       support: "तकनीकी सहायता",
     },
+    applicationsPages: {
+      drivers: "चालक",
+      trips: "यात्राएँ",
+      notifications: "सूचनाएँ",
+      communications: "संचार",
+      support: "तकनीकी सहायता",
+    },
     supervisorPages: {
       dashboard: "डैशबोर्ड",
       "maintenance-cards": "रखरखाव कार्ड",
@@ -129,6 +138,7 @@ export const messages: Messages = {
       worker: "कर्मचारी",
       driver: "चालक",
       carwash: "कार वॉश",
+      applications: "एप्लिकेशन विभाग",
       developer: "डेवलपर",
     },
     badges: {
@@ -341,6 +351,17 @@ export const messages: Messages = {
       ],
       responsibility: "एडमिन सकाका की किसी शाखा के लिए कार वॉश खाता बनाता है; इसके धुलाई कार्य भाग लेने वाले कर्मचारियों के लिए गिने जाते हैं।",
     },
+    applications: {
+      description: "हर शाखा में चालकों और उनकी यात्राओं पर नज़र: स्थिति, चल रही और पूरी यात्राएँ, और सड़क अलर्ट।",
+      summaryLabel: "एप्लिकेशन विभाग सारांश",
+      metrics: ["चालक", "चल रही यात्राएँ", "सड़क अलर्ट"],
+      panels: [
+        { title: "चालक", description: "चालकों की प्रोफ़ाइल, स्थिति और यात्राएँ।" },
+        { title: "यात्राएँ", description: "लाइव नक्शा, हर यात्रा का विवरण और आवाजाही इतिहास।" },
+        { title: "अलर्ट", description: "यात्रा शुरू होना, सड़क घटनाएँ, और लंबे समय से खुली यात्राएँ।" },
+      ],
+      responsibility: "चालक और उनकी यात्राएँ केवल एप्लिकेशन विभाग की ज़िम्मेदारी हैं; फ़ॉलो-अप बाकी भूमिकाओं को देखता है।",
+    },
   },
   dashboard: {
     eyebrow: "फ़ॉलो-अप विभाग",
@@ -506,6 +527,10 @@ export const messages: Messages = {
     cityPlaceholder: "अपना शहर दर्ज करें",
     branch: "संबद्ध शाखा",
     branchPlaceholder: "शाखा चुनें",
+    idNumber: "इक़ामा / राष्ट्रीय पहचान संख्या",
+    idNumberPlaceholder: "10 अंक",
+    idNumberHint: "इक़ामा 2 से शुरू होता है; सऊदी राष्ट्रीय पहचान 1 से।",
+    optional: "वैकल्पिक",
     shift: "शिफ्ट",
     shiftPlaceholder: "शिफ़्ट चुनें",
     shiftOptions: { morning: "सुबह की शिफ्ट", evening: "शाम की शिफ्ट", both: "दोनों शिफ्ट" },
@@ -518,6 +543,7 @@ export const messages: Messages = {
       forbidden: "आपका सत्र समाप्त हो गया है। फिर से साइन इन करें।",
       invalidBranch: "सूची से एक शाखा चुनें।",
       invalidShift: "सूची से एक शिफ़्ट चुनें।",
+      invalidIdNumber: "मान्य इक़ामा या राष्ट्रीय पहचान संख्या दर्ज करें: 2 (इक़ामा) या 1 (राष्ट्रीय पहचान) से शुरू होने वाले 10 अंक।",
     },
     branchesUnavailable: "शाखा सूची लोड नहीं हो सकी। पेज रीफ़्रेश करके फिर से प्रयास करें।",
     shiftsUnavailable: "शिफ़्ट सूची लोड नहीं हो सकी। पेज रीफ़्रेश करके फिर से प्रयास करें।",

@@ -9,6 +9,7 @@ import { vault } from "@/i18n/messages/vault/ar";
 import { delays } from "@/i18n/messages/delays/ar";
 import { operations } from "@/i18n/messages/operations/ar";
 import { driver } from "@/i18n/messages/driver/ar";
+import { applications } from "@/i18n/messages/applications/ar";
 import { branchProfiles } from "@/i18n/messages/branch-profiles/ar";
 
 export const messages: Messages = {
@@ -23,6 +24,7 @@ export const messages: Messages = {
   delays,
   operations,
   driver,
+  applications,
   branchProfiles,
   adminDashboardMetrics: [
     { id: "vehicles", label: "المركبات في السجل", details: ["الفروع", "داخل الورش"] },
@@ -111,6 +113,13 @@ export const messages: Messages = {
       communications: "التواصل",
       support: "الدعم الفني",
     },
+    applicationsPages: {
+      drivers: "السائقون",
+      trips: "الرحلات",
+      notifications: "الإشعارات",
+      communications: "التواصل",
+      support: "الدعم الفني",
+    },
     supervisorPages: {
       dashboard: "لوحة المتابعة",
       "maintenance-cards": "بطاقات الصيانة",
@@ -129,6 +138,7 @@ export const messages: Messages = {
       worker: "العامل",
       driver: "السائق",
       carwash: "المغسلة",
+      applications: "قسم التطبيقات",
       developer: "مطوّر النظام",
     },
     badges: {
@@ -341,6 +351,17 @@ export const messages: Messages = {
       ],
       responsibility: "حساب المغسلة يُنشئه الأدمن لفرع من فروع سكاكا، ويسجّل مهام الغسيل التي تُحتسب للعمال المشاركين فيها.",
     },
+    applications: {
+      description: "متابعة السائقين ورحلاتهم في جميع الفروع: الحالة، الرحلات الجارية والمكتملة، وتنبيهات الطريق.",
+      summaryLabel: "ملخص قسم التطبيقات",
+      metrics: ["السائقون", "رحلات جارية", "تنبيهات الطريق"],
+      panels: [
+        { title: "السائقون", description: "ملفات السائقين وحالتهم ورحلاتهم." },
+        { title: "الرحلات", description: "الخريطة الحية وتفاصيل كل رحلة وسجل الحركة." },
+        { title: "التنبيهات", description: "بدء الرحلات وحوادث الطريق والرحلات المفتوحة طويلاً." },
+      ],
+      responsibility: "قسم التطبيقات مسؤول عن السائقين ورحلاتهم وحده؛ قسم المتابعة يتابع بقية الأدوار.",
+    },
   },
   dashboard: {
     eyebrow: "قسم المتابعة",
@@ -506,6 +527,10 @@ export const messages: Messages = {
     cityPlaceholder: "أدخل المدينة",
     branch: "الفرع التابع له",
     branchPlaceholder: "اختر الفرع",
+    idNumber: "رقم الإقامة / الهوية",
+    idNumberPlaceholder: "10 أرقام",
+    idNumberHint: "الإقامة تبدأ بـ 2، والهوية الوطنية للسعوديين تبدأ بـ 1.",
+    optional: "اختياري",
     shift: "الشيفت",
     shiftPlaceholder: "اختر الشيفت",
     shiftOptions: { morning: "شيفت صباحي", evening: "شيفت مسائي", both: "شفتين" },
@@ -518,6 +543,7 @@ export const messages: Messages = {
       forbidden: "انتهت صلاحية الجلسة. سجّل الدخول مرة أخرى.",
       invalidBranch: "اختر فرعًا من القائمة.",
       invalidShift: "اختر شيفتًا من القائمة.",
+      invalidIdNumber: "أدخل رقم إقامة أو هوية صحيحاً: 10 أرقام تبدأ بـ 2 (إقامة) أو 1 (هوية وطنية).",
     },
     branchesUnavailable: "تعذر تحميل قائمة الفروع. حدّث الصفحة وحاول مرة أخرى.",
     shiftsUnavailable: "تعذر تحميل قائمة الشيفتات. حدّث الصفحة وحاول مرة أخرى.",

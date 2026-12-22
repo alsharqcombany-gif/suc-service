@@ -1,5 +1,6 @@
 import "server-only";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { DRIVER_TRAVELER_ROLES, STAFF_TRAVELER_ROLES, type SystemRoleKey, type TravelerRole } from "@/lib/roles";
 import { listBranchOptions, listCards, listCenterOptions, loadCardDetail, type Actor, type BranchOption, type CardDetail, type CenterOption } from "@/features/maintenance/server";
 import type { CardSummary, HoldReason, Stage } from "@/features/maintenance/model";
 import { savedIds } from "@/features/saved/server";
@@ -11,8 +12,9 @@ import { delayedVehicleIds, listDecidedExtensions, listEscalationsPage, listOpen
 import { ESCALATIONS_PAGE_SIZE, type Delay, type DelayPage, type ExtensionRequest } from "@/features/delays/model";
 import { adminDashboardSummary, adminFinancialSummary, netCardPayments, type AdminDashboardSummary, type AdminFinancialSummary, type CardPaymentEntry, type VaultFunds } from "./admin-dashboard";
 import { authorize } from "@/features/auth/session";
-import { hasPermission } from "@/features/auth/permissions";
+import { hasPermission, monitorsTraveler, resolveRoleFromAppMetadata, travelerRolesFor } from "@/features/auth/permissions";
 import { readAll } from "@/lib/supabase/read-all";
+import { loadAccounts } from "@/features/auth/account-directory";
 
 /**
  * Follow-up fleet monitoring: read-only views of every branch's vehicles,
@@ -21,7 +23,11 @@ import { readAll } from "@/lib/supabase/read-all";
  * viewer holds `reports:financial` (`showMoney`).
  */
 
-export type Viewer = Readonly<{ id: string; showMoney: boolean }>;
+/**
+ * `travelers`: the traveler roles whose trips the viewer may see (`travelerRolesFor`, 2026-12-22).
+ * Follow-up sees Supervisors' and Workers' trips on vehicles, never a Driver's.
+ */
+export type Viewer = Readonly<{ id: string; showMoney: boolean; travelers: readonly TravelerRole[]; role: SystemRoleKey | null }>;
 
 export class MonitorStoreError extends Error {
   readonly code: string | undefined;
@@ -122,11 +128,17 @@ export async function loadVehicleDetail(viewer: Viewer, vehicleId: string, now: 
   ]);
   const cards = cardsResult.filter((card) => card.vehicleId === vehicleId);
   const cardIds = cards.map((card) => card.id);
+  const visible = cardIds.length ? visibleEventsFilter(await hiddenTripActors(client, viewer.travelers)) : null;
+  const vehicleEvents = () => {
+    const query = client.from("maintenance_card_events").select("id,card_id,kind,from_stage,to_stage,hold_reason,actor_id,created_at").in("card_id", cardIds);
+    return (visible ? query.or(visible) : query).order("created_at", { ascending: false }).limit(VEHICLE_EVENTS_LIMIT);
+  };
   const [events, trips] = await Promise.all([
     cardIds.length
-      ? client.from("maintenance_card_events").select("id,card_id,kind,from_stage,to_stage,hold_reason,actor_id,created_at").in("card_id", cardIds).order("created_at", { ascending: false }).limit(VEHICLE_EVENTS_LIMIT)
+      ? vehicleEvents()
       : Promise.resolve({ data: [], error: null }),
     client.from("trips").select("id,trip_number,driver_id,destination,started_at,ended_at")
+      .in("traveler_role", viewer.travelers.length > 0 ? [...viewer.travelers] : ["-"])
       .or(cardIds.length ? `vehicle_id.eq.${vehicleId},maintenance_card_id.in.(${cardIds.join(",")})` : `vehicle_id.eq.${vehicleId}`)
       .order("created_at", { ascending: false }).limit(10),
   ]);
@@ -168,7 +180,7 @@ export type MonitorCard = Readonly<{
 export async function loadMonitorCard(viewer: Viewer, cardId: string): Promise<MonitorCard | null> {
   const client = createSupabaseAdminClient();
   const [card, saved, branches, centers, delays] = await Promise.all([
-    loadCardDetail(actorOf(viewer), cardId),
+    loadCardDetail(actorOf(viewer), cardId, viewer.travelers),
     savedIds(viewer.id, "maintenance_card"),
     listBranchOptions(client),
     listCenterOptions(client),
@@ -212,10 +224,13 @@ export type FollowupDashboardData = Readonly<{
  * Vehicles on a trip under way (`trips_active_idx`), each with the traveling account (its tracking page,
  * 2026-12-17), and vehicles with an open delay.
  */
-async function activeVehicles(client: ReturnType<typeof createSupabaseAdminClient>): Promise<{ onTrip: Map<string, string | null>; delayed: Set<string> }> {
+async function activeVehicles(client: ReturnType<typeof createSupabaseAdminClient>, travelers: readonly TravelerRole[]): Promise<{ onTrip: Map<string, string | null>; delayed: Set<string> }> {
+  // Only the viewer's travelers (2026-12-22): a vehicle a Driver is moving is not "on the road" for Follow-up,
+  // and a road incident of a Driver's trip does not flag its vehicle there.
+  const scope = travelers.length > 0 ? [...travelers] : ["-"];
   const [trips, delays] = await Promise.all([
-    client.from("trips").select("vehicle_id, driver_id").not("started_at", "is", null).is("ended_at", null).not("vehicle_id", "is", null).limit(5000),
-    client.from("delays").select("vehicle_id").neq("status", "resolved").not("vehicle_id", "is", null).limit(5000),
+    client.from("trips").select("vehicle_id, driver_id").in("traveler_role", scope).not("started_at", "is", null).is("ended_at", null).not("vehicle_id", "is", null).limit(5000),
+    client.from("delays").select("vehicle_id,kind,trip:trips(traveler_role)").neq("status", "resolved").not("vehicle_id", "is", null).limit(5000),
   ]);
   if (trips.error) throw new MonitorStoreError("active-trips", trips.error.code);
   if (delays.error) throw new MonitorStoreError("open-delays", delays.error.code);
@@ -224,7 +239,9 @@ async function activeVehicles(client: ReturnType<typeof createSupabaseAdminClien
   for (const row of (trips.data ?? []) as { vehicle_id: string | null; driver_id: string | null }[]) {
     if (typeof row.vehicle_id === "string") onTrip.set(row.vehicle_id, onTrip.get(row.vehicle_id) ?? row.driver_id ?? null);
   }
-  return { onTrip, delayed: ids(delays.data) };
+  type DelayRow = { vehicle_id: string | null; kind: string; trip: { traveler_role: string | null } | null };
+  const visibleDelays = ((delays.data ?? []) as unknown as DelayRow[]).filter((row) => row.kind !== "road" || scope.includes(row.trip?.traveler_role ?? ""));
+  return { onTrip, delayed: ids(visibleDelays) };
 }
 
 export async function loadFollowupDashboard(viewer: Viewer, now: number = Date.now()): Promise<FollowupDashboardData> {
@@ -236,7 +253,7 @@ export async function loadFollowupDashboard(viewer: Viewer, now: number = Date.n
     listBranchOptions(client),
     listCenterOptions(client),
     // Flashing rows (2026-12-17) fail on their own (logged): the list still shows.
-    activeVehicles(client).catch((error: unknown) => { reportMonitorError("active-vehicles", error); return { onTrip: new Map<string, string | null>(), delayed: new Set<string>() }; }),
+    activeVehicles(client, viewer.travelers).catch((error: unknown) => { reportMonitorError("active-vehicles", error); return { onTrip: new Map<string, string | null>(), delayed: new Set<string>() }; }),
   ]);
   if (vehicles.error) throw new MonitorStoreError("vehicles", vehicles.error.code);
   const records = await toRecords((vehicles.data ?? []) as unknown as VehicleDbRow[]);
@@ -254,6 +271,33 @@ export async function loadFollowupDashboard(viewer: Viewer, now: number = Date.n
     branches,
     generatedAt: new Date(now).toISOString(),
   };
+}
+
+/** Every traveller role: a scope holding all of them hides nothing. */
+const ALL_TRAVELERS = [...DRIVER_TRAVELER_ROLES, ...STAFF_TRAVELER_ROLES];
+
+/**
+ * Accounts whose "trip started" card events the scope may not see (2026-12-22): the authors of
+ * such events whose current role is a traveller role the scope does not monitor (Follow-up: the
+ * Drivers, owned by Applications). Empty when the scope monitors every traveller (Admin,
+ * Developer). Read uncached: it decides what is shown.
+ */
+async function hiddenTripActors(client: ReturnType<typeof createSupabaseAdminClient>, travelers: readonly TravelerRole[]): Promise<string[]> {
+  if (ALL_TRAVELERS.every((role) => travelers.includes(role))) return [];
+  const { data, error } = await client.from("maintenance_card_events").select("actor_id").eq("kind", "trip_started").not("actor_id", "is", null).limit(5000);
+  if (error) throw new MonitorStoreError("trip-actors", error.code);
+  const ids = [...new Set(((data ?? []) as { actor_id: string }[]).map((row) => row.actor_id))];
+  if (ids.length === 0) return [];
+  const accounts = await loadAccounts(client, { ids }).catch((failure: { code?: string }) => { throw new MonitorStoreError("trip-actors", failure.code); });
+  return accounts.filter((account) => {
+    const role = resolveRoleFromAppMetadata(account.app_metadata);
+    return (ALL_TRAVELERS as readonly (string | null)[]).includes(role) && !monitorsTraveler(travelers, role);
+  }).map((account) => account.id);
+}
+
+/** PostgREST filter: card events other than the hidden accounts' "trip started" ones (null when nothing is hidden). */
+function visibleEventsFilter(hidden: readonly string[]): string | null {
+  return hidden.length === 0 ? null : `kind.neq.trip_started,actor_id.not.in.(${hidden.join(",")})`;
 }
 
 /** Which card events a "Latest activity" card shows: one branch ("" = all) within the period. */
@@ -276,19 +320,23 @@ type ActivityRow = {
  * `maintenance_card_events_recent_idx`). Test/demo cards are left out, as in every summary.
  * The caller authorizes `fleet:view` or `reports:view`.
  */
-export async function loadActivityPage(filter: ActivityFilter, limit: number, after: ActivityCursor | null = null, now: number = Date.now()): Promise<ActivityPage> {
+export async function loadActivityPage(filter: ActivityFilter, travelers: readonly TravelerRole[], limit: number, after: ActivityCursor | null = null, now: number = Date.now()): Promise<ActivityPage> {
   const client = createSupabaseAdminClient();
   const since = new Date(now - filter.period * 86_400_000).toISOString();
+  // A Driver's "trip started" entry is Applications' (2026-12-22): left out of Follow-up's feed and count.
+  const visible = visibleEventsFilter(await hiddenTripActors(client, travelers));
   let query = client.from("maintenance_card_events").select(ACTIVITY_COLUMNS)
     .eq("card.is_test", false)
     .gte("created_at", since);
   if (filter.branchId) query = query.eq("card.branch_id", filter.branchId);
+  if (visible) query = query.or(visible);
   if (after) query = query.or(`created_at.lt."${after.createdAt}",and(created_at.eq."${after.createdAt}",id.lt.${after.id})`);
   // "Showing 6 of 20" (2026-12-17): the first page also counts the filter's events (head only, no rows).
   let count = after ? null : client.from("maintenance_card_events").select("id,card:maintenance_cards!inner(branch_id)", { count: "exact", head: true })
     .eq("card.is_test", false)
     .gte("created_at", since);
   if (count && filter.branchId) count = count.eq("card.branch_id", filter.branchId);
+  if (count && visible) count = count.or(visible);
   const [{ data, error }, counted] = await Promise.all([
     query.order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit + 1),
     count ?? Promise.resolve(null),
@@ -344,8 +392,9 @@ export type DelayQueue = Readonly<{ delays: Delay[]; extensions: ExtensionReques
  * at it first, and extension requests awaiting a decision, oldest first.
  * The caller authorizes `fleet:view`.
  */
-export async function loadFollowupQueue(): Promise<DelayQueue> {
-  const [delays, extensions] = await Promise.all([listOpenDelays({ minLevel: 2 }), listPendingExtensions()]);
+export async function loadFollowupQueue(viewer: Viewer): Promise<DelayQueue> {
+  // Only the delays this reader hears about (2026-12-22): no road incident of a Driver's trip for Follow-up.
+  const [delays, extensions] = await Promise.all([listOpenDelays({ minLevel: 2, hearing: { id: viewer.id, role: viewer.role } }), listPendingExtensions()]);
   return { delays, extensions };
 }
 
@@ -415,7 +464,7 @@ export async function loadAdminDashboard(request: Readonly<{ branch?: string; pe
   const period = parsePeriod(request.period);
   const periodStart = now - period * 86_400_000;
   const [data, money, vault, payments] = await Promise.all([
-    loadFollowupDashboard({ id: auth.user.id, showMoney: false }, now),
+    loadFollowupDashboard({ id: auth.user.id, showMoney: false, travelers: travelerRolesFor(auth.user.role), role: auth.user.role }, now),
     includeFinancial
       ? createSupabaseAdminClient().from("maintenance_cards").select("id,branch_id,vehicle_id,estimated_cost_sar,paid_sar", { count: "exact" }).eq("is_test", false).limit(MONEY_ROW_LIMIT)
       : Promise.resolve(null),
@@ -445,7 +494,7 @@ export async function loadAdminDashboard(request: Readonly<{ branch?: string; pe
   // Delays and extension requests fail on their own: the rest of the dashboard still shows.
   const since = new Date(now - DECIDED_EXTENSION_DAYS * 86_400_000).toISOString();
   const [events, escalations, delayed, pendingExtensions, decidedExtensions] = await Promise.all([
-    loadActivityPage(filter, ACTIVITY_PAGE_SIZE, null, now).catch((error: unknown) => { reportMonitorError("events", error); return null; }),
+    loadActivityPage(filter, travelerRolesFor(auth.user.role), ACTIVITY_PAGE_SIZE, null, now).catch((error: unknown) => { reportMonitorError("events", error); return null; }),
     listEscalationsPage({ branchId, limit: ESCALATIONS_PAGE_SIZE, withTotal: true }).catch((error: unknown) => { reportMonitorError("escalations", error); return null; }),
     delayedVehicleIds().catch((error: unknown) => { reportMonitorError("delayed-vehicles", error); return undefined; }),
     listPendingExtensions().catch((error: unknown) => { reportMonitorError("extensions", error); return null; }),

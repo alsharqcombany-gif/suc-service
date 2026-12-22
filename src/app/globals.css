@@ -1735,9 +1735,6 @@ form.developer-toolbar { justify-content: flex-start; }
 }
 
 /* ── Follow-up: worker evaluation and work reports (prototype #worker-reviews-page) ── */
-.suc-ds .worker-directory-person { color: inherit; text-decoration: none; }
-.suc-ds .worker-directory-person:hover { background: var(--suc-color-surface-sunken); }
-.suc-ds .worker-directory-person:focus-visible { outline: var(--suc-focus-outline); outline-offset: -2px; }
 .suc-ds .worker-task-stack { display: grid; gap: var(--suc-layout-stack-gap); }
 .suc-ds .worker-task-card { padding: 16px; }
 .suc-ds .worker-task-card-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--suc-color-border-faint); }
@@ -2017,6 +2014,9 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .load-more { position: sticky; bottom: 0; z-index: 1; margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 12px 16px 16px; border-top: 1px solid var(--suc-color-border-faint); background: var(--suc-color-surface);
   /* Paints over the card's last pixels too, so no row ever shows below the bar (user report 2026-12-17). */
   box-shadow: 0 24px 0 var(--suc-color-surface); }
+/* In a page's own register (`kind="page"`) the page scrolls, not the card: the bar ends the list in place, like "See more"
+   at the end of a feed, instead of sticking to the bottom of the window over the rows (UI review 2026-12-22). */
+.suc-ds .panel[data-card="page"] .load-more { position: static; box-shadow: none; }
 /* Small spinner while a page is read (2026-12-17); the rest of the page stays usable. */
 .suc-ds .load-more-spinner { display: inline-block; width: 12px; height: 12px; margin-inline-end: 6px; vertical-align: -2px; border: 2px solid var(--suc-color-border); border-top-color: var(--suc-color-accent); border-radius: 50%; animation: followup-spin .8s linear infinite; }
 .suc-ds .empty-state .load-more-spinner { width: 18px; height: 18px; margin: 0 auto 8px; display: block; }
@@ -2154,3 +2154,39 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .card-summary .stat-card.with-icon .icon-tile svg { width: 26px; height: 26px; }
 .suc-ds .card-summary .stat-card.with-icon .stat-value { grid-row: 1; font: var(--suc-weight-black) 28px/1.1 var(--suc-font-display); }
 .suc-ds .card-summary .stat-card.with-icon .stat-label { grid-row: 2; font-size: 14px; }
+
+/* Directory cards (UI review 2026-12-22): a long workshop name was squeezed beside two badges and broke one word per
+   line in a heading-sized font. The title takes the card-title size, and the badges move under it when both do not fit. */
+.suc-ds .entity-card-title { flex-wrap: wrap; row-gap: 8px; }
+.suc-ds .entity-card-title > div { flex: 1 1 11rem; }
+.suc-ds .entity-card-title :is(h2, h3) { font-size: var(--suc-text-card-title); line-height: 1.4; overflow-wrap: anywhere; }
+/* Two badges of one row stacked in one cell (e.g. a card's status over its priority), so a half-width table keeps
+   its columns without scrolling sideways (UI review 2026-12-22). */
+.suc-ds .badge-stack { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+/* Back links (UI review 2026-12-22): 12px grey text in the corner read as a caption, not a control. Every back link of
+   a detail page now reads as a link in the link size and accent colour, with a padded hit area and the standard
+   focus ring; place and arrow are unchanged (above the title; left-pointing arrow, user decision 2026-12-12). */
+.suc-ds .back-link { gap: 6px; padding-inline: 8px; margin-inline: -8px; border-radius: var(--suc-radius-input); color: var(--suc-color-accent); font-size: var(--suc-text-link); }
+.suc-ds .back-link:hover { color: var(--suc-color-accent-hover); background: var(--suc-color-accent-wash); }
+.suc-ds .back-link:focus-visible { outline: var(--suc-focus-outline); outline-offset: 2px; }
+.suc-ds .supervisor-cards-table .supervisor-plate { color: var(--suc-color-text); font-weight: var(--suc-weight-semibold); white-space: nowrap; }
+.suc-ds .supervisor-cell-stack > small { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* Logs of tall rows in a page register (trip logs; UI review 2026-12-22): one full-width column left each row's text at
+   one edge and its status at the other, with most of the row empty. On wide screens the rows form two columns, newest
+   first in reading order; one column below 1280px. */
+@media (min-width: 1280px) {
+  .suc-ds .row-list.row-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 36px; }
+  .suc-ds .row-list.row-grid > .row-item:nth-child(odd):nth-last-child(2) { border-bottom: 0; }
+}
+/* Tables that fit their card (UI review 2026-12-22): headers and text cells wrap between words, badges do not, so a
+   table no longer scrolls sideways or clips its last columns on a 1440px screen. No minimum width by default (a
+   half-width card); a wide register sets `--table-fit-min` so it scrolls only on screens too narrow for it. */
+@media (min-width: 1024px) {
+  .suc-ds .table-scroll > table.table-fit { min-width: var(--table-fit-min, 0); }
+  .suc-ds .table-scroll > table.table-fit :is(th, td) { white-space: normal; padding-inline: 10px; }
+  .suc-ds .table-scroll > table.table-fit :is(.status, .cell-nowrap) { white-space: nowrap; }
+}
+
+/* Info grids (2026-12-22): a long value (email, address) wraps instead of overflowing; `.info-grid-wide` spans every column. */
+.suc-ds .info-grid :is(dd, strong) { min-width: 0; overflow-wrap: anywhere; }
+.suc-ds .info-grid > .info-grid-wide { grid-column: 1 / -1; }

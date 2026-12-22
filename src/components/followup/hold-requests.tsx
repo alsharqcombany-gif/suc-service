@@ -58,7 +58,7 @@ export function HoldRequestsCard({ locale, messages, requests }: Readonly<{ loca
               <li key={request.id} data-focus={`hold:${request.id}`} className={request.id === focusId ? "is-focused" : undefined}>
                 <div>
                   <strong><bdi>{request.worker}</bdi></strong>
-                  <small>{[request.task, request.vehicle, request.branch].filter(Boolean).join(" · ")}</small>
+                  <small>{[request.assigned ? messages.notificationsCenter.categories.tasks : null, request.task, request.vehicle, request.branch].filter(Boolean).join(" · ")}</small>
                   <strong>{request.openEnded ? messages.operations.hold.openEnded : messages.operations.hold.quarter}</strong>
                   <span dir="auto">{fill(messages.operations.hold.reasonLine, { reason: request.reason })}</span>
                   <small>{fill(copy.requestedAt, { time: format.dateTime(request.requestedAt) })} · {fill(copy.used, { count: format.number(request.count), minutes: format.number(request.minutes) })}</small>

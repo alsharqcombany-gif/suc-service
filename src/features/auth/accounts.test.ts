@@ -11,7 +11,8 @@ const id = "3f1c2a9e-1b2c-4d5e-8f90-1234567890ab";
 describe("account requests", () => {
   it("allows exactly one Admin, which can never be requested", () => {
     assert.equal(MAX_ADMIN_ACCOUNTS, 1);
-    assert.deepEqual([...REQUESTABLE_ROLES], ["followup", "supervisor", "worker", "driver"]);
+    // Applications Department can be requested at sign-up (user decision 2026-12-22); the Admin still approves it.
+    assert.deepEqual([...REQUESTABLE_ROLES], ["followup", "supervisor", "worker", "driver", "applications"]);
     for (const requestedRole of ["admin", "Admin"]) assert.deepEqual(validateRegistrationInput({ ...form, requestedRole }), { ok: false, error: "invalidRole" });
   });
 

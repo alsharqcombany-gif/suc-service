@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useActionState, useId, useState, type ReactNode } from "react";
 import { saveAccountProfile, updateAccountProfile } from "@/features/auth/profile-actions";
-import { isAcceptedAge, MAX_ACCOUNT_AGE, MIN_ACCOUNT_AGE, type AccountProfile } from "@/features/auth/profile";
+import { isAcceptedAge, isValidIdNumber, MAX_ACCOUNT_AGE, MIN_ACCOUNT_AGE, type AccountProfile } from "@/features/auth/profile";
 import type { ShiftOption } from "@/features/availability/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { BranchOption } from "@/data/branch-directory";
-import { SAKAKA_ALL_BRANCHES_LABEL } from "@/lib/roles";
+import { profileBranchRule, profileRequiresIdNumber, SAKAKA_ALL_BRANCHES_LABEL, type SystemRoleKey } from "@/lib/roles";
 import { AuthNotice } from "./auth-notice";
 import { ProfileCell, type ProfileCellIcon } from "./profile-cell";
 
@@ -30,8 +30,8 @@ type Props = Readonly<{
    */
   /** `lockedBranch`: the branch cannot be changed (every role except Admin); shown read-only, ignored by the server. */
   edit?: Readonly<{ profile: AccountProfile; cancelHref: string; lockedBranch?: boolean; fixed: Readonly<Record<"name" | "email" | "role", Readonly<{ label: string; value: string }>>> }>;
-  /** Car Wash: belongs to every Sakaka branch, so there is no branch to choose (user decision 2026-12-19). */
-  allSakakaBranches?: boolean;
+  /** Decides the branch and ID-number fields (`profileBranchRule`, `profileRequiresIdNumber`, user decision 2026-12-22). */
+  role: SystemRoleKey;
 }>;
 
 /** The saved branch's id: its stored id, or (older profiles) the active branch with the same name. */
@@ -42,7 +42,7 @@ function initialBranchId(profile: AccountProfile | undefined, branchOptions: Bra
   return branchOptions.options.find((option) => option.name === profile.branch)?.id ?? "";
 }
 
-export function AccountProfileForm({ locale, messages, initialPhone, branchOptions, shiftOptions, edit, allSakakaBranches = false }: Props) {
+export function AccountProfileForm({ locale, messages, initialPhone, branchOptions, shiftOptions, edit, role }: Props) {
   const copy = messages.onboarding;
   const id = useId();
   const saved = edit?.profile;
@@ -52,11 +52,16 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
   const [nationality, setNationality] = useState(saved?.nationality ?? "");
   const [address, setAddress] = useState(saved?.address ?? "");
   const [city, setCity] = useState(saved?.city ?? "");
-  const locked = edit?.lockedBranch === true || allSakakaBranches;
+  const [idNumber, setIdNumber] = useState(saved?.idNumber ?? "");
+  const branchRule = profileBranchRule(role);
+  const needsIdNumber = profileRequiresIdNumber(role);
+  // Car Wash: belongs to every Sakaka branch, so there is no branch to choose (user decision 2026-12-19).
+  const allSakakaBranches = branchRule === "allSakaka";
+  const locked = branchRule !== "none" && (edit?.lockedBranch === true || allSakakaBranches);
   const [branch, setBranch] = useState(() => (locked ? "locked" : initialBranchId(saved, branchOptions)));
   const [shift, setShift] = useState((shiftOptions.ok && shiftOptions.current) || (saved?.shift ?? ""));
   // An older profile whose branch is no longer an active branch must pick its current branch again.
-  const staleBranch = !locked && saved && branchOptions.ok && !initialBranchId(saved, branchOptions) ? saved.branch : null;
+  const staleBranch = branchRule === "required" && !locked && saved && branchOptions.ok && !initialBranchId(saved, branchOptions) ? saved.branch : null;
   // Users choose only from the shifts the Admin defined. Keep a legacy saved label
   // available while editing an older profile until its owner selects a new shift.
   const shiftChoices: readonly ShiftOption[] = shiftOptions.ok ? shiftOptions.options : [];
@@ -64,15 +69,17 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
   const savedShiftChoice = saved && !(shiftOptions.ok && shiftOptions.current) && !shiftChoices.some((choice) => choice.id === saved.shift) ? saved.shift : null;
   const error = state?.error;
   const hasBranchOptions = branchOptions.ok && branchOptions.options.length > 0;
-  const branchNotice = locked ? "" : !branchOptions.ok ? copy.branchesUnavailable : branchOptions.options.length === 0 ? copy.noBranches : "";
+  const branchNotice = locked || branchRule === "none" ? "" : !branchOptions.ok ? copy.branchesUnavailable : branchOptions.options.length === 0 ? copy.noBranches : "";
   const parsedAge = Number(age);
   const phoneDigits = phone.replace(/\D/g, "").length;
   const validPhoneFormat = /^\+?[0-9\s().-]+$/.test(phone);
   const canContinue = /^[0-9]{1,3}$/.test(age.trim()) && isAcceptedAge(parsedAge) && validPhoneFormat && phoneDigits >= 7 && phoneDigits <= 15 &&
-    Boolean(nationality.trim()) && Boolean(address.trim()) && Boolean(city.trim()) && Boolean(branch.trim()) && Boolean(shift.trim());
+    Boolean(nationality.trim()) && (branchRule !== "required" || Boolean(branch.trim())) && Boolean(shift.trim()) &&
+    (!needsIdNumber || isValidIdNumber(idNumber.replace(/\s/g, "")));
+  const optionalLabel = (label: string) => `${label} (${copy.optional})`;
   const continueLabel = locale === "ar" ? "أكمل" : locale === "hi" ? "आगे बढ़ें" : locale === "ur" ? "جاری رکھیں" : "Continue";
 
-  const fields: readonly { key: string; icon: ProfileCellIcon; label: string; control: ReactNode }[] = [
+  const allFields: readonly ({ key: string; icon: ProfileCellIcon; label: string; control: ReactNode } | null)[] = [
     { key: "age", icon: "calendar", label: copy.age, control: (
         <input id={`${id}-age`} className="input" type="number" name="age" min={MIN_ACCOUNT_AGE} max={MAX_ACCOUNT_AGE} step="1" inputMode="numeric" autoComplete="off" placeholder={copy.agePlaceholder} value={age} onChange={(event) => setAge(event.currentTarget.value)} required />
     ) },
@@ -82,26 +89,34 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
     { key: "nationality", icon: "globe", label: copy.nationality, control: (
         <input id={`${id}-nationality`} className="input" type="text" name="nationality" autoComplete="country-name" maxLength={80} placeholder={copy.nationalityPlaceholder} value={nationality} onChange={(event) => setNationality(event.currentTarget.value)} required />
     ) },
-    { key: "address", icon: "pin", label: copy.address, control: (
-        <input id={`${id}-address`} className="input" type="text" name="address" autoComplete="street-address" maxLength={200} placeholder={copy.addressPlaceholder} value={address} onChange={(event) => setAddress(event.currentTarget.value)} required />
+    needsIdNumber ? { key: "idNumber", icon: "id", label: copy.idNumber, control: (
+      <>
+        <input id={`${id}-idNumber`} className="input" type="text" name="idNumber" inputMode="numeric" autoComplete="off" dir="ltr" maxLength={10} pattern="[12][0-9]{9}" placeholder={copy.idNumberPlaceholder} value={idNumber} onChange={(event) => setIdNumber(event.currentTarget.value)} aria-describedby="profile-id-number-hint" required />
+        <span className="hint" id="profile-id-number-hint">{copy.idNumberHint}</span>
+      </>
+    ) } : null,
+    { key: "address", icon: "pin", label: optionalLabel(copy.address), control: (
+        <input id={`${id}-address`} className="input" type="text" name="address" autoComplete="street-address" maxLength={200} placeholder={copy.addressPlaceholder} value={address} onChange={(event) => setAddress(event.currentTarget.value)} />
     ) },
-    { key: "city", icon: "pin", label: copy.city, control: (
-        <input id={`${id}-city`} className="input" type="text" name="city" autoComplete="address-level2" maxLength={120} placeholder={copy.cityPlaceholder} value={city} onChange={(event) => setCity(event.currentTarget.value)} required />
+    { key: "city", icon: "pin", label: optionalLabel(copy.city), control: (
+        <input id={`${id}-city`} className="input" type="text" name="city" autoComplete="address-level2" maxLength={120} placeholder={copy.cityPlaceholder} value={city} onChange={(event) => setCity(event.currentTarget.value)} />
     ) },
-    { key: "branch", icon: "globe", label: copy.branch, control: (
+    // Follow-up, Applications and Developer work across every branch and are never asked for one.
+    branchRule === "none" ? null : { key: "branch", icon: "globe", label: branchRule === "optional" ? optionalLabel(copy.branch) : copy.branch, control: (
       <>
         {allSakakaBranches ? (
           <>
             <input id={`${id}-branch`} className="input" type="text" value={SAKAKA_ALL_BRANCHES_LABEL} readOnly aria-describedby="profile-branch-all-sakaka" />
             <span className="hint" id="profile-branch-all-sakaka">{copy.profileBranchAllSakaka}</span>
           </>
-        ) : locked && saved ? (
+        ) : locked && saved?.branch ? (
           <>
             <input id={`${id}-branch`} className="input" type="text" value={saved.branch} readOnly aria-describedby="profile-branch-locked" />
             <span className="hint" id="profile-branch-locked">{copy.profileBranchLocked}</span>
           </>
-        ) : <select id={`${id}-branch`} className="input" name="branch" value={branch} onChange={(event) => setBranch(event.currentTarget.value)} required disabled={!hasBranchOptions} aria-describedby={[branchNotice && "profile-branch-notice", staleBranch && !branch && "profile-branch-reselect"].filter(Boolean).join(" ") || undefined}>
-          <option value="" disabled>{copy.branchPlaceholder}</option>
+        ) : <select id={`${id}-branch`} className="input" name="branch" value={branch} onChange={(event) => setBranch(event.currentTarget.value)} required={branchRule === "required"} disabled={!hasBranchOptions} aria-describedby={[branchNotice && "profile-branch-notice", staleBranch && !branch && "profile-branch-reselect"].filter(Boolean).join(" ") || undefined}>
+          {/* Admin (`optional`): the empty choice means no branch. */}
+          <option value="" disabled={branchRule === "required"}>{copy.branchPlaceholder}</option>
           {branchOptions.ok ? branchOptions.options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>) : null}
         </select>}
         {staleBranch && !branch ? <span className="hint" id="profile-branch-reselect">{copy.profileBranchReselect.replace("{branch}", staleBranch)}</span> : null}
@@ -115,6 +130,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
         </select>
     ) },
   ];
+  const fields = allFields.filter((field) => field !== null);
   const notices = (
     <>
       {branchNotice ? <AuthNotice tone="danger" id="profile-branch-notice">{branchNotice}</AuthNotice> : null}

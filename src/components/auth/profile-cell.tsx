@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-const ICONS = { person: "▣", briefcase: "▣", calendar: "▦", mail: "✉", phone: "⌕", globe: "◎", pin: "⌖", role: "▤" } as const;
+const ICONS = { person: "▣", briefcase: "▣", calendar: "▦", mail: "✉", phone: "⌕", globe: "◎", pin: "⌖", role: "▤", id: "▭" } as const;
 export type ProfileCellIcon = keyof typeof ICONS;
 
 /** One detail of the profile card: its value, or, while editing, its control in the same place. */

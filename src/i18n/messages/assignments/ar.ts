@@ -1,4 +1,4 @@
-import type { AssignableRole, AssignmentError, AssignmentStatus } from "@/features/assignments/model";
+import type { AssignableRole, AssignmentError, AssignmentStatus, TaskStage } from "@/features/assignments/model";
 
 /** Assigned tasks: Admin branch page (إسناد مهمة) and assignee dashboards. Source of the `AssignmentMessages` type. */
 export const assignments = {
@@ -6,6 +6,9 @@ export const assignments = {
   noEligible: "لا يوجد في فريق الفرع مشرف صيانة أو عامل أو سائق لإسناد مهمة إليه.",
   roles: { supervisor: "مشرف صيانة", worker: "عامل", driver: "سائق" } satisfies Record<AssignableRole, string>,
   statuses: { new: "جديدة", in_progress: "قيد التنفيذ", completed: "مكتملة" } satisfies Record<AssignmentStatus, string>,
+  /** The live stage shown on each task (derived; see `taskStage`). */
+  stages: { scheduled: "مجدولة", awaiting_shift: "بانتظار الوردية", awaiting_acceptance: "بانتظار القبول", not_started: "لم تبدأ", in_progress: "قيد التنفيذ", on_hold: "متوقفة مؤقتًا", completed: "مكتملة" } satisfies Record<TaskStage, string>,
+  handover: { reassigned: "حُوّلت لشخص آخر", backup: "نفّذها البديل" } satisfies Record<"reassigned" | "backup", string>,
   form: {
     title: "إسناد مهمة",
     hint: "تظهر المهمة مباشرة في لوحة المسؤول عنها وتصله إشعارًا. على العامل أو السائق قبولها خلال 10 دقائق، وإلا حُوّلت تلقائيًا إلى الشخص البديل ثم إلى شخص آخر متاح على رأس العمل.",
@@ -19,6 +22,8 @@ export const assignments = {
     type: "نوع المهمة (اختياري)",
     typeNone: "بدون نوع",
     dueAt: "موعد التسليم (اختياري)",
+    scheduledAt: "وقت البدء (اختياري)",
+    scheduledHint: "لا يمكن قبول المهمة أو بدؤها قبل هذا الوقت، ويصل المسؤول عنها تذكير قبله بـ30 دقيقة.",
     dueHint: "إذا لم تُنجز المهمة بحلول هذا الموعد، يصلك أنت والمسؤول عنها تنبيه عاجل.",
     description: "وصف المهمة",
     descriptionPlaceholder: "اكتب ما المطلوب تنفيذه…",
@@ -82,6 +87,19 @@ export const assignments = {
   completedAt: "اكتملت {time}",
   dueAt: "الموعد {time}",
   overdue: "متأخرة",
+  startsAtLine: "تبدأ {time}",
+  hold: {
+    add: "إيقاف مؤقت",
+    title: "إيقاف المهمة مؤقتًا",
+    description: "لا يتغير موعد التسليم، وتظهر المهمة متوقفة للإدارة والمتابعة.",
+    quarterHint: "تبدأ فورًا دون موافقة أول مرة في المهمة، وبعدها تحتاج موافقة.",
+    quarterApproval: "تحتاج موافقة: استُخدمت الدقائق الـ15 المجانية لهذه المهمة.",
+    openEndedHint: "تحتاج موافقة الإدارة أو المتابعة، وتبقى المهمة متوقفة حتى تستأنفها أنت.",
+    reasonPlaceholder: "اكتب سبب إيقاف المهمة…",
+    onHold: "متوقفة حتى {time}",
+    onHoldOpen: "متوقفة حتى الاستئناف",
+    added: "أُوقفت المهمة 15 دقيقة.",
+  },
   errors: {
     invalidDescription: "اكتب وصفًا للمهمة من 2 إلى 1000 حرف.",
     invalidDueDate: "اختر موعد تسليم لاحقًا (خلال سنة على الأكثر).",
@@ -100,6 +118,9 @@ export const assignments = {
     acceptFirst: "اقبل المهمة أولًا.",
     shiftNotStarted: "لم يبدأ دوامك بعد. ستُعرض عليك المهمة عند بدايته.",
     activeTask: "لديك مهمة نشطة. أكملها أولًا.",
+    invalidStartTime: "اختر وقت بدء لاحقًا (خلال سنة على الأكثر) وقبل موعد التسليم.",
+    notYet: "لم يحن وقت بدء المهمة بعد.",
+    onHold: "المهمة متوقفة مؤقتًا. استأنفها أولًا.",
     forbidden: "ليست لديك صلاحية لهذا الإجراء.",
     failed: "تعذّر الحفظ. حاول مرة أخرى.",
   } satisfies Record<AssignmentError, string>,

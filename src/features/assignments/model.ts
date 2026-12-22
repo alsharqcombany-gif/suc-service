@@ -1,6 +1,7 @@
 import { isTaskTypeKey, type TaskType, type TaskTypeNames } from "../work/model";
 import { parseLocalDateTime } from "../maintenance/model";
 import { riyadhDateKey } from "../reports/model";
+import { NO_HOLDS, type HoldSummary } from "../work/holds";
 
 /**
  * Tasks the Admin assigns from the branch page (إسناد مهمة). User decisions
@@ -39,11 +40,11 @@ export const ACCEPT_MINUTES = 10;
 export const DESCRIPTION_MIN = 2;
 export const DESCRIPTION_MAX = 1000;
 
-export type AssignmentError = "invalidDescription" | "invalidDueDate" | "invalidDuration" | "invalidTaskType" | "invalidAssignee" | "invalidBackup" | "invalidVehicle" | "cardClosed" | "noBranch" | "notTeamMember" | "notFound" | "notAllowed" | "alreadyMoved" | "offerExpired" | "shiftNotStarted" | "activeTask" | "acceptFirst" | "forbidden" | "failed";
+export type AssignmentError = "invalidDescription" | "invalidDueDate" | "invalidStartTime" | "notYet" | "onHold" | "invalidDuration" | "invalidTaskType" | "invalidAssignee" | "invalidBackup" | "invalidVehicle" | "cardClosed" | "noBranch" | "notTeamMember" | "notFound" | "notAllowed" | "alreadyMoved" | "offerExpired" | "shiftNotStarted" | "activeTask" | "acceptFirst" | "forbidden" | "failed";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type AssignmentInput = Readonly<{ branchId: string; assigneeId: string; backupId: string | null; taskType: TaskType | null; description: string; vehicleId: string | null; dueAt: string | null; /** A maintenance task of more than one day: it does not limit the person to the task card. */ multiDay: boolean; /** Minutes the Admin gives the task (Workers): a busy Worker may accept it, and their own task pauses that long. */ durationMinutes: number | null }>;
+export type AssignmentInput = Readonly<{ branchId: string; assigneeId: string; backupId: string | null; taskType: TaskType | null; description: string; vehicleId: string | null; dueAt: string | null; /** Optional start time (2026-12-22): the task is not accepted or started before it. */ scheduledAt: string | null; /** A maintenance task of more than one day: it does not limit the person to the task card. */ multiDay: boolean; /** Minutes the Admin gives the task (Workers): a busy Worker may accept it, and their own task pauses that long. */ durationMinutes: number | null }>;
 
 export const TASK_MINUTES_MIN = 5;
 export const TASK_MINUTES_MAX = 1440;
@@ -78,10 +79,13 @@ export function parseAssignmentInput(raw: Readonly<Record<string, unknown>>, now
   if (description === null) return { ok: false, error: "invalidDescription" };
   const dueAt = parseDueAt(raw.dueAt, now);
   if (dueAt === undefined) return { ok: false, error: "invalidDueDate" };
+  // The start time follows the due date's range, and comes before the due date.
+  const scheduledAt = parseDueAt(raw.scheduledAt, now);
+  if (scheduledAt === undefined || (scheduledAt && dueAt && Date.parse(dueAt) <= Date.parse(scheduledAt))) return { ok: false, error: "invalidStartTime" };
   const minutes = text(typeof raw.durationMinutes === "number" ? String(raw.durationMinutes) : raw.durationMinutes);
   const durationMinutes = minutes ? Number(minutes) : null;
   if (durationMinutes !== null && (!Number.isInteger(durationMinutes) || durationMinutes < TASK_MINUTES_MIN || durationMinutes > TASK_MINUTES_MAX)) return { ok: false, error: "invalidDuration" };
-  return { ok: true, value: { branchId, assigneeId, backupId: backupRaw || null, taskType: typeRaw || null, description, vehicleId: vehicleRaw || null, dueAt, multiDay: raw.multiDay === true, durationMinutes } };
+  return { ok: true, value: { branchId, assigneeId, backupId: backupRaw || null, taskType: typeRaw || null, description, vehicleId: vehicleRaw || null, dueAt, scheduledAt, multiDay: raw.multiDay === true, durationMinutes } };
 }
 
 /** A task description: trimmed, inner spaces collapsed, 2–1000 characters; null when invalid. */
@@ -131,8 +135,14 @@ export type AssignedTask = Readonly<{
   createdAt: string;
   startedAt: string | null;
   startedBy: string | null;
+  /** Who started it, as an id (to tell the backup person from the responsible one). */
+  startedById: string | null;
   completedAt: string | null;
   completedBy: string | null;
+  /** Set by the Admin when assigning (optional): not accepted or started before it. */
+  scheduledAt: string | null;
+  /** Holds of the task (2026-12-22), as for a Worker's own task; NO_HOLDS when none. */
+  hold: HoldSummary;
   /** Set by the Admin when assigning (optional); a task not completed by then is late. */
   dueAt: string | null;
   /** The vehicle the task is about (Driver tasks), with its plate; null when none. */
@@ -152,6 +162,8 @@ export type AssignedTask = Readonly<{
   durationMinutes: number | null;
   /** People who did not accept in time, oldest first (read for the Admin's list only). */
   missed?: readonly Readonly<{ name: string; starLost: boolean }>[];
+  /** The task went to someone other than its first person (read for the Admin's list only). */
+  reassigned?: boolean;
 }>;
 
 /** Whether the task still waits for its responsible person to accept it. */
@@ -197,6 +209,61 @@ export function dueCounts(tasks: readonly Pick<AssignedTask, "status" | "dueAt">
     if (due <= now) overdue += 1;
   }
   return { dueToday, overdue };
+}
+
+/**
+ * Where a task stands right now (user request 2026-12-22: the badge follows the
+ * system by itself). Derived from the stored status and acceptance, never stored:
+ * waiting for the person's shift, waiting to be accepted, accepted (or needing no
+ * acceptance) but not started, in progress, completed.
+ */
+export const TASK_STAGES = ["scheduled", "awaiting_shift", "awaiting_acceptance", "not_started", "in_progress", "on_hold", "completed"] as const;
+export type TaskStage = (typeof TASK_STAGES)[number];
+
+type StageInput = Pick<AssignedTask, "status" | "awaitsShift" | "acceptBy" | "acceptedAt" | "scheduledAt"> & Readonly<{ hold: Pick<HoldSummary, "paused"> }>;
+
+/** Also: its start time has not come (`scheduled`), and in progress but on hold (`on_hold`). */
+export function taskStage(task: StageInput, now: number): TaskStage {
+  if (task.status === "in_progress") return task.hold.paused ? "on_hold" : "in_progress";
+  if (task.status !== "new") return task.status;
+  if (startsLater(task, now)) return "scheduled";
+  if (task.awaitsShift) return "awaiting_shift";
+  return awaitsAcceptance(task) ? "awaiting_acceptance" : "not_started";
+}
+
+/** A new task whose start time has not come: nobody accepts or starts it yet (also enforced by the database). */
+export function startsLater(task: Pick<AssignedTask, "status" | "scheduledAt">, now: number): boolean {
+  return task.status === "new" && task.scheduledAt !== null && Date.parse(task.scheduledAt) > now;
+}
+
+/**
+ * Holds (2026-12-22): only the person carrying the task out (who started it), only in progress,
+ * not while on hold or while a request waits. Completing waits until the task resumes.
+ */
+export function canHold(task: Pick<AssignedTask, "status" | "startedById" | "hold">, userId: string): boolean {
+  return task.status === "in_progress" && task.startedById === userId && !task.hold.paused && !task.hold.requested;
+}
+
+export function canResume(task: Pick<AssignedTask, "status" | "startedById" | "hold">, userId: string): boolean {
+  return task.status === "in_progress" && task.startedById === userId && task.hold.paused;
+}
+
+export { NO_HOLDS };
+
+/**
+ * Whether the task left its first person: handed on to someone else because it was
+ * not accepted in time (`reassigned`, known on the Admin's list only), or started by
+ * the backup person instead of the responsible one (`backup`). Null otherwise.
+ */
+export function handover(task: Pick<AssignedTask, "reassigned" | "startedById" | "backupId">): "reassigned" | "backup" | null {
+  if (task.reassigned) return "reassigned";
+  return task.startedById !== null && task.startedById === task.backupId ? "backup" : null;
+}
+
+export function countByStage(tasks: readonly AssignedTask[], now: number): Record<TaskStage, number> {
+  const counts = { scheduled: 0, awaiting_shift: 0, awaiting_acceptance: 0, not_started: 0, in_progress: 0, on_hold: 0, completed: 0 };
+  for (const task of tasks) counts[taskStage(task, now)] += 1;
+  return counts;
 }
 
 export function countByStatus(tasks: readonly AssignedTask[]): Record<AssignmentStatus, number> {

@@ -2,7 +2,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { REQUESTABLE_ROLES } from "@/features/auth/accounts";
 import type { CurrentUser } from "@/features/auth/session";
-import type { SystemRoleKey } from "@/lib/roles";
+import type { SystemRoleKey, TravelerRole } from "@/lib/roles";
+import { travelerRolesFor } from "@/features/auth/permissions";
 import { delayedVehicleCounts } from "@/features/delays/server";
 import { isPastDue } from "@/features/maintenance/model";
 import { listCards } from "@/features/maintenance/server";
@@ -49,10 +50,14 @@ async function countAccountRequests(client: Client): Promise<number> {
     .in("status", ["pending", "approving"]).in("requested_role", [...REQUESTABLE_ROLES]));
 }
 
-/** Accounts with an open trip (the unique index allows one per account). */
-async function countOnTheRoad(client: Client): Promise<number> {
+/**
+ * Accounts with an open trip (the unique index allows one per account), among the travelers the
+ * reader monitors (`travelerRolesFor`, 2026-12-22: Drivers for Applications, the rest for Follow-up).
+ */
+async function countOnTheRoad(client: Client, scope: readonly TravelerRole[]): Promise<number> {
+  if (scope.length === 0) return 0;
   return counted("onTheRoad", await client.from("trips").select("id", { count: "exact", head: true })
-    .is("ended_at", null).not("started_at", "is", null));
+    .is("ended_at", null).not("started_at", "is", null).in("traveler_role", [...scope]));
 }
 
 /** Finished worker tasks awaiting review (partial index `worker_work_reports_pending_idx`). */
@@ -114,7 +119,7 @@ export async function loadNavBadges(user: Pick<CurrentUser, "id"> & { role: Syst
     keys.has("support") ? settle("support", async () => (await loadUnreadTickets(supportActorOf(reader))).length) : null,
     keys.has("accountRequests") ? settle("accountRequests", () => countAccountRequests(client)) : null,
     keys.has("delayedVehicles") ? settle("delayedVehicles", async () => sumCounts(await delayedVehicleCounts())) : null,
-    keys.has("onTheRoad") ? settle("onTheRoad", () => countOnTheRoad(client)) : null,
+    keys.has("onTheRoad") ? settle("onTheRoad", () => countOnTheRoad(client, travelerRolesFor(user.role))) : null,
     !supervisorRole(user.role) && (keys.has("vehiclesNeedingAction") || keys.has("lateWorkshops")) ? settle("fleet", () => fleetCounts(client, now)) : null,
     supervisor ? settle("supervisor", () => supervisorCounts(client, reader, now)) : null,
     keys.has("pendingReviews") ? settle("pendingReviews", () => countPendingReviews(client)) : null,

@@ -1,4 +1,4 @@
-import { DASHBOARD_KEYS, ROLE_BY_KEY, isSystemRoleKey, type DashboardKey, type SystemRole, type SystemRoleKey } from "../../lib/roles";
+import { DASHBOARD_KEYS, DRIVER_TRAVELER_ROLES, ROLE_BY_KEY, STAFF_TRAVELER_ROLES, isSystemRoleKey, type DashboardKey, type SystemRole, type SystemRoleKey, type TravelerRole } from "../../lib/roles";
 
 /**
  * Central role → permission map for the approved system roles.
@@ -20,6 +20,7 @@ export const PERMISSIONS = [
   "dashboard:worker",
   "dashboard:driver",
   "dashboard:carwash",
+  "dashboard:applications",
   /** Review pending account requests: approve (assign a non-Admin role) or reject. */
   "accounts:review",
   /**
@@ -41,8 +42,30 @@ export const PERMISSIONS = [
   "communications:manage",
   /** Send this account's own GPS points and tracking status (Maintenance Supervisor and, since 2026-12-09, Worker field tracking). */
   "tracking:report",
-  /** View live field tracking and detection events, and edit branch/center geofences. */
+  /**
+   * Open the Trips monitoring area: live map, detection events, trip detail with notes and live
+   * camera, movement history, long-open trips and road incidents. Which travelers it shows is set
+   * by `trips:monitor-drivers` / `trips:monitor-staff` (`travelerRolesFor`); without either it
+   * shows nobody.
+   */
   "tracking:manage",
+  /** Edit branch and workshop geofences on the Trips page (Admin, Follow-up; split from `tracking:manage` on 2026-12-22, unchanged holders). */
+  "tracking:geofences",
+  /**
+   * Monitor Driver travelers (Applications Department, user decision 2026-12-22): their trips,
+   * live position, camera, history, trip-start alerts, road incidents, and closing their long trips.
+   */
+  "trips:monitor-drivers",
+  /**
+   * Monitor the other travelers, Maintenance Supervisors and Workers (Follow-up Department):
+   * the same trip surfaces as `trips:monitor-drivers`, never a Driver's.
+   */
+  "trips:monitor-staff",
+  /**
+   * Driver directory and driver profiles across every branch (Applications Department,
+   * 2026-12-22): status, current trip, trip history and distance. Read only.
+   */
+  "drivers:view",
   /** Capture and upload photos to maintenance cards the account is responsible for. */
   "maintenance-photos:upload",
   /**
@@ -197,14 +220,17 @@ export type Permission = (typeof PERMISSIONS)[number];
 export const DEVELOPER_EXCLUDED_PERMISSIONS: readonly Permission[] = [];
 
 export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permission[]>> = {
-  admin: ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide"],
-  followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "fleet:view", "maintenance:request-update", "maintenance:extension-decide", "saved:use", "notifications:operational", "work:review", "trips:start-alerts", "work:hold-decide", "trips:close"],
+  admin: ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "tracking:geofences", "trips:monitor-drivers", "trips:monitor-staff", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide"],
+  // Follow-up (2026-12-22): trips of Maintenance Supervisors and Workers only; Drivers moved to the Applications Department.
+  followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "tracking:geofences", "trips:monitor-staff", "fleet:view", "maintenance:request-update", "maintenance:extension-decide", "saved:use", "notifications:operational", "work:review", "trips:start-alerts", "work:hold-decide", "trips:close"],
   supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own", "notifications:own", "tasks:assigned", "tasks:assign-transport"],
   worker: ["dashboard:worker", "support:use", "work:submit", "trips:own", "tracking:report", "excellence:view", "notifications:own", "tasks:assigned", "communications:manage"],
   // Driver trips (user decision 2026-12-10): same concept as Worker, plus required odometer readings and a vehicle.
   driver: ["dashboard:driver", "support:use", "trips:own", "tracking:report", "notifications:own", "tasks:assigned", "communications:manage"],
   // Car Wash (user decision 2026-12-19): wash tasks like a Worker's (for the Workers of the Sakaka branches), no trips or excellence board.
   carwash: ["dashboard:carwash", "support:use", "work:submit", "notifications:own", "communications:manage"],
+  // Applications Department (user request 2026-12-22): Drivers and their trips in every branch, read only for driver records; no money, fleet, or maintenance.
+  applications: ["dashboard:applications", "communications:manage", "support:use", "tracking:manage", "trips:monitor-drivers", "trips:start-alerts", "trips:close", "notifications:operational", "drivers:view"],
   developer: PERMISSIONS.filter((permission) => !DEVELOPER_EXCLUDED_PERMISSIONS.includes(permission)),
 };
 
@@ -218,6 +244,24 @@ export function permissionsForRole(role: SystemRoleKey | null): readonly Permiss
 
 export function hasPermission(role: SystemRoleKey | null, permission: Permission): boolean {
   return permissionsForRole(role).includes(permission);
+}
+
+/**
+ * The travelers (by role) whose trips, tracking, alerts and road incidents this role monitors
+ * (user decision 2026-12-22): Drivers with `trips:monitor-drivers`, Maintenance Supervisors and
+ * Workers with `trips:monitor-staff`. Empty: nobody. Every trip surface filters through this, on
+ * the server; the database applies the same split (`trip_monitor_role`, migration 20261222150000).
+ */
+export function travelerRolesFor(role: SystemRoleKey | null): readonly TravelerRole[] {
+  return [
+    ...(hasPermission(role, "trips:monitor-drivers") ? DRIVER_TRAVELER_ROLES : []),
+    ...(hasPermission(role, "trips:monitor-staff") ? STAFF_TRAVELER_ROLES : []),
+  ];
+}
+
+/** Whether a reader with these traveler roles monitors an account of `travelerRole` (unknown role: no). */
+export function monitorsTraveler(scope: readonly TravelerRole[], travelerRole: string | null | undefined): boolean {
+  return typeof travelerRole === "string" && scope.some((role) => role === travelerRole);
 }
 
 export function dashboardPermission(dashboard: DashboardKey): Permission {

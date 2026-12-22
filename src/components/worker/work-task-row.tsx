@@ -4,8 +4,7 @@ import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
-import { FleetModal, ModalActions } from "@/components/fleet/modal";
-import { CancelIcon, ClockIcon, SendIcon } from "@/components/fleet/modal-icons";
+import { CancelIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
 import { cancelWorkTask } from "@/features/work/actions";
 import { finishedOnTime, participantNames, taskTypeName, type WorkReport, type WorkStatus } from "@/features/work/model";
@@ -15,7 +14,8 @@ import { FinishTaskDialog } from "./finish-task-dialog";
 import { useViewOnly } from "@/components/layout/view-only";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { holdWorkTask, resumeWorkTask } from "@/features/work/hold-actions";
-import { HOLD_REASON_MAX, HOLD_REASON_MIN, type HoldError } from "@/features/work/holds";
+import { HoldDialog } from "./hold-dialog";
+import type { HoldError } from "@/features/work/holds";
 
 const STATUS_TONE: Readonly<Record<WorkStatus, string>> = {
   in_progress: "tone-info",
@@ -124,33 +124,10 @@ export function useTaskActions(messages: Messages, onPaused?: () => void) {
           router.refresh();
         }}
       />
-      <FleetModal open={holding !== null} onClose={() => { if (!pending) setHolding(null); }} titleId="hold-task-title" title={holding?.holds.priorityOpen ? holds.request : holds.add}
-        description={holds.startsNow} busy={pending} icon={<ClockIcon />}>
-        {holding ? (
-          <form className="fleet-form" onSubmit={sendHold} aria-busy={pending || undefined}>
-            <fieldset className="fleet-fieldset" disabled={pending}>
-              <div className="field" role="radiogroup" aria-labelledby="hold-duration-label">
-                <span className="field-label" id="hold-duration-label">{holds.duration} <span className="required">*</span></span>
-                {[{ open: false, label: holds.quarter, hint: holding.holds.needsApproval ? holds.quarterApproval : holds.quarterFree }, { open: true, label: holds.openEnded, hint: holds.openEndedHint }].map((choice) => (
-                  <label key={choice.label} className="branch-evaluation-toggle">
-                    <input type="radio" name="duration" checked={openEnded === choice.open} onChange={() => setOpenEnded(choice.open)} />
-                    <span><strong>{choice.label}</strong><small>{choice.hint}</small></span>
-                  </label>
-                ))}
-              </div>
-              <label className="field">
-                <span className="field-label">{holds.reason} <span className="required">*</span></span>
-                <textarea className="textarea" name="reason" rows={3} required minLength={HOLD_REASON_MIN} maxLength={HOLD_REASON_MAX} placeholder={holds.reasonPlaceholder} dir="auto" aria-invalid={error?.id === holding.id || undefined} />
-              </label>
-              {error?.id === holding.id ? <p className="notice tone-danger" role="alert">{error.message}</p> : null}
-              <ModalActions>
-                <button className="btn primary" type="submit" aria-busy={pending || undefined}><SendIcon />{pending ? holds.submitting : holds.submit}</button>
-                <button className="btn secondary" type="button" onClick={() => setHolding(null)}><CancelIcon />{holds.cancel}</button>
-              </ModalActions>
-            </fieldset>
-          </form>
-        ) : null}
-      </FleetModal>
+      <HoldDialog open={holding !== null} title={holding?.holds.priorityOpen ? holds.request : holds.add} description={holds.startsNow}
+        quarterHint={holding?.holds.needsApproval ? holds.quarterApproval : holds.quarterFree} openEndedHint={holds.openEndedHint} reasonPlaceholder={holds.reasonPlaceholder}
+        openEnded={openEnded} onOpenEndedChange={setOpenEnded} error={holding && error?.id === holding.id ? error.message : null} pending={pending}
+        onSubmit={sendHold} onClose={() => setHolding(null)} messages={messages} />
       {confirmNode}
       {toast.node}
     </>

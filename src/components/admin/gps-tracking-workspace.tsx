@@ -17,7 +17,7 @@ import { TabBar } from "@/components/layout/tabs";
 const ROAD = DEFAULT_DELAY_SETTINGS.road;
 
 /** `canView` false: the account lacks `tracking:manage`; the page shows the empty state and does not poll. */
-type Props = Readonly<{ messages: Messages; locale: Locale; initial: LiveTracking | null; canView: boolean; /** Trips list path, e.g. `/ar/admin/trips`. */ tripsPath: string }>;
+type Props = Readonly<{ messages: Messages; locale: Locale; initial: LiveTracking | null; canView: boolean; /** Trips list path, e.g. `/ar/admin/trips`. */ tripsPath: string; /** The geofence editor tab (`tracking:geofences`); the server checks every save again. */ canEditZones?: boolean }>;
 
 const REFRESH_MS = 15_000;
 
@@ -35,7 +35,7 @@ function tripProgress(person: LivePerson, now: number): Progress | null {
   return { remainingM, fraction, etaAt };
 }
 
-export function GpsTrackingWorkspace({ messages, locale, initial, canView, tripsPath }: Props) {
+export function GpsTrackingWorkspace({ messages, locale, initial, canView, tripsPath, canEditZones = false }: Props) {
   const copy = messages.gpsTracking;
   const live = messages.gpsTrackingLive;
   const [data, setData] = useState<LiveTracking | null>(initial);
@@ -124,13 +124,13 @@ export function GpsTrackingWorkspace({ messages, locale, initial, canView, trips
           <h2 id="gps-people-title">{view === "live" ? live.sidebarTitle : live.zonesTab}</h2>
           <p>{view === "live" ? live.shownCount.replace("{count}", String(visible.length)) : live.zonesDescription}</p>
         </header>
-        <TabBar idPrefix="gps-view" className="fill gps-view-tabs" label={copy.mapTitle} tabs={[{ key: "live", label: live.liveTab, controls: null }, { key: "zones", label: live.zonesTab, controls: null }]} active={view} onSelect={setView} />
+        {canEditZones ? <TabBar idPrefix="gps-view" className="fill gps-view-tabs" label={copy.mapTitle} tabs={[{ key: "live", label: live.liveTab, controls: null }, { key: "zones", label: live.zonesTab, controls: null }]} active={view} onSelect={setView} /> : null}
         {data === null ? (
           <div className="empty-state centered gps-people-empty" role="alert">
             <strong>{live.loadErrorTitle}</strong>
             <p>{live.refreshError}</p>
           </div>
-        ) : view === "zones" ? (
+        ) : view === "zones" && canEditZones ? (
           <ZoneEditor messages={messages} zones={data.zones} onSaved={(zones) => setData((current) => current && { ...current, zones })} />
         ) : (
           <>

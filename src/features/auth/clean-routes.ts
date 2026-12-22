@@ -18,12 +18,14 @@ import { FIELD_ROLE_KEYS, isDashboardKey, type SystemRoleKey } from "../../lib/r
 export const LOCALE_COOKIE = "suc-locale";
 export const LOCALE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
-type Namespace = "admin" | "followup" | "supervisor" | "developer" | "field";
+type Namespace = "admin" | "followup" | "applications" | "supervisor" | "developer" | "field";
 
 /** Top-level clean segments served from each internal namespace. */
 const NAMESPACE_SEGMENTS: Readonly<Record<Namespace, ReadonlySet<string>>> = {
   admin: new Set(["branches", "reports", "trips", "cards", "saved", "communications", "vault", "support", "registration-requests"]),
   followup: new Set(["vehicles", "cards", "worker-evaluation", "maintenance-centers", "notifications", "trips", "saved", "communications", "support"]),
+  // Applications Department (2026-12-22): Drivers and their trips.
+  applications: new Set(["drivers", "trips", "notifications", "communications", "support"]),
   supervisor: new Set(["maintenance-cards", "workshops", "trips", "communications", "notifications", "support"]),
   developer: new Set(["users", "activity"]),
   field: new Set(["work", "excellence", "trips", "vehicle", "communications", "notifications"]),
@@ -37,8 +39,9 @@ const ROLE_NAMESPACES: Readonly<Record<SystemRoleKey, readonly Namespace[]>> = {
   worker: [],
   driver: [],
   carwash: [],
+  applications: ["applications"],
   // Developer works from Admin's pages and can open the other roles' record pages.
-  developer: ["developer", "admin", "followup", "supervisor"],
+  developer: ["developer", "admin", "followup", "applications", "supervisor"],
 };
 
 /** Segments that always use the shared (non-namespaced) page for these roles. */
@@ -49,7 +52,7 @@ const SHARED_FOR_ROLE: Readonly<Partial<Record<SystemRoleKey, ReadonlySet<string
   ...Object.fromEntries(FIELD_ROLE_KEYS.map((role) => [role, new Set(["support"])])),
 };
 
-const INTERNAL_PREFIXES = new Set<string>(["admin", "followup", "supervisor", "developer", "field", "roles"]);
+const INTERNAL_PREFIXES = new Set<string>(["admin", "followup", "applications", "supervisor", "developer", "field", "roles"]);
 
 /** Clean pages reachable without a session. */
 const PUBLIC_PAGES = new Set(["start", "login", "forgot-password", "reset-password", "register"]);
@@ -87,7 +90,7 @@ function namespaceFor(segment: string, role: SystemRoleKey | null): Namespace | 
   // redirects the user to their dashboard (or to sign-in), as before.
   if (segment === "notifications" || segment === "support") return null;
   // Field pages last: their shared segments (trips, notifications, communications) keep their owners above.
-  for (const namespace of ["admin", "followup", "supervisor", "developer", "field"] as const) {
+  for (const namespace of ["admin", "followup", "applications", "supervisor", "developer", "field"] as const) {
     if (NAMESPACE_SEGMENTS[namespace].has(segment)) return namespace;
   }
   return null;

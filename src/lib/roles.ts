@@ -5,13 +5,14 @@ export const SYSTEM_ROLES = [
   "Worker",
   "Driver",
   "Car Wash",
+  "Applications Department",
   "Developer",
 ] as const;
 
 export type SystemRole = (typeof SYSTEM_ROLES)[number];
 
 /** Roles that have their own dashboard (`/{locale}/roles/{key}`). */
-export const DASHBOARD_KEYS = ["admin", "followup", "supervisor", "worker", "driver", "carwash"] as const;
+export const DASHBOARD_KEYS = ["admin", "followup", "supervisor", "worker", "driver", "carwash", "applications"] as const;
 
 export type DashboardKey = (typeof DASHBOARD_KEYS)[number];
 
@@ -24,6 +25,22 @@ export type DashboardKey = (typeof DASHBOARD_KEYS)[number];
 export const FIELD_ROLE_KEYS = ["worker", "driver", "carwash"] as const satisfies readonly DashboardKey[];
 
 export type FieldRoleKey = (typeof FIELD_ROLE_KEYS)[number];
+
+/**
+ * Applications Department (قسم التطبيقات, key `applications`, user request 2026-12-22): the office
+ * department that owns the Drivers and their trips, across every branch. The Follow-up Department
+ * keeps the other field roles (Maintenance Supervisor, Worker) and never sees Driver operations.
+ */
+export const APPLICATIONS_ROLE_KEY = "applications" as const satisfies DashboardKey;
+
+/**
+ * Travelers: the roles whose trips are tracked, each owned by one monitoring department
+ * (user decision 2026-12-22). Drivers belong to the Applications Department; the other
+ * travelers (Maintenance Supervisor, Worker) to the Follow-up Department. Car Wash has no trips.
+ */
+export const DRIVER_TRAVELER_ROLES = ["driver"] as const satisfies readonly DashboardKey[];
+export const STAFF_TRAVELER_ROLES = ["supervisor", "worker"] as const satisfies readonly DashboardKey[];
+export type TravelerRole = (typeof DRIVER_TRAVELER_ROLES)[number] | (typeof STAFF_TRAVELER_ROLES)[number];
 
 export function isFieldRole(value: string | null | undefined): value is FieldRoleKey {
   return FIELD_ROLE_KEYS.some((role) => role === value);
@@ -70,6 +87,7 @@ export const ROLE_BY_KEY: Record<SystemRoleKey, SystemRole> = {
   worker: "Worker",
   driver: "Driver",
   carwash: "Car Wash",
+  applications: "Applications Department",
   developer: "Developer",
 };
 
@@ -79,4 +97,26 @@ export function isSystemRoleKey(value: string): value is SystemRoleKey {
 
 export function isDashboardKey(value: string): value is DashboardKey {
   return DASHBOARD_KEYS.some((dashboard) => dashboard === value);
+}
+
+/**
+ * Account profile rules per role (user decision 2026-12-22):
+ * - Branch: `none` = the role works across every branch and is never asked for one (Follow-up,
+ *   Applications, Developer); `allSakaka` = Car Wash, which belongs to every Sakaka branch and picks
+ *   none; `optional` = Admin, free to choose a branch or not; `required` = branch-scoped field staff.
+ * - ID number (رقم الإقامة / الهوية): required of every role except the office departments and the
+ *   Developer, who are never asked for it.
+ * Address and city are optional for everyone.
+ */
+export type ProfileBranchRule = "required" | "optional" | "none" | "allSakaka";
+
+export function profileBranchRule(role: SystemRoleKey): ProfileBranchRule {
+  if (role === "followup" || role === "applications" || role === "developer") return "none";
+  if (role === "carwash") return "allSakaka";
+  if (role === "admin") return "optional";
+  return "required";
+}
+
+export function profileRequiresIdNumber(role: SystemRoleKey): boolean {
+  return !(role === "followup" || role === "applications" || role === "developer");
 }

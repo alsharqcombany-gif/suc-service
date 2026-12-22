@@ -82,4 +82,4 @@ export function holdErrorOf(message: string | undefined): HoldError | null {
 }
 
 /** A request awaiting a decision, with what the task already used. */
-export type HoldRequest = Readonly<{ id: string; worker: string; branch: string | null; task: string | null; vehicle: string | null; reason: string; openEnded: boolean; requestedAt: string; count: number; minutes: number }>;
+export type HoldRequest = Readonly<{ id: string; worker: string; branch: string | null; task: string | null; vehicle: string | null; reason: string; openEnded: boolean; requestedAt: string; count: number; minutes: number; /** A hold on an assigned task (2026-12-22), not on a Worker's own task. */ assigned?: boolean }>;

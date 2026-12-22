@@ -29,6 +29,7 @@ const SENSITIVE_KEY_FRAGMENTS = [
   "accountnumber",
   "nationalid",
   "iqama",
+  "idnumber",
   "passport",
   "ssn",
   "credential",

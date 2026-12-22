@@ -48,14 +48,14 @@ export function viewableAccount(user: ViewableUser, now: number): ViewAsCandidat
 
 export type ViewAsOptions = Readonly<{ branches: BranchOption[]; people: ViewAsCandidate[] }>;
 
-const ROLE_ORDER: Readonly<Record<ViewAsRole, number>> = { worker: 0, supervisor: 1, followup: 2, driver: 3, carwash: 4 };
+const ROLE_ORDER: Readonly<Record<ViewAsRole, number>> = { worker: 0, supervisor: 1, followup: 2, driver: 3, carwash: 4, applications: 5 };
 
 /** Accounts the dialog offers, by role then name, and the active branches. The caller authorizes `accounts:view-as`. */
 export async function loadViewAsOptions(now: number = Date.now()): Promise<ViewAsOptions> {
   const client = createSupabaseAdminClient();
   const [branches, users] = await Promise.all([
     listBranchOptions(client),
-    loadAccounts(client, { roles: ["worker", "supervisor", "followup", "driver", "carwash"] }).catch((error: { code?: string }) => { throw new ViewAsStoreError("accounts", error.code); }),
+    loadAccounts(client, { roles: ["worker", "supervisor", "followup", "driver", "carwash", "applications"] }).catch((error: { code?: string }) => { throw new ViewAsStoreError("accounts", error.code); }),
   ]);
   const people = users
     .map((user) => viewableAccount(user, now))

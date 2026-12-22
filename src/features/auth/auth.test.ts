@@ -10,6 +10,8 @@ import {
   hasPermission,
   PERMISSIONS,
   permissionsForRole,
+  monitorsTraveler,
+  travelerRolesFor,
   resolveEffectiveRole,
   resolveRoleFromAppMetadata,
   ROLE_PERMISSIONS,
@@ -25,8 +27,8 @@ function fakeJwt(payload: object): string {
 
 describe("roles and permissions", () => {
   it("defines exactly the approved roles, each with a permission set", () => {
-    assert.deepEqual(SYSTEM_ROLES, ["Admin", "Follow-up Department", "Maintenance Supervisor", "Worker", "Driver", "Car Wash", "Developer"]);
-    assert.deepEqual([...DASHBOARD_KEYS], ["admin", "followup", "supervisor", "worker", "driver", "carwash"]);
+    assert.deepEqual(SYSTEM_ROLES, ["Admin", "Follow-up Department", "Maintenance Supervisor", "Worker", "Driver", "Car Wash", "Applications Department", "Developer"]);
+    assert.deepEqual([...DASHBOARD_KEYS], ["admin", "followup", "supervisor", "worker", "driver", "carwash", "applications"]);
     assert.deepEqual(Object.keys(ROLE_PERMISSIONS).sort(), [...ROLE_KEYS].sort());
     for (const permissions of Object.values(ROLE_PERMISSIONS)) {
       for (const permission of permissions) assert.ok(PERMISSIONS.includes(permission));
@@ -34,7 +36,7 @@ describe("roles and permissions", () => {
   });
 
   it("limits every business role to its own dashboard (existing five roles unchanged)", () => {
-    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide"]);
+    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "tracking:geofences", "trips:monitor-drivers", "trips:monitor-staff", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide"]);
     for (const role of DASHBOARD_KEYS) {
       assert.deepEqual(accessibleDashboards(role), [role]);
       for (const other of DASHBOARD_KEYS) {
@@ -61,7 +63,9 @@ describe("roles and permissions", () => {
       // Workers (2026-12-09) and Drivers (2026-12-10) report their location for their own trips.
       assert.equal(hasPermission(role, "tracking:report"), allowed || role === "worker" || role === "driver", role);
       assert.equal(hasPermission(role, "maintenance-photos:upload"), allowed, role);
-      assert.equal(hasPermission(role, "tracking:manage"), ["admin", "followup", "developer"].includes(role), role);
+      // The Trips area: Admin, Follow-up and, since 2026-12-22, the Applications Department (Drivers only).
+      assert.equal(hasPermission(role, "tracking:manage"), ["admin", "followup", "applications", "developer"].includes(role), role);
+      assert.equal(hasPermission(role, "tracking:geofences"), ["admin", "followup", "developer"].includes(role), role);
       assert.equal(hasPermission(role, "trips:own"), ["supervisor", "worker", "driver", "developer"].includes(role), role);
     }
   });
@@ -88,9 +92,10 @@ describe("roles and permissions", () => {
       assert.equal(hasPermission(role, "saved:use"), followup || role === "admin", role);
       assert.equal(hasPermission(role, "work:review"), followup, role);
       // Trip-start alerts (2026-12-17): the monitoring department (and the Developer, who holds every permission).
-      assert.equal(hasPermission(role, "trips:start-alerts"), followup, role);
+      // Applications (2026-12-22) hears its Drivers' trip starts; each department its own travelers (`travelerRolesFor`).
+      assert.equal(hasPermission(role, "trips:start-alerts"), followup || role === "applications", role);
       assert.equal(hasPermission(role, "work:submit"), role === "worker" || role === "carwash" || role === "developer", role);
-      assert.equal(hasPermission(role, "notifications:operational"), ["admin", "followup", "developer"].includes(role), role);
+      assert.equal(hasPermission(role, "notifications:operational"), ["admin", "followup", "applications", "developer"].includes(role), role);
       assert.equal(hasPermission(role, "notifications:own"), ["supervisor", "worker", "driver", "carwash", "developer"].includes(role), role);
       // Follow-up never edits cards or workshops and never sees money.
       if (role === "followup") {
@@ -114,6 +119,28 @@ describe("roles and permissions", () => {
     assert.equal(hasPermission("developer", "accounts:review"), true);
   });
 
+  it("splits trip monitoring: Drivers to the Applications Department, the other travelers to Follow-up (2026-12-22)", () => {
+    assert.deepEqual([...permissionsForRole("applications")], ["dashboard:applications", "communications:manage", "support:use", "tracking:manage", "trips:monitor-drivers", "trips:start-alerts", "trips:close", "notifications:operational", "drivers:view"]);
+    assert.deepEqual([...travelerRolesFor("applications")], ["driver"]);
+    assert.deepEqual([...travelerRolesFor("followup")], ["supervisor", "worker"]);
+    assert.deepEqual([...travelerRolesFor("admin")], ["driver", "supervisor", "worker"]);
+    assert.deepEqual([...travelerRolesFor("developer")], ["driver", "supervisor", "worker"]);
+    for (const role of ["supervisor", "worker", "driver", "carwash"] as const) assert.deepEqual([...travelerRolesFor(role)], [], role);
+    assert.deepEqual([...travelerRolesFor(null)], []);
+    assert.equal(monitorsTraveler(travelerRolesFor("followup"), "driver"), false);
+    assert.equal(monitorsTraveler(travelerRolesFor("applications"), "worker"), false);
+    assert.equal(monitorsTraveler(travelerRolesFor("applications"), null), false);
+    // Follow-up keeps everything else it had; Applications gets no fleet, money, review, or maintenance power.
+    for (const permission of ["fleet:view", "work:review", "maintenance:request-update", "maintenance:extension-decide", "saved:use", "work:hold-decide", "tracking:geofences"] as const) {
+      assert.equal(hasPermission("followup", permission), true, permission);
+      assert.equal(hasPermission("applications", permission), false, permission);
+    }
+    for (const permission of ["drivers:view", "trips:monitor-drivers"] as const) assert.equal(hasPermission("followup", permission), false, permission);
+    for (const permission of ["reports:view", "reports:financial", "maintenance:manage", "tasks:assign", "accounts:review", "accounts:view-as", "tracking:report", "trips:own"] as const) {
+      assert.equal(hasPermission("applications", permission), false, permission);
+    }
+  });
+
   it("gives Car Wash wash tasks without trips, tracking, excellence or assigned tasks (user decision 2026-12-19)", () => {
     assert.deepEqual([...permissionsForRole("carwash")], ["dashboard:carwash", "support:use", "work:submit", "notifications:own", "communications:manage"]);
     for (const permission of ["trips:own", "tracking:report", "excellence:view", "tasks:assigned", "work:review", "evaluations:manage"] as const) {
@@ -124,7 +151,8 @@ describe("roles and permissions", () => {
   it("lets Admin and Follow-up decide hold requests, and only Follow-up close trips (2026-12-20)", () => {
     for (const role of ROLE_KEYS) {
       assert.equal(hasPermission(role, "work:hold-decide"), ["admin", "followup", "developer"].includes(role), role);
-      assert.equal(hasPermission(role, "trips:close"), role === "followup" || role === "developer", role);
+      // Each monitoring department closes its own travelers' long trips (Applications: Drivers, 2026-12-22).
+      assert.equal(hasPermission(role, "trips:close"), role === "followup" || role === "applications" || role === "developer", role);
     }
   });
 
@@ -218,6 +246,21 @@ describe("clean routes", () => {
     assert.equal(toInternalPath("/support", "ar", "followup"), "/ar/followup/support");
     assert.equal(toInternalPath("/account/profile", "hi", "worker"), "/hi/account/profile");
     assert.equal(toInternalPath("/login", "ur", null), "/ur/login");
+  });
+
+  it("serves the Applications Department its own pages, and routes another role's request to the owner (2026-12-22)", () => {
+    assert.equal(toInternalPath("/trips", "ar", "applications"), "/ar/applications/trips");
+    assert.equal(toInternalPath("/trips/abc/history", "ar", "applications"), "/ar/applications/trips/abc/history");
+    assert.equal(toInternalPath("/drivers", "en", "applications"), "/en/applications/drivers");
+    assert.equal(toInternalPath("/drivers/abc", "ar", "applications"), "/ar/applications/drivers/abc");
+    assert.equal(toInternalPath("/notifications", "ar", "applications"), "/ar/applications/notifications");
+    assert.equal(toInternalPath("/support", "ar", "applications"), "/ar/applications/support");
+    // Follow-up keeps its own Trips; a Drivers URL reaches the Applications page, whose server check refuses it.
+    assert.equal(toInternalPath("/trips", "ar", "followup"), "/ar/followup/trips");
+    assert.equal(toInternalPath("/drivers", "ar", "followup"), "/ar/applications/drivers");
+    // Follow-up pages are not the Applications Department's.
+    assert.equal(toInternalPath("/vehicles", "ar", "applications"), "/ar/followup/vehicles");
+    assert.equal(toCleanPath("/ar/applications/drivers", "applications"), "/drivers");
   });
 
   it("routes the Developer to its console, Admin's pages, and other roles' record pages", () => {
@@ -330,20 +373,62 @@ describe("session cookie policy", () => {
 });
 
 describe("account profile age", () => {
-  const base = { phone: "+966 50 123 4567", nationality: "سعودي", address: "حي النخيل", city: "الرياض", branch: "فرع الرياض", shift: "صباحي" };
+  const base = { phone: "+966 50 123 4567", nationality: "سعودي", address: "حي النخيل", city: "الرياض", branch: "فرع الرياض", shift: "صباحي", idNumber: "2123456789" };
   it("accepts 18 through 70 inclusive", () => {
     for (const age of ["18", "19", "45", "69", "70", " 30 "]) {
-      const parsed = parseAccountProfile({ ...base, age });
+      const parsed = parseAccountProfile({ ...base, age }, "worker");
       assert.ok("profile" in parsed, age);
       assert.equal(parsed.profile.age, Number(age.trim()));
     }
   });
   it("refuses ages outside 18–70 and non-integer input", () => {
     for (const age of ["0", "1", "17", "71", "120", "-20", "18.5", "18.0", "2e1", "0x14", "abc", "٢٠"]) {
-      assert.deepEqual(parseAccountProfile({ ...base, age }), { error: "invalidAge" }, age);
+      assert.deepEqual(parseAccountProfile({ ...base, age }, "worker"), { error: "invalidAge" }, age);
     }
   });
   it("still reads a profile saved before the age rule", () => {
     assert.equal(readAccountProfile({ profile: { ...base, age: 16 } })?.age, 16);
+  });
+});
+
+describe("account profile rules per role (2026-12-22)", () => {
+  const base = { age: "30", phone: "+966 50 123 4567", nationality: "سعودي", address: "", city: "", branch: "", shift: "صباحي", idNumber: "" };
+  it("accepts an empty address and city for every role", () => {
+    const parsed = parseAccountProfile({ ...base, branch: "b1", idNumber: "1123456789" }, "worker");
+    assert.ok("profile" in parsed);
+    assert.equal(parsed.profile.address, undefined);
+    assert.equal(parsed.profile.city, undefined);
+  });
+  it("never asks Follow-up, Applications or Developer for a branch or ID number", () => {
+    for (const role of ["followup", "applications", "developer"] as const) {
+      const parsed = parseAccountProfile({ ...base, branch: "b1", idNumber: "x" }, role);
+      assert.ok("profile" in parsed, role);
+      assert.equal(parsed.profile.branch, undefined, role);
+      assert.equal(parsed.profile.idNumber, undefined, role);
+    }
+  });
+  it("requires a branch of field staff and lets the Admin leave it empty", () => {
+    for (const role of ["supervisor", "worker", "driver"] as const) {
+      assert.deepEqual(parseAccountProfile({ ...base, idNumber: "2123456789" }, role), { error: "missingFields" }, role);
+    }
+    assert.ok("profile" in parseAccountProfile({ ...base, idNumber: "2123456789" }, "admin"));
+  });
+  it("requires a 10-digit iqama (2…) or national ID (1…) of the other roles", () => {
+    for (const role of ["admin", "supervisor", "worker", "driver", "carwash"] as const) {
+      assert.deepEqual(parseAccountProfile({ ...base, branch: "b1" }, role), { error: "missingFields" }, role);
+      for (const idNumber of ["3123456789", "212345678", "21234567890", "21234a6789", "٢١٢٣٤٥٦٧٨٩"]) {
+        assert.deepEqual(parseAccountProfile({ ...base, branch: "b1", idNumber }, role), { error: "invalidIdNumber" }, `${role} ${idNumber}`);
+      }
+      for (const idNumber of ["2123456789", "1123456789", "2123 456 789"]) {
+        const parsed = parseAccountProfile({ ...base, branch: "b1", idNumber }, role);
+        assert.ok("profile" in parsed, `${role} ${idNumber}`);
+        assert.equal(parsed.profile.idNumber, idNumber.replace(/\s/g, ""));
+      }
+    }
+  });
+  it("still reads a profile saved without an ID number, branch, address or city", () => {
+    const read = readAccountProfile({ profile: { age: 30, phone: "+966 50 123 4567", nationality: "سعودي", shift: "صباحي" } });
+    assert.ok(read);
+    assert.equal(read.branch, undefined);
   });
 });

@@ -159,7 +159,7 @@ describe("validation", () => {
 describe("business activity across all roles", () => {
   it("accepts events from every approved role", async () => {
     const { logger, store } = setup();
-    assert.equal(SYSTEM_ROLES.length, 7);
+    assert.equal(SYSTEM_ROLES.length, 8);
     for (const role of SYSTEM_ROLES) {
       await recorded(logger, { action: "auth.login.succeeded", actor: user(role), outcome: "success" });
     }
@@ -397,7 +397,8 @@ describe("restricted (Admin and Developer) access to audit logs", () => {
     }
     await assert.rejects(reader.search({ actor: { type: "anonymous" } }, {}), AuditAccessDeniedError);
     const denied = await store.query(validateAuditQuery({ actions: "security.access_denied" }));
-    assert.equal(denied.total, 16);
+    // 6 business roles (Applications Department since 2026-12-22) × 3 reads, plus the anonymous attempt.
+    assert.equal(denied.total, 19);
   });
 
   it("lets Admin search, filter, view details, and audits each view", async () => {

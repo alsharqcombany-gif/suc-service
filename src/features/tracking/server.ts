@@ -3,8 +3,8 @@ import { isActiveTaskRefusal } from "@/features/availability/server";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
-import type { SystemRoleKey } from "@/lib/roles";
+import { monitorsTraveler, resolveRoleFromAppMetadata } from "@/features/auth/permissions";
+import type { SystemRoleKey, TravelerRole } from "@/lib/roles";
 import { TRACKING_CONFIG } from "./config";
 import { speedLimits } from "./speed-limits";
 import { initialState, liveStatus, processReport, type DeviceStatus, type EngineState, type EventKind, type LiveStatus, type LocationError, type PlannedRoute, type TrackingEvent, type Zone } from "./engine";
@@ -21,6 +21,22 @@ import { readAll } from "@/lib/supabase/read-all";
  * authorize the permission first; this module then uses the service role so
  * detection always runs here and cannot be skipped by a client.
  */
+
+/**
+ * The travelers (by role) a monitoring reader sees (`travelerRolesFor`, user decision 2026-12-22):
+ * Drivers for the Applications Department, Maintenance Supervisors and Workers for Follow-up, all
+ * of them for Admin and Developer. Every monitoring read and write below takes one and never
+ * returns or changes a record outside it. Trip rows are matched on `trips.traveler_role` (set by
+ * the database when the trip is created); a person on the current role of their account.
+ */
+export type TravelerScope = readonly TravelerRole[];
+
+/** Whether this account's current role is one the scope monitors. Read uncached (an authorization check). */
+export async function personInScope(client: SupabaseClient, userId: string, scope: TravelerScope): Promise<boolean> {
+  if (scope.length === 0) return false;
+  const [account] = await loadAccounts(client, { ids: [userId] }).catch((error: { code?: string }) => { throw new TrackingStoreError("scopePerson", error.code); });
+  return Boolean(account) && monitorsTraveler(scope, resolveRoleFromAppMetadata(account.app_metadata));
+}
 
 export class TrackingStoreError extends Error {
   readonly code: string | undefined;
@@ -414,15 +430,17 @@ export type CloseTripError = "invalid" | "tooEarly" | "ended" | "failed";
  * 2026-12-20). The conditional update makes a close racing the traveler's own end, or the
  * automatic close at 5 hours, safe: only one wins. Caller authorizes `trips:close`.
  */
-export async function closeTrip(actorId: string, tripId: string, now: number = Date.now()): Promise<{ ok: true } | { ok: false; error: CloseTripError }> {
+export async function closeTrip(actorId: string, tripId: string, scope: TravelerScope, now: number = Date.now()): Promise<{ ok: true } | { ok: false; error: CloseTripError }> {
+  // A trip of a traveler the reader does not monitor is reported as unknown (2026-12-22).
+  if (scope.length === 0) return { ok: false, error: "invalid" };
   const client = createSupabaseAdminClient();
   const before = new Date(now - TRACKING_CONFIG.staleTripHours * 60 * 60_000).toISOString();
   const { data, error } = await client.from("trips").update({ ended_at: new Date(now).toISOString(), close_reason: "monitoring", closed_by: actorId })
-    .eq("id", tripId).is("ended_at", null).lte("started_at", before).select("driver_id");
+    .eq("id", tripId).in("traveler_role", [...scope]).is("ended_at", null).lte("started_at", before).select("driver_id");
   if (error) throw new TrackingStoreError("closeTrip", error.code);
   const closed = (data ?? [])[0] as { driver_id: string } | undefined;
   if (!closed) {
-    const current = await client.from("trips").select("ended_at").eq("id", tripId).maybeSingle();
+    const current = await client.from("trips").select("ended_at").eq("id", tripId).in("traveler_role", [...scope]).maybeSingle();
     if (current.error) throw new TrackingStoreError("closeTripCheck", current.error.code);
     return { ok: false, error: !current.data ? "invalid" : (current.data as { ended_at: string | null }).ended_at ? "ended" : "tooEarly" };
   }
@@ -447,11 +465,12 @@ export type StaleTrip = Readonly<{
  * Trips still open `staleTripHours` after they started, oldest first, with
  * the total. Read only (see `closeTrip`). Caller authorizes `tracking:manage`.
  */
-export async function loadStaleTrips(now: number = Date.now(), limit = 50): Promise<{ trips: StaleTrip[]; total: number }> {
+export async function loadStaleTrips(scope: TravelerScope, now: number = Date.now(), limit = 50): Promise<{ trips: StaleTrip[]; total: number }> {
+  if (scope.length === 0) return { trips: [], total: 0 };
   const client = createSupabaseAdminClient();
   const before = new Date(now - TRACKING_CONFIG.staleTripHours * 60 * 60_000).toISOString();
   const { data, error, count } = await client.from("trips").select("id,trip_number,driver_id,origin,destination,started_at", { count: "exact" })
-    .is("ended_at", null).not("started_at", "is", null).lt("started_at", before)
+    .in("traveler_role", [...scope]).is("ended_at", null).not("started_at", "is", null).lt("started_at", before)
     .order("started_at", { ascending: true }).limit(limit);
   if (error) throw new TrackingStoreError("staleTrips", error.code);
   const rows = (data ?? []) as { id: string; trip_number: number | string | null; driver_id: string; origin: string | null; destination: string | null; started_at: string }[];
@@ -582,14 +601,20 @@ export async function displayNames(client: SupabaseClient, ids: readonly string[
   return names;
 }
 
-export async function loadLiveTracking(now: number = Date.now()): Promise<LiveTracking> {
+/** Recent detection events read before keeping those of monitored people (then the newest 100). */
+const LIVE_EVENT_READ = 400;
+const LIVE_EVENT_LIMIT = 100;
+
+export async function loadLiveTracking(scope: TravelerScope, now: number = Date.now()): Promise<LiveTracking> {
   const client = createSupabaseAdminClient();
+  if (scope.length === 0) return { people: [], events: [], zones: await fetchZoneRecords(client), generatedAt: new Date(now).toISOString() };
   const since = new Date(now - 24 * 60 * 60_000).toISOString();
   const today = todayWindow(now);
   // Only accounts with at least one trip today are listed (user decision, 2026-12-06); filtered in the query.
   const trips = await client
     .from("trips")
     .select("driver_id,destination,started_at,ended_at,origin_latitude,origin_longitude,destination_latitude,destination_longitude")
+    .in("traveler_role", [...scope])
     .lt("started_at", today.end)
     .or(`ended_at.is.null,ended_at.gte.${today.start}`)
     .order("started_at", { ascending: false })
@@ -603,7 +628,7 @@ export async function loadLiveTracking(now: number = Date.now()): Promise<LiveTr
     visibleIds.length === 0
       ? Promise.resolve({ data: [] as StateRow[], error: null })
       : client.from("tracking_state").select(STATE_COLUMNS).in("user_id", visibleIds),
-    client.from("tracking_events").select("id,user_id,kind,occurred_at,zone_name,duration_s,distance_m").gte("occurred_at", since).order("occurred_at", { ascending: false }).limit(100),
+    client.from("tracking_events").select("id,user_id,kind,occurred_at,zone_name,duration_s,distance_m").gte("occurred_at", since).order("occurred_at", { ascending: false }).limit(LIVE_EVENT_READ),
     fetchZoneRecords(client),
     // One row per person: their newest report in the last 10 minutes.
     client.rpc("latest_location_speeds", { p_since: new Date(now - 10 * 60_000).toISOString() }),
@@ -613,8 +638,11 @@ export async function loadLiveTracking(now: number = Date.now()): Promise<LiveTr
   if (speeds.error) reportTrackingError("liveSpeeds", new TrackingStoreError("liveSpeeds", speeds.error.code));
 
   const stateRows = (states.data ?? []) as StateRow[];
-  const eventRows = (events.data ?? []) as EventRow[];
-  const names = await displayNames(client, [...new Set([...visibleIds, ...eventRows.map((row) => row.user_id)])]);
+  const allEventRows = (events.data ?? []) as EventRow[];
+  const names = await displayNames(client, [...new Set([...visibleIds, ...allEventRows.map((row) => row.user_id)])]);
+  // Events of people outside the reader's travelers are never shown (2026-12-22).
+  const listed = new Set(visibleIds);
+  const eventRows = allEventRows.filter((row) => listed.has(row.user_id) || monitorsTraveler(scope, names.get(row.user_id)?.role)).slice(0, LIVE_EVENT_LIMIT);
   const stateByUser = new Map(stateRows.map((row) => [row.user_id, row]));
   // Destination and route come from the account's open trip only; ended trips today keep the account listed.
   const tripByUser = new Map(tripRows.filter((row) => row.ended_at === null).map((row) => {
@@ -738,8 +766,9 @@ function tripPath(rows: readonly PathRow[]): { path: LatLng[]; stats: TrackStats
 }
 
 /** Live detail for one tracked account, or null when it has no tracking record. Caller authorizes `tracking:manage`. */
-export async function loadTripDetail(userId: string, now: number = Date.now()): Promise<TripDetail | null> {
-  const overview = await loadLiveTracking(now);
+export async function loadTripDetail(userId: string, scope: TravelerScope, now: number = Date.now()): Promise<TripDetail | null> {
+  // Only people with a trip today among the reader's travelers (the live list) have a detail page.
+  const overview = await loadLiveTracking(scope, now);
   const person = overview.people.find((candidate) => candidate.userId === userId);
   if (!person) return null;
   const client = createSupabaseAdminClient();
@@ -793,8 +822,9 @@ export async function loadTripDetail(userId: string, now: number = Date.now()): 
 }
 
 /** Appends a note about a tracked account, linked to its active trip if any. Caller authorizes `tracking:manage`. */
-export async function addTripNote(subjectId: string, authorId: string, body: string): Promise<"saved" | "notFound"> {
+export async function addTripNote(subjectId: string, authorId: string, body: string, scope: TravelerScope): Promise<"saved" | "notFound"> {
   const client = createSupabaseAdminClient();
+  if (!(await personInScope(client, subjectId, scope))) return "notFound";
   const { data: state, error: stateError } = await client.from("tracking_state").select("user_id").eq("user_id", subjectId).maybeSingle();
   if (stateError) throw new TrackingStoreError("noteSubject", stateError.code);
   if (!state) return "notFound";
@@ -906,15 +936,17 @@ export type MovementHistory = Readonly<{
  * the account does not exist. Caller authorizes `tracking:manage`; every query
  * is scoped to `userId`.
  */
-export async function loadMovementHistory(userId: string, requestedMonth: unknown, selectedTripId: string | null, now: number = Date.now()): Promise<MovementHistory | null> {
+export async function loadMovementHistory(userId: string, requestedMonth: unknown, selectedTripId: string | null, scope: TravelerScope, now: number = Date.now()): Promise<MovementHistory | null> {
   const month = resolveHistoryMonth(requestedMonth, now);
   const client = createSupabaseAdminClient();
+  if (scope.length === 0) return null;
   const [userResult, trips] = await Promise.all([
     client.auth.admin.getUserById(userId),
     client
       .from("trips")
       .select("id,trip_number,origin,destination,started_at,ended_at,purpose,purpose_note")
       .eq("driver_id", userId)
+      .in("traveler_role", [...scope])
       .gte("started_at", new Date(month.start).toISOString())
       .lt("started_at", new Date(month.end).toISOString())
       .order("started_at", { ascending: false })
@@ -923,6 +955,8 @@ export async function loadMovementHistory(userId: string, requestedMonth: unknow
   if (userResult.error?.status === 404 || (!userResult.error && !userResult.data?.user)) return null;
   if (userResult.error) throw new TrackingStoreError("historyUser", userResult.error.code);
   if (trips.error) throw new TrackingStoreError("historyTrips", trips.error.code);
+  // A person outside the reader's travelers is reported as unknown (2026-12-22).
+  if (!monitorsTraveler(scope, resolveRoleFromAppMetadata(userResult.data.user.app_metadata))) return null;
 
   const allRows = (trips.data ?? []) as HistoryTripRow[];
   const rows = allRows.slice(0, HISTORY_TRIP_LIMIT);
@@ -955,9 +989,11 @@ export async function loadMovementHistory(userId: string, requestedMonth: unknow
 }
 
 /** Recorded route of one trip of `userId`; null when that trip is not theirs. Caller authorizes `tracking:manage`. */
-export async function loadHistoryRoute(userId: string, tripId: string, now: number = Date.now()): Promise<HistoryRoute | null> {
+export async function loadHistoryRoute(userId: string, tripId: string, scope: TravelerScope, now: number = Date.now()): Promise<HistoryRoute | null> {
+  if (scope.length === 0) return null;
   const client = createSupabaseAdminClient();
-  const { data, error } = await client.from("trips").select("id,started_at,ended_at").eq("id", tripId).eq("driver_id", userId).not("started_at", "is", null).maybeSingle();
+  if (!(await personInScope(client, userId, scope))) return null;
+  const { data, error } = await client.from("trips").select("id,started_at,ended_at").eq("id", tripId).eq("driver_id", userId).in("traveler_role", [...scope]).not("started_at", "is", null).maybeSingle();
   if (error) throw new TrackingStoreError("historyTrip", error.code);
   if (!data) return null;
   const row = data as Pick<HistoryTripRow, "id" | "started_at" | "ended_at">;

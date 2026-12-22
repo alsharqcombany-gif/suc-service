@@ -573,24 +573,40 @@ export async function listWorkers(): Promise<WorkerSummary[]> {
   return ([...workerAccounts, ...otherAccounts] as AuthUser[])
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .filter((user) => resolveRoleFromAppMetadata(user.app_metadata) === "worker" || counts.has(user.id))
-    .map((user) => ({ id: user.id, ...personOf(user), avatarUrl: avatarUrlOf(user), pending: counts.get(user.id)?.pending ?? 0, total: counts.get(user.id)?.total ?? 0 }));
+    .map((user) => {
+      const entry = counts.get(user.id);
+      return { id: user.id, ...personOf(user), avatarUrl: avatarUrlOf(user), pending: entry?.pending ?? 0, total: entry?.total ?? 0, lastSubmittedAt: entry?.lastSubmittedAt ?? null, lastReviewedAt: entry?.lastReviewedAt ?? null };
+    });
 }
 
-/** Finished tasks per worker (pending and all); the database counts them (migration 20261217100000), else they are counted here. */
-async function reportCounts(client: ReturnType<typeof createSupabaseAdminClient>): Promise<Map<string, { pending: number; total: number }>> {
-  const counts = new Map<string, { pending: number; total: number }>();
-  const totals = await client.rpc("worker_report_counts", { p_statuses: [...SUBMITTED_STATUSES] });
-  if (!totals.error) {
-    for (const row of (totals.data ?? []) as { worker_id: string; pending: number; total: number }[]) counts.set(row.worker_id, { pending: row.pending, total: row.total });
+type ReportActivity = { pending: number; total: number; lastSubmittedAt: string | null; lastReviewedAt: string | null };
+
+const later = (a: string | null, b: string | null) => (!a ? b : !b ? a : Date.parse(b) > Date.parse(a) ? b : a);
+
+/**
+ * Finished tasks per worker (pending and all) with the latest submission and decision dates. The database
+ * aggregates them (`worker_report_activity`, migration 20261222100000); until it is applied, they are counted
+ * here from the rows, as before 20261217100000 (the older `worker_report_counts` has no dates).
+ */
+async function reportCounts(client: ReturnType<typeof createSupabaseAdminClient>): Promise<Map<string, ReportActivity>> {
+  const counts = new Map<string, ReportActivity>();
+  const missing = (code: string | undefined) => code === "PGRST202" || code === "42883";
+  const activity = await client.rpc("worker_report_activity", { p_statuses: [...SUBMITTED_STATUSES] });
+  if (!activity.error) {
+    for (const row of (activity.data ?? []) as { worker_id: string; pending: number; total: number; last_submitted_at: string | null; last_reviewed_at: string | null }[]) {
+      counts.set(row.worker_id, { pending: row.pending, total: row.total, lastSubmittedAt: row.last_submitted_at, lastReviewedAt: row.last_reviewed_at });
+    }
     return counts;
   }
-  if (totals.error.code !== "PGRST202" && totals.error.code !== "42883") throw new WorkStoreError("counts", totals.error.code);
-  const reports = await client.from("worker_work_reports").select("worker_id,status").in("status", SUBMITTED_STATUSES).limit(20000);
+  if (!missing(activity.error.code)) throw new WorkStoreError("counts", activity.error.code);
+  const reports = await client.from("worker_work_reports").select("worker_id,status,created_at,reviewed_at").in("status", SUBMITTED_STATUSES).limit(20000);
   if (reports.error) throw new WorkStoreError("counts", reports.error.code);
-  for (const row of (reports.data ?? []) as { worker_id: string; status: WorkStatus }[]) {
-    const entry = counts.get(row.worker_id) ?? { pending: 0, total: 0 };
+  for (const row of (reports.data ?? []) as { worker_id: string; status: WorkStatus; created_at: string; reviewed_at: string | null }[]) {
+    const entry = counts.get(row.worker_id) ?? { pending: 0, total: 0, lastSubmittedAt: null, lastReviewedAt: null };
     entry.total += 1;
     if (row.status === "pending") entry.pending += 1;
+    entry.lastSubmittedAt = later(entry.lastSubmittedAt, row.created_at);
+    entry.lastReviewedAt = later(entry.lastReviewedAt, row.reviewed_at);
     counts.set(row.worker_id, entry);
   }
   return counts;
@@ -612,7 +628,11 @@ export async function loadWorkerReports(workerId: string): Promise<WorkerReports
   if (!account || (resolveRoleFromAppMetadata(account.app_metadata) !== "worker" && reportRows.length === 0)) return null;
   const reports = await toReports(client, reportRows);
   return {
-    worker: { id: workerId, ...personOf(account), avatarUrl: avatarUrlOf(account), pending: reports.filter((report) => report.status === "pending").length, total: reports.length },
+    worker: {
+      id: workerId, ...personOf(account), avatarUrl: avatarUrlOf(account), pending: reports.filter((report) => report.status === "pending").length, total: reports.length,
+      lastSubmittedAt: reports.reduce<string | null>((latest, report) => later(latest, report.createdAt), null),
+      lastReviewedAt: reports.reduce<string | null>((latest, report) => later(latest, report.reviewedAt ?? null), null),
+    },
     reports,
   };
 }

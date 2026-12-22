@@ -1,15 +1,15 @@
 import "server-only";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { hasPermission } from "@/features/auth/permissions";
-import type { SystemRoleKey } from "@/lib/roles";
+import { hasPermission, travelerRolesFor } from "@/features/auth/permissions";
+import type { SystemRoleKey, TravelerRole } from "@/lib/roles";
 import { displayNames } from "@/features/tracking/server";
 import { ACTIVE_SUPPORT_STATUSES, type SupportActor } from "@/features/support/model";
 import { loadTicketFeed } from "@/features/support/server";
 import type { NotificationCategory, NotificationPriority } from "@/i18n/types";
-import { delayAudienceLevel, type Delay } from "@/features/delays/model";
+import { delayFloor, type Delay } from "@/features/delays/model";
 import { listDecidedExtensions, listOpenDelays, listPendingExtensions, loadDelaySettings } from "@/features/delays/server";
 import { DAY_MS, EARLIER_PAGE_SIZE, STALE_TICKET_DAYS, delayItemId, extensionItemId, feedDayStart, feedPage, holdItemId, idleDays, isAfterCursor, messagePreview, sortFeed, staleItemId, taskItemId, tripItemId, type Feed, type FeedCursor, type FeedItem, type FeedParts } from "./model";
-import { taskAlertsFor } from "./alerts";
+import { REMINDER_LEAD_MS, taskAlertsFor } from "./alerts";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
 
 /**
@@ -134,8 +134,9 @@ async function messageItems(client: Client, readerId: string, now: number): Prom
  * per level reached, so an escalation is unread again. Road incidents and
  * level 3 are urgent.
  */
-async function delayItems(readerId: string, minLevel: 2 | 3 | null): Promise<FeedItem[]> {
-  const delays = await listOpenDelays(minLevel ? { minLevel, orResponsible: readerId } : { responsibleId: readerId });
+async function delayItems(readerId: string, role: SystemRoleKey | null, minLevel: 2 | 3 | null): Promise<FeedItem[]> {
+  const hearing = { id: readerId, role };
+  const delays = await listOpenDelays(minLevel ? { minLevel, orResponsible: readerId, hearing } : { responsibleId: readerId, hearing });
   return delays.map((delay: Delay): FeedItem => ({
     id: delayItemId(delay.id, delay.level),
     source: "delay",
@@ -225,34 +226,48 @@ type AlertTaskRow = {
   id: string; branch_id: string; description: string; status: "new" | "in_progress" | "completed";
   created_by: string; assignee_id: string; backup_id: string | null;
   started_at: string | null; started_by: string | null; completed_at: string | null; completed_by: string | null; due_at: string | null;
-  maintenance_card_id: string | null; accept_by: string | null; accepted_at: string | null;
+  maintenance_card_id: string | null; accept_by: string | null; accepted_at: string | null; created_at: string; awaits_shift: boolean; scheduled_at: string | null;
 };
-const TASK_ALERT_COLUMNS = "id,branch_id,description,status,created_by,assignee_id,backup_id,started_at,started_by,completed_at,completed_by,due_at,maintenance_card_id,accept_by,accepted_at";
+const TASK_ALERT_COLUMNS = "id,branch_id,description,status,created_by,assignee_id,backup_id,started_at,started_by,completed_at,completed_by,due_at,maintenance_card_id,accept_by,accepted_at,created_at,awaits_shift,scheduled_at";
 
 /**
  * Assigned tasks (`taskAlertsFor`): for the person who assigned them, tasks
  * started or completed in the window; for them and the responsible and backup
  * person, open tasks past their due date; for the person asked to accept one, the
- * offer; for each person who did not accept in time, that the task moved on.
+ * offer; for each person who did not accept in time, that the task moved on. For the
+ * responsible and backup person, reminders (2026-12-22): open tasks due within the
+ * reminder lead; for the responsible person, tasks starting within it (the start time the Admin
+ * set, or the shift a waiting task is offered in).
  */
 async function taskItems(client: Client, readerId: string, now: number): Promise<FeedItem[]> {
   const since = now - MESSAGE_WINDOW_DAYS * DAY_MS;
-  const [assigned, late, offered, missed] = await Promise.all([
+  const [assigned, late, offered, missed, waiting] = await Promise.all([
     client.from("assigned_tasks").select(TASK_ALERT_COLUMNS).eq("created_by", readerId).neq("status", "new")
       .gte("updated_at", new Date(since).toISOString()).order("updated_at", { ascending: false }).limit(LIMIT),
     client.from("assigned_tasks").select(TASK_ALERT_COLUMNS).or(`created_by.eq.${readerId},assignee_id.eq.${readerId},backup_id.eq.${readerId}`)
-      .neq("status", "completed").lte("due_at", new Date(now).toISOString()).order("due_at", { ascending: true }).limit(LIMIT),
+      .neq("status", "completed").lte("due_at", new Date(now + REMINDER_LEAD_MS).toISOString()).order("due_at", { ascending: true }).limit(LIMIT),
     client.from("assigned_tasks").select(TASK_ALERT_COLUMNS).eq("assignee_id", readerId).eq("status", "new").not("accept_by", "is", null)
       .order("accept_by", { ascending: false }).limit(LIMIT),
     client.from("assigned_task_offers").select(`resolved_at,penalty_stars,task:assigned_tasks!inner(${TASK_ALERT_COLUMNS})`).eq("user_id", readerId).eq("status", "expired")
       .gte("resolved_at", new Date(since).toISOString()).order("resolved_at", { ascending: false }).limit(LIMIT),
+    client.from("assigned_tasks").select(TASK_ALERT_COLUMNS).eq("assignee_id", readerId).eq("status", "new")
+      .or(`awaits_shift.eq.true,scheduled_at.gt.${new Date(now).toISOString()}`).order("created_at", { ascending: true }).limit(LIMIT),
   ]);
   if (assigned.error) throw new NotificationStoreError("tasks", assigned.error.code);
   if (late.error) throw new NotificationStoreError("lateTasks", late.error.code);
   if (offered.error) throw new NotificationStoreError("offeredTasks", offered.error.code);
   if (missed.error) throw new NotificationStoreError("missedTasks", missed.error.code);
+  if (waiting.error) throw new NotificationStoreError("waitingTasks", waiting.error.code);
+  // A task with a start time to come starts then; the others waiting for the reader's shift when it begins: one lookup, only when there are some.
+  const later = (row: AlertTaskRow) => row.scheduled_at !== null && Date.parse(row.scheduled_at) > now;
+  let nextShift: string | null = null;
+  if (((waiting.data ?? []) as AlertTaskRow[]).some((row) => row.awaits_shift && !later(row))) {
+    const shift = await client.rpc("person_next_shift", { p_user: readerId });
+    if (shift.error) throw new NotificationStoreError("nextShift", shift.error.code);
+    nextShift = typeof shift.data === "string" ? shift.data : null;
+  }
   const rows = new Map<string, AlertTaskRow>();
-  for (const row of [...(assigned.data ?? []), ...(late.data ?? []), ...(offered.data ?? [])] as AlertTaskRow[]) rows.set(row.id, row);
+  for (const row of [...(assigned.data ?? []), ...(late.data ?? []), ...(offered.data ?? []), ...(waiting.data ?? [])] as AlertTaskRow[]) rows.set(row.id, row);
   const missedRows = (missed.data ?? []) as unknown as { resolved_at: string; penalty_stars: number; task: AlertTaskRow }[];
   const missedItems = missedRows.map((row): FeedItem => ({
     id: taskItemId(row.task.id, "missed", Date.parse(row.resolved_at)), source: "task", category: "tasks", priority: "normal",
@@ -269,6 +284,7 @@ async function taskItems(client: Client, readerId: string, now: number): Promise
   return [...missedItems, ...[...rows.values()].flatMap((row) => taskAlertsFor(readerId, {
     status: row.status, createdBy: row.created_by, assigneeId: row.assignee_id, backupId: row.backup_id,
     startedAt: row.started_at, completedAt: row.completed_at, dueAt: row.due_at, acceptBy: row.accept_by, acceptedAt: row.accepted_at,
+    createdAt: row.created_at, startsAt: row.assignee_id !== readerId ? null : later(row) ? row.scheduled_at : row.awaits_shift ? nextShift : null,
   }, now, since).map((alert): FeedItem => ({
     id: taskItemId(row.id, alert.kind, alert.at),
     source: "task",
@@ -283,16 +299,18 @@ async function taskItems(client: Client, readerId: string, now: number): Promise
     description: messagePreview(row.description),
     person: name(alert.kind === "started" ? row.started_by : alert.kind === "completed" ? row.completed_by : row.assignee_id),
     dueAt: row.due_at,
-    mine: alert.kind === "offer" || row.created_by !== readerId,
+    mine: alert.kind === "offer" || alert.kind === "dueSoon" || alert.kind === "startsSoon" || row.created_by !== readerId,
     ...(alert.kind === "offer" ? { acceptBy: row.accepted_at === null ? row.accept_by : null } : {}),
+    ...(alert.kind === "startsSoon" ? { startsAt: later(row) ? row.scheduled_at : nextShift, scheduled: later(row) } : {}),
   })))];
 }
 
 type HoldItemRow = {
-  id: string; report_id: string; worker_id: string; status: string; requested_at: string; decided_at: string | null;
+  id: string; report_id: string | null; assigned_task_id: string | null; worker_id: string; status: string; requested_at: string; decided_at: string | null;
   report: { title: string | null; vehicle: { plate_number: string } | null } | null;
+  assigned: { description: string; vehicle: { plate_number: string } | null } | null;
 };
-const HOLD_ITEM_COLUMNS = "id,report_id,worker_id,status,requested_at,decided_at,report:worker_work_reports!work_task_holds_report_id_fkey(title,vehicle:vehicles(plate_number))";
+const HOLD_ITEM_COLUMNS = "id,report_id,assigned_task_id,worker_id,status,requested_at,decided_at,report:worker_work_reports!work_task_holds_report_id_fkey(title,vehicle:vehicles(plate_number)),assigned:assigned_tasks!work_task_holds_assigned_task_id_fkey(description,vehicle:vehicles(plate_number))";
 
 /** Requests for a further hold (2026-12-20): pending ones for whoever decides them, and the decisions on the reader's own in the window. */
 async function holdItems(client: Client, readerId: string, decides: boolean, now: number): Promise<FeedItem[]> {
@@ -311,8 +329,9 @@ async function holdItems(client: Client, readerId: string, decides: boolean, now
     return {
       id: holdItemId(row.id, state), source: "hold", category: "approvals", priority: "normal",
       occurredAt: new Date(state === "pending" ? row.requested_at : row.decided_at ?? row.requested_at).toISOString(), read: false,
-      holdId: row.id, reportId: row.report_id, state, worker: names.get(row.worker_id)?.name ?? "—",
-      task: row.report?.title ? messagePreview(row.report.title) : null, vehicle: row.report?.vehicle?.plate_number ?? null, mine: row.worker_id === readerId,
+      holdId: row.id, reportId: row.report_id, assignedTaskId: row.assigned_task_id, state, worker: names.get(row.worker_id)?.name ?? "—",
+      task: row.assigned ? messagePreview(row.assigned.description) : row.report?.title ? messagePreview(row.report.title) : null,
+      vehicle: (row.assigned ?? row.report)?.vehicle?.plate_number ?? null, mine: row.worker_id === readerId,
     };
   });
 }
@@ -397,9 +416,12 @@ type TripAlertRow = {
  * still open after 3 hours raises a second urgent item (2026-12-20): Follow-up
  * reviews it and may close it.
  */
-async function tripStartItems(client: Client, now: number): Promise<FeedItem[]> {
+async function tripStartItems(client: Client, scope: readonly TravelerRole[], now: number): Promise<FeedItem[]> {
+  // Each department hears only its own travelers' trips (2026-12-22): Drivers → Applications, the rest → Follow-up.
+  if (scope.length === 0) return [];
   const { data, error } = await client.from("trips")
     .select("id,driver_id,destination,started_at,ended_at,vehicle:vehicles!vehicle_id(plate_number,status,branch:branches(name)),branch:branches!branch_id(name)")
+    .in("traveler_role", [...scope])
     .gte("started_at", new Date(now - TRIP_ALERT_WINDOW_MS).toISOString()).lte("started_at", new Date(now).toISOString())
     .order("started_at", { ascending: false }).limit(LIMIT);
   if (error) throw new NotificationStoreError("trips", error.code);
@@ -432,11 +454,11 @@ async function tripStartItems(client: Client, now: number): Promise<FeedItem[]> 
 
 type FeedOptions = Readonly<{
   support?: { manage: boolean };
-  delays?: Readonly<{ minLevel: 2 | 3 | null }>;
+  delays?: Readonly<{ minLevel: 2 | 3 | null; role: SystemRoleKey | null }>;
   extensions?: "followup" | "admin" | null;
   tasks?: boolean;
-  /** Every trip start (monitoring department). */
-  tripStarts?: boolean;
+  /** Trip starts of these travelers (monitoring department); none when absent or empty. */
+  tripStarts?: readonly TravelerRole[];
   /** Requests for a further hold: shown to whoever decides them; the Worker's own decisions are always shown. */
   holds?: Readonly<{ decides: boolean }>;
   /** Read only these sources (after a change that touches no other). Default: all. */
@@ -453,12 +475,12 @@ async function collectSources(client: Client, readerId: string, withMessages: bo
   const parts = await Promise.all([
     withMessages && reads("message") ? messageItems(client, readerId, now) : Promise.resolve([]),
     // Delays and extension requests fail on their own (logged): the rest of the feed still loads.
-    options.delays && reads("delay") ? delayItems(readerId, options.delays.minLevel).catch((error: unknown) => { reportNotificationError("delays", error); return [] as FeedItem[]; }) : Promise.resolve([]),
+    options.delays && reads("delay") ? delayItems(readerId, options.delays.role, options.delays.minLevel).catch((error: unknown) => { reportNotificationError("delays", error); return [] as FeedItem[]; }) : Promise.resolve([]),
     reads("extension") ? extensionItems(readerId, options.extensions ?? null, now).catch((error: unknown) => { reportNotificationError("extensions", error); return [] as FeedItem[]; }) : Promise.resolve([]),
     support?.manage && reads("support") ? stalledSupportItems(client, now) : Promise.resolve([]),
     options.tasks && reads("task") ? taskItems(client, readerId, now) : Promise.resolve([]),
     support && reads("ticket") ? supportItems({ id: readerId, manage: support.manage }, now) : Promise.resolve([]),
-    options.tripStarts && reads("trip") ? tripStartItems(client, now).catch((error: unknown) => { reportNotificationError("trips", error); return [] as FeedItem[]; }) : Promise.resolve([]),
+    options.tripStarts && options.tripStarts.length > 0 && reads("trip") ? tripStartItems(client, options.tripStarts, now).catch((error: unknown) => { reportNotificationError("trips", error); return [] as FeedItem[]; }) : Promise.resolve([]),
     options.holds && reads("hold") ? holdItems(client, readerId, options.holds.decides, now).catch((error: unknown) => { reportNotificationError("holds", error); return [] as FeedItem[]; }) : Promise.resolve([]),
   ]);
   return parts.flat();
@@ -541,7 +563,7 @@ export function canReadFeed(role: SystemRoleKey | null): boolean {
 
 /**
  * The sources a signed-in reader's permissions allow. Delays follow the reader's role
- * (`delayAudienceLevel`) plus their own; extension requests go to whoever decides them.
+ * (`delayFloor`, then `hearsDelay` per delay: department, traveler and level) plus their own; extension requests go to whoever decides them.
  */
 function feedOptionsFor(reader: { id: string; role: SystemRoleKey }): { withMessages: boolean; options: FeedOptions } {
   const overrides = hasPermission(reader.role, "maintenance:extension-override");
@@ -549,10 +571,10 @@ function feedOptionsFor(reader: { id: string; role: SystemRoleKey }): { withMess
     withMessages: hasPermission(reader.role, "communications:manage"),
     options: {
       support: hasPermission(reader.role, "support:use") ? { manage: hasPermission(reader.role, "support:manage") } : undefined,
-      delays: { minLevel: delayAudienceLevel(reader.role) },
+      delays: { minLevel: delayFloor(reader.role), role: reader.role },
       extensions: overrides ? "admin" : hasPermission(reader.role, "maintenance:extension-decide") ? "followup" : null,
       tasks: hasPermission(reader.role, "tasks:assign") || hasPermission(reader.role, "tasks:assigned") || hasPermission(reader.role, "tasks:assign-transport"),
-      tripStarts: hasPermission(reader.role, "trips:start-alerts"),
+      tripStarts: hasPermission(reader.role, "trips:start-alerts") ? travelerRolesFor(reader.role) : undefined,
       holds: hasPermission(reader.role, "work:hold-decide") || hasPermission(reader.role, "work:submit") ? { decides: hasPermission(reader.role, "work:hold-decide") } : undefined,
     },
   };
@@ -581,7 +603,7 @@ export function loadNotificationsPageFor(reader: { id: string; role: SystemRoleK
  * the record is unknown, or the task (or hold) is not one of the reader's. The caller
  * checks the reader may see a delay or request.
  */
-export async function markStalledRead(readerId: string, source: "delay" | "extension" | "support" | "task" | "trip" | "hold", id: string, key: string, decidesHolds = false): Promise<boolean> {
+export async function markStalledRead(readerId: string, source: "delay" | "extension" | "support" | "task" | "trip" | "hold", id: string, key: string, decidesHolds = false, travelers: readonly TravelerRole[] = []): Promise<boolean> {
   const client = createSupabaseAdminClient();
   // A person who did not accept a task in time hears of it, but is no longer one of its people.
   if (source === "task" && key.includes(":m:")) {
@@ -595,7 +617,8 @@ export async function markStalledRead(readerId: string, source: "delay" | "exten
     : source === "task"
     ? await client.from("assigned_tasks").select("id").eq("id", id).or(`created_by.eq.${readerId},assignee_id.eq.${readerId},backup_id.eq.${readerId}`).maybeSingle()
     : source === "delay" ? await client.from("delays").select("id").eq("id", id).maybeSingle()
-    : source === "trip" ? await client.from("trips").select("id").eq("id", id).maybeSingle()
+    // A trip start is the reader's only when it is one of their travelers' trips (2026-12-22).
+    : source === "trip" ? await client.from("trips").select("id").eq("id", id).in("traveler_role", travelers.length > 0 ? [...travelers] : ["-"]).maybeSingle()
     : source === "extension" ? await client.from("card_extension_requests").select("id").eq("id", id).maybeSingle()
     : await client.from("support_tickets").select("id").eq("id", id).in("status", [...ACTIVE_SUPPORT_STATUSES]).maybeSingle();
   if (found.error) throw new NotificationStoreError("markTicket", found.error.code);
