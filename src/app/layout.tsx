@@ -15,6 +15,8 @@ const nastaliq = Noto_Nastaliq_Urdu({ subsets: ["arabic", "latin"], weight: ["40
 export const metadata: Metadata = {
   title: "SUC Services",
   description: "SUC Services vehicle maintenance and operations.",
+  // Home-screen shortcut on iPhone: its name under the icon (the icon itself is src/app/apple-icon.png).
+  appleWebApp: { capable: true, title: "SUC", statusBarStyle: "default" },
 };
 
 /**
