@@ -220,7 +220,6 @@ export const wallet = {
   } satisfies Record<WalletError, string>,
   inventory: {
     description: "قطع الغيار الموجودة في الفرع: أضف القطع، وسجّل ما يدخل وما يُصرف، واربط الصرف ببطاقة صيانة إن أردت.",
-    adminDescription: "مخزون قطع الغيار في كل الفروع (عرض فقط).",
     add: "إضافة قطعة",
     loadError: "تعذّر تحميل المخزون. حاول مرة أخرى لاحقًا.",
     loading: "جارٍ تحميل المخزون…",
@@ -229,10 +228,9 @@ export const wallet = {
       title: "القطع",
       description: "الكمية تتغير بالإدخال والصرف فقط.",
       empty: "لا توجد قطع بعد. أضف أول قطعة.",
-      emptyAdmin: "لا توجد قطع في المخزون.",
       search: "بحث بالاسم أو رقم القطعة",
       noMatches: "لا توجد قطع مطابقة.",
-      columns: { name: "القطعة", branch: "الفرع", quantity: "الكمية", unitCost: "تكلفة الوحدة", value: "القيمة", actions: "إجراءات" },
+      columns: { name: "القطعة", quantity: "الكمية", unitCost: "تكلفة الوحدة", value: "القيمة", actions: "إجراءات" },
       partNumber: "رقم القطعة: {number}",
       low: "منخفض",
       minimum: "الحد الأدنى: {quantity}",
@@ -250,8 +248,6 @@ export const wallet = {
       entry: "من المصروف {code}",
       after: "المتبقي: {quantity}",
     },
-    filterBranch: "الفرع",
-    allBranches: "كل الفروع",
     form: {
       newTitle: "قطعة جديدة",
       editTitle: "تعديل القطعة",

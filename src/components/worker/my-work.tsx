@@ -24,7 +24,7 @@ type Props = Readonly<{
   generatedAt: string;
 }>;
 
-/** My work: every task of the Worker, grouped by the Saudi day it happened, with "+ Add new task" and finish/cancel for the task in progress. */
+/** My work: every task of the Worker, grouped by the Saudi day it happened, with "+ Add new task" and finish for the task in progress. */
 export function MyWork({ locale, messages, vehicles, participants, branches, taskTypes, reports, truncated, generatedAt }: Props) {
   const copy = messages.monitor.myWork;
   const addTask = useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes });

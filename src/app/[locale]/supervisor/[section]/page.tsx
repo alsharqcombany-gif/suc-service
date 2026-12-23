@@ -48,7 +48,7 @@ export default async function SupervisorSectionPage({ params, searchParams }: { 
         </Suspense>
       ) : section === "inventory" ? (
         <Suspense fallback={<InventoryLoading title={title} messages={messages} />}>
-          <InventoryPage locale={localeParam} messages={messages} user={user} mode="manage" branchFilter={null} />
+          <InventoryPage locale={localeParam} messages={messages} user={user} />
         </Suspense>
       ) : section === "trips" ? (
         <Suspense fallback={<FleetLoading messages={messages} />}>

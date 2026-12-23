@@ -5,7 +5,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { fill, formatters } from "@/components/fleet/format";
 import { VehicleDetailView } from "@/components/followup/vehicle-detail";
-import { branchHref, initialsOf, RatingChip } from "@/components/admin/branch-people";
+import { branchHref, initialsOf } from "@/components/admin/branch-people";
 import { loadBranchPerson, loadBranchVehicle, type BranchPerson } from "@/features/branches/profiles";
 import { taskTypeName } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
@@ -13,8 +13,10 @@ import type { Messages } from "@/i18n/types";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { BackLink as HistoryBackLink } from "@/components/layout/back-link";
 import { Card } from "@/components/layout/card";
-import { PersonShiftControl } from "@/components/availability/person-shift-control";
 import { shiftHours } from "@/features/availability/model";
+import { PersonManageControls } from "@/components/admin/person-manage-controls";
+import { loadPersonManagement, type PersonManagement } from "@/features/branches/person-management";
+import { profileBranchRule } from "@/lib/roles";
 
 /**
  * Profile pages opened from the Admin branch page (`/branches/{branch}/team/{user}`
@@ -23,6 +25,8 @@ import { shiftHours } from "@/features/availability/model";
  */
 
 type Base = Readonly<{ locale: Locale; messages: Messages; branchId: string }>;
+/** The viewing Admin, when they hold `accounts:manage` (edit, remove, suspend, delete). */
+type Manager = Readonly<{ viewerId: string }>;
 
 const VEHICLE_TONE: Readonly<Record<string, string>> = { operational: "tone-success", in_maintenance: "tone-warning", needs_follow_up: "tone-info" };
 const TASK_TONE: Readonly<Record<string, string>> = { in_progress: "tone-info", pending: "tone-warning", approved: "tone-success", rejected: "tone-danger", cancelled: "tone-neutral" };
@@ -48,14 +52,15 @@ function BackLink({ messages, branchId }: Readonly<{ messages: Messages; branchI
   return <HistoryBackLink className="back-link branch-detail-back" href={branchHref(branchId)} label={messages.branchProfiles.backToBranch} backLabel={messages.common.back}><BackIcon /></HistoryBackLink>;
 }
 
-export async function BranchPersonPage({ locale, messages, branchId, userId }: Base & Readonly<{ userId: string }>) {
+export async function BranchPersonPage({ locale, messages, branchId, userId, manager }: Base & Readonly<{ userId: string; manager: Manager | null }>) {
   const result = await loadBranchPerson(branchId, userId);
   if (!result.ok) return <Failure messages={messages} reason={result.reason} href={`/branches/${branchId}/team/${userId}`} />;
   const copy = messages.branchProfiles.person;
   if (!result.value) {
     return <Message title={copy.notFoundTitle} description={copy.notFoundDescription} action={<BackLink messages={messages} branchId={branchId} />} />;
   }
-  return <PersonProfile locale={locale} messages={messages} person={result.value} />;
+  const management = manager ? await loadPersonManagement(result.value.branchId, result.value.member.id, result.value.systemRole === "supervisor") : null;
+  return <PersonProfile locale={locale} messages={messages} person={result.value} management={management && manager ? { ...management, viewerId: manager.viewerId } : null} />;
 }
 
 function roleLabel(messages: Messages, person: BranchPerson): string {
@@ -65,7 +70,7 @@ function roleLabel(messages: Messages, person: BranchPerson): string {
   return member.branchSupervisor ? directory.teamBranchSupervisor : member.vehicles > 0 ? directory.teamVehicleSupervisor : "—";
 }
 
-function PersonProfile({ locale, messages, person }: Readonly<{ locale: Locale; messages: Messages; person: BranchPerson }>) {
+function PersonProfile({ locale, messages, person, management }: Readonly<{ locale: Locale; messages: Messages; person: BranchPerson; management: (PersonManagement & Manager) | null }>) {
   const copy = messages.branchProfiles.person;
   const profiles = messages.branchProfiles;
   const format = formatters(locale);
@@ -73,6 +78,7 @@ function PersonProfile({ locale, messages, person }: Readonly<{ locale: Locale; 
   const role = roleLabel(messages, person);
   const missing = copy.notRecorded;
   const isWorker = person.systemRole === "worker";
+  const shiftOptions = person.shifts?.map((shift) => ({ id: shift.id, label: `${shift.names[locale]} · ${shiftHours(shift.schedule)}` })) ?? null;
   const facts: [string, ReactNode][] = [
     [copy.facts.name, member.name],
     [copy.facts.role, role],
@@ -80,13 +86,7 @@ function PersonProfile({ locale, messages, person }: Readonly<{ locale: Locale; 
     [copy.facts.age, person.age === null ? missing : fill(copy.ageValue, { age: format.number(person.age) })],
     [copy.facts.phone, person.phone ? <span dir="ltr">{person.phone}</span> : missing],
     [copy.facts.email, person.email ? <span dir="ltr">{person.email}</span> : missing],
-    [copy.facts.shift, (
-      <span className="branch-profile-shift" key="shift">
-        <span>{person.shiftNames?.[locale] ?? person.shift ?? missing}</span>
-        <PersonShiftControl messages={messages} branchId={person.branchId} userId={member.id} name={member.name} current={person.shiftId}
-          options={person.shifts?.map((shift) => ({ id: shift.id, label: `${shift.names[locale]} · ${shiftHours(shift.schedule)}` })) ?? null} />
-      </span>
-    )],
+    [copy.facts.shift, shiftOptions?.find((shift) => shift.id === person.shiftId)?.label ?? person.shiftNames?.[locale] ?? person.shift ?? missing],
     ...(isWorker ? [[copy.facts.rating, person.rating ? fill(copy.ratingValue, { value: format.number(Math.round(person.rating.average * 10) / 10), count: format.number(person.rating.count) }) : profiles.noRating] as [string, ReactNode]] : []),
   ];
   const vehicleStatus = (status: string) => messages.fleet.vehicleStatuses[status as keyof typeof messages.fleet.vehicleStatuses] ?? status;
@@ -107,7 +107,13 @@ function PersonProfile({ locale, messages, person }: Readonly<{ locale: Locale; 
             <h2>{member.name}</h2>
             <p>{[role, person.branchName].join(" · ")}</p>
           </div>
-          {isWorker ? <RatingChip rating={person.rating} messages={messages} locale={locale} /> : null}
+          {management ? (
+            <PersonManageControls locale={locale} messages={messages} branchId={person.branchId} userId={member.id} name={member.name}
+              backHref={branchHref(person.branchId)} branchRule={person.systemRole ? profileBranchRule(person.systemRole) : null}
+              homeBranchId={person.homeBranchId} branches={management.branches} shifts={shiftOptions} shiftId={person.shiftId}
+              vehicles={management.vehicles} account={management.account} accountUnknown={management.accountUnknown}
+              protectedAccount={member.id === management.viewerId || person.systemRole === "developer"} />
+          ) : null}
         </div><dl className="info-grid branch-profile-facts">
           {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
         </dl></Card>

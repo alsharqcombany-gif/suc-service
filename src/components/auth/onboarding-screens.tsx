@@ -79,15 +79,13 @@ type AccountProfileScreenProps = OnboardingScreenProps & Readonly<{
   saved?: boolean;
   /** Completed profile: the branch can no longer be changed (every role except Admin). */
   branchLocked?: boolean;
-  /** Admin: the "Performance evaluations" section (evaluation cards), rendered by the page. */
-  evaluations?: ReactNode;
   /** Admin: shift setup stays available while completing a first profile. */
   shiftManagement?: ReactNode;
   /** Worker and Driver: their live status, shown as a dot on the picture; null/omitted: none shown. */
   presence?: Availability | null;
 }>;
 
-export function AccountProfileScreen({ locale, messages, role, profile, name, email, phone, avatarUrl = null, branchOptions, shiftOptions, shiftName, editing = false, saved = false, branchLocked = false, evaluations, shiftManagement, presence = null }: AccountProfileScreenProps) {
+export function AccountProfileScreen({ locale, messages, role, profile, name, email, phone, avatarUrl = null, branchOptions, shiftOptions, shiftName, editing = false, saved = false, branchLocked = false, shiftManagement, presence = null }: AccountProfileScreenProps) {
   const copy = messages.onboarding;
   if (!profile) {
     return (
@@ -152,7 +150,6 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
         </details>
         )}
       </div>
-      {evaluations}
     </section>
   );
 }

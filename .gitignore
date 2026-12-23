@@ -56,6 +56,9 @@ logs/
 *.swp
 Thumbs.db
 
+# text recognition files copied from node_modules (scripts/copy-ocr-assets.mjs)
+/public/ocr/
+
 # playwright / test artifacts
 /.playwright-cli/
 /playwright-report/
@@ -66,3 +69,6 @@ Thumbs.db
 
 # database snapshots contain operational/personal data: keep them outside the repository (see docs/operations/BACKUP-AND-RECOVERY.md)
 /db/backups/
+
+# test accounts used for UI checks
+/accounts.txt

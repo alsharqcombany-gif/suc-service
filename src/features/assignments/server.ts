@@ -125,11 +125,13 @@ type TaskRow = {
   awaits_shift: boolean;
   multi_day_maintenance: boolean;
   duration_minutes: number | null;
+  location_lat: number | null;
+  location_lng: number | null;
   branch: { name: string } | null;
   vehicle: { plate_number: string } | null;
   card: { card_number: number | string } | null;
 };
-const TASK_COLUMNS = "id,branch_id,task_type,task_type_names,description,assignee_id,backup_id,status,created_by,created_at,started_at,started_by,completed_at,completed_by,vehicle_id,due_at,scheduled_at,accept_by,accepted_at,awaits_shift,multi_day_maintenance,duration_minutes,branch:branches(name),vehicle:vehicles(plate_number),card:maintenance_cards(card_number)";
+const TASK_COLUMNS = "id,branch_id,task_type,task_type_names,description,assignee_id,backup_id,status,created_by,created_at,started_at,started_by,completed_at,completed_by,vehicle_id,due_at,scheduled_at,accept_by,accepted_at,awaits_shift,multi_day_maintenance,duration_minutes,location_lat,location_lng,branch:branches(name),vehicle:vehicles(plate_number),card:maintenance_cards(card_number)";
 
 async function toTasks(client: Client, rows: readonly TaskRow[]): Promise<AssignedTask[]> {
   const people = new Set<string>();
@@ -175,6 +177,7 @@ async function toTasks(client: Client, rows: readonly TaskRow[]): Promise<Assign
     startsAt: row.awaits_shift ? shifts.get(row.assignee_id)?.nextShiftAt ?? null : null,
     multiDay: row.multi_day_maintenance,
     durationMinutes: row.duration_minutes,
+    location: row.location_lat !== null && row.location_lng !== null ? { lat: row.location_lat, lng: row.location_lng } : null,
   })));
 }
 
@@ -257,6 +260,8 @@ export async function createAssignment(adminId: string, input: AssignmentInput):
     vehicle_id: input.vehicleId,
     due_at: input.dueAt,
     scheduled_at: input.scheduledAt,
+    location_lat: input.location?.lat ?? null,
+    location_lng: input.location?.lng ?? null,
     // Any value asks for acceptance; the database sets the deadline from its own clock.
     accept_by: needsAcceptance ? new Date().toISOString() : null,
     multi_day_maintenance: needsAcceptance && input.multiDay,

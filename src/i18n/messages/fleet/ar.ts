@@ -27,7 +27,7 @@ export const fleet = {
     updatedToast: "تم الحفظ",
   },
   /** The slots of a plate number (`components/fleet/plate-input.tsx`). */
-  plateInput: { digit: "الرقم {n} من 4", letters: "الحروف" },
+  plateInput: { letter: "الحرف {n} من 3", digits: "الأرقام", digitsHint: "اكتب 4 أرقام" },
   stages: {
     detected: "تم رصد العطل",
     to_workshop: "في الطريق للورشة",
@@ -140,7 +140,7 @@ export const fleet = {
     noMatches: "لا توجد بطاقات مطابقة للتصفية.",
     clearFilters: "مسح التصفية",
   },
-  /** Admin profile → Fault categories (2026-12-13). */
+  /** Admin Settings → Fault categories (2026-12-13). */
   faultCategories: {
     title: "تصنيفات الأعطال",
     description: "تصنيفات بطاقات الصيانة ومدة الإنجاز المسموحة لكل تصنيف.",
@@ -150,8 +150,9 @@ export const fleet = {
     builtin: "أساسي",
     added: "مضاف",
     hidden: "مخفي",
-    daysRange: "{min}–{max} يوم · الافتراضي {default}",
-    daysRangeHours: "{min} ساعة – {max} يوم · الافتراضي {default} يوم",
+    daysRange: "المدة: من {min} إلى {max} يوم",
+    daysRangeHours: "المدة: من {min} ساعة إلى {max} يوم",
+    defaultSummary: "المدة الافتراضية بالأيام: {default}",
     supervisorChooses: "يحدد المشرف المدة",
     adminSets: "مدة ثابتة من الإدارة",
     edit: "تعديل",

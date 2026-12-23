@@ -22,7 +22,7 @@ export const fleet: FleetMessages = {
     updatedToast: "सहेजा गया",
   },
   /** The slots of a plate number (`components/fleet/plate-input.tsx`). */
-  plateInput: { digit: "अंक {n} / 4", letters: "अक्षर" },
+  plateInput: { letter: "अक्षर {n} / 3", digits: "अंक", digitsHint: "4 अंक लिखें" },
   stages: {
     detected: "खराबी दर्ज हुई",
     to_workshop: "वर्कशॉप के रास्ते में",
@@ -134,7 +134,7 @@ export const fleet: FleetMessages = {
     noMatches: "फ़िल्टर से मेल खाते कोई कार्ड नहीं।",
     clearFilters: "फ़िल्टर हटाएँ",
   },
-  /** Admin profile → Fault categories (2026-12-13). */
+  /** Admin Settings → Fault categories (2026-12-13). */
   faultCategories: {
     title: "खराबी श्रेणियाँ",
     description: "रखरखाव कार्ड की श्रेणियाँ और हर श्रेणी को पूरा करने के लिए अनुमत दिन।",
@@ -144,8 +144,9 @@ export const fleet: FleetMessages = {
     builtin: "मूल",
     added: "जोड़ी गई",
     hidden: "छिपी",
-    daysRange: "{min}–{max} दिन · डिफ़ॉल्ट {default}",
-    daysRangeHours: "{min} घंटे – {max} दिन · डिफ़ॉल्ट {default} दिन",
+    daysRange: "अवधि: {min} से {max} दिन",
+    daysRangeHours: "अवधि: {min} घंटे से {max} दिन",
+    defaultSummary: "डिफ़ॉल्ट दिन: {default}",
     supervisorChooses: "सुपरवाइज़र दिन चुनता है",
     adminSets: "एडमिन द्वारा तय",
     edit: "संपादित करें",

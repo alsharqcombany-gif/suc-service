@@ -6,7 +6,7 @@ import { isBuiltinFaultType, sortFaultCategories, type FaultCategory, type Fault
 /**
  * Fault categories (`maintenance_fault_types`, migration 20261213180000).
  * Server-only table. Reads serve the card forms (callers authorize
- * `maintenance:manage`) and the Admin profile; changes are authorized
+ * `maintenance:manage`) and the Admin Settings; changes are authorized
  * `fault-types:manage` by the actions.
  */
 

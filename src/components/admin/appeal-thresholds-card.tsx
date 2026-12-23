@@ -4,7 +4,7 @@ import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { SaveIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
-import { Card } from "@/components/layout/card";
+import { SectionToolbar } from "@/components/layout/record-tile";
 import { useViewOnly } from "@/components/layout/view-only";
 import { appealRulesLine } from "@/components/worker/appeal-controls";
 import { saveAppealThresholds } from "@/features/appeals/actions";
@@ -13,10 +13,10 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
 /**
- * Admin profile → "Appeal thresholds" (2026-12-22): when an approved task counts as poor, so its Workers
+ * A tab of "Task and evaluation management" (user request 2026-12-23). Admin Settings → "Appeal thresholds" (2026-12-22): when an approved task counts as poor, so its Workers
  * may appeal it (a rejected one always may). Empty: that measure is not used. `rules` null: not loaded.
  */
-export function AppealThresholdsCard({ locale, messages, rules }: Readonly<{ locale: Locale; messages: Messages; rules: AppealRules | null }>) {
+export function AppealThresholdsSection({ locale, messages, rules }: Readonly<{ locale: Locale; messages: Messages; rules: AppealRules | null }>) {
   const copy = messages.appeals.settings;
   const router = useRouter();
   const toast = useToast();
@@ -38,8 +38,8 @@ export function AppealThresholdsCard({ locale, messages, rules }: Readonly<{ loc
   }
 
   return (
-    <Card kind="content" className="evaluation-cards" titleId="appeal-thresholds-title" aria-labelledby="appeal-thresholds-title" title={copy.title} description={copy.description}>
-      <div className="evaluation-cards-body">
+    <>
+      <SectionToolbar description={copy.description} />
         {rules === null ? <p className="notice tone-warning" role="status">{copy.loadError}</p> : (
           <form className="fleet-form" onSubmit={submit} aria-busy={pending || undefined}>
             <fieldset className="fleet-fieldset" disabled={pending || viewOnly}>
@@ -65,8 +65,7 @@ export function AppealThresholdsCard({ locale, messages, rules }: Readonly<{ loc
             </fieldset>
           </form>
         )}
-      </div>
       {toast.node}
-    </Card>
+    </>
   );
 }

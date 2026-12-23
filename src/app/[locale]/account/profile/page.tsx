@@ -10,16 +10,6 @@ import { getLocalizedPath, isLocale, type Locale } from "@/i18n/config";
 import { getMessages } from "@/i18n/dictionaries";
 import { loadBranchOptions } from "@/features/branches/server";
 import { hasPermission } from "@/features/auth/permissions";
-import { listTaskTypeCards, reportExcellenceError } from "@/features/excellence/server";
-import { TaskEvaluationAdmin } from "@/components/excellence/task-evaluation-admin";
-import { listEvaluations, listEvaluationWorkerChoices, loadStarValues } from "@/features/excellence/evaluation-server";
-import { listBranchChoices, reportWorkError } from "@/features/work/server";
-import { FaultCategoryCards } from "@/components/maintenance/fault-category-cards";
-import { FaultReportCategoryCards } from "@/components/maintenance/fault-report-category-cards";
-import { listFaultReportCategories, reportFaultError } from "@/features/faults/server";
-import { listFaultCategories, reportFaultTypeError } from "@/features/maintenance/fault-types-server";
-import { AppealThresholdsCard } from "@/components/admin/appeal-thresholds-card";
-import { loadAppealRules, reportAppealError } from "@/features/appeals/server";
 
 type ShiftChoice = Awaited<ReturnType<typeof loadPersonShift>>;
 
@@ -67,40 +57,6 @@ export default async function AccountProfilePage({ params, searchParams }: { par
   const [branchOptions, shiftOptions] = editing ? await Promise.all([loadBranchOptions(), shiftOptionsFor(localeParam, pickedShift)]) : [];
   // Every role except Admin keeps its branch once set (user decision 2026-12-09); the server enforces it.
   const branchLocked = user.role !== "admin" && Boolean(user.branchId ?? user.profile.branchId);
-  // Admin profile → Tasks and Evaluations: every task type, its 1–5 rating, and whether Workers can choose it.
-  // Each type also has an allotted time and a branch, chosen from every branch (2026-12-12).
-  const canManageEvaluations = user.role === "admin" && hasPermission(user.role, "evaluations:manage");
-  // Admin profile → Evaluation (2026-12-17), above it: branch evaluations and the stars of each task type.
-  const [evaluations, typeBranches, branchEvaluations, starValues, evaluationWorkers] = canManageEvaluations
-    ? await Promise.all([
-      listTaskTypeCards().catch((error: unknown) => { reportExcellenceError("types", error); return null; }),
-      listBranchChoices().catch((error: unknown) => { reportWorkError("branches", error); return null; }),
-      listEvaluations().catch((error: unknown) => { reportExcellenceError("evaluations", error); return null; }),
-      loadStarValues().catch((error: unknown) => { reportExcellenceError("stars", error); return null; }),
-      // Workers an evaluation can cover by name (user request 2026-12-19).
-      listEvaluationWorkerChoices(localeParam).catch((error: unknown) => { reportExcellenceError("evaluationWorkers", error); return null; }),
-    ])
-    : [undefined, null, null, null, null];
-  // Admin profile → Fault categories (2026-12-13): days per category for a new card's expected completion date.
-  const canManageFaultTypes = user.role === "admin" && hasPermission(user.role, "fault-types:manage");
-  const faultCategories = canManageFaultTypes
-    ? await listFaultCategories().catch((error: unknown) => { reportFaultTypeError("profile", error); return null; })
-    : undefined;
-  // Admin profile → Fault report categories (2026-12-22): what Workers pick under "Fault detected", and the alert level.
-  const faultReportCategories = canManageFaultTypes
-    ? await listFaultReportCategories(localeParam).catch((error: unknown) => { reportFaultError("profile", error); return null; })
-    : undefined;
-  // Admin profile → Shift schedules (2026-12-20): the shifts every employee picks from in their own profile.
-  const canManageShifts = user.role === "admin" && hasPermission(user.role, "branches:manage");
-  const workShifts = canManageShifts
-    ? await listWorkShifts().catch((error: unknown) => { reportAvailabilityError("adminShifts", error); return null; })
-    : undefined;
-
-  // Admin profile → Appeal thresholds (2026-12-22): when an approved task may be appealed.
-  const canDecideAppeals = user.role === "admin" && hasPermission(user.role, "appeals:decide");
-  const appealRules = canDecideAppeals
-    ? await loadAppealRules().catch((error: unknown) => { reportAppealError("profile", error); return null; })
-    : undefined;
 
   return (
     <AppShell locale={localeParam} messages={messages} activeRole={user.role} activeProfile activeAdminPage={null} user={user}>
@@ -116,15 +72,6 @@ export default async function AccountProfilePage({ params, searchParams }: { par
         editing={editing}
         saved={query.saved === "1"}
         branchLocked={branchLocked}
-        evaluations={evaluations !== undefined || faultCategories !== undefined || workShifts !== undefined || appealRules !== undefined ? (
-          <>
-            {workShifts !== undefined ? <WorkShiftsCard locale={localeParam} messages={messages} shifts={workShifts} /> : null}
-            {faultCategories !== undefined ? <FaultCategoryCards locale={localeParam} messages={messages} categories={faultCategories} /> : null}
-            {faultReportCategories !== undefined ? <FaultReportCategoryCards locale={localeParam} messages={messages} categories={faultReportCategories} /> : null}
-            {evaluations !== undefined ? <TaskEvaluationAdmin locale={localeParam} messages={messages} types={evaluations} branches={typeBranches} evaluations={branchEvaluations} stars={starValues} workers={evaluationWorkers} /> : null}
-            {appealRules !== undefined ? <AppealThresholdsCard locale={localeParam} messages={messages} rules={appealRules} /> : null}
-          </>
-        ) : undefined}
         branchOptions={branchOptions ? (branchOptions.ok ? branchOptions : { ok: false }) : undefined}
         shiftOptions={shiftOptions}
         shiftName={pickedShift?.names[localeParam] ?? null}

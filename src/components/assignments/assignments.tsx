@@ -4,10 +4,12 @@ import { useMemo, useState, useTransition, type FormEvent, type ReactNode } from
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FleetModal, ModalActions, ModalTabPanel, ModalTabs } from "@/components/fleet/modal";
-import { CancelIcon, NextIcon, SendIcon } from "@/components/fleet/modal-icons";
+import { CancelIcon, LocationIcon, NextIcon, SendIcon } from "@/components/fleet/modal-icons";
 import { fill, formatters, toLocalInput } from "@/components/fleet/format";
 import { isTaskLate } from "@/features/notifications/alerts";
 import { acceptMyTask, advanceMyTask, assignTask, holdMyTask, resumeMyTask } from "@/features/assignments/actions";
+import { LocationDialog } from "@/components/communications/location-dialog";
+import { locationMessage, type MapPoint } from "@/features/communications/text";
 import type { HoldError } from "@/features/work/holds";
 import { HoldDialog } from "@/components/worker/hold-dialog";
 import { awaitsAcceptance, canAccept, canAdvance, canHold, canResume, countByStage, DESCRIPTION_MAX, handover, mustAccept, sortAssignments, startsLater, TASK_MINUTES_MAX, TASK_MINUTES_MIN, taskStage, waitsForShift, TASK_STAGES, type AssignedTask, type AssignmentError, type TaskStage } from "@/features/assignments/model";
@@ -58,6 +60,13 @@ function holdLine(task: AssignedTask, messages: Messages, format: ReturnType<typ
   const reason = task.hold.paused || task.hold.requested ? fill(ops.reasonLine, { reason: task.hold.entries.at(-1)?.reason ?? "—" }) : null;
   const used = task.hold.count > 0 ? fill(ops.summary, { count: format.number(task.hold.count), minutes: format.number(task.hold.minutes) }) : null;
   return [state, reason, used].filter(Boolean).join(" · ") || null;
+}
+
+/** Opens the task's place in maps; nothing when the task has none. */
+function TaskLocationLink({ task, messages }: Readonly<{ task: AssignedTask; messages: Messages }>) {
+  return task.location ? (
+    <a className="assignment-location" href={locationMessage(task.location)} target="_blank" rel="noopener noreferrer"><LocationIcon />{messages.assignments.openLocation}</a>
+  ) : null;
 }
 
 /** The due date, for its meta line; null when the task has none or is completed. */
@@ -135,6 +144,8 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
   const [scheduledAt, setScheduledAt] = useState("");
   const [multiDay, setMultiDay] = useState(false);
   const [minutes, setMinutes] = useState("");
+  const [location, setLocation] = useState<MapPoint | null>(null);
+  const [choosingPlace, setChoosingPlace] = useState(false);
   const eligible = team.filter((person) => person.role !== null);
   const forDriver = eligible.find((person) => person.id === assigneeId)?.role === "driver";
   const assigneeRole = eligible.find((person) => person.id === assigneeId)?.role ?? null;
@@ -163,6 +174,8 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
     setScheduledAt("");
     setMultiDay(false);
     setMinutes("");
+    setLocation(null);
+    setChoosingPlace(false);
   }
 
   function close() {
@@ -192,7 +205,7 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
     setBusy(true);
     setError(null);
     try {
-      const result = await assignTask({ branchId, assigneeId, backupId, taskType: data.get("taskType"), description, vehicleId: forDriver ? vehicleId : "", dueAt, scheduledAt, multiDay: multiDay && assigneeRole !== "supervisor", durationMinutes: assigneeRole === "worker" ? minutes : "" });
+      const result = await assignTask({ branchId, assigneeId, backupId, taskType: data.get("taskType"), description, vehicleId: forDriver ? vehicleId : "", dueAt, scheduledAt, multiDay: multiDay && assigneeRole !== "supervisor", durationMinutes: assigneeRole === "worker" ? minutes : "", location });
       if (result.ok) {
         reset();
         onAssigned(assignee.name);
@@ -207,6 +220,7 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
   }
 
   return (
+    <>
     <FleetModal
       open={open}
       onClose={close}
@@ -329,6 +343,16 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
                     />
                     <small id="assign-due-hint" className="field-hint">{copy.form.dueHint}</small>
                   </label>
+                  <div className="field">
+                    <span className="field-label" id="assign-location-label">{copy.form.location}</span>
+                    <button type="button" id="assign-location" className="input driver-destination-field" onClick={() => setChoosingPlace(true)} aria-haspopup="dialog" aria-labelledby="assign-location-label assign-location" aria-describedby="assign-location-hint">
+                      <LocationIcon />
+                      <span className={location ? undefined : "is-placeholder"}>{location ? <bdi dir="ltr">{location.lat.toFixed(6)}, {location.lng.toFixed(6)}</bdi> : copy.form.locationChoose}</span>
+                      {location ? <span className="driver-destination-change">{copy.form.locationChange}</span> : null}
+                    </button>
+                    <small id="assign-location-hint" className="field-hint">{copy.form.locationHint}</small>
+                    {location ? <button type="button" className="btn secondary compact assign-location-remove" onClick={() => setLocation(null)}><CancelIcon />{copy.form.locationRemove}</button> : null}
+                  </div>
                   {assigneeRole === "worker" ? (
                     <label className="field">
                       <span className="field-label">{messages.operations.lock.minutes}</span>
@@ -375,6 +399,17 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
         </form>
       ) : null}
     </FleetModal>
+    {/* Beside the form, not inside it: its buttons never submit the task. The position is asked for only by its button. */}
+    <LocationDialog
+      open={open && choosingPlace}
+      messages={messages}
+      labels={{ title: copy.form.locationTitle, hint: copy.form.locationDialogHint, picked: copy.form.locationPicked, submit: copy.form.locationUse }}
+      initial={location}
+      positionOnRequest
+      onClose={() => setChoosingPlace(false)}
+      onSend={(point) => { setLocation(point); setChoosingPlace(false); }}
+    />
+    </>
   );
 }
 
@@ -423,6 +458,7 @@ export function BranchAssignmentsList({ tasks, locale, messages }: Readonly<{ ta
               <strong className="assignment-description" dir="auto">{task.description}</strong>
               <small>{[typeLabel(task, locale, messages), task.multiDay ? messages.operations.lock.multiDay : null, minutesLine(task, messages, format), fill(copy.branch.responsible, { name: task.assignee }), task.backup ? fill(copy.branch.backup, { name: task.backup }) : null, vehicleLine(task, messages)].filter(Boolean).join(" · ")}</small>
               <small>{[timeline(task, messages, format), startLine(task, messages, format), dueLine(task, messages, format)].filter(Boolean).join(" · ")}</small>
+              <TaskLocationLink task={task} messages={messages} />
               {acceptanceLine(task, now, locale, messages, format) ? <small>{acceptanceLine(task, now, locale, messages, format)}</small> : null}
               {holdLine(task, messages, format) ? <small>{holdLine(task, messages, format)}</small> : null}
             </div>
@@ -562,6 +598,7 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
                   <small>{[typeLabel(task, locale, messages), task.multiDay ? messages.operations.lock.multiDay : null, minutesLine(task, messages, format), task.branch, asBackup ? fill(copy.mine.asBackup, { name: task.assignee }) : task.backup ? fill(copy.mine.backup, { name: task.backup }) : null].filter(Boolean).join(" · ")}</small>
                   {vehicleLine(task, messages) ? <small>{vehicleLine(task, messages)}</small> : null}
                   <small>{[timeline(task, messages, format), startLine(task, messages, format), dueLine(task, messages, format)].filter(Boolean).join(" · ")}</small>
+                  <TaskLocationLink task={task} messages={messages} />
                   {holdLine(task, messages, format) ? <small role="status">{holdLine(task, messages, format)}</small> : null}
                   {toAccept && task.acceptBy ? <small role="status">{Date.parse(task.acceptBy) > now ? fill(accept.before, { time: format.time(task.acceptBy) }) : accept.late}</small> : null}
                   {waits && !later ? <small role="status">{task.startsAt ? fill(accept.startsAtShift, { time: format.dateTime(task.startsAt) }) : accept.startsNoShift}</small> : null}

@@ -7,56 +7,83 @@ import { CancelIcon, LocationIcon, SendIcon } from "@/components/fleet/modal-ico
 import type { MapPoint } from "@/features/communications/text";
 import type { Messages } from "@/i18n/types";
 
-type Props = Readonly<{ open: boolean; messages: Messages; onClose: () => void; onSend: (point: MapPoint) => void }>;
+type Props = Readonly<{
+  open: boolean;
+  messages: Messages;
+  onClose: () => void;
+  onSend: (point: MapPoint) => void;
+  /** Wording when the place is chosen for something other than a chat message. */
+  labels?: Readonly<{ title: string; hint: string; picked: string; submit: string }>;
+  /** The place chosen earlier. */
+  initial?: MapPoint | null;
+  /** Ask for the device's position only when the person presses the button, not on opening. */
+  positionOnRequest?: boolean;
+}>;
 
 const NO_ZONES: [] = [];
 const ignore = () => {};
 
-/** Share a location: the device's position at first, or any point tapped on the map. */
-export function LocationDialog({ open, messages, onClose, onSend }: Props) {
+/** Choose a location: the device's position at first (unless `positionOnRequest`), or any point tapped on the map. */
+export function LocationDialog({ open, messages, onClose, onSend, labels, initial, positionOnRequest }: Props) {
   const copy = messages.communicationsPage;
   return (
-    <FleetModal open={open} onClose={onClose} titleId="chat-location-title" title={copy.locationShare} description={copy.locationHint} icon={<LocationIcon />} wide className="driver-destination-modal">
-      <LocationPicker messages={messages} onClose={onClose} onSend={onSend} />
+    <FleetModal open={open} onClose={onClose} titleId="chat-location-title" title={labels?.title ?? copy.locationShare} description={labels?.hint ?? copy.locationHint} icon={<LocationIcon />} wide className="driver-destination-modal">
+      <LocationPicker messages={messages} onClose={onClose} onSend={onSend} labels={labels} initial={initial} positionOnRequest={positionOnRequest} />
     </FleetModal>
   );
 }
 
-type Position = { status: "locating" } | { status: "denied" } | { status: "unavailable" } | { status: "found"; point: MapPoint; accuracy: number };
+type Position = { status: "idle" } | { status: "locating" } | { status: "denied" } | { status: "unavailable" } | { status: "found"; point: MapPoint; accuracy: number };
 
-function LocationPicker({ messages, onClose, onSend }: Omit<Props, "open">) {
+/** Reads the device's position once. */
+function readPosition(done: (position: Position) => void) {
+  navigator.geolocation.getCurrentPosition(
+    ({ coords }) => done({ status: "found", point: { lat: coords.latitude, lng: coords.longitude }, accuracy: coords.accuracy }),
+    (error) => done(error.code === error.PERMISSION_DENIED ? { status: "denied" } : { status: "unavailable" }),
+    { enableHighAccuracy: true, timeout: 20_000, maximumAge: 10_000 },
+  );
+}
+
+function LocationPicker({ messages, onClose, onSend, labels, initial = null, positionOnRequest = false }: Omit<Props, "open">) {
   const copy = messages.communicationsPage;
-  const [position, setPosition] = useState<Position>(() => ({ status: typeof navigator !== "undefined" && navigator.geolocation ? "locating" : "unavailable" }));
-  const [picked, setPicked] = useState<MapPoint | null>(null);
+  const [position, setPosition] = useState<Position>(() => ({ status: positionOnRequest ? "idle" : typeof navigator !== "undefined" && navigator.geolocation ? "locating" : "unavailable" }));
+  const [picked, setPicked] = useState<MapPoint | null>(initial);
 
-  // Mounted on each opening: the position is asked for only then, once.
+  // Mounted on each opening: the position is asked for only then, once (or by the button).
   useEffect(() => {
-    if (!navigator.geolocation) return;
+    if (positionOnRequest || !navigator.geolocation) return;
     let active = true;
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => { if (active) setPosition({ status: "found", point: { lat: coords.latitude, lng: coords.longitude }, accuracy: coords.accuracy }); },
-      (error) => { if (active) setPosition(error.code === error.PERMISSION_DENIED ? { status: "denied" } : { status: "unavailable" }); },
-      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 10_000 },
-    );
+    readPosition((next) => { if (active) setPosition(next); });
     return () => { active = false; };
-  }, []);
+  }, [positionOnRequest]);
+
+  function takeMyPosition() {
+    if (position.status === "found") return setPicked(null);
+    if (!navigator.geolocation) return setPosition({ status: "unavailable" });
+    setPosition({ status: "locating" });
+    readPosition((next) => {
+      setPosition(next);
+      if (next.status === "found") setPicked(null);
+    });
+  }
 
   const pick = useCallback((point: MapPoint) => setPicked(point), []);
   const current = position.status === "found" ? position.point : null;
   const chosen = picked ?? current;
   return (
     <div className="fleet-form">
-      <DestinationMap label={copy.locationShare} attribution={messages.gpsTracking.mapAttribution} zones={NO_ZONES} start={current} destination={chosen} route={false} onPickPoint={pick} onPickZone={ignore} />
+      <DestinationMap label={labels?.title ?? copy.locationShare} attribution={messages.gpsTracking.mapAttribution} zones={NO_ZONES} start={current} destination={chosen} route={false} onPickPoint={pick} onPickZone={ignore} />
       <p className="field-hint chat-location-status" role="status">
-        {picked ? copy.locationPicked
+        {picked && !(positionOnRequest && position.status === "locating") ? labels?.picked ?? copy.locationPicked
           : position.status === "locating" ? copy.locationLocating
-            : position.status === "denied" ? copy.locationDenied
-              : position.status === "unavailable" ? copy.locationUnavailable
-                : copy.locationAccuracy.replace("{meters}", String(Math.max(1, Math.round(position.accuracy))))}
-        {picked && current ? <button type="button" className="btn secondary compact" onClick={() => setPicked(null)}>{copy.locationMine}</button> : null}
+            : position.status === "idle" ? labels?.hint ?? copy.locationHint
+              : position.status === "denied" ? copy.locationDenied
+                : position.status === "unavailable" ? copy.locationUnavailable
+                  : copy.locationAccuracy.replace("{meters}", String(Math.max(1, Math.round(position.accuracy))))}
+        {(picked && current) || (positionOnRequest && !current) ? <button type="button" className="btn secondary compact" disabled={position.status === "locating"} onClick={takeMyPosition}>{copy.locationMine}</button> : null}
       </p>
       <ModalActions>
-        <button type="button" className="btn primary" disabled={!chosen} onClick={() => { if (chosen) onSend(chosen); }}><SendIcon />{copy.locationSend}</button>
+        <button type="button" className="btn primary" disabled={!chosen} onClick={() => { if (chosen) onSend(chosen); }}>{labels ? <LocationIcon /> : <SendIcon />}{labels?.submit ?? copy.locationSend}</button>
         <button type="button" className="btn secondary" onClick={onClose}><CancelIcon />{copy.cancelCamera}</button>
       </ModalActions>
     </div>

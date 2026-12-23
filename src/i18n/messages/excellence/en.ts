@@ -24,6 +24,10 @@ export const excellence: ExcellenceMessages = {
     dailyTitle: "Today's employee ranking",
     dailyDescription: "Today's performance only ({date}), by tasks completed today.",
     dailyEmpty: "There are no employees in your branch yet.",
+    allBranches: "All branches",
+    chooseBranch: "Choose a branch",
+    topEmptyAll: "No employee tasks have been approved this month yet.",
+    dailyEmptyAdmin: "There are no employees here yet.",
     tableLabel: "Today's ranking of the branch's employees",
     columns: { rank: "Rank", employee: "Employee", tasks: "Tasks completed today", rating: "Today's rating", level: "Performance level", state: "Completion status" },
     noRank: "—",
@@ -33,12 +37,12 @@ export const excellence: ExcellenceMessages = {
     noBranchDescription: "Complete your profile and choose your branch to see your colleagues' ranking.",
     loadError: "The ranking could not be loaded. Try again later.",
   },
-  /** Admin profile: one card with tabs for task types, evaluations and their criteria (2026-12-19). */
+  /** Admin Settings: one card with tabs for task types, evaluations and their criteria (2026-12-19). */
   manage: {
     title: "Task and evaluation management",
-    description: "Set up task types and the criteria used to evaluate Workers.",
+    description: "Set up task types, the criteria used to evaluate Workers, and when they may appeal.",
     tabsLabel: "Task and evaluation management sections",
-    tabs: { types: "Task types", evaluations: "Evaluations" },
+    tabs: { types: "Task types", evaluations: "Evaluations", appeals: "Appeals" },
   },
   cards: {
     title: "Worker Tasks and Evaluations",

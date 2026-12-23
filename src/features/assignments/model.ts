@@ -2,6 +2,7 @@ import { isTaskTypeKey, type TaskType, type TaskTypeNames } from "../work/model"
 import { parseLocalDateTime } from "../maintenance/model";
 import { riyadhDateKey } from "../reports/model";
 import { NO_HOLDS, type HoldSummary } from "../work/holds";
+import type { MapPoint } from "../communications/text";
 
 /**
  * Tasks the Admin assigns from the branch page (إسناد مهمة). User decisions
@@ -40,11 +41,11 @@ export const ACCEPT_MINUTES = 10;
 export const DESCRIPTION_MIN = 2;
 export const DESCRIPTION_MAX = 1000;
 
-export type AssignmentError = "invalidDescription" | "invalidDueDate" | "invalidStartTime" | "notYet" | "onHold" | "invalidDuration" | "invalidTaskType" | "invalidAssignee" | "invalidBackup" | "invalidVehicle" | "cardClosed" | "noBranch" | "notTeamMember" | "notFound" | "notAllowed" | "alreadyMoved" | "offerExpired" | "shiftNotStarted" | "activeTask" | "acceptFirst" | "forbidden" | "failed";
+export type AssignmentError = "invalidDescription" | "invalidDueDate" | "invalidStartTime" | "invalidLocation" | "notYet" | "onHold" | "invalidDuration" | "invalidTaskType" | "invalidAssignee" | "invalidBackup" | "invalidVehicle" | "cardClosed" | "noBranch" | "notTeamMember" | "notFound" | "notAllowed" | "alreadyMoved" | "offerExpired" | "shiftNotStarted" | "activeTask" | "acceptFirst" | "forbidden" | "failed";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type AssignmentInput = Readonly<{ branchId: string; assigneeId: string; backupId: string | null; taskType: TaskType | null; description: string; vehicleId: string | null; dueAt: string | null; /** Optional start time (2026-12-22): the task is not accepted or started before it. */ scheduledAt: string | null; /** A maintenance task of more than one day: it does not limit the person to the task card. */ multiDay: boolean; /** Minutes the Admin gives the task (Workers): a busy Worker may accept it, and their own task pauses that long. */ durationMinutes: number | null }>;
+export type AssignmentInput = Readonly<{ branchId: string; assigneeId: string; backupId: string | null; taskType: TaskType | null; description: string; vehicleId: string | null; dueAt: string | null; /** Optional start time (2026-12-22): the task is not accepted or started before it. */ scheduledAt: string | null; /** A maintenance task of more than one day: it does not limit the person to the task card. */ multiDay: boolean; /** Minutes the Admin gives the task (Workers): a busy Worker may accept it, and their own task pauses that long. */ durationMinutes: number | null; /** Optional place of the task, chosen on the map (2026-12-23). */ location: MapPoint | null }>;
 
 export const TASK_MINUTES_MIN = 5;
 export const TASK_MINUTES_MAX = 1440;
@@ -60,6 +61,15 @@ export function parseDueAt(value: unknown, now: number): string | null | undefin
   if (iso === null || iso === undefined) return iso;
   const at = Date.parse(iso);
   return at < now + DUE_MIN_LEAD_MS || at > now + DUE_MAX_AHEAD_MS ? undefined : iso;
+}
+
+/** An optional place, kept to 6 decimals (about 10 cm): null when none, undefined when invalid. */
+export function parseTaskLocation(value: unknown): MapPoint | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "object") return undefined;
+  const { lat, lng } = value as Readonly<Record<string, unknown>>;
+  if (typeof lat !== "number" || typeof lng !== "number" || !(Math.abs(lat) <= 85) || !(Math.abs(lng) <= 180)) return undefined;
+  return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
 }
 
 /** Validates the assign form; whether both people are on the branch team is checked by the server. */
@@ -85,7 +95,9 @@ export function parseAssignmentInput(raw: Readonly<Record<string, unknown>>, now
   const minutes = text(typeof raw.durationMinutes === "number" ? String(raw.durationMinutes) : raw.durationMinutes);
   const durationMinutes = minutes ? Number(minutes) : null;
   if (durationMinutes !== null && (!Number.isInteger(durationMinutes) || durationMinutes < TASK_MINUTES_MIN || durationMinutes > TASK_MINUTES_MAX)) return { ok: false, error: "invalidDuration" };
-  return { ok: true, value: { branchId, assigneeId, backupId: backupRaw || null, taskType: typeRaw || null, description, vehicleId: vehicleRaw || null, dueAt, scheduledAt, multiDay: raw.multiDay === true, durationMinutes } };
+  const location = parseTaskLocation(raw.location);
+  if (location === undefined) return { ok: false, error: "invalidLocation" };
+  return { ok: true, value: { branchId, assigneeId, backupId: backupRaw || null, taskType: typeRaw || null, description, vehicleId: vehicleRaw || null, dueAt, scheduledAt, multiDay: raw.multiDay === true, durationMinutes, location } };
 }
 
 /** A task description: trimmed, inner spaces collapsed, 2–1000 characters; null when invalid. */
@@ -160,6 +172,8 @@ export type AssignedTask = Readonly<{
   multiDay: boolean;
   /** Minutes the Admin gave the task; accepting it pauses the Worker's own task that long. null: none. */
   durationMinutes: number | null;
+  /** The place the Admin chose on the map (optional). */
+  location: MapPoint | null;
   /** People who did not accept in time, oldest first (read for the Admin's list only). */
   missed?: readonly Readonly<{ name: string; starLost: boolean }>[];
   /** The task went to someone other than its first person (read for the Admin's list only). */

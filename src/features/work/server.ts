@@ -543,16 +543,6 @@ export async function setNotesVoice(workerId: string, reportId: string, voice: V
   return { ok: true, url: signed.data?.signedUrl ?? null };
 }
 
-/** Cancels the caller's task in progress (started by mistake). It is kept, marked cancelled. */
-export async function cancelTask(workerId: string, reportId: string): Promise<{ ok: true } | { ok: false; error: WorkError }> {
-  const client = createSupabaseAdminClient();
-  const { data, error } = await client.from("worker_work_reports").update({ status: "cancelled" })
-    .eq("id", reportId).eq("worker_id", workerId).eq("status", "in_progress").select("id");
-  if (error && holdErrorOf(error.message) === "onHold") return { ok: false, error: "onHold" };
-  if (error) throw new WorkStoreError("cancel", error.code);
-  return (data ?? []).length === 1 ? { ok: true } : { ok: false, error: "notActive" };
-}
-
 // ── Follow-up review ────────────────────────────────────────────────────────
 
 type AuthUser = { id: string; app_metadata?: Record<string, unknown>; user_metadata?: Record<string, unknown> };

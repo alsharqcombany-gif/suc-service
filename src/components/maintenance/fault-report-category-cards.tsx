@@ -5,10 +5,9 @@ import { useRouter } from "next/navigation";
 import { fill } from "@/components/fleet/format";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
-import { CancelIcon, EditIcon, EyeOffIcon, PlusIcon, SaveIcon, WarningIcon } from "@/components/fleet/modal-icons";
+import { CancelIcon, EditIcon, EyeIcon, EyeOffIcon, PlusIcon, SaveIcon, TrashIcon, WarningIcon } from "@/components/fleet/modal-icons";
 import { FormSection, LocalizedNameFields } from "@/components/fleet/form-layout";
-import { Card } from "@/components/layout/card";
-import { RecordGrid, RecordTile } from "@/components/layout/record-tile";
+import { RecordGrid, RecordTile, SectionToolbar } from "@/components/layout/record-tile";
 import { MetaIcons } from "@/components/excellence/task-type-icons";
 import { addFaultReportCategory, removeFaultReportCategory, saveFaultReportCategory, setFaultReportCategoryVisibility } from "@/features/faults/actions";
 import { FAULT_CATEGORY_NAME_MAX, FAULT_LEVELS, faultCategoryName, type FaultError, type FaultReportCategory } from "@/features/faults/model";
@@ -19,13 +18,13 @@ type Editing = { mode: "new" } | { mode: "edit"; id: string };
 type Result = { ok: true } | { ok: false; error: FaultError };
 
 /**
- * Admin profile → «فئات بلاغات الأعطال» (user decision 2026-12-22): the categories a Worker picks under
+ * A tab of "Fault management" (`FaultManagementAdmin`). Admin Settings → «فئات بلاغات الأعطال» (user decision 2026-12-22): the categories a Worker picks under
  * "Fault detected", separate from the maintenance-card fault categories. Each has names in the four languages
  * and a level that sets the Supervisor's alert (critical: repeating until acknowledged; normal: one
  * notification). The Admin adds, edits, hides or shows any category, and deletes one no report uses. Server
  * actions authorize `fault-types:manage`. Same layout as "Fault categories".
  */
-export function FaultReportCategoryCards({ locale, messages, categories }: Readonly<{ locale: Locale; messages: Messages; categories: FaultReportCategory[] | null }>) {
+export function FaultReportCategoriesSection({ locale, messages, categories }: Readonly<{ locale: Locale; messages: Messages; categories: FaultReportCategory[] | null }>) {
   const copy = messages.faults.admin;
   const errors = messages.faults.errors;
   const router = useRouter();
@@ -82,9 +81,10 @@ export function FaultReportCategoryCards({ locale, messages, categories }: Reado
   }
 
   return (
-    <Card kind="content" className="evaluation-cards" titleId="fault-report-categories-title" title={copy.title} description={copy.description} actions={categories !== null && editing === null ? (
-      <button className="btn primary" type="button" onClick={() => open({ mode: "new" })} disabled={pending}><PlusIcon />{copy.add}</button>
-    ) : null} aria-labelledby="fault-report-categories-title"><div className="evaluation-cards-body">
+    <>
+        <SectionToolbar description={copy.description} action={categories !== null ? (
+          <button className="btn primary" type="button" onClick={() => open({ mode: "new" })} disabled={pending}><PlusIcon />{copy.add}</button>
+        ) : null} />
         {error && !editing ? <p className="notice tone-danger" role="alert">{error}</p> : null}
         {categories === null ? <p className="notice tone-warning" role="status">{copy.loadError}</p> : null}
         {categories !== null && list.length === 0 ? <p className="empty-state centered">{copy.empty}</p> : null}
@@ -103,15 +103,15 @@ export function FaultReportCategoryCards({ locale, messages, categories }: Reado
                 meta={[{ key: "level", icon: MetaIcons.method, text: copy.levelHints[category.level] }]}
                 actions={<>
                   <button className="btn sm secondary" type="button" onClick={() => open({ mode: "edit", id: category.id })} disabled={pending}><EditIcon />{copy.edit}</button>
-                  <button className="btn sm secondary" type="button" onClick={() => void toggleHidden(category)} disabled={pending}>{category.hidden ? copy.show : copy.hide}</button>
-                  <button className="btn sm danger" type="button" onClick={() => void remove(category)} disabled={pending}>{copy.delete}</button>
+                  <button className="btn sm secondary" type="button" onClick={() => void toggleHidden(category)} disabled={pending}>{category.hidden ? <><EyeIcon />{copy.show}</> : <><EyeOffIcon />{copy.hide}</>}</button>
+                  <button className="btn sm danger" type="button" onClick={() => void remove(category)} disabled={pending}><TrashIcon />{copy.delete}</button>
                 </>}
               />
             ))}
           </RecordGrid>
         ) : null}
         <p className="evaluation-cards-note">{copy.note}</p>
-      </div><FleetModal
+      <FleetModal
         open={editing !== null}
         onClose={() => setEditing(null)}
         titleId="fault-report-category-form-title"
@@ -142,6 +142,7 @@ export function FaultReportCategoryCards({ locale, messages, categories }: Reado
             </ModalActions>
           </form>
         ) : null}
-      </FleetModal>{confirmNode}</Card>
+      </FleetModal>{confirmNode}
+    </>
   );
 }

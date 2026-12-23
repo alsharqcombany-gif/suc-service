@@ -6,8 +6,9 @@ import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { fill } from "@/components/fleet/format";
 import { FormSection, LocalizedNameFields } from "@/components/fleet/form-layout";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
-import { CancelIcon, ClockIcon, EditIcon, PlusIcon, SaveIcon } from "@/components/fleet/modal-icons";
+import { CancelIcon, ClockIcon, EditIcon, PlusIcon, SaveIcon, TrashIcon } from "@/components/fleet/modal-icons";
 import { Card } from "@/components/layout/card";
+import { MetaIcons } from "@/components/excellence/task-type-icons";
 import { RecordGrid, RecordTile } from "@/components/layout/record-tile";
 import { removeWorkShift, saveWorkShift } from "@/features/availability/actions";
 import { SHIFT_NAME_MAX, shiftHours, type ShiftError, type WorkShift } from "@/features/availability/model";
@@ -23,7 +24,7 @@ function dayNames(locale: Locale): string[] {
 }
 
 /**
- * Admin profile → "Shift schedules" (user request 2026-12-20): the shifts every employee picks from in
+ * Admin Settings → "Shift schedules" (user request 2026-12-20): the shifts every employee picks from in
  * their own profile. The picked shift alone decides when a person is Working. Server actions authorize
  * `branches:manage`. Same layout as "Fault categories".
  */
@@ -58,7 +59,7 @@ export function WorkShiftsCard({ locale, messages, shifts }: Readonly<{ locale: 
   }
 
   return (
-    <Card kind="content" className="evaluation-cards" titleId="work-shifts-title" aria-labelledby="work-shifts-title" title={copy.title} description={copy.description}
+    <Card kind="content" className="evaluation-cards" lead={<span className="icon-tile lg" aria-hidden="true"><ClockIcon /></span>} titleId="work-shifts-title" aria-labelledby="work-shifts-title" title={copy.title} description={copy.description}
       actions={shifts !== null ? <button className="btn primary" type="button" onClick={() => open("new")} disabled={pending}><PlusIcon />{copy.add}</button> : null}>
       <div className="evaluation-cards-body">
         {error && !editing ? <p className="notice tone-danger" role="alert">{copy.errors[error]}</p> : null}
@@ -70,12 +71,12 @@ export function WorkShiftsCard({ locale, messages, shifts }: Readonly<{ locale: 
                 icon={<ClockIcon />}
                 title={shift.names[locale]}
                 meta={[
-                  { key: "days", text: shift.schedule.days.map((day) => names[day]).join(" · ") },
-                  { key: "hours", text: <bdi dir="ltr">{shiftHours(shift.schedule)}</bdi> },
+                  { key: "days", icon: MetaIcons.period, text: shift.schedule.days.length === DAYS.length ? copy.everyDay : shift.schedule.days.map((day) => names[day]).join(" · ") },
+                  { key: "hours", icon: MetaIcons.time, text: <bdi dir="ltr">{shiftHours(shift.schedule)}</bdi> },
                 ]}
                 actions={<>
                   <button className="btn sm secondary" type="button" onClick={() => open(shift)} disabled={pending}><EditIcon />{copy.edit}</button>
-                  <button className="btn sm danger" type="button" onClick={() => void remove(shift)} disabled={pending}>{copy.delete}</button>
+                  <button className="btn sm danger" type="button" onClick={() => void remove(shift)} disabled={pending}><TrashIcon />{copy.delete}</button>
                 </>}
               />
             ))}

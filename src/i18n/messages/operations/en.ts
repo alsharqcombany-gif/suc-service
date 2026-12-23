@@ -52,6 +52,7 @@ export const operations: OperationsMessages = {
     empty: "No shifts yet. Add the first one for employees to pick.",
     loadError: "The shifts could not be loaded. Refresh the page and try again.",
     note: "A change applies at once to everyone on the shift. A shift an employee picked cannot be deleted.",
+    everyDay: "Every day",
     days: "Work days",
     starts: "Shift start",
     ends: "Shift end",
@@ -68,7 +69,7 @@ export const operations: OperationsMessages = {
     assignLabel: "Shift",
     assignPlaceholder: "Choose a shift",
     assignNote: "The employee becomes “Working” automatically during this shift (Saudi time). They can still pick another shift in their own profile.",
-    assignNone: "No shifts are defined yet. Add them in Shift schedules on your profile.",
+    assignNone: "No shifts are defined yet. Add them in Shift schedules in Settings.",
     assignSave: "Save",
     errors: {
       invalidNames: "Enter the shift name in all four languages (2 to 60 characters).",

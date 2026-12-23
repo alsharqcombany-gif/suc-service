@@ -2,7 +2,7 @@ import { riyadhDateKey, riyadhDayStart } from "../reports/model";
 import { isTaskTypeKey, type TaskType } from "../work/model";
 
 /**
- * Branch evaluation (التقييم), Admin profile. User request 2026-12-17:
+ * Branch evaluation (التقييم), Admin Settings. User request 2026-12-17:
  *
  * - The Admin creates evaluations, each for one branch or every branch, with a
  *   period (monthly, quarterly, or a fixed range of days) and the criteria it

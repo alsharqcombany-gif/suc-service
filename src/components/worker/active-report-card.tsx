@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
 import { ModalActions, ModalHeader } from "@/components/fleet/modal";
-import { CancelIcon, ClipboardIcon, ClockIcon, FlagIcon, PlayIcon } from "@/components/fleet/modal-icons";
+import { ClipboardIcon, ClockIcon, FlagIcon, PlayIcon } from "@/components/fleet/modal-icons";
 import { editWorkTask } from "@/features/work/actions";
 import { NOTES_MAX, participantNames, photoRuleText, taskTypeName, VOICE_MAX_BYTES, type WorkError, type WorkReport } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
@@ -199,27 +199,29 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
             </ModalActions>
           </>
         ) : (
-          <form className="fleet-form" ref={formRef} onSubmit={(event) => { event.preventDefault(); void save(); }} aria-busy={busy || undefined}>
-            <fieldset className="fleet-fieldset">
-              <div className="field">
-                <span className="field-label" id={`task-notes-${report.id}`}>{copy.fields.notes}</span>
-                <DescriptionComposer messages={messages} labelId={`task-notes-${report.id}`} name="notes" required={false} maxLength={NOTES_MAX} placeholder={copy.notesPlaceholder}
-                  initialText={report.notes ?? ""} savedUrl={voiceUrl} disabled={finishing || savingVoice} onVoiceChange={changeVoice} onTextChange={edited} onTextBlur={() => void save()} onRecordingChange={setRecording} />
-              </div>
-              <small className="field-hint work-save-status" role="status">{saveState === "saving" ? holds.editSaving : saveState === "saved" ? holds.editSaved : null}</small>
-              {saveError ? <p className="notice tone-danger" role="alert">{saveError}</p> : null}
-              <TaskPhotoField messages={messages} title={copy.dropTitleAfter} min={report.minPhotos.after} count={photos.counts.after} previews={photos.previews.after} hint={photoRuleText(report.minPhotos, copy, fill)}
-                busyLabel={photos.uploading ? fill(copy.uploading, photos.uploading) : null} disabled={busy} onFiles={(files) => void addPhotos(files)} />
-              {error ?? actionError ? <p className="notice tone-danger" role="alert">{error ?? actionError}</p> : null}
-              <ModalActions>
-                <button type="button" className="btn primary" onClick={() => void finish()} disabled={busy || recording} aria-busy={finishing || undefined}><FlagIcon />{copy.finishAction}</button>
-                {asks.holds.requested || asks.interrupts ? null : <button type="button" className="btn secondary" onClick={() => actions.askPause(asks)} disabled={busy || recording}><ClockIcon />{asks.holds.priorityOpen ? holds.request : holds.add}</button>}
-                {/* «اكتشاف عطل» (2026-12-22): hands the vehicle to the maintenance supervisor; only for a task on a vehicle. */}
-                <FaultReportButton report={report} locale={locale} messages={messages} disabled={busy || recording} />
-                <button type="button" className="btn secondary" onClick={() => void actions.cancel(report)} disabled={busy}><CancelIcon />{copy.cancelAction}</button>
-              </ModalActions>
-            </fieldset>
-          </form>
+          <>
+            <form className="fleet-form" ref={formRef} onSubmit={(event) => { event.preventDefault(); void save(); }} aria-busy={busy || undefined}>
+              <fieldset className="fleet-fieldset">
+                <div className="field">
+                  <span className="field-label" id={`task-notes-${report.id}`}>{copy.fields.notes}</span>
+                  <DescriptionComposer messages={messages} labelId={`task-notes-${report.id}`} name="notes" required={false} maxLength={NOTES_MAX} placeholder={copy.notesPlaceholder}
+                    initialText={report.notes ?? ""} savedUrl={voiceUrl} disabled={finishing || savingVoice} onVoiceChange={changeVoice} onTextChange={edited} onTextBlur={() => void save()} onRecordingChange={setRecording} />
+                </div>
+                <small className="field-hint work-save-status" role="status">{saveState === "saving" ? holds.editSaving : saveState === "saved" ? holds.editSaved : null}</small>
+                {saveError ? <p className="notice tone-danger" role="alert">{saveError}</p> : null}
+                <TaskPhotoField messages={messages} title={copy.dropTitleAfter} min={report.minPhotos.after} count={photos.counts.after} previews={photos.previews.after} hint={photoRuleText(report.minPhotos, copy, fill)}
+                  busyLabel={photos.uploading ? fill(copy.uploading, photos.uploading) : null} disabled={busy} onFiles={(files) => void addPhotos(files)} />
+                {error ?? actionError ? <p className="notice tone-danger" role="alert">{error ?? actionError}</p> : null}
+              </fieldset>
+            </form>
+            {/* Outside the form: the fault dialog has a form of its own, and forms cannot be nested. */}
+            <ModalActions>
+              <button type="button" className="btn primary" onClick={() => void finish()} disabled={busy || recording} aria-busy={finishing || undefined}><FlagIcon />{copy.finishAction}</button>
+              {asks.holds.requested || asks.interrupts ? null : <button type="button" className="btn secondary" onClick={() => actions.askPause(asks)} disabled={busy || recording}><ClockIcon />{asks.holds.priorityOpen ? holds.request : holds.add}</button>}
+              {/* «اكتشاف عطل» (2026-12-22): hands the vehicle to the maintenance supervisor; only for a task on a vehicle. */}
+              <FaultReportButton report={report} locale={locale} messages={messages} disabled={busy || recording} />
+            </ModalActions>
+          </>
         )}
       </div>
     </article>

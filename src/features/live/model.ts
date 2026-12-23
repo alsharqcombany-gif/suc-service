@@ -8,7 +8,7 @@ import type { SystemRoleKey } from "../../lib/roles";
  */
 export const LIVE_AREAS = [
   "messages", "notifications", "acks", "work", "holds", "tasks", "trips", "fleet", "delays", "support", "accounts", "people", "vault",
-  // Branch inventory (2026-12-22): its movements and items, to the Admin and the branch.
+  // Branch inventory (2026-12-22): its movements and items, to the branch (its supervisor) only since 2026-12-23.
   "inventory",
   // Appeals against a poor evaluation (2026-12-22): to the Admins, Follow-up and the credited Workers.
   "appeals",
@@ -105,9 +105,10 @@ const ADMIN_PAGES: Readonly<Record<string, readonly LiveArea[]>> = {
   // The map reads positions itself; the road incidents and overdue trips above it are part of the page.
   trips: ["trips", "delays"],
   saved: ["fleet"],
+  // Every branch: the Workers' own board uses its branch channel instead (2026-12-23).
+  excellence: ["work", "people"],
   // The Vault and its supervisor accounts tab (bank account entries signal "vault", 2026-12-22).
   vault: ["vault"],
-  inventory: ["inventory"],
   // The feed itself is read by its own component; the Accounts tab is part of the page.
   notifications: ["accounts"],
 };
@@ -145,7 +146,7 @@ const NONE: readonly LiveArea[] = [];
 /**
  * The areas whose changes render the open page again. Not listed, on purpose: Messages and Support
  * (their components read their own changes), Reports (timed, expensive month figures),
- * the excellence board (its own branch channel), the profile and the Developer console (read on demand).
+ * the Worker's excellence board (its own branch channel), the profile and the Developer console (read on demand).
  */
 export function livePageAreas(role: SystemRoleKey, page: string | null | undefined): readonly LiveArea[] {
   if (!page) return NONE;

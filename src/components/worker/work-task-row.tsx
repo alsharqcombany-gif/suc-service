@@ -3,10 +3,7 @@
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
-import { useConfirm } from "@/components/fleet/confirm-dialog";
-import { CancelIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
-import { cancelWorkTask } from "@/features/work/actions";
 import { finishedOnTime, participantNames, taskTypeName, type WorkReport, type WorkStatus } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -36,7 +33,7 @@ export function useHoldRefresh(reports: readonly WorkReport[]) {
 }
 
 /**
- * Finish, "higher-priority task" (pauses this one) and cancel for the Worker's own task in progress,
+ * Finish and "higher-priority task" (pauses this one) for the Worker's own task in progress (cancel removed, user request 2026-12-23),
  * shared by the dashboard, "My work" and the active task card. Returns the row actions and the dialog
  * and toast to render. `onPaused`: the task is paused now, so the other one can be added.
  */
@@ -50,20 +47,8 @@ export function useTaskActions(messages: Messages, onPaused?: () => void) {
   const [openEnded, setOpenEnded] = useState(false);
   const [error, setError] = useState<{ id: string; message: string } | null>(null);
   const [pending, startTransition] = useTransition();
-  const [confirm, confirmNode] = useConfirm();
-  // Viewing another account: no finish or cancel (the server refuses writes there anyway).
+  // Viewing another account: no finish (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
-
-  async function cancel(report: WorkReport) {
-    if (!(await confirm({ title: copy.cancelAction, message: copy.cancelConfirm, confirmLabel: copy.cancelAction, cancelLabel: messages.fleet.common.close, icon: <CancelIcon /> }))) return;
-    startTransition(async () => {
-      const result = await cancelWorkTask(report.id).catch(() => ({ ok: false as const, error: "failed" as const }));
-      if (!result.ok) return setError({ id: report.id, message: copy.errors[result.error] });
-      setError(null);
-      toast.show(copy.cancelled);
-      router.refresh();
-    });
-  }
 
   function changeHold(report: WorkReport, change: () => Promise<{ ok: true; outcome?: "granted" | "requested" } | { ok: false; error: HoldError }>) {
     startTransition(async () => {
@@ -106,7 +91,6 @@ export function useTaskActions(messages: Messages, onPaused?: () => void) {
           {/* A paused task is locked until it resumes. */}
           {report.holds.paused ? null : <button type="button" className="btn primary compact" onClick={() => setFinishing(report)} disabled={pending}>{copy.finishAction}</button>}
           {holdAction(report)}
-          {report.holds.paused ? null : <button type="button" className="btn compact" onClick={() => void cancel(report)} disabled={pending}>{copy.cancelAction}</button>}
         </div>
         {error?.id === report.id ? <small className="notice tone-danger" role="alert">{error.message}</small> : null}
       </>
@@ -129,12 +113,11 @@ export function useTaskActions(messages: Messages, onPaused?: () => void) {
         quarterHint={holding?.holds.needsApproval ? holds.quarterApproval : holds.quarterFree} openEndedHint={holds.openEndedHint} reasonPlaceholder={holds.reasonPlaceholder}
         openEnded={openEnded} onOpenEndedChange={setOpenEnded} error={holding && error?.id === holding.id ? error.message : null} pending={pending}
         onSubmit={sendHold} onClose={() => setHolding(null)} messages={messages} />
-      {confirmNode}
       {toast.node}
     </>
   );
 
-  return { actions, node, pending, finish: setFinishing, cancel, askPause, resume: (report: WorkReport) => changeHold(report, () => resumeWorkTask(report.id)), error };
+  return { actions, node, pending, finish: setFinishing, askPause, resume: (report: WorkReport) => changeHold(report, () => resumeWorkTask(report.id)), error };
 }
 
 /** "Paused until 2:30", or until the higher-priority task is done. */

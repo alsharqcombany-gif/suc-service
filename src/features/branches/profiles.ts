@@ -1,5 +1,5 @@
 import "server-only";
-import { authorize } from "@/features/auth/session";
+import { authorize, serverBranchId } from "@/features/auth/session";
 import { hasPermission, travelerRolesFor, resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { readAccountProfile } from "@/features/auth/profile";
 import { loadBranchTeam, type BranchTeamMember } from "@/features/assignments/server";
@@ -85,6 +85,8 @@ export type BranchPerson = Readonly<{
   member: BranchTeamMember;
   /** The account's system role (may differ from the assignable role, e.g. a vehicle supervisor without one). */
   systemRole: SystemRoleKey | null;
+  /** The account's own branch (server-held); may differ from this branch for a supervisor here by assignment. */
+  homeBranchId: string | null;
   age: number | null;
   phone: string | null;
   email: string | null;
@@ -159,6 +161,7 @@ export async function loadBranchPerson(branchParam: string, userParam: string): 
         branchName: context.name,
         member,
         systemRole,
+        homeBranchId: user ? serverBranchId(user.app_metadata) : null,
         age: profile?.age ?? null,
         phone,
         email: user?.email && !isInternalEmail(user.email) ? user.email : null,

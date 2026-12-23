@@ -6,7 +6,7 @@ import { parseNewTaskType, parsePhotoMinimums, parseTaskEvaluation, parseTaskTyp
 import { createTaskType, deleteTaskType, updateAddedTaskType, reportExcellenceError, saveTaskTypeSettings, setTaskTypeHidden } from "./server";
 
 /**
- * "Tasks and Evaluations" (Admin profile). Every action authorizes
+ * "Tasks and Evaluations" (Admin Settings). Every action authorizes
  * `evaluations:manage` on the server; ratings already received never change.
  */
 
@@ -22,7 +22,7 @@ async function run(source: string, operation: (adminId: string) => Promise<Resul
     reportExcellenceError(source, error);
     return { ok: false, error: "failed" };
   }
-  revalidatePath("/[locale]/account/profile", "page");
+  revalidatePath("/[locale]/account/settings", "page");
   return { ok: true };
 }
 

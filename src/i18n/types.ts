@@ -1,3 +1,5 @@
+import type { CameraProblem } from "@/components/media/camera-capture";
+import type { PhotoProblem } from "@/features/id-scan/quality";
 import type { DashboardMetricKey } from "@/data/dashboard-metrics";
 import type { RegistrationReviewError } from "@/features/registration/model";
 import type { AuthErrorCode } from "@/features/auth/errors";
@@ -348,6 +350,8 @@ export type Messages = {
     profileDescription: string;
     profileViewTitle: string;
     profileViewDescription: string;
+    settingsTitle: string;
+    settingsDescription: string;
     profileEdit: string;
     profileEditTitle: string;
     profileEditDescription: string;
@@ -375,6 +379,14 @@ export type Messages = {
     idNumber: string;
     idNumberPlaceholder: string;
     idNumberHint: string;
+    /** Filling the ID number from a photo of the card, on the device only. */
+    idScan: {
+      scan: string; privacy: string; title: string; capture: string; cancel: string; starting: string; holdStill: string; ready: string;
+      reviewTitle: string; photoAlt: string; rejected: string; reading: string; found: string; notRead: string; use: string; retake: string;
+      add: string; chooseFile: string; chooseAnother: string; fileFailed: string;
+      problems: Record<PhotoProblem, string>;
+      camera: Record<CameraProblem, string>;
+    };
     /** Appended to the label of a field that may be left empty. */
     optional: string;
     shift: string;

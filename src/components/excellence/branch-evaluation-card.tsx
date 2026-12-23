@@ -92,7 +92,7 @@ function fromDraft(draft: Draft) {
 }
 
 /**
- * Admin profile → "Evaluation" (التقييم, user request 2026-12-17), above
+ * Admin Settings → "Evaluation" (التقييم, user request 2026-12-17), above
  * "Tasks and Evaluations": the star values of each task type,
  * and the Admin's evaluations (every branch, chosen branches or chosen
  * Workers; period; criteria with weights) with their results per period. Server actions authorize
@@ -343,7 +343,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
                 <button className="btn sm primary" type="button" onClick={() => loadResults(evaluation, null)} disabled={pending}>{copy.card.results}</button>
                 <button className="btn sm secondary" type="button" onClick={() => openForm({ mode: "edit", id: evaluation.id })} disabled={pending}><EditIcon />{copy.card.edit}</button>
                 <button className="btn sm secondary" type="button" onClick={() => void toggleActive(evaluation)} disabled={pending}>{evaluation.active ? copy.card.pause : copy.card.resume}</button>
-                <button className="btn sm danger" type="button" onClick={() => void remove(evaluation)} disabled={pending}>{copy.card.delete}</button>
+                <button className="btn sm danger" type="button" onClick={() => void remove(evaluation)} disabled={pending}><TrashIcon />{copy.card.delete}</button>
               </>}
             />
           ))}

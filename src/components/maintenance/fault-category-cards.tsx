@@ -5,14 +5,13 @@ import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
-import { CancelIcon, EditIcon, EyeOffIcon, PlusIcon, SaveIcon, WrenchIcon } from "@/components/fleet/modal-icons";
+import { CancelIcon, EditIcon, EyeIcon, EyeOffIcon, PlusIcon, SaveIcon, TrashIcon, WrenchIcon } from "@/components/fleet/modal-icons";
 import { addFaultCategory, removeFaultCategory, saveFaultCategory, setFaultCategoryVisibility } from "@/features/maintenance/fault-types-actions";
 import { FAULT_DAYS_MAX, FAULT_DAYS_MIN, FAULT_HOURS_MAX, FAULT_HOURS_MIN, FAULT_TYPE_NAME_MAX, faultTypeLabel, type DurationUnit, type FaultCategory, type FaultType, type FaultTypeError } from "@/features/maintenance/fault-types";
 import { locales, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
-import { Card } from "@/components/layout/card";
 import { FormSection, LocalizedNameFields } from "@/components/fleet/form-layout";
-import { RecordGrid, RecordTile } from "@/components/layout/record-tile";
+import { RecordGrid, RecordTile, SectionToolbar } from "@/components/layout/record-tile";
 import { MetaIcons } from "@/components/excellence/task-type-icons";
 
 
@@ -20,7 +19,7 @@ type Editing = { mode: "new" } | { mode: "edit"; key: FaultType };
 type Result = { ok: true } | { ok: false; error: FaultTypeError };
 
 /**
- * Admin profile → "Fault categories" (تصنيفات الأعطال, user decisions
+ * A tab of "Fault management" (`FaultManagementAdmin`). Admin Settings → "Fault categories" (تصنيفات الأعطال, user decisions
  * 2026-12-13): every fault category of maintenance cards, built-in or added,
  * with its range of days, its default, and whether the Maintenance Supervisor
  * picks the days. The Admin adds categories (names in the four languages),
@@ -28,7 +27,7 @@ type Result = { ok: true } | { ok: false; error: FaultTypeError };
  * and deletes an added category no card uses. Server actions authorize
  * `fault-types:manage`. Same layout as "Tasks and Evaluations".
  */
-export function FaultCategoryCards({ locale, messages, categories }: Readonly<{ locale: Locale; messages: Messages; categories: FaultCategory[] | null }>) {
+export function FaultCategoriesSection({ locale, messages, categories }: Readonly<{ locale: Locale; messages: Messages; categories: FaultCategory[] | null }>) {
   const copy = messages.fleet.faultCategories;
   const nameIn = messages.excellence.cards.nameIn;
   const router = useRouter();
@@ -91,9 +90,10 @@ export function FaultCategoryCards({ locale, messages, categories }: Readonly<{ 
   }
 
   return (
-    <Card kind="content" className="evaluation-cards" titleId="fault-categories-title" title={copy.title} description={copy.description} actions={categories !== null && editing === null ? (
+    <>
+        <SectionToolbar description={copy.description} action={categories !== null ? (
           <button className="btn primary" type="button" onClick={() => open({ mode: "new" })} disabled={pending}><PlusIcon />{copy.add}</button>
-        ) : null} aria-labelledby="fault-categories-title"><div className="evaluation-cards-body">
+        ) : null} />
         {error && !editing ? <p className="notice tone-danger" role="alert">{error}</p> : null}
         {categories === null ? <p className="notice tone-warning" role="status">{copy.loadError}</p> : null}
         {categories !== null && list.length === 0 ? <p className="empty-state centered">{copy.empty}</p> : null}
@@ -111,13 +111,14 @@ export function FaultCategoryCards({ locale, messages, categories }: Readonly<{ 
                   {category.hidden ? <span className="status sm tone-warning no-dot">{copy.hidden}</span> : null}
                 </>}
                 meta={[
-                  { key: "days", icon: MetaIcons.time, text: fill(category.minHours !== null ? copy.daysRangeHours : copy.daysRange, { min: format.number(category.minHours ?? category.minDays), max: format.number(category.maxDays), default: format.number(category.defaultDays) }) },
+                  { key: "days", icon: MetaIcons.time, text: fill(category.minHours !== null ? copy.daysRangeHours : copy.daysRange, { min: format.number(category.minHours ?? category.minDays), max: format.number(category.maxDays) }) },
+                  { key: "default", icon: MetaIcons.period, text: fill(copy.defaultSummary, { default: format.number(category.defaultDays) }) },
                   { key: "who", icon: MetaIcons.method, text: category.supervisorChooses ? copy.supervisorChooses : copy.adminSets },
                 ]}
                 actions={<>
                   <button className="btn sm secondary" type="button" onClick={() => open({ mode: "edit", key: category.key })} disabled={pending}><EditIcon />{copy.edit}</button>
-                  <button className="btn sm secondary" type="button" onClick={() => void toggleHidden(category)} disabled={pending}>{category.hidden ? copy.show : copy.hide}</button>
-                  {!category.builtin ? <button className="btn sm danger" type="button" onClick={() => void remove(category)} disabled={pending}>{copy.delete}</button> : null}
+                  <button className="btn sm secondary" type="button" onClick={() => void toggleHidden(category)} disabled={pending}>{category.hidden ? <><EyeIcon />{copy.show}</> : <><EyeOffIcon />{copy.hide}</>}</button>
+                  {!category.builtin ? <button className="btn sm danger" type="button" onClick={() => void remove(category)} disabled={pending}><TrashIcon />{copy.delete}</button> : null}
                 </>}
               />
             ))}
@@ -125,7 +126,7 @@ export function FaultCategoryCards({ locale, messages, categories }: Readonly<{ 
         ) : null}
 
         <p className="evaluation-cards-note">{copy.note}</p>
-      </div><FleetModal
+      <FleetModal
         open={editing !== null}
         onClose={() => setEditing(null)}
         titleId="fault-category-form-title"
@@ -196,6 +197,7 @@ export function FaultCategoryCards({ locale, messages, categories }: Readonly<{ 
             </ModalActions>
           </form>
         ) : null}
-      </FleetModal>{confirmNode}</Card>
+      </FleetModal>{confirmNode}
+    </>
   );
 }

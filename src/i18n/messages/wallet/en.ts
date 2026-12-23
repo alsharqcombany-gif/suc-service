@@ -218,7 +218,6 @@ export const wallet: WalletMessages = {
   },
   inventory: {
     description: "The branch's spare parts: add parts, record what comes in and what is used, and link a use to a maintenance card if you wish.",
-    adminDescription: "Spare parts inventory of every branch (view only).",
     add: "Add part",
     loadError: "The inventory could not be loaded. Try again later.",
     loading: "Loading the inventory…",
@@ -227,10 +226,9 @@ export const wallet: WalletMessages = {
       title: "Parts",
       description: "Quantities change only by parts in and out.",
       empty: "No parts yet. Add the first part.",
-      emptyAdmin: "No parts in the inventory.",
       search: "Search by name or part number",
       noMatches: "No matching parts.",
-      columns: { name: "Part", branch: "Branch", quantity: "Quantity", unitCost: "Unit cost", value: "Value", actions: "Actions" },
+      columns: { name: "Part", quantity: "Quantity", unitCost: "Unit cost", value: "Value", actions: "Actions" },
       partNumber: "Part no. {number}",
       low: "Low",
       minimum: "Minimum: {quantity}",
@@ -248,8 +246,6 @@ export const wallet: WalletMessages = {
       entry: "From expense {code}",
       after: "Left: {quantity}",
     },
-    filterBranch: "Branch",
-    allBranches: "All branches",
     form: {
       newTitle: "New part",
       editTitle: "Edit part",

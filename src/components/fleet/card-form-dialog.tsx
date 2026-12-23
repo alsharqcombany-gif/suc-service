@@ -51,7 +51,7 @@ type Props = Readonly<{
   messages: Messages;
   branches: readonly BranchOption[];
   centers: readonly CenterOption[];
-  /** Fault categories (Admin profile); hidden ones are offered only as the card's current category. */
+  /** Fault categories (Admin Settings); hidden ones are offered only as the card's current category. */
   faultTypes: readonly FaultCategory[];
   locale: Locale;
   card?: EditableCard;

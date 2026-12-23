@@ -84,6 +84,9 @@ export function DestinationMap({ label, attribution, zones, start, destination, 
       }).addTo(map);
       map.on("click", (event: Leaflet.LeafletMouseEvent) => latest.current.onPickPoint({ lat: event.latlng.lat, lng: event.latlng.lng }));
       stateRef.current = { L, map, layer: L.layerGroup().addTo(map), centred: false };
+      // A point chosen earlier is shown up close until the current position is known.
+      const { start: from, destination: chosen } = latest.current;
+      if (!from && chosen) map.setView([chosen.lat, chosen.lng], 15);
       draw();
       // The dialog may still be laying out when the map is created.
       setTimeout(() => stateRef.current?.map.invalidateSize(), 50);

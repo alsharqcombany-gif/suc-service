@@ -23,7 +23,7 @@ async function change(request: Request, { params }: Context, readImage: () => Pr
   try {
     const result = await setTaskTypeImage(auth.user.id, taskType, image);
     if (!result.ok) return refuse(result.error);
-    revalidatePath("/[locale]/account/profile", "page");
+    revalidatePath("/[locale]/account/settings", "page");
     return NextResponse.json({ ok: true }, { headers: noStore });
   } catch (error) {
     reportExcellenceError("typeImage", error);

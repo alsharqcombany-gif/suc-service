@@ -218,7 +218,6 @@ export const wallet: WalletMessages = {
   },
   inventory: {
     description: "شاخ کے اسپیئر پارٹس: پرزے شامل کریں، آنے اور استعمال ہونے والے درج کریں، اور چاہیں تو استعمال کو مینٹیننس کارڈ سے جوڑیں۔",
-    adminDescription: "ہر شاخ کی اسپیئر پارٹس انوینٹری (صرف دیکھنا)۔",
     add: "پرزہ شامل کریں",
     loadError: "انوینٹری لوڈ نہیں ہو سکی۔ بعد میں دوبارہ کوشش کریں۔",
     loading: "انوینٹری لوڈ ہو رہی ہے…",
@@ -227,10 +226,9 @@ export const wallet: WalletMessages = {
       title: "پرزے",
       description: "مقدار صرف آمد اور استعمال سے بدلتی ہے۔",
       empty: "ابھی کوئی پرزہ نہیں۔ پہلا پرزہ شامل کریں۔",
-      emptyAdmin: "انوینٹری میں کوئی پرزہ نہیں۔",
       search: "نام یا پارٹ نمبر سے تلاش کریں",
       noMatches: "کوئی مطابق پرزہ نہیں۔",
-      columns: { name: "پرزہ", branch: "شاخ", quantity: "مقدار", unitCost: "اکائی لاگت", value: "مالیت", actions: "اعمال" },
+      columns: { name: "پرزہ", quantity: "مقدار", unitCost: "اکائی لاگت", value: "مالیت", actions: "اعمال" },
       partNumber: "پارٹ نمبر {number}",
       low: "کم",
       minimum: "کم از کم: {quantity}",
@@ -248,8 +246,6 @@ export const wallet: WalletMessages = {
       entry: "خرچ {code} سے",
       after: "باقی: {quantity}",
     },
-    filterBranch: "شاخ",
-    allBranches: "تمام شاخیں",
     form: {
       newTitle: "نیا پرزہ",
       editTitle: "پرزے میں ترمیم",

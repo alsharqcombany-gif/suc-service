@@ -4,7 +4,9 @@ import { browserLiveEnv } from "@/components/layout/live-updates";
 import { pageReadAt, refreshPage } from "@/components/layout/page-refresh";
 import { LiveTask, type LiveState } from "@/features/live/task";
 import { Avatar } from "@/components/people/avatar";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
+import { LoadMoreButton, REGISTER_PAGE_SIZE, useLoadMore } from "@/components/layout/load-more";
+import type { BranchOption } from "@/data/branch-directory";
 import { useRouter } from "next/navigation";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { fill, formatters } from "@/components/fleet/format";
@@ -18,7 +20,10 @@ import { Card } from "@/components/layout/card";
 type Props = Readonly<{
   locale: Locale;
   messages: Messages;
-  branchId: string;
+  /** null: every branch together (Admin). */
+  branchId: string | null;
+  /** Admin: the branches to choose from. The page then refreshes with the Admin's own change signals. */
+  branches?: readonly BranchOption[];
   branchName: string | null;
   viewerId: string;
   board: Board;
@@ -63,15 +68,18 @@ function initials(name: string): string {
  * the branch ("excellence:<branch id>", no data in it) triggers a server
  * reload, so every Worker in the branch sees the same, current results.
  */
-export function ExcellenceBoard({ locale, messages, branchId, branchName, viewerId, board, updatedAt, monthLabel, dayLabel }: Props) {
+export function ExcellenceBoard({ locale, messages, branchId, branches, branchName, viewerId, board, updatedAt, monthLabel, dayLabel }: Props) {
   const copy = messages.excellence.board;
   const router = useRouter();
   const format = formatters(locale);
   const [live, setLive] = useState<"connecting" | "live" | "offline">("connecting");
+  const [choosing, startChoosing] = useTransition();
+  const ownBranch = branches ? null : branchId;
 
   // The branch's own channel, joined only while the page is looked at. Reads are spread over a moment
   // (every Worker of the branch hears the same change) and kept apart; the timer covers a lost connection.
   useEffect(() => {
+    if (!ownBranch) return;
     let status: LiveState = "waiting";
     const task = new LiveTask(browserLiveEnv(() => status), {
       wants: () => true,
@@ -100,7 +108,7 @@ export function ExcellenceBoard({ locale, messages, branchId, branchName, viewer
       const current = ++run;
       await supabase.realtime.setAuth().catch(() => undefined);
       if (current !== run) return;
-      channel = supabase.channel(excellenceTopic(branchId), { config: { private: true } });
+      channel = supabase.channel(excellenceTopic(ownBranch), { config: { private: true } });
       channel.on("broadcast", { event: EXCELLENCE_EVENT }, () => task.signal(null)).subscribe((state) => {
         if (current !== run) return;
         if (state === "SUBSCRIBED") {
@@ -129,17 +137,26 @@ export function ExcellenceBoard({ locale, messages, branchId, branchName, viewer
       leave();
       task.stop();
     };
-  }, [branchId, router]);
+  }, [ownBranch, router]);
 
   const rating = (value: number | null) => (value === null ? copy.notRated : fill(copy.ratingValue, { value: format.number(value) }));
 
-  const active = board.daily.filter((row) => row.rank !== null);
-  const idle = board.daily.filter((row) => row.rank === null);
+  // Every branch can be hundreds of employees: shown in batches like the other registers.
+  const list = useLoadMore(board.daily, branches ? REGISTER_PAGE_SIZE : Number.POSITIVE_INFINITY, branchId);
+  const active = list.visible.filter((row) => row.rank !== null);
+  const idle = list.visible.filter((row) => row.rank === null);
+  const idleTotal = board.daily.filter((row) => row.rank === null).length;
 
   const toolbar = (
     <div className="excellence-toolbar" role="status" aria-live="polite" aria-label={copy.toolbarLabel}>
-      {branchName ? <span className="status sm tone-brand no-dot">{fill(copy.branch, { branch: branchName })}</span> : null}
-      <span className={`status sm ${live === "live" ? "tone-success" : "tone-neutral"}`}>{live === "offline" ? copy.reconnecting : copy.live}</span>
+      {branches ? (
+        <select className="input excellence-branch" aria-label={copy.chooseBranch} value={branchId ?? ""} disabled={choosing} aria-busy={choosing || undefined}
+          onChange={(event) => { const next = event.currentTarget.value; startChoosing(() => router.push(next ? `/excellence?branch=${next}` : "/excellence", { scroll: false })); }}>
+          <option value="">{copy.allBranches}</option>
+          {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+        </select>
+      ) : branchName ? <span className="status sm tone-brand no-dot">{fill(copy.branch, { branch: branchName })}</span> : null}
+      {branches ? null : <span className={`status sm ${live === "live" ? "tone-success" : "tone-neutral"}`}>{live === "offline" ? copy.reconnecting : copy.live}</span>}
       <span className="status sm tone-neutral no-dot excellence-updated">{fill(copy.updated, { time: format.time(new Date(updatedAt).toISOString()) })}</span>
     </div>
   );
@@ -159,6 +176,7 @@ export function ExcellenceBoard({ locale, messages, branchId, branchName, viewer
         <div className="excellence-row-main">
           <strong>{item.worker.name}{viewer ? <small>{copy.you}</small> : null}</strong>
           <span className="excellence-row-meta">
+            {item.worker.branchName ? <span>{fill(copy.branch, { branch: item.worker.branchName })}</span> : null}
             <span className={item.rating === null ? "is-muted" : undefined}>{copy.columns.rating}: {item.rating === null ? copy.notRated : score(item.rating)}</span>
             <span className={`status sm ${LEVEL_TONE[item.level]}`}>{copy.levels[item.level]}</span>
             <span className={`status sm no-dot ${STATE_TONE[item.state]}`}>{copy.states[item.state]}</span>
@@ -171,7 +189,7 @@ export function ExcellenceBoard({ locale, messages, branchId, branchName, viewer
 
   return (
     <>
-      {/* No period, branch, or department selectors: the branch is the viewer's own, the periods are today and this month. */}
+      {/* A Worker has no selectors: the branch is their own; the Admin chooses the branch; the periods are today and this month. */}
       <DashboardHeader title={copy.title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} action={toolbar} />
 
       {/* Podium (user request 2026-12-22): its own section with no card around it; the leader raised in the middle. */}
@@ -181,7 +199,7 @@ export function ExcellenceBoard({ locale, messages, branchId, branchName, viewer
           <p>{fill(copy.topDescription, { month: monthLabel })}</p>
         </header>
         {board.topMonthly.length === 0 ? (
-          <p className="empty-state">{copy.topEmpty}</p>
+          <p className="empty-state">{branches && !branchId ? copy.topEmptyAll : copy.topEmpty}</p>
         ) : (
           // The leader stands raised in the middle, second and third beside.
           <ol className="excellence-leaders">
@@ -191,6 +209,7 @@ export function ExcellenceBoard({ locale, messages, branchId, branchName, viewer
                 <span className="excellence-leader-place">{fill(copy.rank, { rank: format.number(leader.rank) })}</span>
                 <Avatar className="avatar lg" url={leader.worker.avatarUrl} fallback={initials(leader.worker.name)} />
                 <strong className="excellence-leader-name">{leader.worker.name}{leader.worker.id === viewerId ? <small>{copy.you}</small> : null}</strong>
+                {leader.worker.branchName ? <span className="excellence-leader-branch">{fill(copy.branch, { branch: leader.worker.branchName })}</span> : null}
               </li>
             ))}
           </ol>
@@ -200,16 +219,17 @@ export function ExcellenceBoard({ locale, messages, branchId, branchName, viewer
       <Card kind="page" className="excellence-daily" titleId="excellence-daily-title" title={copy.dailyTitle} description={fill(copy.dailyDescription, { date: dayLabel })} aria-labelledby="excellence-daily-title">
         <div className="excellence-daily-body">
           {board.daily.length === 0 ? (
-            <p className="empty-state">{copy.dailyEmpty}</p>
+            <p className="empty-state">{branches ? copy.dailyEmptyAdmin : copy.dailyEmpty}</p>
           ) : (
             <>
-              {active.length > 0 ? <ol className="excellence-rows" aria-label={copy.tableLabel}>{active.map(row)}</ol> : null}
+              {active.length > 0 ? <ol className="excellence-rows" aria-label={branches && !branchId ? copy.dailyTitle : copy.tableLabel}>{active.map(row)}</ol> : null}
               {idle.length > 0 ? (
                 <>
-                  <p className="excellence-group" id="excellence-idle-title">{copy.idleGroup} <small>{format.number(idle.length)}</small></p>
+                  <p className="excellence-group" id="excellence-idle-title">{copy.idleGroup} <small>{format.number(idleTotal)}</small></p>
                   <ul className="excellence-rows" aria-labelledby="excellence-idle-title">{idle.map(row)}</ul>
                 </>
               ) : null}
+              {list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} shown={format.number(list.visible.length)} total={format.number(list.total)} /> : null}
             </>
           )}
         </div>

@@ -30,7 +30,7 @@ export default async function AdminBranchProfileRoute({ params }: { params: Prom
     <AppShell locale={localeParam} messages={messages} activeRole="admin" activeAdminPage="branches" user={user}>
       <Suspense fallback={loading}>
         {kind === "team"
-          ? <BranchPersonPage {...base} userId={itemId} />
+          ? <BranchPersonPage {...base} userId={itemId} manager={hasPermission(user.role, "accounts:manage") && !user.viewedBy ? { viewerId: user.id } : null} />
           : <BranchVehiclePage {...base} vehicleId={itemId} canSave={hasPermission(user.role, "saved:use")} />}
       </Suspense>
     </AppShell>

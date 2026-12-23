@@ -24,6 +24,10 @@ export const excellence: ExcellenceMessages = {
     dailyTitle: "آج کی ملازمین کی درجہ بندی",
     dailyDescription: "صرف آج کی کارکردگی ({date})، آج مکمل کی گئی مہمات کی بنیاد پر۔",
     dailyEmpty: "آپ کی برانچ میں ابھی کوئی ملازم نہیں۔",
+    allBranches: "تمام برانچیں",
+    chooseBranch: "برانچ منتخب کریں",
+    topEmptyAll: "اس مہینے ابھی تک ملازمین کی کوئی مہم منظور نہیں ہوئی۔",
+    dailyEmptyAdmin: "یہاں ابھی کوئی ملازم نہیں۔",
     tableLabel: "برانچ کے ملازمین کی آج کی درجہ بندی",
     columns: { rank: "درجہ", employee: "ملازم", tasks: "آج مکمل مہمات", rating: "آج کی ریٹنگ", level: "کارکردگی کی سطح", state: "تکمیل کی حالت" },
     noRank: "—",
@@ -33,12 +37,12 @@ export const excellence: ExcellenceMessages = {
     noBranchDescription: "ساتھیوں کی درجہ بندی دیکھنے کے لیے اپنا پروفائل مکمل کریں اور برانچ منتخب کریں۔",
     loadError: "درجہ بندی لوڈ نہیں ہو سکی۔ بعد میں دوبارہ کوشش کریں۔",
   },
-  /** Admin profile: one card with tabs for task types, evaluations and their criteria (2026-12-19). */
+  /** Admin Settings: one card with tabs for task types, evaluations and their criteria (2026-12-19). */
   manage: {
     title: "کاموں اور جانچ کا انتظام",
-    description: "کاموں کی اقسام اور کارکنوں کی جانچ کے معیار مقرر کریں۔",
+    description: "کاموں کی اقسام، کارکنوں کی جانچ کے معیار اور اپیل کی حدیں مقرر کریں۔",
     tabsLabel: "کاموں اور جانچ کے انتظام کے حصے",
-    tabs: { types: "کاموں کی اقسام", evaluations: "جانچ" },
+    tabs: { types: "کاموں کی اقسام", evaluations: "جانچ", appeals: "اپیل" },
   },
   cards: {
     title: "کارکنوں کے کام اور جانچ",

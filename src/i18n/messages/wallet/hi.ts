@@ -218,7 +218,6 @@ export const wallet: WalletMessages = {
   },
   inventory: {
     description: "शाखा के स्पेयर पार्ट्स: पुर्ज़े जोड़ें, आने और इस्तेमाल होने वाले दर्ज करें, और चाहें तो इस्तेमाल को रखरखाव कार्ड से जोड़ें।",
-    adminDescription: "हर शाखा की स्पेयर पार्ट्स इन्वेंटरी (केवल देखना)।",
     add: "पुर्ज़ा जोड़ें",
     loadError: "इन्वेंटरी लोड नहीं हो सकी। बाद में फिर कोशिश करें।",
     loading: "इन्वेंटरी लोड हो रही है…",
@@ -227,10 +226,9 @@ export const wallet: WalletMessages = {
       title: "पुर्ज़े",
       description: "मात्रा केवल आने और इस्तेमाल से बदलती है।",
       empty: "अभी कोई पुर्ज़ा नहीं। पहला पुर्ज़ा जोड़ें।",
-      emptyAdmin: "इन्वेंटरी में कोई पुर्ज़ा नहीं।",
       search: "नाम या पार्ट नंबर से खोजें",
       noMatches: "कोई मिलता पुर्ज़ा नहीं।",
-      columns: { name: "पुर्ज़ा", branch: "शाखा", quantity: "मात्रा", unitCost: "इकाई लागत", value: "मूल्य", actions: "कार्रवाइयाँ" },
+      columns: { name: "पुर्ज़ा", quantity: "मात्रा", unitCost: "इकाई लागत", value: "मूल्य", actions: "कार्रवाइयाँ" },
       partNumber: "पार्ट नं. {number}",
       low: "कम",
       minimum: "न्यूनतम: {quantity}",
@@ -248,8 +246,6 @@ export const wallet: WalletMessages = {
       entry: "खर्च {code} से",
       after: "बाक़ी: {quantity}",
     },
-    filterBranch: "शाखा",
-    allBranches: "सभी शाखाएँ",
     form: {
       newTitle: "नया पुर्ज़ा",
       editTitle: "पुर्ज़ा संपादित करें",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { Card } from "@/components/layout/card";
@@ -23,14 +23,12 @@ const STAT_ICONS = {
   value: "M3 6h18v12H3zM3 10h18M7 15h3",
 } as const;
 
-export function InventoryWorkspace({ locale, messages, data, mode, title, cards, branchFilter }: Readonly<{
+export function InventoryWorkspace({ locale, messages, data, title, cards }: Readonly<{
   locale: Locale;
   messages: Messages;
   data: InventoryData;
-  mode: "manage" | "view";
   title: string;
   cards: readonly CardChoice[];
-  branchFilter: string | null;
 }>) {
   const copy = messages.wallet.inventory;
   const router = useRouter();
@@ -38,11 +36,9 @@ export function InventoryWorkspace({ locale, messages, data, mode, title, cards,
   const format = formatters(locale);
   const money = moneyFormatter(locale);
   const qty = quantityFormatter(locale);
-  const manage = mode === "manage";
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<{ item: InventoryItem | null } | null>(null);
   const [moving, setMoving] = useState<{ item: InventoryItem; kind: MovementKind } | null>(null);
-  const [navigating, startNavigation] = useTransition();
 
   const shown = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -60,11 +56,11 @@ export function InventoryWorkspace({ locale, messages, data, mode, title, cards,
     <>
       <DashboardHeader
         title={title}
-        description={manage ? copy.description : copy.adminDescription}
+        description={copy.description}
         messages={messages}
         showControls={false}
         showHeaderImage={false}
-        action={manage ? <button type="button" className="btn primary" onClick={() => setEditing({ item: null })}><PlusIcon />{copy.add}</button> : undefined}
+        action={<button type="button" className="btn primary" onClick={() => setEditing({ item: null })}><PlusIcon />{copy.add}</button>}
       />
 
       <section className="stat-grid fleet-stat-grid span-all" aria-label={copy.stats.items}>
@@ -79,37 +75,27 @@ export function InventoryWorkspace({ locale, messages, data, mode, title, cards,
       </section>
 
       <section className="content-grid">
-        <Card as="article" span kind="page" title={copy.items.title} description={copy.items.description} aria-busy={navigating || undefined}>
+        <Card as="article" span kind="page" title={copy.items.title} description={copy.items.description}>
           <div className="fleet-filters">
             <label className="field compact">
               {copy.items.search}
               <input className="input" type="search" value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
             </label>
-            {!manage ? (
-              <label className="field compact">
-                {copy.filterBranch}
-                <select className="select" value={branchFilter ?? ""} onChange={(event) => { const value = event.currentTarget.value; startNavigation(() => router.push(value ? `/inventory?branch=${encodeURIComponent(value)}` : "/inventory")); }}>
-                  <option value="">{copy.allBranches}</option>
-                  {data.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-                </select>
-              </label>
-            ) : null}
           </div>
           {data.items.length === 0 ? (
-            <div className="empty-state centered" role="status"><strong>{manage ? copy.items.empty : copy.items.emptyAdmin}</strong></div>
+            <div className="empty-state centered" role="status"><strong>{copy.items.empty}</strong></div>
           ) : shown.length === 0 ? (
             <div className="empty-state centered" role="status"><strong>{copy.items.noMatches}</strong></div>
           ) : (
             <div className="table-scroll table-cards">
-              <table style={{ ["--table-min-width" as string]: manage ? "860px" : "900px" }}>
+              <table style={{ ["--table-min-width" as string]: "860px" }}>
                 <thead>
                   <tr>
                     <th scope="col">{copy.items.columns.name}</th>
-                    {!manage ? <th scope="col">{copy.items.columns.branch}</th> : null}
                     <th scope="col" className="num">{copy.items.columns.quantity}</th>
                     <th scope="col" className="num">{copy.items.columns.unitCost}</th>
                     <th scope="col" className="num">{copy.items.columns.value}</th>
-                    {manage ? <th scope="col">{copy.items.columns.actions}</th> : null}
+                    <th scope="col">{copy.items.columns.actions}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -121,7 +107,6 @@ export function InventoryWorkspace({ locale, messages, data, mode, title, cards,
                           {item.partNumber ? <small dir="auto">{fill(copy.items.partNumber, { number: item.partNumber })}</small> : null}
                         </span>
                       </td>
-                      {!manage ? <td data-label={copy.items.columns.branch}>{item.branchName}</td> : null}
                       <td className="num" data-label={copy.items.columns.quantity}>
                         <span className="fleet-badges">
                           <strong>{qty(item.quantity)} {copy.units[item.unit]}</strong>
@@ -131,15 +116,13 @@ export function InventoryWorkspace({ locale, messages, data, mode, title, cards,
                       </td>
                       <td className="num" data-label={copy.items.columns.unitCost} dir="ltr">{item.unitCost === null ? "—" : money(item.unitCost)}</td>
                       <td className="num" data-label={copy.items.columns.value} dir="ltr">{item.unitCost === null ? "—" : money(item.unitCost * item.quantity)}</td>
-                      {manage ? (
-                        <td data-label={copy.items.columns.actions}>
-                          <span className="wallet-row-actions">
-                            <button type="button" className="btn primary compact" onClick={() => setMoving({ item, kind: "in" })}>{copy.items.in}</button>
-                            <button type="button" className="btn secondary compact" disabled={item.quantity <= 0} onClick={() => setMoving({ item, kind: "out" })}>{copy.items.out}</button>
-                            <button type="button" className="btn secondary compact" onClick={() => setEditing({ item })}>{copy.items.edit}</button>
-                          </span>
-                        </td>
-                      ) : null}
+                      <td data-label={copy.items.columns.actions}>
+                        <span className="wallet-row-actions">
+                          <button type="button" className="btn primary compact" onClick={() => setMoving({ item, kind: "in" })}>{copy.items.in}</button>
+                          <button type="button" className="btn secondary compact" disabled={item.quantity <= 0} onClick={() => setMoving({ item, kind: "out" })}>{copy.items.out}</button>
+                          <button type="button" className="btn secondary compact" onClick={() => setEditing({ item })}>{copy.items.edit}</button>
+                        </span>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

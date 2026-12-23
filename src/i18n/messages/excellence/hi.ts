@@ -24,6 +24,10 @@ export const excellence: ExcellenceMessages = {
     dailyTitle: "आज की कर्मचारी रैंकिंग",
     dailyDescription: "केवल आज का प्रदर्शन ({date}), आज पूरे किए गए कार्यों के आधार पर।",
     dailyEmpty: "आपकी शाखा में अभी कोई कर्मचारी नहीं है।",
+    allBranches: "सभी शाखाएँ",
+    chooseBranch: "शाखा चुनें",
+    topEmptyAll: "इस महीने अभी तक कर्मचारियों का कोई कार्य स्वीकृत नहीं हुआ है।",
+    dailyEmptyAdmin: "यहाँ अभी कोई कर्मचारी नहीं है।",
     tableLabel: "शाखा के कर्मचारियों की आज की रैंकिंग",
     columns: { rank: "रैंक", employee: "कर्मचारी", tasks: "आज पूरे किए गए कार्य", rating: "आज की रेटिंग", level: "प्रदर्शन स्तर", state: "पूर्णता स्थिति" },
     noRank: "—",
@@ -33,12 +37,12 @@ export const excellence: ExcellenceMessages = {
     noBranchDescription: "सहकर्मियों की रैंकिंग देखने के लिए अपनी प्रोफ़ाइल पूरी करें और शाखा चुनें।",
     loadError: "रैंकिंग लोड नहीं हो सकी। बाद में फिर कोशिश करें।",
   },
-  /** Admin profile: one card with tabs for task types, evaluations and their criteria (2026-12-19). */
+  /** Admin Settings: one card with tabs for task types, evaluations and their criteria (2026-12-19). */
   manage: {
     title: "कार्य और मूल्यांकन प्रबंधन",
-    description: "कार्य प्रकार और कर्मचारियों के मूल्यांकन के मानदंड सेट करें।",
+    description: "कार्य प्रकार, कर्मचारियों के मूल्यांकन के मानदंड और अपील की सीमाएँ सेट करें।",
     tabsLabel: "कार्य और मूल्यांकन प्रबंधन के अनुभाग",
-    tabs: { types: "कार्य प्रकार", evaluations: "मूल्यांकन" },
+    tabs: { types: "कार्य प्रकार", evaluations: "मूल्यांकन", appeals: "अपील" },
   },
   cards: {
     title: "कर्मचारियों के कार्य और मूल्यांकन",

@@ -6,7 +6,7 @@ import { isFaultTypeKey, parseFaultDays, parseFaultTypeNames, isBuiltinFaultType
 import { createFaultCategory, deleteFaultCategory, reportFaultTypeError, setFaultCategoryHidden, updateFaultCategory } from "./fault-types-server";
 
 /**
- * "Fault categories" (Admin profile). Every action authorizes
+ * "Fault categories" (Admin Settings). Every action authorizes
  * `fault-types:manage` on the server and validates its input; cards already
  * created keep their category and expected completion date.
  */
@@ -23,7 +23,7 @@ async function run(source: string, operation: (adminId: string) => Promise<Resul
     reportFaultTypeError(source, error);
     return { ok: false, error: "failed" };
   }
-  revalidatePath("/[locale]/account/profile", "page");
+  revalidatePath("/[locale]/account/settings", "page");
   return { ok: true };
 }
 

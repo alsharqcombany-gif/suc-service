@@ -9,7 +9,7 @@ const OTHER = "44444444-4444-4444-8444-444444444444";
 
 test("parseAssignmentInput accepts a description with optional type and backup", () => {
   const minimal = parseAssignmentInput({ branchId: BRANCH, assigneeId: ALI, description: "  نظّف   المستودع  " });
-  assert.deepEqual(minimal, { ok: true, value: { branchId: BRANCH, assigneeId: ALI, backupId: null, taskType: null, description: "نظّف المستودع", vehicleId: null, dueAt: null, scheduledAt: null, multiDay: false, durationMinutes: null } });
+  assert.deepEqual(minimal, { ok: true, value: { branchId: BRANCH, assigneeId: ALI, backupId: null, taskType: null, description: "نظّف المستودع", vehicleId: null, dueAt: null, scheduledAt: null, multiDay: false, durationMinutes: null, location: null } });
 
   const full = parseAssignmentInput({ branchId: BRANCH.toUpperCase(), assigneeId: ALI, backupId: SARA, taskType: "standard_wash", description: "Wash the van" });
   assert.equal(full.ok, true);
@@ -55,7 +55,7 @@ function task(id: string, status: AssignedTask["status"], createdAt: string, com
   return {
     id, branchId: BRANCH, branch: "الدمام", taskType: null, taskTypeNames: null, description: id,
     assigneeId: ALI, assignee: "Ali", backupId: SARA, backup: "Sara", status, createdBy: "Admin", createdAt,
-    startedAt: null, startedBy: null, startedById: null, completedAt, completedBy: null, dueAt: null, vehicleId: null, plate: null, cardNumber: null, acceptBy: null, acceptedAt: null, awaitsShift: false, startsAt: null, multiDay: false, durationMinutes: null, scheduledAt: null, hold: NO_HOLDS,
+    startedAt: null, startedBy: null, startedById: null, completedAt, completedBy: null, dueAt: null, vehicleId: null, plate: null, cardNumber: null, acceptBy: null, acceptedAt: null, awaitsShift: false, startsAt: null, multiDay: false, durationMinutes: null, location: null, scheduledAt: null, hold: NO_HOLDS,
   };
 }
 
@@ -194,6 +194,17 @@ test("parseAssignmentInput: an optional start time, ahead and before the due dat
   assert.deepEqual(parseAssignmentInput({ ...base, scheduledAt: "2026-12-20T12:00", dueAt: "2026-12-20T11:00" }, now), { ok: false, error: "invalidStartTime" }, "after the due date");
   assert.deepEqual(parseAssignmentInput({ ...base, scheduledAt: "2026-12-20T12:00", dueAt: "2026-12-20T12:00" }, now), { ok: false, error: "invalidStartTime" }, "at the due date");
   assert.equal(parseAssignmentInput({ ...base, scheduledAt: "2026-12-20T12:00", dueAt: "2026-12-20T13:00" }, now).ok, true);
+});
+
+test("parseAssignmentInput: an optional place on the map", () => {
+  const base = { branchId: BRANCH, assigneeId: ALI, description: "نظف" };
+  const ok = parseAssignmentInput({ ...base, location: { lat: 26.42069912, lng: 50.08879991 } });
+  assert.deepEqual(ok.ok && ok.value.location, { lat: 26.420699, lng: 50.0888 });
+  const none = parseAssignmentInput({ ...base, location: null });
+  assert.equal(none.ok && none.value.location, null);
+  for (const location of ["26.4,50.1", {}, { lat: 26.4 }, { lat: "26.4", lng: "50.1" }, { lat: NaN, lng: 50 }, { lat: 86, lng: 50 }, { lat: 26, lng: 181 }]) {
+    assert.deepEqual(parseAssignmentInput({ ...base, location }), { ok: false, error: "invalidLocation" });
+  }
 });
 
 test("a task handed to someone else, or carried out by the backup person, says so", () => {

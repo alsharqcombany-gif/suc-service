@@ -5,6 +5,7 @@ import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { serverBranchId } from "@/features/auth/session";
 import { isBuiltinTaskType, type PhotoMinimums, type TaskType, type TaskTypeNames, type WorkStatus } from "@/features/work/model";
 import { buildExcellenceBoard, riyadhMonthWindow, sortTaskTypeCards, type BranchWorker, type ExcellenceBoard, type RankingTask, type RatingError, type TaskTypeCard, type TaskTypeSettings } from "./model";
+import { readAll } from "@/lib/supabase/read-all";
 import { accountLabel } from "@/features/auth/display-name";
 import { avatarUrlOf } from "@/features/avatars/model";
 import { loadAccounts } from "@/features/auth/account-directory";
@@ -14,8 +15,8 @@ import { DEFAULT_FAULT_ACTION, isFaultAction } from "@/features/faults/model";
 /**
  * Task types and their ratings (`worker_task_types`) and the branch
  * excellence board. Server-only tables (migrations 20261209120000, 20261209140000). Callers authorize
- * `evaluations:manage` (ratings) or `excellence:view` (board, always for the
- * caller's own server-held branch).
+ * `evaluations:manage` (ratings), `excellence:view` (board, always for the caller's own
+ * server-held branch) or `excellence:view-all` (Admin: any branch, or every branch).
  */
 
 export class ExcellenceStoreError extends Error {
@@ -154,62 +155,51 @@ export async function listRoleAccounts(): Promise<(BranchWorker & { role: string
   });
 }
 
-/** Worker accounts whose server-held branch is `branchId`. */
-export async function listBranchWorkers(branchId: string): Promise<BranchWorker[]> {
-  return (await listRoleAccounts()).filter((account) => account.role === "worker" && account.branchId === branchId).map(({ id, name, avatarUrl }) => ({ id, name, avatarUrl }));
-}
-
 const PAGE = 1000;
-/** Safety bound on one branch's finished tasks in a month. */
+/** Safety bound on the finished tasks in a month. */
 const MAX_MONTH_TASKS = 100_000;
 
 export type BranchExcellence = Readonly<{ branchName: string | null; board: ExcellenceBoard; updatedAt: number }>;
 
 /**
- * The board of one branch: its Workers, their tasks finished this month
- * (Riyadh) and their tasks in progress. Only that branch's Workers are read.
+ * The board of one branch, or of every branch together (`branchId` null, Admin only): its Workers,
+ * their tasks finished this month (Riyadh) and their tasks in progress. For one branch only that
+ * branch's Workers are read.
  */
-export async function loadBranchExcellence(branchId: string, now: number, locale: string): Promise<BranchExcellence> {
+export async function loadBranchExcellence(branchId: string | null, now: number, locale: string): Promise<BranchExcellence> {
   const client = createSupabaseAdminClient();
-  const [workers, branch] = await Promise.all([
-    listBranchWorkers(branchId),
-    client.from("branches").select("name").eq("id", branchId).maybeSingle(),
-  ]);
-  if (branch.error) throw new ExcellenceStoreError("branch", branch.error.code);
-  const branchName = (branch.data as { name: string } | null)?.name ?? null;
+  const branchQuery = client.from("branches").select("id,name");
+  const [accounts, branches] = await Promise.all([listRoleAccounts(), branchId ? branchQuery.eq("id", branchId) : branchQuery.order("id").limit(PAGE)]);
+  if (branches.error) throw new ExcellenceStoreError("branch", branches.error.code);
+  const names = new Map(((branches.data ?? []) as { id: string; name: string }[]).map((branch) => [branch.id, branch.name]));
+  const branchName = branchId ? names.get(branchId) ?? null : null;
+  const workers: BranchWorker[] = accounts
+    .filter((account) => account.role === "worker" && (branchId ? account.branchId === branchId : account.branchId !== null && names.has(account.branchId)))
+    .map((account) => ({ id: account.id, name: account.name, avatarUrl: account.avatarUrl, ...(branchId ? {} : { branchName: names.get(account.branchId!) }) }));
   if (workers.length === 0) return { branchName, board: { daily: [], topMonthly: [] }, updatedAt: now };
 
   const ids = workers.map((worker) => worker.id);
   const month = riyadhMonthWindow(now);
   type Row = { worker_id: string; status: WorkStatus; completed_at: string | null; rating: number | null };
-  // Read in pages: the API returns at most 1000 rows per request.
-  const finishedRows: Row[] = [];
-  for (let from = 0; from < MAX_MONTH_TASKS; from += PAGE) {
-    const page = await client.from("worker_work_reports").select("worker_id,status,completed_at,rating").in("worker_id", ids)
-      .in("status", ["pending", "approved", "rejected", "recorded"])
-      .gte("completed_at", new Date(month.start).toISOString()).lt("completed_at", new Date(month.end).toISOString())
-      .order("id").range(from, from + PAGE - 1);
-    if (page.error) throw new ExcellenceStoreError("finished", page.error.code);
-    finishedRows.push(...((page.data ?? []) as Row[]));
-    if ((page.data ?? []).length < PAGE) break;
-  }
-  // At most one task in progress per Worker (unique index).
-  const active = await client.from("worker_work_reports").select("worker_id,status,completed_at,rating").in("worker_id", ids).eq("status", "in_progress").limit(PAGE);
-  if (active.error) throw new ExcellenceStoreError("active", active.error.code);
-  // Car Wash tasks count for the branch's Workers who took part (user decision 2026-12-19, migration 20261219140000).
   type Credited = Row & { participant_ids: string[] };
-  const creditedRows: Credited[] = [];
-  for (let from = 0; from < MAX_MONTH_TASKS; from += PAGE) {
-    const page = await client.from("worker_work_reports").select("worker_id,status,completed_at,rating,participant_ids").eq("credit_participants", true).overlaps("participant_ids", ids)
-      .or(`status.eq.in_progress,and(status.in.(pending,approved,rejected,recorded),completed_at.gte.${new Date(month.start).toISOString()},completed_at.lt.${new Date(month.end).toISOString()})`)
-      .order("id").range(from, from + PAGE - 1);
-    if (page.error) throw new ExcellenceStoreError("credited", page.error.code);
-    creditedRows.push(...((page.data ?? []) as Credited[]));
-    if ((page.data ?? []).length < PAGE) break;
-  }
+  const finishedIn = `and(status.in.(pending,approved,rejected,recorded),completed_at.gte.${new Date(month.start).toISOString()},completed_at.lt.${new Date(month.end).toISOString()})`;
+  const [own, creditedRows] = await Promise.all([
+    // Every branch: not filtered by Worker (the list would not fit in a request); the board keeps only its Workers.
+    readAll<Row>((from, to) => {
+      const query = client.from("worker_work_reports").select("worker_id,status,completed_at,rating").or(`status.eq.in_progress,${finishedIn}`);
+      return (branchId ? query.in("worker_id", ids) : query).order("id").range(from, to);
+    }, { max: MAX_MONTH_TASKS }),
+    // Car Wash tasks count for the branch's Workers who took part (user decision 2026-12-19, migration 20261219140000).
+    readAll<Credited>((from, to) => {
+      const query = client.from("worker_work_reports").select("worker_id,status,completed_at,rating,participant_ids").eq("credit_participants", true).or(`status.eq.in_progress,${finishedIn}`);
+      return (branchId ? query.overlaps("participant_ids", ids) : query).order("id").range(from, to);
+    }, { max: MAX_MONTH_TASKS }),
+  ]);
+  if (own.error) throw new ExcellenceStoreError("tasks", own.error.code);
+  if (creditedRows.error) throw new ExcellenceStoreError("credited", creditedRows.error.code);
   const members = new Set(ids);
-  const credited: Row[] = creditedRows.flatMap((row) => row.participant_ids.filter((id) => members.has(id)).map((id) => ({ ...row, worker_id: id })));
-  const tasks: RankingTask[] = [...finishedRows, ...((active.data ?? []) as Row[]), ...credited]
+  const credited: Row[] = creditedRows.data.flatMap((row) => row.participant_ids.filter((id) => members.has(id)).map((id) => ({ ...row, worker_id: id })));
+  const tasks: RankingTask[] = [...own.data, ...credited]
     .map((row) => ({ workerId: row.worker_id, status: row.status, completedAt: row.completed_at, rating: row.rating }));
   return { branchName, board: buildExcellenceBoard({ workers, tasks, now, locale }), updatedAt: now };
 }

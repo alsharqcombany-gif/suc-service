@@ -204,10 +204,13 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
                 <input type="hidden" name="vehicleId" value={NEW_VEHICLE} />
                 <PlateInput id="task-new-plate" name="newPlate" label={copy.newVehicle.plate} copy={messages.fleet.plateInput} autoFocus />
                 <button type="button" className="task-new-vehicle-back" onClick={() => setVehicle("")} aria-label={copy.newVehicle.back} title={copy.newVehicle.back}><CloseIcon size={16} /></button>
-                <select className="select" name="newBranchId" required defaultValue={branches?.length === 1 ? branches[0].id : ""} aria-label={copy.newVehicle.branch}>
-                  <option value="" disabled>{copy.newVehicle.branch}</option>
-                  {(branches ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-                </select>
+                {/* The vehicle joins the account's own branch, so there is nothing to choose (user request 2026-12-23); only a Car Wash has several (Sakaka). The server checks it again. */}
+                {branches?.length === 1 ? <input type="hidden" name="newBranchId" value={branches[0].id} /> : (
+                  <select className="select" name="newBranchId" required defaultValue="" aria-label={copy.newVehicle.branch}>
+                    <option value="" disabled>{copy.newVehicle.branch}</option>
+                    {(branches ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                  </select>
+                )}
               </div>
             ) : (
               <select id="task-vehicle" className="select" name="vehicleId" required={vehicleRequired} value={vehicle} onChange={(event) => setVehicle(event.currentTarget.value)}>

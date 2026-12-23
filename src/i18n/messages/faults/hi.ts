@@ -34,6 +34,8 @@ export const faults: FaultMessages = {
   transferredStatus: "रखरखाव को सौंपा गया",
   levels: { critical: "गंभीर", normal: "सामान्य" },
   actions: { transfer: "कार्य रखरखाव को सौंपें", continue: "कार्य जारी रखें" },
+  /** Admin Settings: the card holding both kinds of fault categories. */
+  manage: { title: "खराबी प्रबंधन", description: "रखरखाव कार्ड की श्रेणियाँ, और वे श्रेणियाँ जिनमें कर्मचारी खराबी की सूचना देते हैं।", tabsLabel: "खराबी प्रबंधन के अनुभाग" },
   admin: {
     title: "खराबी सूचना श्रेणियाँ",
     description: "\"खराबी मिली\" में कर्मचारी इन श्रेणियों में से चुनते हैं। श्रेणी का स्तर तय करता है कि रखरखाव पर्यवेक्षक को कैसी चेतावनी मिले।",

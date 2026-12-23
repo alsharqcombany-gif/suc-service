@@ -145,13 +145,13 @@ export const PERMISSIONS = [
   /** Review Workers' recorded work: approve or reject each report once (final). */
   "work:review",
   /**
-   * Evaluation cards (Admin profile → Performance evaluations): set, change,
+   * Evaluation cards (Admin Settings → Performance evaluations): set, change,
    * or remove the 1–5 rating a Worker receives when Follow-up approves a task
    * of each type. Changes never alter ratings already received.
    */
   "evaluations:manage",
   /**
-   * Fault categories (Admin profile, 2026-12-13): each category's range of
+   * Fault categories (Admin Settings, 2026-12-13): each category's range of
    * days and default for a new card's expected completion date, whether the
    * Maintenance Supervisor picks the days, adding categories (names in the
    * four languages), hiding them, and deleting an added one no card uses.
@@ -163,6 +163,8 @@ export const PERMISSIONS = [
    * `app_metadata.branch_id`), never another branch's.
    */
   "excellence:view",
+  /** The same dashboard for every branch together or any one branch (user request 2026-12-23). Admin only. */
+  "excellence:view-all",
   /**
    * Task assignment (branch page, 2026-12-09): assign a task to a
    * Maintenance Supervisor, Worker, or Driver of a branch team and see every
@@ -212,11 +214,10 @@ export const PERMISSIONS = [
   "wallet:review",
   /**
    * Branch inventory (المخزون, 2026-12-22): the spare parts of the account's own server-held branch; add
-   * items and record parts in and out (optionally on a maintenance card of the branch). Maintenance Supervisor.
+   * items and record parts in and out (optionally on a maintenance card of the branch). Maintenance Supervisor
+   * only: the Admin's read-only view of every branch (`inventory:view`) was removed (user decision 2026-12-23).
    */
   "inventory:manage",
-  /** Every branch's inventory, read only (2026-12-22). Admin (and Developer). */
-  "inventory:view",
   /**
    * Appeal a poor evaluation of one's own task (user decision 2026-12-22, M3): rejected tasks, and those
    * rated below the Admin's thresholds; within 7 days, one appeal a week (Sunday–Saturday, Riyadh). Worker.
@@ -224,6 +225,12 @@ export const PERMISSIONS = [
   "appeals:submit",
   /** Decide appeals (keep, modify or reopen for re-review) and set the appeal thresholds (2026-12-22). Admin only. */
   "appeals:decide",
+  /**
+   * Manage a person from their profile on the Admin branch page (user request 2026-12-23): edit their
+   * work data (branch, shift, supervised vehicles; never personal data or the job title), remove them
+   * from the branch, suspend, schedule deletion and restore (M4 rules of 2026-12-22). Admin only.
+   */
+  "accounts:manage",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -238,8 +245,9 @@ export type Permission = (typeof PERMISSIONS)[number];
  */
 /**
  * The Developer's permissions, listed one by one (user decision 2026-12-22, Admin/Developer
- * separation, step 1). Exactly the 49 permissions it held when it received "every permission":
- * nothing was removed. A permission added later is NOT granted to the Developer unless the
+ * separation, step 1). The 49 permissions it held when it received "every permission":
+ * nothing was removed then; `inventory:view` left the catalogue on 2026-12-23 (inventory is the
+ * Maintenance Supervisor's only), leaving 48. A permission added later is NOT granted to the Developer unless the
  * user approves it by name; add it here only then.
  */
 export const DEVELOPER_PERMISSIONS: readonly Permission[] = [
@@ -251,11 +259,11 @@ export const DEVELOPER_PERMISSIONS: readonly Permission[] = [
   "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "saved:use",
   "notifications:operational", "notifications:own", "work:submit", "work:review", "evaluations:manage", "fault-types:manage",
   "excellence:view", "tasks:assign", "tasks:assigned", "tasks:assign-transport", "vault:manage", "trips:start-alerts",
-  "work:hold-decide", "trips:close", "wallet:own", "wallet:review", "inventory:manage", "inventory:view",
+  "work:hold-decide", "trips:close", "wallet:own", "wallet:review", "inventory:manage",
 ];
 
 export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permission[]>> = {
-  admin: ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "tracking:geofences", "trips:monitor-drivers", "trips:monitor-staff", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide", "wallet:review", "inventory:view", "appeals:decide"],
+  admin: ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "tracking:geofences", "trips:monitor-drivers", "trips:monitor-staff", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide", "wallet:review", "appeals:decide", "accounts:manage", "excellence:view-all"],
   // Follow-up (2026-12-22): trips of Maintenance Supervisors and Workers only; Drivers moved to the Applications Department.
   followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "tracking:geofences", "trips:monitor-staff", "fleet:view", "maintenance:request-update", "maintenance:extension-decide", "saved:use", "notifications:operational", "work:review", "trips:start-alerts", "work:hold-decide", "trips:close"],
   supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own", "notifications:own", "tasks:assigned", "tasks:assign-transport", "wallet:own", "inventory:manage"],

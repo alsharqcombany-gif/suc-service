@@ -5,16 +5,18 @@ import { fill } from "@/components/fleet/format";
 import { formatPlate, formatPlateLetters, parsePlate, PLATE_DIGITS, PLATE_LETTERS_MAX, plateDigits, plateLetters } from "@/features/vehicles/plate";
 import type { FleetMessages } from "@/i18n/types";
 
-const SLOTS = Array.from({ length: PLATE_DIGITS }, (_, index) => index);
+const SLOTS = Array.from({ length: PLATE_LETTERS_MAX }, (_, index) => index);
+/** Position of the number field in `inputs`, after the letter slots. */
+const NUMBER = PLATE_LETTERS_MAX;
 
 /**
- * Plate number in every form (user request 2026-12-21): four slots of one digit each, typed right to left, then one slot for the letters.
- * Typing moves to the next slot, Backspace in an empty slot to the previous one, and a pasted or suggested whole
- * plate fills every slot. `name` sends the composed plate with the form; `onChange` gets it too, "" while incomplete.
+ * Plate number in every form (user request 2026-12-23): three slots of one letter each, then the four digits in one field.
+ * Typing a letter moves to the next slot, Backspace in an empty field to the previous one, and a pasted or suggested
+ * whole plate fills everything. `name` sends the composed plate with the form; `onChange` gets it too, "" while incomplete.
  * To clear it, change its `key`. It holds several inputs, so do not wrap it in a `<label>`.
  */
 export function PlateInput({ id, name, label, copy, defaultValue = "", suggestions = [], onChange, describedBy, autoFocus }: Readonly<{
-  /** Given to the first digit, for a `<label htmlFor>`. */
+  /** Given to the first letter slot, for a `<label htmlFor>`. */
   id?: string;
   name?: string;
   label: string;
@@ -28,115 +30,113 @@ export function PlateInput({ id, name, label, copy, defaultValue = "", suggestio
 }>) {
   const listId = useId();
   const initial = parsePlate(defaultValue);
-  const [digits, setDigits] = useState<string[]>(() => SLOTS.map((index) => initial?.digits[index] ?? ""));
-  const [letters, setLetters] = useState(() => (initial ? formatPlateLetters(initial.letters) : ""));
+  const [letters, setLetters] = useState<string[]>(() => SLOTS.map((index) => initial?.letters[index] ?? ""));
+  const [number, setNumber] = useState(initial?.digits ?? "");
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
 
-  const compose = (slots: readonly string[], text: string) => (slots.every(Boolean) && plateLetters(text) ? formatPlate(slots.join(""), text) : "");
+  const typedLetters = letters.join("");
+  // Arabic letters read right to left, Latin ones left to right, whatever the page language.
+  const lettersDir = /\p{Script=Latin}/u.test(typedLetters) ? "ltr" : "rtl";
+
+  const compose = (slots: readonly string[], digits: string) => (slots.some(Boolean) && digits.length === PLATE_DIGITS ? formatPlate(digits, slots.join("")) : "");
   const focus = (index: number) => { inputs.current[index]?.focus(); inputs.current[index]?.select(); };
 
-  function update(slots: string[], text: string) {
-    setDigits(slots);
-    setLetters(text);
-    onChange?.(compose(slots, text));
+  function update(slots: string[], digits: string) {
+    setLetters(slots);
+    setNumber(digits);
+    onChange?.(compose(slots, digits));
   }
 
-  /** A whole plate pasted or picked from the suggestions, in any slot. */
+  /** A whole plate pasted or picked from the suggestions, in any field. */
   function fillWhole(value: string): boolean {
     const whole = parsePlate(value);
     if (!whole || whole.digits.length !== PLATE_DIGITS) return false;
-    update([...whole.digits], formatPlateLetters(whole.letters.slice(0, PLATE_LETTERS_MAX)));
-    focus(PLATE_DIGITS);
+    update(SLOTS.map((index) => whole.letters[index] ?? ""), whole.digits);
+    focus(NUMBER);
     return true;
   }
 
-  function changeDigit(index: number, value: string) {
+  function changeLetter(index: number, value: string) {
     if (fillWhole(value)) return;
-    let typed = plateDigits(value);
-    // One more digit typed in a filled slot replaces it; several (pasted) fill the slots that follow.
-    if (typed.length === 2 && digits[index]) typed = typed.replace(digits[index], "");
-    const slots = [...digits];
+    let typed = plateLetters(value);
+    // One more letter typed in a filled slot replaces it; several (pasted) fill the slots that follow.
+    if (typed.length === 2 && letters[index]) typed = typed.replace(letters[index], "");
+    const slots = [...letters];
     if (!typed) {
       if (value !== "") return;
       slots[index] = "";
-      return update(slots, letters);
+      return update(slots, number);
     }
-    const added = [...typed].slice(0, PLATE_DIGITS - index);
-    added.forEach((digit, offset) => { slots[index + offset] = digit; });
-    update(slots, letters);
+    const added = [...typed].slice(0, PLATE_LETTERS_MAX - index);
+    added.forEach((letter, offset) => { slots[index + offset] = letter; });
+    update(slots, number);
     focus(index + added.length);
   }
 
-  function changeLetters(value: string) {
-    if (fillWhole(value)) return;
-    // Left as typed until the slot loses focus, so phone keyboards are not interrupted; only what cannot be in a plate is dropped.
-    const clean = plateLetters(value);
-    update(digits, clean.length > PLATE_LETTERS_MAX ? formatPlateLetters(clean.slice(0, PLATE_LETTERS_MAX)) : value.replace(/[^\p{L}ـ ]/gu, ""));
+  function changeNumber(value: string) {
+    // A letter typed after the digits is dropped, it must not replace the letters already entered.
+    const stray = typedLetters !== "" && plateLetters(value).length === 1;
+    if (!stray && fillWhole(value)) return;
+    update(letters, plateDigits(value).slice(0, PLATE_DIGITS));
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>, index: number) {
-    const empty = event.currentTarget.value === "";
-    if (event.key === "Backspace" && empty && index > 0) {
+    if (event.key === "Backspace" && event.currentTarget.value === "" && index > 0) {
       event.preventDefault();
-      update(digits.map((digit, slot) => (slot === index - 1 ? "" : digit)), letters);
+      update(letters.map((letter, slot) => (slot === index - 1 ? "" : letter)), number);
       focus(index - 1);
-    } else if (index < PLATE_DIGITS && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
-      // The digits are typed right to left in every language (user request 2026-12-22): the first slot is the rightmost.
-      const next = index + (event.key === "ArrowLeft" ? 1 : -1);
-      if (next < 0 || next >= PLATE_DIGITS) return;
+    } else if (index < NUMBER && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      const next = index + ((event.key === "ArrowLeft") === (lettersDir === "rtl") ? 1 : -1);
+      if (next < 0 || next >= NUMBER) return;
       event.preventDefault();
       focus(next);
     }
   }
 
-  const number = digits.join("");
-  const sameNumber = number.length === PLATE_DIGITS ? suggestions.map(parsePlate).filter((plate) => plate?.digits === number) : [];
+  // With letters typed, only the plates that start with them are offered.
+  const offered = suggestions.filter((plate) => !typedLetters || parsePlate(plate)?.letters.startsWith(typedLetters));
 
   return (
     <div className="plate-input" role="group" aria-label={label} aria-describedby={describedBy}>
-      <div className="plate-digits" dir="rtl">
+      <div className="plate-letters" dir={lettersDir}>
         {SLOTS.map((index) => (
           <input
             key={index}
             id={index === 0 ? id : undefined}
             ref={(node) => { inputs.current[index] = node; }}
-            className="input plate-digit"
-            inputMode="numeric"
+            className="input plate-letter"
             autoComplete="off"
-            required
+            autoCapitalize="characters"
+            spellCheck={false}
+            // Plates of one or two letters exist, so only the first is required.
+            required={index === 0}
             autoFocus={autoFocus && index === 0}
-            aria-label={fill(copy.digit, { n: index + 1 })}
-            list={index === 0 && suggestions.length > 0 ? `${listId}-plates` : undefined}
-            value={digits[index]}
-            onChange={(event) => changeDigit(index, event.currentTarget.value)}
+            aria-label={fill(copy.letter, { n: index + 1 })}
+            value={formatPlateLetters(letters[index])}
+            onChange={(event) => changeLetter(index, event.currentTarget.value)}
             onKeyDown={(event) => onKeyDown(event, index)}
             onFocus={(event) => event.currentTarget.select()}
           />
         ))}
       </div>
       <input
-        ref={(node) => { inputs.current[PLATE_DIGITS] = node; }}
-        className="input plate-letters"
+        ref={(node) => { inputs.current[NUMBER] = node; }}
+        className="input plate-number"
+        inputMode="numeric"
         autoComplete="off"
-        autoCapitalize="characters"
-        spellCheck={false}
         required
-        dir="auto"
-        placeholder={copy.letters}
-        aria-label={copy.letters}
-        list={sameNumber.length > 0 ? `${listId}-letters` : undefined}
-        value={letters}
-        onChange={(event) => changeLetters(event.currentTarget.value)}
-        onBlur={() => setLetters(formatPlateLetters(letters))}
-        onKeyDown={(event) => onKeyDown(event, PLATE_DIGITS)}
+        pattern={`[0-9]{${PLATE_DIGITS}}`}
+        title={copy.digitsHint}
+        dir="ltr"
+        placeholder={copy.digits}
+        aria-label={copy.digits}
+        list={offered.length > 0 ? `${listId}-plates` : undefined}
+        value={number}
+        onChange={(event) => changeNumber(event.currentTarget.value)}
+        onKeyDown={(event) => onKeyDown(event, NUMBER)}
       />
-      {name ? <input type="hidden" name={name} value={compose(digits, letters)} /> : null}
-      {suggestions.length > 0 ? (
-        <>
-          <datalist id={`${listId}-plates`}>{suggestions.map((plate) => <option key={plate} value={plate} />)}</datalist>
-          <datalist id={`${listId}-letters`}>{sameNumber.map((plate) => (plate ? <option key={plate.letters} value={formatPlateLetters(plate.letters)} /> : null))}</datalist>
-        </>
-      ) : null}
+      {name ? <input type="hidden" name={name} value={compose(letters, number)} /> : null}
+      {offered.length > 0 ? <datalist id={`${listId}-plates`}>{offered.map((plate) => <option key={plate} value={plate} />)}</datalist> : null}
     </div>
   );
 }

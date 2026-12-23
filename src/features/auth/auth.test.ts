@@ -39,7 +39,7 @@ describe("roles and permissions", () => {
   });
 
   it("limits every business role to its own dashboard (existing five roles unchanged)", () => {
-    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "tracking:geofences", "trips:monitor-drivers", "trips:monitor-staff", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide", "wallet:review", "inventory:view", "appeals:decide"]);
+    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "tracking:geofences", "trips:monitor-drivers", "trips:monitor-staff", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide", "wallet:review", "appeals:decide", "accounts:manage", "excellence:view-all"]);
     // 2026-12-22: supervisor bank account review + read-only branch inventory (user request); appeals (M3).
     for (const role of DASHBOARD_KEYS) {
       assert.deepEqual(accessibleDashboards(role), [role]);
@@ -85,7 +85,11 @@ describe("roles and permissions", () => {
     for (const role of ROLE_KEYS) {
       assert.equal(hasPermission(role, "evaluations:manage"), role === "admin" || role === "developer", role);
       assert.equal(hasPermission(role, "excellence:view"), role === "worker" || role === "developer", role);
+      // Every branch (user request 2026-12-23); not given to the Developer without the user's approval.
+      assert.equal(hasPermission(role, "excellence:view-all"), role === "admin", role);
     }
+    assert.equal(toInternalPath("/excellence", "ar", "admin"), "/ar/admin/excellence");
+    assert.equal(toInternalPath("/excellence", "ar", "worker"), "/ar/field/excellence");
   });
 
   it("lets only Admin assign tasks and Supervisor, Worker, and Driver receive them (2026-12-09)", () => {
@@ -133,7 +137,7 @@ describe("roles and permissions", () => {
       "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "saved:use", "notifications:operational",
       "notifications:own", "work:submit", "work:review", "evaluations:manage", "fault-types:manage", "excellence:view", "tasks:assign",
       "tasks:assigned", "tasks:assign-transport", "vault:manage", "trips:start-alerts", "work:hold-decide", "trips:close", "wallet:own",
-      "wallet:review", "inventory:manage", "inventory:view",
+      "wallet:review", "inventory:manage",
     ]);
     // No duplicates, nothing unknown; a permission added later is not granted automatically.
     assert.equal(new Set(DEVELOPER_PERMISSIONS).size, DEVELOPER_PERMISSIONS.length);
@@ -249,7 +253,7 @@ describe("routes", () => {
     for (const path of ["/start", "/login", "/forgot-password", "/reset-password", "/register", "/register/pending"]) {
       assert.equal(isPublicPath(path), true, path);
     }
-    for (const path of ["/", "/dashboards/admin", "/login/extra", "/roles/login", "/account", "/account/profile", "/registration-requests", "/register/verify", "/trips"]) {
+    for (const path of ["/", "/dashboards/admin", "/login/extra", "/roles/login", "/account", "/account/profile", "/account/settings", "/registration-requests", "/register/verify", "/trips"]) {
       assert.equal(isPublicPath(path), false, path);
     }
   });
@@ -285,6 +289,7 @@ describe("clean routes", () => {
     assert.equal(toInternalPath("/support", "ar", "driver"), "/ar/support");
     assert.equal(toInternalPath("/support", "ar", "followup"), "/ar/followup/support");
     assert.equal(toInternalPath("/account/profile", "hi", "worker"), "/hi/account/profile");
+    assert.equal(toInternalPath("/account/settings", "ar", "admin"), "/ar/account/settings");
     assert.equal(toInternalPath("/login", "ur", null), "/ur/login");
   });
 
@@ -319,7 +324,7 @@ describe("clean routes", () => {
     assert.equal(toInternalPath("/users", "ar", "admin"), "/ar/developer/users");
     // Field-only pages: the field page redirects a non-field role home instead of a 404.
     assert.equal(toInternalPath("/work", "ar", "admin"), "/ar/field/work");
-    assert.equal(toInternalPath("/excellence", "ar", "followup"), "/ar/field/excellence");
+    assert.equal(toInternalPath("/excellence", "ar", "followup"), "/ar/admin/excellence");
     assert.equal(toInternalPath("/trips", "ar", null), "/ar/admin/trips");
   });
 

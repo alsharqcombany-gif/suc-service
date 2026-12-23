@@ -12,7 +12,7 @@ import {
 
 /**
  * Fault reports «اكتشاف عطل» (2026-12-22). Every action authorizes on the server and validates its input:
- * categories `fault-types:manage` (Admin profile), the Worker's form `work:submit` (own task only),
+ * categories `fault-types:manage` (Admin Settings), the Worker's form `work:submit` (own task only),
  * linking a card `maintenance:manage` (the report and the card in the Supervisor's scope).
  * The report itself is created by `POST /api/work-reports/[id]/fault` (it carries a recording).
  */
@@ -29,7 +29,7 @@ async function admin(source: string, operation: (adminId: string) => Promise<{ o
     reportFaultError(source, error);
     return { ok: false, error: "failed" };
   }
-  revalidatePath("/[locale]/account/profile", "page");
+  revalidatePath("/[locale]/account/settings", "page");
   return { ok: true };
 }
 

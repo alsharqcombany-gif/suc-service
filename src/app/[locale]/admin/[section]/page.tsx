@@ -11,12 +11,12 @@ export default async function AdminSectionRoute({ params, searchParams }: { para
   const one = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
   if (!isLocale(localeParam) || !isAdminSectionKey(section)) notFound();
 
-  const user = await requireUser(localeParam, { permission: "dashboard:admin", returnTo: `/${section}` });
+  const user = await requireUser(localeParam, { permission: section === "excellence" ? "excellence:view-all" : "dashboard:admin", returnTo: `/${section}` });
   const messages = await getMessages(localeParam);
 
   return (
     <AppShell locale={localeParam} messages={messages} activeRole="admin" activeAdminPage={section} user={user}>
-      <AdminSectionPage title={messages.navigation.adminPages[section]} section={section} locale={localeParam} messages={messages} initialContactId={typeof contact === "string" ? contact : undefined} user={user} initialTicketId={typeof ticket === "string" ? ticket : undefined} reportsQuery={section === "reports" ? { tab: one(tab), month: one(month), branch: one(branch), focus: one(focus), role: one(role) } : undefined} vaultQuery={section === "vault" ? { kind: one(kind), month: one(month), tab: one(tab), entry: one(entry), supervisor: one(supervisor) } : undefined} inventoryBranch={section === "inventory" ? one(branch) : undefined} />
+      <AdminSectionPage title={messages.navigation.adminPages[section]} section={section} locale={localeParam} messages={messages} initialContactId={typeof contact === "string" ? contact : undefined} user={user} initialTicketId={typeof ticket === "string" ? ticket : undefined} reportsQuery={section === "reports" ? { tab: one(tab), month: one(month), branch: one(branch), focus: one(focus), role: one(role) } : undefined} excellenceBranch={section === "excellence" ? one(branch) : undefined} vaultQuery={section === "vault" ? { kind: one(kind), month: one(month), tab: one(tab), entry: one(entry), supervisor: one(supervisor) } : undefined} />
     </AppShell>
   );
 }

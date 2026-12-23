@@ -22,7 +22,7 @@ export const fleet: FleetMessages = {
     updatedToast: "Saved",
   },
   /** The slots of a plate number (`components/fleet/plate-input.tsx`). */
-  plateInput: { digit: "Digit {n} of 4", letters: "Letters" },
+  plateInput: { letter: "Letter {n} of 3", digits: "Digits", digitsHint: "Enter 4 digits" },
   stages: {
     detected: "Fault detected",
     to_workshop: "On the way to the workshop",
@@ -134,7 +134,7 @@ export const fleet: FleetMessages = {
     noMatches: "No cards match the filters.",
     clearFilters: "Clear filters",
   },
-  /** Admin profile → Fault categories (2026-12-13). */
+  /** Admin Settings → Fault categories (2026-12-13). */
   faultCategories: {
     title: "Fault categories",
     description: "Maintenance card categories and the days allowed to complete each.",
@@ -144,8 +144,9 @@ export const fleet: FleetMessages = {
     builtin: "Built-in",
     added: "Added",
     hidden: "Hidden",
-    daysRange: "{min}–{max} days · default {default}",
-    daysRangeHours: "{min} h – {max} days · default {default} days",
+    daysRange: "Duration: {min} to {max} days",
+    daysRangeHours: "Duration: {min} h to {max} days",
+    defaultSummary: "Default days: {default}",
     supervisorChooses: "Supervisor picks the days",
     adminSets: "Fixed by the Admin",
     edit: "Edit",

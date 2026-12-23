@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Compiled unit-test output (npm test).
     ".test-build/**",
+    // Third-party text recognition files (scripts/copy-ocr-assets.mjs).
+    "public/ocr/**",
   ]),
 ]);
 

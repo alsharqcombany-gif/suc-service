@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
-import { CancelIcon, ClipboardIcon, EditIcon, EyeOffIcon, PlusIcon, SaveIcon } from "@/components/fleet/modal-icons";
+import { CancelIcon, ClipboardIcon, EditIcon, EyeIcon, EyeOffIcon, PlusIcon, SaveIcon, TrashIcon } from "@/components/fleet/modal-icons";
 import { addTaskType, removeTaskType, renameAddedTaskType, saveEvaluationCard, setTaskTypeVisibility } from "@/features/excellence/actions";
 import { ALLOTTED_MINUTES_MAX, TASK_EVALUATION_CHOICES, type RatingError, type TaskTypeCard, type TaskTypeImageError } from "@/features/excellence/model";
 import type { BranchChoice } from "@/features/work/server";
@@ -24,7 +24,7 @@ type Editing = { mode: "new" } | { mode: "edit"; key: TaskType };
 type Result = { ok: true } | { ok: false; error: RatingError | TaskTypeImageError };
 
 /**
- * Admin profile → "Task and evaluation management" › Task types tab (2026-12-19; was its own card): every task
+ * Admin Settings → "Task and evaluation management" › Task types tab (2026-12-19; was its own card): every task
  * type Workers can choose, built-in or added by the Admin, with its 1–5
  * rating, photo minimums, allotted time and branch. The Admin adds types
  * (names in the four languages, a rating, "before"/"after" photo minimums,
@@ -153,8 +153,8 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
               ]}
               actions={<>
                 <button className="btn sm secondary" type="button" onClick={() => open({ mode: "edit", key: card.key })} disabled={pending}><EditIcon />{copy.edit}</button>
-                <button className="btn sm secondary" type="button" onClick={() => void toggleHidden(card)} disabled={pending}>{card.hidden ? copy.show : copy.hide}</button>
-                {!card.builtin ? <button className="btn sm danger" type="button" onClick={() => void remove(card)} disabled={pending}>{copy.delete}</button> : null}
+                <button className="btn sm secondary" type="button" onClick={() => void toggleHidden(card)} disabled={pending}>{card.hidden ? <><EyeIcon />{copy.show}</> : <><EyeOffIcon />{copy.hide}</>}</button>
+                {!card.builtin ? <button className="btn sm danger" type="button" onClick={() => void remove(card)} disabled={pending}><TrashIcon />{copy.delete}</button> : null}
               </>}
             />
           ))}

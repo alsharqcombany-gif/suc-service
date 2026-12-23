@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useActionState, useId, useState, type ReactNode } from "react";
 import { saveAccountProfile, updateAccountProfile } from "@/features/auth/profile-actions";
 import { isAcceptedAge, isValidIdNumber, MAX_ACCOUNT_AGE, MIN_ACCOUNT_AGE, type AccountProfile } from "@/features/auth/profile";
+import { toWesternDigits } from "@/features/id-scan/number";
 import type { ShiftOption } from "@/features/availability/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { BranchOption } from "@/data/branch-directory";
 import { profileBranchRule, profileRequiresIdNumber, SAKAKA_ALL_BRANCHES_LABEL, type SystemRoleKey } from "@/lib/roles";
 import { AuthNotice } from "./auth-notice";
+import { IdNumberScanner } from "./id-number-scanner";
 import { ProfileCell, type ProfileCellIcon } from "./profile-cell";
 
 /** Active branches loaded on the server, or a load failure. */
@@ -79,7 +81,8 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
   const optionalLabel = (label: string) => `${label} (${copy.optional})`;
   const continueLabel = locale === "ar" ? "أكمل" : locale === "hi" ? "आगे बढ़ें" : locale === "ur" ? "جاری رکھیں" : "Continue";
 
-  const allFields: readonly ({ key: string; icon: ProfileCellIcon; label: string; control: ReactNode } | null)[] = [
+  /** `grouped`: the control holds its own buttons, so the label names the input instead of wrapping it all. */
+  const allFields: readonly ({ key: string; icon: ProfileCellIcon; label: string; control: ReactNode; grouped?: boolean } | null | undefined)[] = [
     { key: "age", icon: "calendar", label: copy.age, control: (
         <input id={`${id}-age`} className="input" type="number" name="age" min={MIN_ACCOUNT_AGE} max={MAX_ACCOUNT_AGE} step="1" inputMode="numeric" autoComplete="off" placeholder={copy.agePlaceholder} value={age} onChange={(event) => setAge(event.currentTarget.value)} required />
     ) },
@@ -89,16 +92,19 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
     { key: "nationality", icon: "globe", label: copy.nationality, control: (
         <input id={`${id}-nationality`} className="input" type="text" name="nationality" autoComplete="country-name" maxLength={80} placeholder={copy.nationalityPlaceholder} value={nationality} onChange={(event) => setNationality(event.currentTarget.value)} required />
     ) },
-    needsIdNumber ? { key: "idNumber", icon: "id", label: copy.idNumber, control: (
+    needsIdNumber ? { key: "idNumber", icon: "id", label: copy.idNumber, grouped: true, control: (
       <>
-        <input id={`${id}-idNumber`} className="input" type="text" name="idNumber" inputMode="numeric" autoComplete="off" dir="ltr" maxLength={10} pattern="[12][0-9]{9}" placeholder={copy.idNumberPlaceholder} value={idNumber} onChange={(event) => setIdNumber(event.currentTarget.value)} aria-describedby="profile-id-number-hint" required />
+        <IdNumberScanner messages={messages} disabled={pending} onNumber={setIdNumber}>
+          <input id={`${id}-idNumber`} className="input" type="text" name="idNumber" inputMode="numeric" autoComplete="off" dir="ltr" pattern="[12][0-9]{9}" placeholder={copy.idNumberPlaceholder} value={idNumber} onChange={(event) => setIdNumber(toWesternDigits(event.currentTarget.value).replace(/[^0-9]/g, "").slice(0, 10))} aria-describedby="profile-id-number-hint" required />
+        </IdNumberScanner>
         <span className="hint" id="profile-id-number-hint">{copy.idNumberHint}</span>
       </>
     ) } : null,
-    { key: "address", icon: "pin", label: optionalLabel(copy.address), control: (
+    // Optional details are not asked for at first completion; they are added later from the profile page (user request 2026-12-23).
+    edit && { key: "address", icon: "pin", label: optionalLabel(copy.address), control: (
         <input id={`${id}-address`} className="input" type="text" name="address" autoComplete="street-address" maxLength={200} placeholder={copy.addressPlaceholder} value={address} onChange={(event) => setAddress(event.currentTarget.value)} />
     ) },
-    { key: "city", icon: "pin", label: optionalLabel(copy.city), control: (
+    edit && { key: "city", icon: "pin", label: optionalLabel(copy.city), control: (
         <input id={`${id}-city`} className="input" type="text" name="city" autoComplete="address-level2" maxLength={120} placeholder={copy.cityPlaceholder} value={city} onChange={(event) => setCity(event.currentTarget.value)} />
     ) },
     // Follow-up, Applications and Developer work across every branch and are never asked for one.
@@ -130,7 +136,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
         </select>
     ) },
   ];
-  const fields = allFields.filter((field) => field !== null);
+  const fields = allFields.filter((field) => field != null);
   const notices = (
     <>
       {branchNotice ? <AuthNotice tone="danger" id="profile-branch-notice">{branchNotice}</AuthNotice> : null}
@@ -172,7 +178,12 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
     <form className="form-stack account-profile-form" action={action} aria-describedby={error ? "profile-error" : undefined}>
       {errorNotice}
       <input type="hidden" name="locale" value={locale} />
-      {fields.map((field) => (
+      {fields.map((field) => field.grouped ? (
+        <div className="field" key={field.key}>
+          <label className="field-label" htmlFor={`${id}-${field.key}`}>{field.label}</label>
+          {field.control}
+        </div>
+      ) : (
         <label className="field" key={field.key}>
           <span className="field-label">{field.label}</span>
           {field.control}

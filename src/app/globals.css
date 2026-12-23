@@ -424,7 +424,7 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .account-profile-disclosure { margin-inline-start: auto; color: var(--suc-color-accent); font-size: 22px; transition: transform .18s ease; }
 .account-profile-info[open] .account-profile-disclosure { transform: rotate(180deg); }
 .account-profile-info > summary:focus-visible { outline: var(--suc-focus-outline); outline-offset: -3px; }
-.account-profile-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
+.account-profile-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; padding-block-start: var(--suc-layout-stack-gap); }
 .account-profile-heading h1 { margin: 0; color: var(--suc-color-brand); font: var(--suc-weight-black) var(--suc-text-page-title)/1.25 var(--suc-font-display); }
 .account-profile-heading p { margin: 6px 0 0; color: var(--suc-color-text-secondary); }
 .account-profile-hero { min-height: 150px; display: flex; align-items: center; gap: 20px; padding: 24px; background: linear-gradient(110deg, var(--suc-color-accent-soft), var(--suc-color-surface) 45%, var(--suc-color-surface)); }
@@ -581,12 +581,14 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .branch-profile-hero p { margin: 4px 0 0; color: var(--suc-color-text-secondary); font-size: 12px; }
 .suc-ds .branch-profile-avatar { width: 60px; height: 60px; background: var(--suc-color-accent-soft); color: var(--suc-color-brand); font-size: 18px; }
 .suc-ds .branch-profile-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block-start: 18px; border-block-start: 1px solid var(--suc-color-border-subtle); }
-.suc-ds .branch-profile-shift { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+/* Admin actions on the profile header (Edit, Remove, Suspend/Restore, Delete; 2026-12-23), at the inline end. */
+.suc-ds .branch-profile-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.suc-ds .branch-profile-actions-divider { align-self: stretch; width: 1px; margin-inline: 4px; background: var(--suc-color-border-subtle); }
 .suc-ds .branch-profile-overview ~ .panel { margin-block-end: var(--suc-layout-stack-gap); }
 /* Assigned tasks (إسناد مهمة, 2026-12-09): branch team button, branch list, assignee panel. */
 .suc-ds .assignment-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
 /* "My status" (available / on shift) on the Worker and Driver dashboards, and the notes under the "Add note" form (2026-12-20). */
-/* Shift form (Admin profile), the active-task cards, and each hold's line in Follow-up's review (2026-12-20). */
+/* Shift form (Admin Settings), the active-task cards, and each hold's line in Follow-up's review (2026-12-20). */
 .suc-ds .shift-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
 .suc-ds .shift-days label, .suc-ds .shift-split { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 .suc-ds .shift-hours { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -617,6 +619,9 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .assignment-summary { padding: 14px 20px 4px; }
 .suc-ds .assignment-counts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .suc-ds .assignment-description { white-space: pre-line; overflow-wrap: anywhere; font-weight: 600; }
+.suc-ds .assignment-location { display: inline-flex; align-items: center; gap: 6px; justify-self: start; width: fit-content; min-height: 32px; color: var(--suc-color-accent); font-size: var(--suc-text-caption); font-weight: var(--suc-weight-bold); }
+.suc-ds .assignment-location svg { width: 16px; height: 16px; flex: none; }
+.suc-ds .assign-location-remove { justify-self: start; width: fit-content; }
 .suc-ds .assignment-notice { margin: 0 20px 12px; }
 /* Assign-task dialog (design: user mockup 2026-12-09): tinted header, two tabbed sections, icon selects, icon footer. */
 .suc-ds .fleet-modal.assign-task-modal { width: min(640px, 100%); }
@@ -1231,14 +1236,14 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .fault-report-facts dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .suc-ds .fault-report-reason { margin: 0; padding: 12px 14px; border-radius: var(--suc-radius-sm); background: var(--suc-color-surface-subtle); border: 1px solid var(--suc-color-border-subtle); white-space: pre-line; overflow-wrap: anywhere; }
 
-/* Plate number (`components/fleet/plate-input.tsx`): four one-digit slots, then one slot for the letters. */
+/* Plate number (`components/fleet/plate-input.tsx`): three one-letter slots, then one field for the four digits. */
 .suc-ds .plate-input { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; }
-.suc-ds .plate-digits { display: flex; flex: 1.6; gap: 6px; min-width: 0; max-width: 240px; }
-.suc-ds .plate-input .plate-digit { flex: 1; width: 0; min-width: 0; height: 48px; padding: 0; border-radius: 10px; text-align: center; font-size: 18px; font-weight: 700; }
-.suc-ds .plate-input .plate-letters { flex: 1; width: 0; min-width: 72px; max-width: 160px; height: 48px; padding-inline: 8px; border-radius: 10px; text-align: center; font-size: 16px; font-weight: 700; }
-.suc-ds .plate-input .plate-letters::placeholder { font-weight: 500; }
+.suc-ds .plate-letters { display: flex; flex: 1.6; gap: 6px; min-width: 0; max-width: 240px; }
+.suc-ds .plate-input .plate-letter { flex: 1; width: 0; min-width: 0; height: 48px; padding: 0; border-radius: 10px; text-align: center; font-size: 18px; font-weight: 700; }
+.suc-ds .plate-input .plate-number { flex: 1; width: 0; min-width: 72px; max-width: 160px; height: 48px; padding-inline: 8px; border-radius: 10px; text-align: center; font-size: 16px; font-weight: 700; }
+.suc-ds .plate-input .plate-number::placeholder { font-weight: 500; }
 .suc-ds .plate-input input::-webkit-calendar-picker-indicator { display: none !important; }
-/* "Add a vehicle" in place of the vehicle list: plate and back, then the branch on its own line. */
+/* "Add a vehicle" in place of the vehicle list: plate and back, then the branch on its own line when there are several. */
 .suc-ds .task-new-vehicle { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 8px; min-width: 0; }
 .suc-ds .task-new-vehicle .select { grid-column: 1 / -1; min-width: 0; }
 .suc-ds .task-new-vehicle-back { display: inline-grid; flex: none; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--suc-color-accent-soft); color: var(--suc-color-brand-deep); cursor: pointer; }
@@ -1383,6 +1388,29 @@ form.developer-toolbar { justify-content: flex-start; }
 .field-photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; }
 .field-photo-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; border: 1px solid var(--suc-color-border-subtle); }
 .suc-ds .fleet-modal.field-camera-dialog { width: min(640px, 100%); }
+/* ID card scan: the preview is cropped to 4:3 (video and frame alike) so the card frame is large on a phone. */
+.camera-framed { position: relative; overflow: hidden; aspect-ratio: 4 / 3; border-radius: 10px; background: #000; }
+.camera-framed .field-camera-video { height: 100%; max-height: none; object-fit: cover; }
+.id-scan-frame { position: absolute; inset: 0; width: 100%; height: 100%; }
+.id-scan-frame path { fill: rgb(0 0 0 / 45%); }
+.id-scan-frame rect { fill: none; stroke: #fff; stroke-width: 3px; vector-effect: non-scaling-stroke; }
+.id-scan-frame.is-good rect { stroke: var(--suc-color-success); stroke-width: 5px; }
+.id-scan { display: grid; gap: 6px; }
+/* One field: the "+" sits inside it, at its end (left in Arabic). The input itself is always left to right. */
+.id-scan-field { position: relative; }
+.suc-ds .id-scan-field .input { width: 100%; }
+.suc-ds .id-scan-field:dir(rtl) .input { padding-left: 56px; }
+.suc-ds .id-scan-field:dir(ltr) .input { padding-right: 56px; }
+.id-scan-add { position: absolute; inset-block: 4px; inset-inline-end: 4px; }
+.id-scan-add > button { display: grid; place-items: center; width: 44px; height: 100%; padding: 0; border: 0; border-radius: 8px; background: var(--suc-color-accent-wash); color: var(--suc-color-brand); cursor: pointer; }
+.id-scan-add > button:disabled { opacity: .5; cursor: not-allowed; }
+.id-scan-add > button:focus-visible { outline: 2px solid var(--suc-color-focus-border); outline-offset: 2px; }
+.id-scan-add > button svg { width: 22px; height: 22px; }
+.id-scan-menu { top: calc(100% + 8px); bottom: auto; }
+.id-scan-menu .hint { margin: 4px 10px 6px; font-size: var(--suc-text-small); color: var(--suc-color-text-tertiary); }
+.id-scan-photo { display: block; width: 100%; border-radius: 10px; }
+.suc-ds .id-scan-guidance, .suc-ds .id-scan-result { margin: 12px 0; }
+.id-scan-result ul { margin: 6px 0 0; padding-inline-start: 20px; }
 .field-camera-video { display: block; width: 100%; max-height: 60vh; border-radius: 10px; background: #000; object-fit: contain; }
 /* Live field camera: sharing indicator on supervisor pages, viewer on Admin trip detail. */
 .live-camera-sharing { display: flex; align-items: flex-start; gap: 10px; max-width: min(380px, calc(100vw - 32px)); padding: 10px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-control); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-panel); }
@@ -1872,6 +1900,8 @@ form.developer-toolbar { justify-content: flex-start; }
 
 /* ── Excellence & evaluation dashboard (لوحة التميز والتقييم, one panel after the user's reference 2026-12-22) ── */
 .suc-ds .excellence-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.suc-ds .excellence-toolbar .excellence-branch { width: auto; min-width: 200px; max-width: 100%; }
+.suc-ds .excellence-leader-branch { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-strong-sm); text-align: center; }
 .suc-ds .excellence-toolbar .excellence-updated { font-variant-numeric: tabular-nums; }
 /* Podium section: no card around it (user request 2026-12-22); each place is its own tile. */
 .suc-ds .excellence-top { margin-bottom: 20px; }
@@ -1921,9 +1951,16 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .excellence-group { margin: 8px 0 0; padding: 8px 10px; border-radius: var(--suc-radius-sm); background: var(--suc-color-surface-subtle); color: var(--suc-color-text-secondary); font-size: var(--suc-text-strong-sm); font-weight: var(--suc-weight-bold); }
 .suc-ds .excellence-group small { margin-inline-start: 6px; padding: 1px 8px; border-radius: var(--suc-radius-pill); background: var(--suc-color-surface); color: var(--suc-color-text-tertiary); font-variant-numeric: tabular-nums; }
 
-/* ── Admin profile: evaluation cards ─────────────────────────────────────── */
-.suc-ds .evaluation-cards .panel-head { align-items: flex-start; gap: 12px; }
-.suc-ds .evaluation-cards-body { display: grid; gap: 14px; padding: var(--suc-layout-stack-gap) 20px 20px; }
+/* ── Admin Settings: evaluation cards ─────────────────────────────────────── */
+.suc-ds .evaluation-cards .panel-head { align-items: center; gap: 12px; }
+.suc-ds :is(.evaluation-cards, .task-evaluation-admin) > .panel-head .panel-title { flex: 1 1 auto; min-width: 0; }
+/* Phones: the header's button goes under the title instead of squeezing it. */
+@media (max-width: 600px) {
+  .suc-ds .evaluation-cards > .panel-head { flex-wrap: wrap; }
+  .suc-ds .evaluation-cards > .panel-head .panel-title { flex-basis: calc(100% - 60px); }
+  .suc-ds .evaluation-cards > .panel-head > .btn { width: 100%; justify-content: center; }
+}
+.suc-ds .evaluation-cards-body { display: grid; gap: 14px; padding: 17px; }
 .suc-ds .evaluation-card-form { display: grid; gap: 14px; }
 .suc-ds .evaluation-card-form .field { max-width: 360px; margin: 0; }
 /* Rating (dropdown), allotted time, and branch: one row of three, stacked on small screens. */
@@ -1946,11 +1983,13 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .evaluation-card.is-hidden { border-style: dashed; background: var(--suc-color-surface-sunken); }
 .suc-ds .evaluation-card.is-hidden .evaluation-card-head strong,
 .suc-ds .evaluation-card.is-hidden .evaluation-card-meter { opacity: 0.6; }
-.suc-ds .evaluation-cards-note { margin: 0; color: var(--suc-color-text-tertiary); font-size: 12px; }
-/* Fault categories (Admin profile, 2026-12-13): same cards as Tasks and Evaluations, plus the Supervisor-choice switch. */
+.suc-ds .evaluation-cards-note { margin: 0; padding: 10px 14px; border-radius: var(--suc-radius-md); background: var(--suc-color-surface-subtle); color: var(--suc-color-text-secondary); font-size: 13px; line-height: 1.7; }
+.suc-ds .record-grid + .evaluation-cards-note { margin-block-start: 14px; }
+.suc-ds .evaluation-cards-body > .record-grid + .evaluation-cards-note { margin-block-start: 0; }
+/* Fault categories (Admin Settings, 2026-12-13): same cards as Tasks and Evaluations, plus the Supervisor-choice switch. */
 /* Fault categories: minimum value + unit (days / hours), 2026-12-17. */
 .suc-ds .fault-min-duration { display: grid; grid-template-columns: minmax(0, 1fr) minmax(84px, auto); gap: 8px; }
-/* Admin profile → Evaluation (التقييم, 2026-12-17): same card layout as "Tasks and Evaluations". */
+/* Admin Settings → Evaluation (التقييم, 2026-12-17): same card layout as "Tasks and Evaluations". */
 .suc-ds .branch-evaluation-stars { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); background: var(--suc-color-surface-subtle); }
 .suc-ds .branch-evaluation-stars-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .suc-ds .branch-evaluation-stars-head > div { display: grid; gap: 4px; min-width: 0; }
@@ -2175,18 +2214,19 @@ form.developer-toolbar { justify-content: flex-start; }
   .suc-ds .branch-directory-table th:nth-child(2) { width: 5.5%; }
   .suc-ds .branch-directory-table th:nth-child(3) { width: 8.5%; }
   .suc-ds .branch-directory-table th:is(:nth-child(4), :nth-child(5), :nth-child(8)) { width: 4.5%; }
-  .suc-ds .branch-directory-table th:is(:nth-child(6), :nth-child(7), :nth-child(9), :nth-child(15)) { width: 5%; }
+  .suc-ds .branch-directory-table th:is(:nth-child(6), :nth-child(7), :nth-child(9)) { width: 5%; }
   .suc-ds .branch-directory-table th:nth-child(10) { width: 7.5%; }
   .suc-ds .branch-directory-table th:nth-child(11) { width: 6%; }
   .suc-ds .branch-directory-table th:is(:nth-child(12), :nth-child(13)) { width: 7%; }
   .suc-ds .branch-directory-table th:nth-child(14) { width: 6.5%; }
-  .suc-ds .branch-directory-table th:nth-child(16) { width: 9%; }
+  .suc-ds .branch-directory-table th:nth-child(15) { width: 11%; }
   /* The actions stay in view while a narrower screen scrolls the table sideways. */
   .suc-ds .branch-directory-table :is(th, td):last-child { position: sticky; inset-inline-end: 0; z-index: 1; background: var(--suc-color-surface); }
   .suc-ds .branch-directory-table .branch-row-action-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
 }
 .suc-ds .branch-completion { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; white-space: nowrap; }
-.suc-ds .branch-directory-table td .status { max-width: 100%; }
+/* No status column (user request 2026-12-23): an inactive branch is faded; its actions stay at full strength. */
+.suc-ds .branch-directory-table tr.is-inactive > td:not(.branch-row-actions) { opacity: .5; }
 
 /* Direct links to one record (user request 2026-12-17): the row a notification, alert, or activity points to is
    scrolled into view and highlighted once (`useFocusTarget`, `data-focus`); the highlight fades out by itself. */
@@ -2230,7 +2270,7 @@ form.developer-toolbar { justify-content: flex-start; }
 /* Record tiles (user request 2026-12-19, "Task and evaluation management" mockup; `components/layout/record-tile.tsx`):
    one tile for every managed record in a grid (task types, evaluations, fault categories). */
 .suc-ds .record-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
-.suc-ds .record-tile { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: start; min-width: 0; padding: 16px; border: 1px solid var(--suc-color-border-subtle); border-radius: 16px; background: var(--suc-color-surface); }
+.suc-ds .record-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 1fr auto; gap: 14px; align-items: start; min-width: 0; padding: 16px; border: 1px solid var(--suc-color-border-subtle); border-radius: 16px; background: var(--suc-color-surface); }
 .suc-ds .record-tile.is-muted { border-style: dashed; background: var(--suc-color-surface-sunken); }
 .suc-ds .record-tile.is-muted :is(.record-tile-icon, .record-tile-head h3) { opacity: .6; }
 .suc-ds .record-tile-icon { width: 52px; height: 52px; border-radius: 14px; background: var(--suc-color-accent-wash); color: var(--suc-color-brand); }
@@ -2242,15 +2282,24 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .record-tile-meta li { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .suc-ds .record-tile-meta li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .suc-ds .record-tile-meta svg { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--suc-color-text-tertiary); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.suc-ds .record-tile-actions { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+/* The buttons sit in one row at the bottom of the tile, level across a row of tiles, so the text keeps the full width. */
+.suc-ds .record-tile-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; padding-block-start: 12px; border-block-start: 1px solid var(--suc-color-border-faint); }
+.suc-ds .record-tile-actions > .btn { flex: 1 1 auto; justify-content: center; }
+/* Four buttons: two even rows, not three and a lone one. */
+.suc-ds .record-tile-actions:has(> .btn:nth-child(4)) > .btn { flex-basis: calc(50% - 4px); }
+/* A single record takes the whole row, its buttons at the end, instead of leaving an empty space beside it. */
+.suc-ds .record-tile:only-child { grid-column: 1 / -1; }
+@media (min-width: 761px) {
+  .suc-ds .record-tile:only-child { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto; align-items: center; }
+  .suc-ds .record-tile:only-child > .record-tile-actions { grid-column: auto; padding: 0; border: 0; }
+  .suc-ds .record-tile:only-child > .record-tile-actions > .btn { flex: none; }
+}
 .suc-ds .record-tile-actions .btn svg { width: 15px; height: 15px; }
 .suc-ds .section-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 16px; }
 .suc-ds .section-toolbar > p { flex: 1 1 280px; margin: 0; color: var(--suc-color-text-secondary); font-size: 14px; }
 @media (max-width: 1279px) { .suc-ds .record-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) {
   .suc-ds .record-grid { grid-template-columns: minmax(0, 1fr); }
-  .suc-ds .record-tile { grid-template-columns: auto minmax(0, 1fr); }
-  .suc-ds .record-tile-actions { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; }
 }
 
 /* Management card (same mockup): a `TabbedCard` with `layout="bar"` shows its summary tiles under the header and its
@@ -2258,8 +2307,8 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .panel[data-tab-layout="bar"] > .card-intro { padding: 0 var(--suc-layout-grid-gap) 16px; }
 /* No separator lines between the header, the summary tiles and the tabs (user request 2026-12-19). */
 .suc-ds .panel[data-tab-layout="bar"] > .panel-head { border-bottom: 0; }
-.suc-ds .panel[data-tab-layout="bar"] > .card-tab-strip { padding: 4px var(--suc-layout-grid-gap) 0; }
-.suc-ds .panel[data-tab-layout="bar"] > .tab-panel { padding: 18px var(--suc-layout-grid-gap) var(--suc-layout-grid-gap); }
+.suc-ds .panel[data-tab-layout="bar"] > .card-tab-strip { padding: 4px 17px 0; }
+.suc-ds .panel[data-tab-layout="bar"] > .tab-panel { padding: 17px; }
 .suc-ds .tab-bar.is-wide { display: flex; width: 100%; max-width: none; padding: 0; gap: 0; overflow: hidden; border: 1px solid var(--suc-color-border-subtle); border-radius: 14px 14px 0 0; background: color-mix(in srgb, var(--suc-color-brand) 6%, var(--suc-color-surface)); box-shadow: none; }
 .suc-ds .tab-bar.is-wide button { flex: 1 1 0; justify-content: center; gap: 10px; min-height: 52px; padding: 10px 16px; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--suc-color-text-secondary); font-size: 16px; font-weight: 700; }
 .suc-ds .tab-bar.is-wide button + button { border-inline-start: 1px solid var(--suc-color-border-subtle); }

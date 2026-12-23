@@ -30,7 +30,7 @@ export function feedItemHref(item: FeedItem, linkSection: FeedLinkSection): stri
       if (item.entityType === "wallet_entry" && item.entityId) return walletEntryHref(item.entityId, linkSection);
       // A fault report (2026-12-22) opens on the Supervisor's maintenance cards page.
       if (item.entityType === "vehicle_fault" && item.entityId) return linkSection === "supervisor" ? `/maintenance-cards?fault=${encodeURIComponent(item.entityId)}` : null;
-      if (item.entityType === "inventory_item") return linkSection === "admin" || linkSection === "supervisor" ? "/inventory" : null;
+      if (item.entityType === "inventory_item") return linkSection === "supervisor" ? "/inventory" : null;
       if (item.category === "tasks") return "/";
       return item.entityType === "maintenance_card" && item.entityId ? cardHref(item.entityId, linkSection) : null;
     case "support": {

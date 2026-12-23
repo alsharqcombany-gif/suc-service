@@ -75,6 +75,8 @@ type AppShellProps = Readonly<{
   activeSupervisorPage?: SupervisorPageKey | "dashboard";
   activeDeveloperPage?: DeveloperPageKey;
   activeProfile?: boolean;
+  /** The Admin's Settings page is open. */
+  activeSettings?: boolean;
   /** Active page of the shared field-staff dashboard (Worker and Driver). */
   activeFieldPage?: FieldPageKey;
   /** Server-verified user. Navigation only mirrors server permissions; it does not enforce them. */
@@ -99,10 +101,10 @@ function AdminNavigationIcon({ page }: Readonly<{ page: AdminPageKey }>) {
       return <path d="M6 3h12v18l-6-4-6 4V3Z" />;
     case "communications":
       return <><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.8 8.8 0 0 1-3.5-.7L4 20l1.2-3.5A7.2 7.2 0 0 1 4 12a7.5 7.5 0 0 1 8-7.5 7.5 7.5 0 0 1 8 7Z" /><path d="M8 12h.01M12 12h.01M16 12h.01" /></>;
+    case "excellence":
+      return <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z" />;
     case "vault":
       return <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="12" cy="12" r="3.5" /><path d="M12 8.5V7M12 17v-1.5M15.5 12H17M7 12h1.5M7 20v1.5M17 20v1.5" /></>;
-    case "inventory":
-      return <><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" /><path d="m4 7.5 8 4.5 8-4.5M12 12v9" /></>;
     case "support":
       return <><path d="M4 13v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="12" width="4" height="7" rx="2" /><rect x="17" y="12" width="4" height="7" rx="2" /><path d="M17 19a5 3 0 0 1-5 3h-2" /></>;
   }
@@ -132,10 +134,10 @@ function SupervisorNavigationIcon({ page }: Readonly<{ page: SupervisorPageKey |
   if (page === "workshops") return <><path d="M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5l-2.5 2.5-3-3 2.5-2.5Z" /></>;
   if (page === "trips") return <><path d="M3 13h18l-2-6H5l-2 6Z" /><path d="M5 13v5h2m10 0h2v-5M7 18h10" /><circle cx="7" cy="15" r="1" /><circle cx="17" cy="15" r="1" /></>;
   if (page === "bank-account") return <><path d="M3 10 12 4l9 6" /><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18" /></>;
+  if (page === "inventory") return <><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" /><path d="m4 7.5 8 4.5 8-4.5M12 12v9" /></>;
 
-  const icons: Record<Exclude<SupervisorPageKey, "maintenance-cards" | "workshops" | "trips" | "bank-account"> | "dashboard", AdminPageKey> = {
+  const icons: Record<Exclude<SupervisorPageKey, "maintenance-cards" | "workshops" | "trips" | "bank-account" | "inventory"> | "dashboard", AdminPageKey> = {
     dashboard: "dashboard",
-    inventory: "inventory",
     communications: "communications",
     notifications: "notifications",
     support: "support",
@@ -173,12 +175,12 @@ function NavCount({ value, label }: Readonly<{ value: number | null | undefined;
   return <span className="nav-badge alert" aria-label={label.replace("{count}", String(value))}>{text}</span>;
 }
 
-export function AppShell({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeApplicationsPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeFieldPage, user, taskOnly = false }: AppShellProps) {
+export function AppShell({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeApplicationsPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeSettings = false, activeFieldPage, user, taskOnly = false }: AppShellProps) {
   const currentRole = activeRole ?? user.role ?? "followup";
   // Changes made by others show at once (user request 2026-12-21): the badges, the feed, and the page itself.
   useLiveConnection({ id: user.id, role: user.role, branchId: user.branchId, viewed: Boolean(user.viewedBy) });
   const livePage = currentRole === "admin" || currentRole === "developer" ? activeAdminPage : currentRole === "followup" ? activeFollowupPage : currentRole === "applications" ? activeApplicationsPage : currentRole === "supervisor" ? activeSupervisorPage : activeFieldPage;
-  useLivePage(livePageAreas(currentRole, activeProfile || activeDeveloperPage || (activeFieldPage === "support") ? null : livePage));
+  useLivePage(livePageAreas(currentRole, activeProfile || activeSettings || activeDeveloperPage || (activeFieldPage === "support") ? null : livePage));
   // Every other sidebar badge (2026-12-17): one request for the role's counts, checked on the server.
   const badges = useNavBadges(user.role !== null && !taskOnly, user.id, user.role);
   const supportUnread = badges?.support ?? 0;
@@ -398,7 +400,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
               <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page="support" /></svg>
               {messages.navigation.adminPages.support}{supportBadge}
             </Link>
-          </> : user.role === "admin" ? ADMIN_PAGE_KEYS.map((page) => (
+          </> : user.role === "admin" ? <>{ADMIN_PAGE_KEYS.map((page) => (
             <Link
             className={!activeProfile && activeAdminPage === page ? "active" : ""}
               href={getAdminPagePath(locale, page)}
@@ -410,7 +412,13 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
               {messages.navigation.adminPages[page]}
               {adminNavCount(page)}
             </Link>
-          )) : user.role === "followup" ? (["dashboard", ...FOLLOWUP_PAGE_KEYS] as const).map((page) => {
+          ))}
+            {/* The system settings (moved here from the profile menu, user request 2026-12-23). */}
+            <Link className={activeSettings ? "active" : ""} href={getLocalizedPath(locale, "account-settings")} aria-current={activeSettings ? "page" : undefined} onClick={() => setMobileOpen(false)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9" /><circle cx="16" cy="7" r="3" /><circle cx="8" cy="17" r="3" /></svg>
+              {messages.onboarding.settingsTitle}
+            </Link>
+          </> : user.role === "followup" ? (["dashboard", ...FOLLOWUP_PAGE_KEYS] as const).map((page) => {
             const isActive = activeFollowupPage === page;
             const href = getFollowupPagePath(locale, page);
             return (

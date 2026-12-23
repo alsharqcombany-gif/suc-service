@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ChangeEvent, type CSSProperties } from "react";
-import type { BranchDirectoryRow, BranchStatus } from "@/data/branch-directory";
+import type { BranchDirectoryRow } from "@/data/branch-directory";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { useBranchDirectory } from "./branch-directory-workspace";
@@ -15,7 +15,7 @@ export function BranchDirectory({ locale, messages }: Props) {
   const [query, setQuery] = useState("");
   const copy = messages.branchDirectory;
   const { rows: branchRows, openBranchPage, statusError } = useBranchDirectory();
-  const emptyColumnLabels = [copy.columns.name, copy.columns.region, copy.columns.supervisor, copy.columns.workers, copy.columns.vehicles, copy.columns.operationalVehicles, copy.columns.inMaintenanceVehicles, copy.columns.delayedVehicles, copy.columns.openCards, copy.columns.workshop, copy.columns.completion, copy.columns.totalCost, copy.columns.paid, copy.columns.remaining, copy.columns.status, copy.columns.actions];
+  const emptyColumnLabels = [copy.columns.name, copy.columns.region, copy.columns.supervisor, copy.columns.workers, copy.columns.vehicles, copy.columns.operationalVehicles, copy.columns.inMaintenanceVehicles, copy.columns.delayedVehicles, copy.columns.openCards, copy.columns.workshop, copy.columns.completion, copy.columns.totalCost, copy.columns.paid, copy.columns.remaining, copy.columns.actions];
   const numberFormat = new Intl.NumberFormat(locale);
   const percentFormat = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
   const currencyFormat = new Intl.NumberFormat(locale, { style: "currency", currency: "SAR", maximumFractionDigits: 0 });
@@ -79,7 +79,7 @@ export function BranchDirectory({ locale, messages }: Props) {
           <div className="table-scroll table-cards">
             <table className="branch-directory-table" style={{ "--table-min-width": "0px", "--table-min-width-mobile": "0px" } as CSSProperties}>
               <colgroup>
-                {["9%", "5%", "11%", "4%", "4%", "5%", "5%", "4%", "6%", "7%", "5%", "7%", "6%", "6%", "8%", "8%"].map((width, index) => <col key={index} style={{ width }} />)}
+                {["11%", "5%", "12%", "4%", "4%", "5%", "5%", "4%", "6%", "7%", "7%", "7%", "6%", "6%", "11%"].map((width, index) => <col key={index} style={{ width }} />)}
               </colgroup>
               <thead>
                 <tr>
@@ -97,7 +97,6 @@ export function BranchDirectory({ locale, messages }: Props) {
                   <th scope="col">{copy.columns.totalCost}</th>
                   <th scope="col">{copy.columns.paid}</th>
                   <th scope="col">{copy.columns.remaining}</th>
-                  <th scope="col">{copy.columns.status}</th>
                   <th scope="col">{copy.columns.actions}</th>
                 </tr>
               </thead>
@@ -129,7 +128,7 @@ function BranchRow({ branch, locale, messages, formats, onOpen }: Readonly<{ bra
   return (
     <tr
       {...tabs.containerProps}
-      className="branch-clickable-row"
+      className={`branch-clickable-row${branch.status === "inactive" ? " is-inactive" : ""}`}
       onClick={(event) => {
         if (event.target instanceof Element && event.target.closest("button, a, input, select")) return;
         onOpen(branch);
@@ -137,6 +136,7 @@ function BranchRow({ branch, locale, messages, formats, onOpen }: Readonly<{ bra
     >
       <td className="cell-primary" data-label={copy.columns.name}>
         <button type="button" className="branch-name-link" onClick={() => onOpen(branch)}>{branch.name}</button>
+        {branch.status === "inactive" ? <span className="sr-only">{copy.states.inactive}</span> : null}
       </td>
       {tabs.cell}
       <td data-card-group="1" data-label={copy.columns.region}>{copy.regions[branch.region]}</td>
@@ -152,7 +152,6 @@ function BranchRow({ branch, locale, messages, formats, onOpen }: Readonly<{ bra
       <td className="num" data-card-group="3" data-label={copy.columns.totalCost}>{money(branch.totalCost)}</td>
       <td className="num" data-card-group="3" data-label={copy.columns.paid}>{money(branch.paid)}</td>
       <td className="num" data-card-group="3" data-label={copy.columns.remaining}>{money(branch.remaining)}</td>
-      <td data-label={copy.columns.status}><span className={`status ${statusTone[branch.status]}`}>{copy.states[branch.status]}</span></td>
       <td className="branch-row-actions cell-wide" data-label={copy.columns.actions}>
         <span className="sr-only">{copy.columns.actions}</span>
         <BranchRowActions branch={branch} />
@@ -160,8 +159,6 @@ function BranchRow({ branch, locale, messages, formats, onOpen }: Readonly<{ bra
     </tr>
   );
 }
-
-const statusTone: Readonly<Record<BranchStatus, string>> = { active: "tone-success", attention: "tone-warning", inactive: "tone-neutral" };
 
 function BranchRowActions({ branch }: Readonly<{ branch: BranchDirectoryRow }>) {
   const { messages, openEditDialog, toggleBranchActive, removeBranch, statusPending } = useBranchDirectory();

@@ -22,7 +22,7 @@ export const fleet: FleetMessages = {
     updatedToast: "محفوظ ہو گیا",
   },
   /** The slots of a plate number (`components/fleet/plate-input.tsx`). */
-  plateInput: { digit: "ہندسہ {n} از 4", letters: "حروف" },
+  plateInput: { letter: "حرف {n} از 3", digits: "ہندسے", digitsHint: "4 ہندسے لکھیں" },
   stages: {
     detected: "خرابی درج ہوئی",
     to_workshop: "ورکشاپ کے راستے میں",
@@ -134,7 +134,7 @@ export const fleet: FleetMessages = {
     noMatches: "فلٹر سے مطابقت رکھنے والا کوئی کارڈ نہیں۔",
     clearFilters: "فلٹر صاف کریں",
   },
-  /** Admin profile → Fault categories (2026-12-13). */
+  /** Admin Settings → Fault categories (2026-12-13). */
   faultCategories: {
     title: "خرابی کی درجہ بندیاں",
     description: "مینٹیننس کارڈ کی درجہ بندیاں اور ہر ایک کو مکمل کرنے کے مقررہ دن۔",
@@ -144,8 +144,9 @@ export const fleet: FleetMessages = {
     builtin: "بنیادی",
     added: "شامل کردہ",
     hidden: "پوشیدہ",
-    daysRange: "{min}–{max} دن · طے شدہ {default}",
-    daysRangeHours: "{min} گھنٹے – {max} دن · طے شدہ {default} دن",
+    daysRange: "مدت: {min} سے {max} دن",
+    daysRangeHours: "مدت: {min} گھنٹے سے {max} دن",
+    defaultSummary: "طے شدہ دن: {default}",
     supervisorChooses: "سپروائزر دن منتخب کرتا ہے",
     adminSets: "ایڈمن کی طرف سے مقرر",
     edit: "ترمیم",

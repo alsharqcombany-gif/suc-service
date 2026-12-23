@@ -2,7 +2,7 @@ import type { CompletionState, DailyLevel, RatingError, TaskTypeImageError } fro
 import type { EvaluationError } from "@/features/excellence/evaluation";
 import type { Locale } from "@/i18n/config";
 
-/** Excellence & evaluation dashboard (Worker) and evaluation cards (Admin profile). Source of the `ExcellenceMessages` type. */
+/** Excellence & evaluation dashboard (Worker) and evaluation cards (Admin Settings). Source of the `ExcellenceMessages` type. */
 export const excellence = {
   board: {
     title: "لوحة التميز والتقييم",
@@ -27,6 +27,10 @@ export const excellence = {
     dailyTitle: "ترتيب الموظفين اليوم",
     dailyDescription: "أداء اليوم فقط ({date}) حسب عدد المهام المنجزة اليوم.",
     dailyEmpty: "لا يوجد موظفون في فرعك بعد.",
+    allBranches: "كل الفروع",
+    chooseBranch: "اختر الفرع",
+    topEmptyAll: "لم تُعتمد أي مهام للموظفين هذا الشهر بعد.",
+    dailyEmptyAdmin: "لا يوجد موظفون هنا بعد.",
     tableLabel: "ترتيب موظفي الفرع لليوم",
     columns: { rank: "الترتيب", employee: "الموظف", tasks: "المهام المنجزة اليوم", rating: "تقييم اليوم", level: "مستوى الأداء", state: "حالة الإنجاز" },
     noRank: "—",
@@ -48,12 +52,12 @@ export const excellence = {
     noBranchDescription: "أكمل ملفك الشخصي واختر فرعك لعرض ترتيب زملائك.",
     loadError: "تعذر تحميل بيانات الترتيب. حاول مرة أخرى لاحقًا.",
   },
-  /** Admin profile: one card with tabs for task types, evaluations and their criteria (2026-12-19). */
+  /** Admin Settings: one card with tabs for task types, evaluations and their criteria (2026-12-19). */
   manage: {
     title: "إدارة المهام والتقييمات",
-    description: "إعداد أنواع المهام ومعايير تقييم أداء العمال.",
+    description: "إعداد أنواع المهام ومعايير تقييم أداء العمال وحدود التظلّم.",
     tabsLabel: "أقسام إدارة المهام والتقييمات",
-    tabs: { types: "أنواع المهام", evaluations: "التقييمات" },
+    tabs: { types: "أنواع المهام", evaluations: "التقييمات", appeals: "التظلّم" },
   },
   cards: {
     title: "المهام والتقييمات للعمال",

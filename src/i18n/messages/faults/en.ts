@@ -26,7 +26,7 @@ export const faults: FaultMessages = {
     sentContinue: "The report was sent to the maintenance supervisor. You can carry on with your task.",
     photosFailed: "The report was sent, but {count} photos could not be uploaded.",
     alreadyReported: "You reported a fault on this task {time}.",
-    noCategories: "There are no fault categories yet. Ask the Admin to add them from their profile.",
+    noCategories: "There are no fault categories yet. Ask the Admin to add them in Settings.",
     loading: "Loading…",
     transferNote: "When sent, this task ends as transferred to maintenance.",
     continueNote: "When sent, your task stays in progress.",
@@ -34,6 +34,8 @@ export const faults: FaultMessages = {
   transferredStatus: "Transferred to maintenance",
   levels: { critical: "Critical", normal: "Normal" },
   actions: { transfer: "Transfer the task to maintenance", continue: "Continue the task" },
+  /** Admin Settings: the card holding both kinds of fault categories. */
+  manage: { title: "Fault management", description: "Maintenance card categories, and the categories Workers report a fault under.", tabsLabel: "Fault management sections" },
   admin: {
     title: "Fault report categories",
     description: "The categories a worker chooses from under \"Fault detected\". A category's level sets the kind of alert the maintenance supervisor gets.",

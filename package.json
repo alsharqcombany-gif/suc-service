@@ -6,11 +6,14 @@
     "node": ">=20.9.0"
   },
   "scripts": {
+    "ocr-assets": "node scripts/copy-ocr-assets.mjs",
+    "predev": "npm run ocr-assets",
     "dev": "next dev",
+    "prebuild": "npm run ocr-assets",
     "build": "next build",
     "typecheck": "next typegen && tsc --noEmit -p .",
     "verify": "npm run lint && npm run typecheck && npm test",
-    "vercel-build": "npm run verify && next build",
+    "vercel-build": "npm run verify && npm run build",
     "start": "next start",
     "lint": "eslint",
     "test": "rm -rf .test-build && tsc -p tsconfig.test.json && node --test \".test-build/**/*.test.js\" scripts/provisioning.test.mjs",
@@ -20,11 +23,13 @@
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "bcryptjs": "^3.0.2",
     "leaflet": "^1.9.4",
     "next": "16.4.6",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.3",

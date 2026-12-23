@@ -7,7 +7,7 @@ import { DEFAULT_FAULT_ACTION, isFaultAction, type FaultAction } from "../faults
  * Excellence & evaluation dashboard (لوحة التميز والتقييم) and the task-type
  * ratings behind it. User decisions 2026-12-09:
  *
- * - The Admin sets one rating from 1 to 10 per task type (1 to 5 until 2026-12-22; migration 20261222220000 doubled stored ratings) (Admin profile →
+ * - The Admin sets one rating from 1 to 10 per task type (1 to 5 until 2026-12-22; migration 20261222220000 doubled stored ratings) (Admin Settings →
  *   "Tasks and Evaluations", which also adds and hides task types). When Follow-up approves a task,
  *   the Worker receives that type's rating; the database copies it onto the
  *   task at approval (migration 20261209120000), so it never changes later.
@@ -22,7 +22,7 @@ export const RATING_MIN = 1;
 export const RATING_MAX = 10;
 
 /**
- * A task type in "Tasks and Evaluations" (Admin profile): built-in or added
+ * A task type in "Tasks and Evaluations" (Admin Settings): built-in or added
  * by the Admin, its rating (built-in types may have none), and whether
  * Workers can choose it. Added types carry their four names.
  */
@@ -184,7 +184,7 @@ export function riyadhMonthWindow(now: number): Window {
 
 // ── Rankings ────────────────────────────────────────────────────────────────
 
-export type BranchWorker = Readonly<{ id: string; name: string; /** Address of the profile picture; none when absent. */ avatarUrl?: string | null }>;
+export type BranchWorker = Readonly<{ id: string; name: string; /** Address of the profile picture; none when absent. */ avatarUrl?: string | null; /** Named only on the board of every branch. */ branchName?: string }>;
 
 /** A finished or active task, as the ranking needs it. */
 export type RankingTask = Readonly<{ workerId: string; status: WorkStatus; completedAt: string | null; rating: number | null }>;

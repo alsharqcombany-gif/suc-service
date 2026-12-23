@@ -5,7 +5,7 @@ import { riyadhDateKey } from "../reports/model";
  * Fault categories of maintenance cards (user decisions 2026-12-13; table
  * `maintenance_fault_types`, migration 20261213180000). Pure, no I/O.
  *
- * - The Admin configures them on the Admin profile ("Fault categories"):
+ * - The Admin configures them on the Admin Settings ("Fault categories"):
  *   the three built-in ones and any the Admin adds (names in ar, en, hi, ur).
  * - Each has a range of days and a default inside it. The days set a new
  *   card's expected completion date: the opening day (Asia/Riyadh) plus the

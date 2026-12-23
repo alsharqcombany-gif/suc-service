@@ -4,10 +4,10 @@ import { BranchDirectoryLoading, BranchDirectoryPage } from "@/components/admin/
 import { CommunicationsLoading, CommunicationsPage } from "@/components/admin/communications-page";
 import { GpsTrackingPage } from "@/components/admin/gps-tracking-page";
 import { ReportsLoading, ReportsPage, type ReportsQuery } from "@/components/admin/reports-page";
+import { AdminExcellencePage } from "@/components/excellence/excellence-page";
 import { SupportPage } from "@/components/support/support-page";
 import { FollowupLoading, SavedPage } from "@/components/followup/pages";
 import { VaultPage, type VaultQuery } from "@/components/admin/vault-page";
-import { InventoryLoading, InventoryPage } from "@/components/inventory/inventory-page";
 import type { CurrentUser } from "@/features/auth/session";
 import type { Locale } from "@/i18n/config";
 import type { AdminSectionKey } from "@/i18n/config";
@@ -27,11 +27,11 @@ type Props = Readonly<{
   reportsQuery?: ReportsQuery;
   /** Vault history filters from the URL (validated on the server). */
   vaultQuery?: VaultQuery;
-  /** Inventory branch filter from the URL (validated on the server). */
-  inventoryBranch?: string;
+  /** Excellence dashboard: the chosen branch from the URL (validated on the server); none = every branch. */
+  excellenceBranch?: string;
 }>;
 
-export function AdminSectionPage({ title, section, locale, messages, initialContactId, user, initialTicketId, reportsQuery, vaultQuery, inventoryBranch }: Props) {
+export function AdminSectionPage({ title, section, locale, messages, initialContactId, user, initialTicketId, reportsQuery, vaultQuery, excellenceBranch }: Props) {
   const isBranchesPage = section === "branches";
 
   if (isBranchesPage) {
@@ -58,15 +58,7 @@ export function AdminSectionPage({ title, section, locale, messages, initialCont
     );
   }
 
-  // Branch inventory, every branch read-only (2026-12-22).
-  if (section === "inventory" && user) {
-    return (
-      <Suspense key={inventoryBranch ?? ""} fallback={<InventoryLoading title={title} messages={messages} />}>
-        <InventoryPage locale={locale} messages={messages} user={user} mode="view" branchFilter={inventoryBranch ?? null} />
-      </Suspense>
-    );
-  }
-
+  if (section === "excellence" && user) return <AdminExcellencePage locale={locale} messages={messages} user={user} branch={excellenceBranch} />;
   if (section === "trips") return <GpsTrackingPage locale={locale} messages={messages} />;
   if (section === "communications") {
     return (

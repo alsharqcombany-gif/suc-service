@@ -18,8 +18,8 @@ import {
 
 /**
  * Branch inventory (migration 20261222200000). Server-only tables; callers authorize first:
- * `inventory:manage` (the supervisor, always their own server-held branch, passed in from the session)
- * or `inventory:view` (the Admin, every branch, read only). Quantities are moved by the database.
+ * `inventory:manage` (the Maintenance Supervisor only, always their own server-held branch, passed in
+ * from the session; the Admin has no access since 2026-12-23). Quantities are moved by the database.
  */
 
 export class InventoryStoreError extends Error {
@@ -67,32 +67,17 @@ const MOVEMENT_COLUMNS = "id,item_id,kind,quantity,quantity_after,unit_cost_sar,
 export type InventoryData = Readonly<{
   items: InventoryItem[];
   movements: InventoryMovement[];
-  branches: Readonly<{ id: string; name: string }>[];
 }>;
 
-/**
- * Items (by name) and the latest movements of one branch, or of every branch (`branchId` null, the
- * Admin's read-only view; `filterBranch` narrows it).
- */
-export async function loadInventory(branchId: string | null, filterBranch: string | null = null): Promise<InventoryData> {
+/** Items (by name) and the latest movements of the supervisor's own branch (2026-12-23: no all-branch view). */
+export async function loadInventory(branchId: string): Promise<InventoryData> {
   const client = createSupabaseAdminClient();
-  const scope = branchId ?? filterBranch;
-  const [items, movements, branches] = await Promise.all([
-    readAll((from, to) => {
-      let query = client.from("inventory_items").select(ITEM_COLUMNS).order("name").order("id").range(from, to);
-      if (scope) query = query.eq("branch_id", scope);
-      return query;
-    }),
-    (() => {
-      let query = client.from("inventory_movements").select(MOVEMENT_COLUMNS).order("created_at", { ascending: false }).limit(MOVEMENT_LIMIT);
-      if (scope) query = query.eq("branch_id", scope);
-      return query;
-    })(),
-    branchId ? Promise.resolve({ data: [], error: null }) : client.from("branches").select("id,name").order("name"),
+  const [items, movements] = await Promise.all([
+    readAll((from, to) => client.from("inventory_items").select(ITEM_COLUMNS).eq("branch_id", branchId).order("name").order("id").range(from, to)),
+    client.from("inventory_movements").select(MOVEMENT_COLUMNS).eq("branch_id", branchId).order("created_at", { ascending: false }).limit(MOVEMENT_LIMIT),
   ]);
   if (items.error) throw new InventoryStoreError("items", items.error.code);
   if (movements.error) throw new InventoryStoreError("movements", movements.error.code);
-  if (branches.error) throw new InventoryStoreError("branches", branches.error.code);
   const rows = (movements.data ?? []) as unknown as MovementRow[];
   const users = rows.length ? await loadAccounts(client, { ids: rows.map((row) => row.actor_id) }).catch((error: { code?: string }) => { throw new InventoryStoreError("names", error.code); }) : [];
   const names = new Map(users.map((user) => [user.id, accountLabel(user)]));
@@ -103,7 +88,6 @@ export async function loadInventory(branchId: string | null, filterBranch: strin
       unitCost: numOrNull(row.unit_cost_sar), card: row.maintenance_card_id && row.card ? { id: row.maintenance_card_id, number: num(row.card.card_number) } : null,
       walletEntryNumber: row.entry ? num(row.entry.number) : null, note: row.note, actor: names.get(row.actor_id) ?? "—", createdAt: row.created_at,
     })),
-    branches: (branches.data ?? []) as { id: string; name: string }[],
   };
 }
 

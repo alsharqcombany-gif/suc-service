@@ -10,7 +10,7 @@ import { reportExcellenceError } from "./server";
 import { isLocale } from "@/i18n/config";
 
 /**
- * Branch evaluation (التقييم), Admin profile. Every action authorizes
+ * Branch evaluation (التقييم), Admin Settings. Every action authorizes
  * `evaluations:manage` on the server; stars already received never change.
  */
 
@@ -29,7 +29,7 @@ async function run(source: string, operation: (adminId: string) => Promise<Resul
     reportExcellenceError(`evaluation:${source}`, error);
     return { ok: false, error: "failed" };
   }
-  revalidatePath("/[locale]/account/profile", "page");
+  revalidatePath("/[locale]/account/settings", "page");
   return { ok: true };
 }
 
