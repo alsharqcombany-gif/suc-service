@@ -3,7 +3,7 @@
 import { Avatar } from "@/components/people/avatar";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
-import { HeaderSearchBox } from "@/components/layout/dashboard-header";
+import { GlobalSearch } from "@/components/layout/global-search";
 import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
 import { AccountSwitch } from "@/components/view-as/account-switch";
 import { signOut } from "@/features/auth/actions";
@@ -94,7 +94,7 @@ export function ProfileMenu({ locale, messages, user, active, name, detail, onNa
           </div>
         ) : (
           <div className="profile-menu-search">
-            <HeaderSearchBox messages={messages} />
+            <GlobalSearch onNavigate={navigate} />
           </div>
         )}
         {context?.viewAs !== undefined ? (

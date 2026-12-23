@@ -121,6 +121,14 @@ export function readSharedLocation(body: string): { location: SharedLocation; te
   return null;
 }
 
+/** The place in text somebody pasted: a map link (alone or inside a message) or plain "lat, lng" coordinates. Null when there is none. */
+export function readPlace(value: string): SharedLocation | null {
+  const text = value.trim();
+  const pair = PAIR_ONLY.exec(text);
+  const found = pair && point(pair[1], pair[2]);
+  return found ? { url: locationMessage(found), point: found, name: null } : readSharedLocation(text)?.location ?? null;
+}
+
 /** One line for lists and notifications: a shared location reads "📍 Location", not as a long link. */
 export function messageSummary(body: string, locationLabel: string): string {
   const shared = readSharedLocation(body);

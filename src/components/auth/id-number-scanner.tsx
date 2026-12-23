@@ -184,6 +184,8 @@ export function IdNumberScanner({ messages, disabled, onNumber, children }: Read
       <CameraCapture
         open={cameraOpen}
         title={copy.title}
+        accessCopy={messages.cameraAccess}
+        onChooseFile={() => start("device")}
         captureLabel={copy.capture}
         cancelLabel={copy.cancel}
         highResolution

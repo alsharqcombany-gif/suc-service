@@ -8,16 +8,19 @@ import { PinIcon } from "./chat-icons";
 const ZOOM = 15;
 const WIDTH = 300;
 const HEIGHT = 160;
+/** The server gives up after 5 seconds; a form waiting for the place never waits much longer. */
+const LOOKUP_TIMEOUT_MS = 15_000;
 
 type Place = Readonly<{ point: MapPoint | null; name: string | null }>;
 
 /** Short links found, or being looked up, in this tab (one request per link, however often the thread is drawn). */
 const lookups = new Map<string, Promise<Place | null>>();
 
-function lookUp(url: string): Promise<Place | null> {
+/** The place behind a short map link; null when it cannot be found. */
+export function lookUp(url: string): Promise<Place | null> {
   let lookup = lookups.get(url);
   if (!lookup) {
-    lookup = fetch(`/api/communications/map-link?url=${encodeURIComponent(url)}`, { credentials: "same-origin" })
+    lookup = fetch(`/api/communications/map-link?url=${encodeURIComponent(url)}`, { credentials: "same-origin", signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) })
       .then((response) => (response.ok ? (response.json() as Promise<Place>) : null))
       .catch(() => null)
       .then((place) => {

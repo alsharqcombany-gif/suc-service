@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { Card } from "@/components/layout/card";
+import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { PlusIcon, SaveIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
@@ -161,6 +162,7 @@ function LinkCard({ locale, messages, data, onLinked, onUnlinked }: Readonly<{ l
   const [accountLast4, setAccountLast4] = useState(link?.accountLast4 ?? "");
   const [cardLast4, setCardLast4] = useState(link?.cardLast4 ?? "");
   const [editing, setEditing] = useState(false);
+  const [confirm, confirmNode] = useConfirm();
 
   async function save(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
@@ -179,7 +181,7 @@ function LinkCard({ locale, messages, data, onLinked, onUnlinked }: Readonly<{ l
   }
 
   async function unlink() {
-    if (busy || !window.confirm(copy.unlinkConfirm)) return;
+    if (busy || !(await confirm({ title: copy.unlink, message: copy.unlinkConfirm, confirmLabel: copy.unlink, cancelLabel: messages.fleet.common.cancel }))) return;
     setBusy(true);
     try {
       const result = await unlinkBankAccountAction();
@@ -206,6 +208,7 @@ function LinkCard({ locale, messages, data, onLinked, onUnlinked }: Readonly<{ l
             <button type="button" className="btn secondary compact" disabled={busy} onClick={() => setEditing(true)}>{messages.wallet.history.edit}</button>
             <button type="button" className="btn danger compact" disabled={busy} onClick={() => void unlink()}>{copy.unlink}</button>
           </div>
+          {confirmNode}
         </div>
       </Card>
     );

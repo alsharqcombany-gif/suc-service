@@ -1,0 +1,38 @@
+import type { SearchMessages } from "@/i18n/types";
+
+export const search: SearchMessages = {
+  placeholders: {
+    admin: "Search everything: person, plate, card, trip…",
+    followup: "Search a vehicle, card, supervisor, or workshop",
+    applications: "Search a driver or a trip",
+    supervisor: "Search your cards, tasks, workshops, and parts",
+    worker: "Search your tasks, work, and trips",
+    driver: "Search your tasks and trips",
+    carwash: "Search your work or a colleague",
+    developer: "Search an account or a support ticket",
+  },
+  kinds: {
+    page: "Pages",
+    person: "People",
+    branch: "Branches",
+    vehicle: "Vehicles",
+    card: "Maintenance cards",
+    workshop: "Maintenance centers",
+    trip: "Trips",
+    task: "Assigned tasks",
+    work: "My work",
+    vault: "Vault transactions",
+    wallet: "Bank account",
+    part: "Spare parts",
+    ticket: "Support tickets",
+  },
+  clear: "Clear search",
+  results: "Search results",
+  loading: "Searching…",
+  empty: "No results for “{query}”",
+  error: "The search failed. Try again.",
+  partial: "Could not search: {kinds}",
+  more: "More results match. Type more to narrow them.",
+  untitled: "No description",
+  trips: { filtered: "Results for “{query}”", showAll: "Show all trips", none: "No matching trips" },
+};

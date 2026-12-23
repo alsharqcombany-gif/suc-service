@@ -40,9 +40,9 @@ export const excellence: ExcellenceMessages = {
   /** Admin Settings: one card with tabs for task types, evaluations and their criteria (2026-12-19). */
   manage: {
     title: "Task and evaluation management",
-    description: "Set up task types, the criteria used to evaluate Workers, and when they may appeal.",
+    description: "Set up task types and the criteria used to evaluate Workers.",
     tabsLabel: "Task and evaluation management sections",
-    tabs: { types: "Task types", evaluations: "Evaluations", appeals: "Appeals" },
+    tabs: { types: "Task types", evaluations: "Evaluations" },
   },
   cards: {
     title: "Worker Tasks and Evaluations",

@@ -3,7 +3,7 @@
 import { useLiveUpdates } from "@/components/layout/live-updates";
 import { DEFAULT_DELAY_SETTINGS } from "@/features/delays/model";
 import { speedVerdict } from "@/features/tracking/speed-limits";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { GpsLiveMap } from "@/components/admin/gps-live-map";
 import { fetchLiveTracking, saveGeofence } from "@/features/tracking/actions";
 import { distanceM } from "@/features/tracking/geo";
@@ -11,6 +11,7 @@ import type { LivePerson, LiveTracking, ZoneRecord } from "@/features/tracking/s
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
+import { SAUDI_TIME_ZONE } from "@/components/fleet/format";
 import { TabBar } from "@/components/layout/tabs";
 
 /** Speed display thresholds (the stored road settings apply to incidents; the display uses the defaults). */
@@ -50,35 +51,19 @@ export function GpsTrackingWorkspace({ messages, locale, initial, canView, trips
     setSelectedId(userId);
     setFocusKey((key) => key + 1);
   };
-  const timeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { timeStyle: "short" }), [locale]);
+  const timeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: SAUDI_TIME_ZONE }), [locale]);
 
   // A trip that starts or ends shows at once; positions are read every 15 s, whatever the live connection.
-  const refreshRef = useRef<(() => Promise<void>) | null>(null);
-  useLiveUpdates(["trips"], () => refreshRef.current?.(), { enabled: canView, minGapMs: 2_000, wideGapMs: 5_000 });
-
-  useEffect(() => {
-    if (!canView) return;
-    let cancelled = false;
-    const refresh = async () => {
-      if (document.visibilityState !== "visible") return;
-      const result = await fetchLiveTracking().catch(() => null);
-      if (cancelled) return;
-      if (result?.ok) {
-        setData(result.data);
-        setRefreshFailed(false);
-      } else {
-        setRefreshFailed(true);
-      }
-    };
-    refreshRef.current = refresh;
-    const timer = window.setInterval(refresh, REFRESH_MS);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [canView]);
+  // One read at a time: a slow answer delays the next read instead of queuing more behind it.
+  useLiveUpdates(["trips"], async () => {
+    const result = await fetchLiveTracking().catch(() => null);
+    if (result?.ok) {
+      setData(result.data);
+      setRefreshFailed(false);
+    } else {
+      setRefreshFailed(true);
+    }
+  }, { enabled: canView, baseMs: REFRESH_MS, liveMs: REFRESH_MS, minGapMs: 2_000, wideGapMs: 5_000 });
 
   const duration = (seconds: number) => {
     const minutes = Math.max(0, Math.floor(seconds / 60));

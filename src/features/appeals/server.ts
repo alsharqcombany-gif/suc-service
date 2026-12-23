@@ -2,7 +2,7 @@ import "server-only";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { displayNames } from "@/features/tracking/server";
 import type { TaskType, TaskTypeNames } from "@/features/work/model";
-import { APPEAL_DAYS, appealErrorOf, isAppealRefusal, isAppealStatus, NO_APPEAL_RULES, type AppealDecision, type AppealError, type AppealRefusal, type AppealRules, type OpenAppeal, type ReportAppeal, type WorkerAppeals } from "./model";
+import { appealErrorOf, isAppealRefusal, isAppealStatus, type AppealDecision, type AppealError, type AppealRefusal, type OpenAppeal, type ReportAppeal, type WorkerAppeals } from "./model";
 
 /**
  * Appeals storage (migration 20261223110000). The tables are server-only; every change goes through the
@@ -36,49 +36,29 @@ function missing(code: string | undefined): boolean {
   return code === "PGRST202" || code === "42883" || code === "42P01" || code === "PGRST205";
 }
 
-function rulesOf(value: unknown): AppealRules {
-  if (!value || typeof value !== "object") return NO_APPEAL_RULES;
-  const row = value as { points_below?: unknown; stars_below?: unknown; days?: unknown };
-  const number = (input: unknown) => (typeof input === "number" && Number.isInteger(input) ? input : null);
-  return { pointsBelow: number(row.points_below), starsBelow: number(row.stars_below), days: number(row.days) ?? APPEAL_DAYS };
-}
-
-export async function loadAppealRules(client: Client = createSupabaseAdminClient()): Promise<AppealRules | null> {
-  const { data, error } = await client.rpc("appeal_rules");
-  if (error) {
-    if (missing(error.code)) return null;
-    throw new AppealStoreError("rules", error.code);
-  }
-  return rulesOf(data);
-}
-
-type AppealRow = { id: string; report_id: string; worker_id: string; status: string; reason: string; week_start: string; appealed_reviewed_at: string; decision_note: string | null; decided_at: string | null; rereviewed_at: string | null; created_at: string };
-const APPEAL_COLUMNS = "id,report_id,worker_id,status,reason,week_start,appealed_reviewed_at,decision_note,decided_at,rereviewed_at,created_at";
+type AppealRow = { id: string; report_id: string; worker_id: string; status: string; reason: string; appealed_reviewed_at: string; decision_note: string | null; decided_at: string | null; rereviewed_at: string | null; created_at: string };
+const APPEAL_COLUMNS = "id,report_id,worker_id,status,reason,appealed_reviewed_at,decision_note,decided_at,rereviewed_at,created_at";
 
 function toAppeal(row: AppealRow): ReportAppeal | null {
   if (!isAppealStatus(row.status)) return null;
-  return { id: row.id, reportId: row.report_id, workerId: row.worker_id, status: row.status, reason: row.reason, weekStart: row.week_start, appealedReviewedAt: row.appealed_reviewed_at, decisionNote: row.decision_note, decidedAt: row.decided_at, rereviewedAt: row.rereviewed_at, createdAt: row.created_at };
+  return { id: row.id, reportId: row.report_id, workerId: row.worker_id, status: row.status, reason: row.reason, decisionNote: row.decision_note, decidedAt: row.decided_at, rereviewedAt: row.rereviewed_at, createdAt: row.created_at };
 }
 
-/** At most one appeal a week per Worker: this covers years of them. */
+/** The newest appeals shown on the Worker's tasks; the database still refuses a second open one on any task. */
 const WORKER_APPEALS_LIMIT = 200;
 
 /**
- * The rules and every appeal on tasks the Worker is credited with (theirs and fellow Workers'), newest first:
- * two small reads. null when appeals are not available (migration missing).
+ * The appeals on tasks the Worker is credited with (theirs and fellow Workers'), newest first.
+ * null when appeals are not available (migration missing).
  */
 export async function loadWorkerAppeals(workerId: string): Promise<WorkerAppeals | null> {
-  const client = createSupabaseAdminClient();
-  const [rules, appeals] = await Promise.all([
-    loadAppealRules(client),
-    client.from("work_report_appeals").select(APPEAL_COLUMNS).contains("credited_ids", [workerId]).order("created_at", { ascending: false }).limit(WORKER_APPEALS_LIMIT),
-  ]);
+  const appeals = await createSupabaseAdminClient().from("work_report_appeals").select(APPEAL_COLUMNS)
+    .contains("credited_ids", [workerId]).order("created_at", { ascending: false }).limit(WORKER_APPEALS_LIMIT);
   if (appeals.error) {
     if (missing(appeals.error.code)) return null;
     throw new AppealStoreError("worker", appeals.error.code);
   }
-  if (!rules) return null;
-  return { rules, appeals: ((appeals.data ?? []) as AppealRow[]).map(toAppeal).filter((appeal): appeal is ReportAppeal => appeal !== null) };
+  return { appeals: ((appeals.data ?? []) as AppealRow[]).map(toAppeal).filter((appeal): appeal is ReportAppeal => appeal !== null) };
 }
 
 /** Why the Worker may not appeal this task now ("ok": they may), from the database. */
@@ -149,9 +129,4 @@ export async function decideAppeal(adminId: string, appealId: string, decision: 
     p_stars: approved?.stars ?? null,
   });
   return outcome("decide", error);
-}
-
-export async function setAppealThresholds(adminId: string, pointsBelow: number | null, starsBelow: number | null): Promise<Change> {
-  const { error } = await createSupabaseAdminClient().rpc("appeal_settings_set", { p_admin: adminId, p_points_below: pointsBelow, p_stars_below: starsBelow });
-  return outcome("settings", error);
 }

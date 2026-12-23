@@ -27,7 +27,6 @@ export const applications: ApplicationsMessages = {
     noActivity: "پچھلے 30 دنوں میں کوئی سفری سرگرمی نہیں۔",
     started: "نے سفر شروع کیا",
     ended: "نے سفر ختم کیا",
-    allDrivers: "تمام ڈرائیور",
     openTrips: "سفر",
   },
   drivers: {
@@ -46,6 +45,12 @@ export const applications: ApplicationsMessages = {
     loadError: "ڈرائیور لوڈ نہیں ہو سکے۔ کچھ دیر بعد دوبارہ کوشش کریں۔",
   },
   profile: {
+    message: "ڈرائیور کو پیغام بھیجیں",
+    tasksTitle: "ڈرائیور کو سونپے گئے کام",
+    tasksDescription: "کھلے کام اور پچھلے 30 دنوں میں مکمل ہونے والے کام، ہر کام کے مرحلے کے ساتھ۔ صرف دیکھنے کے لیے۔",
+    noTasks: "اس ڈرائیور کو کوئی کام نہیں سونپا گیا۔",
+    tasksError: "ڈرائیور کے کام لوڈ نہیں ہو سکے۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔",
+    taskAsBackup: "ڈرائیور متبادل شخص ہے · ذمہ دار: {name}",
     back: "تمام ڈرائیور",
     contact: "رابطے کی تفصیلات",
     phone: "فون",

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { PENDING_POLL_INTERVAL_MS, type DeviceRegistrationStatus, type DeviceSyncResult } from "@/features/registration/device";
 import type { Messages } from "@/i18n/types";
+import { readTimeout } from "@/lib/http/read-timeout";
 
 type Props = Readonly<{
   /** Server-read status when the page loaded; the server decides again on every check. */
@@ -13,7 +14,7 @@ type Props = Readonly<{
 }>;
 
 async function checkDevice(): Promise<DeviceSyncResult> {
-  const response = await fetch("/api/registration/device", { method: "POST", cache: "no-store", credentials: "same-origin" });
+  const response = await fetch("/api/registration/device", { method: "POST", cache: "no-store", credentials: "same-origin", signal: readTimeout() });
   if (!response.ok) return "retry";
   return ((await response.json()) as { result: DeviceSyncResult }).result;
 }

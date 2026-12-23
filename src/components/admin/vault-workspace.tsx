@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition, type FormEvent, type ReactNode } from
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
+import { useFocusTarget } from "@/components/layout/focus-target";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, PlusIcon, SaveIcon, WarningIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
@@ -84,6 +85,8 @@ export function VaultWorkspace({ locale, messages, data, filters, today, tabs }:
     fetchPage: (after) => after ? loadMoreVaultHistory(filters, after.number) : Promise.resolve({ ok: false }),
   });
   const history = historyList.items;
+  // A search result (`?tx=`) shows that transaction, highlighted.
+  const focusId = useFocusTarget("tx", history);
 
   function applyFilters(next: Readonly<{ kind: VaultKind | null; month: string | null }>) {
     const params = new URLSearchParams();
@@ -170,7 +173,7 @@ export function VaultWorkspace({ locale, messages, data, filters, today, tabs }:
                       const signed = signedAmount(row);
                       const reversed = row.reversedByNumber !== null;
                       return (
-                        <tr key={row.id} className={reversed ? "vault-row-reversed" : undefined}>
+                        <tr key={row.id} data-focus={`tx:${row.id}`} className={[reversed ? "vault-row-reversed" : "", row.id === focusId ? "is-focused" : ""].filter(Boolean).join(" ") || undefined}>
                           <td className="vehicle-name">
                             <span className="cell-primary">
                               <strong>{transactionCode(row.number)}</strong>

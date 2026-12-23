@@ -16,6 +16,9 @@
 //
 // Usage:  node scripts/backup/export-data.mjs [--storage] [--out DIR] [--keep N]
 // Env:    reads NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SECRET_KEY from the environment or .env.local.
+//         BACKUP_DATABASE_URL (recommended): connection string of the read-only account backup_reader (migration
+//           20261223240000). Tables and accounts are then read with it, all at one moment in time, and
+//           auth-identities.ndjson.gz is added. BACKUP_DATABASE_CA: path of Supabase's database certificate. Without it they are read with the secret key.
 //         BACKUP_ALERT_WEBHOOK_URL (optional): POSTed a JSON message when the backup fails.
 //         BACKUP_GPG_RECIPIENT (optional): after verification the data folder is packed into
 //           data-<stamp>.tar.gpg encrypted to this public key, checked, and the plain folder removed.
@@ -23,6 +26,8 @@
 // Every run (succeeded or failed) is recorded in the database (public.record_backup_run,
 // job "backup-local") so the Developer dashboard shows the age of the last verified backup.
 // Only one run at a time: a second run while one is in progress exits without doing anything.
+// A table that cannot be read does not stop the rest: everything else and the files are still saved and the folder is
+// kept, but the run counts as failed ("INCOMPLETE", with the tables' names) until it is fixed.
 // Exit:   0 verified backup written (or skipped: another run in progress); 1 failure (logged to <out>/backup.log).
 // Output contains personal data: the directory is created owner-only (0700). Keep it outside the
 // repository and copy it to a second, independent location (see the recovery document).
@@ -33,6 +38,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import pg from "pg";
 import { createClient } from "@supabase/supabase-js";
 
 const args = process.argv.slice(2);
@@ -57,8 +63,10 @@ const KEY = env.SUPABASE_SECRET_KEY;
 const ROOT = path.resolve(option("--out", path.join(os.homedir(), "suc-backups")));
 const KEEP = Math.max(1, Number(option("--keep", "14")) || 14);
 const PAGE = 1000;
-/** Short-lived counters with no recovery value (and no service-role read grant by design). Anything else that fails, fails the backup. */
-const EPHEMERAL = new Set(["registration_rate_limits"]);
+/** Throttle counters and one-time sign-in tokens: they expire and have no recovery value. Any other unreadable table makes the backup incomplete. */
+const EPHEMERAL = new Set(["registration_rate_limits", "registration_handoffs"]);
+/** Secrets a restore does not need, never written to a backup (a person waiting for approval sets a new password). */
+const WITHHELD = { registration_requests: ["password_hash", "device_token_hash"] };
 const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
 const DIR = path.join(ROOT, `data-${stamp}`);
 const LOG = path.join(ROOT, "backup.log");
@@ -78,11 +86,14 @@ async function alert(message) {
   } catch { /* the log and exit code still report it */ }
 }
 
+/** 42501: the account may not read this table. */
+class UnreadableError extends Error {}
+
 const sha256 = (buffer) => crypto.createHash("sha256").update(buffer).digest("hex");
 
-/** Writes rows as gzipped NDJSON and returns its manifest entry. */
+/** Writes rows (objects, or JSON text) as gzipped NDJSON and returns its manifest entry. */
 function writeRows(file, rows) {
-  const body = zlib.gzipSync(Buffer.from(rows.map((r) => JSON.stringify(r)).join("\n") + (rows.length ? "\n" : ""), "utf8"), { level: 9 });
+  const body = zlib.gzipSync(Buffer.from(rows.map((r) => (typeof r === "string" ? r : JSON.stringify(r))).join("\n") + (rows.length ? "\n" : ""), "utf8"), { level: 9 });
   fs.writeFileSync(file, body, { mode: 0o600 });
   return { file: path.relative(DIR, file), rows: rows.length, bytes: body.length, sha256: sha256(body) };
 }
@@ -103,7 +114,7 @@ async function exportTable(db, { name, keys }) {
   if (keys.length === 0) {
     for (let from = 0; ; from += PAGE) {
       const { data, error } = await db.from(name).select("*").range(from, from + PAGE - 1);
-      if (error) throw new Error(`${name}: ${error.code ?? ""} ${error.message}`);
+      if (error) throw new (error.code === "42501" ? UnreadableError : Error)(`${name}: ${error.code ?? ""} ${error.message}`);
       rows.push(...data);
       if (data.length < PAGE) return rows;
     }
@@ -119,11 +130,60 @@ async function exportTable(db, { name, keys }) {
       q = keys.length === 1 ? q.gt(keys[0], last[keys[0]]) : q.or(parts.map((p) => `and(${p.join(",")})`).join(","));
     }
     const { data, error } = await q.limit(PAGE);
-    if (error) throw new Error(`${name}: ${error.code ?? ""} ${error.message}`);
+    if (error) throw new (error.code === "42501" ? UnreadableError : Error)(`${name}: ${error.code ?? ""} ${error.message}`);
     rows.push(...data);
     if (data.length < PAGE) return rows;
     last = data[data.length - 1];
   }
+}
+
+const USER_COLUMNS = "id,instance_id,aud,role,email,email_confirmed_at,phone,phone_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at,last_sign_in_at,banned_until,deleted_at,is_sso_user,is_anonymous";
+const IDENTITY_COLUMNS = "id,provider_id,user_id,identity_data,provider,created_at,updated_at";
+
+/** The server is always verified: `caFile` is Supabase's certificate (Database settings → SSL configuration). */
+const databaseTls = (url, caFile) => (/@(localhost|127\.0\.0\.1)[:/]/.test(url) ? false : { rejectUnauthorized: true, ca: caFile ? fs.readFileSync(caFile, "utf8") : undefined });
+
+/** Tables and accounts through backup_reader, from one snapshot, so rows never refer to rows the backup lacks. */
+async function exportDatabase(connectionString, manifest) {
+  const client = new pg.Client({ connectionString, ssl: databaseTls(connectionString, env.BACKUP_DATABASE_CA), statement_timeout: 120_000 });
+  await client.connect();
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const tables = await client.query(`SELECT c.relname AS name,
+        ARRAY(SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum) AS columns,
+        ARRAY(SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND NOT has_column_privilege(c.oid, a.attnum, 'SELECT')) AS refused,
+        ARRAY(SELECT a.attname::text FROM pg_index i JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY (i.indkey) WHERE i.indrelid = c.oid AND i.indisprimary) AS keys
+      FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p') AND NOT c.relispartition ORDER BY 1`);
+    const read = async (from) => (await client.query(`SELECT to_jsonb(t)::text AS row FROM ${from} t`)).rows.map((r) => r.row);
+    for (const { name, columns, refused, keys } of tables.rows.filter((t) => !EPHEMERAL.has(t.name))) {
+      const wanted = columns.filter((column) => !WITHHELD[name]?.includes(column));
+      if (wanted.some((column) => refused.includes(column))) { manifest.missing.push(name); continue; }
+      const list = wanted.map((column) => client.escapeIdentifier(column)).join(", ");
+      manifest.files.push({ table: name, keys, ...writeRows(path.join(DIR, "tables", `${name}.ndjson.gz`), await read(`(SELECT ${list} FROM public.${client.escapeIdentifier(name)})`)) });
+    }
+    manifest.files.push({ table: "auth.users", ...writeRows(path.join(DIR, "auth-users.ndjson.gz"), await read(`(SELECT ${USER_COLUMNS} FROM auth.users)`)) });
+    manifest.files.push({ table: "auth.identities", ...writeRows(path.join(DIR, "auth-identities.ndjson.gz"), await read(`(SELECT ${IDENTITY_COLUMNS} FROM auth.identities)`)) });
+    // Numbering (trip, card and transaction numbers, emp… usernames) must go on where it stopped.
+    manifest.sequences = Object.fromEntries((await client.query("SELECT c.relname, pg_sequence_last_value(c.oid)::text AS last FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'S' ORDER BY 1")).rows.filter((s) => s.last !== null).map((s) => [s.relname, s.last]));
+    await client.query("COMMIT");
+  } finally {
+    await client.end();
+  }
+}
+
+/** The same through the API with the secret key (no BACKUP_DATABASE_URL). */
+async function exportOverApi(db, manifest) {
+  for (const relation of (await relations()).filter((r) => !EPHEMERAL.has(r.name))) {
+    try {
+      const withheld = WITHHELD[relation.name] ?? [];
+      const rows = (await exportTable(db, relation)).map((row) => (withheld.length ? Object.fromEntries(Object.entries(row).filter(([column]) => !withheld.includes(column))) : row));
+      manifest.files.push({ table: relation.name, keys: relation.keys, ...writeRows(path.join(DIR, "tables", `${relation.name}.ndjson.gz`), rows) });
+    } catch (error) {
+      if (!(error instanceof UnreadableError)) throw error;
+      manifest.missing.push(relation.name);
+    }
+  }
+  manifest.files.push({ table: "auth.users", ...writeRows(path.join(DIR, "auth-users.ndjson.gz"), await exportUsers(db)) });
 }
 
 async function exportUsers(db) {
@@ -153,11 +213,11 @@ async function mirrorStorage(db) {
         const files = [];
         for (const item of data) {
           const key = prefix ? `${prefix}/${item.name}` : item.name;
-          if (item.id === null) queue.push(key); else files.push({ key, size: Number(item.metadata?.size ?? -1) });
+          if (item.id === null) queue.push(key); else files.push({ key, size: Number(item.metadata?.size ?? -1), mimetype: item.metadata?.mimetype ?? null });
         }
         // Up to 8 downloads at a time; a single failure still fails the whole backup.
         for (let i = 0; i < files.length; i += 8) {
-          entries.push(...await Promise.all(files.slice(i, i + 8).map(async ({ key, size }) => {
+          entries.push(...await Promise.all(files.slice(i, i + 8).map(async ({ key, size, mimetype }) => {
             const target = path.join(mirror, bucket.id, key);
             if (!target.startsWith(path.join(mirror, bucket.id) + path.sep)) throw new Error(`unsafe object path ${bucket.id}/${key}`);
             let have = fs.existsSync(target) ? fs.statSync(target).size : -2;
@@ -168,7 +228,7 @@ async function mirrorStorage(db) {
               fs.writeFileSync(target, Buffer.from(await blob.arrayBuffer()), { mode: 0o600 });
               have = fs.statSync(target).size;
             }
-            return { bucket: bucket.id, path: key, bytes: have, expected: size };
+            return { bucket: bucket.id, path: key, bytes: have, expected: size, type: mimetype, sha256: sha256(fs.readFileSync(target)) };
           })));
         }
         if (data.length < 1000) break;
@@ -248,11 +308,9 @@ async function main() {
   fs.chmodSync(ROOT, 0o700);
   const started = Date.now();
   const db = createClient(URL_, KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-  const manifest = { kind: "suc-logical-backup", version: 1, excluded: [...EPHEMERAL], project: new URL(URL_).hostname.split(".")[0], started_at: new Date(started).toISOString(), files: [] };
-  for (const relation of (await relations()).filter((r) => !EPHEMERAL.has(r.name))) {
-    manifest.files.push({ table: relation.name, keys: relation.keys, ...writeRows(path.join(DIR, "tables", `${relation.name}.ndjson.gz`), await exportTable(db, relation)) });
-  }
-  manifest.files.push({ table: "auth.users", ...writeRows(path.join(DIR, "auth-users.ndjson.gz"), await exportUsers(db)) });
+  const manifest = { kind: "suc-logical-backup", version: 1, excluded: [...EPHEMERAL], withheld: WITHHELD, project: new URL(URL_).hostname.split(".")[0], started_at: new Date(started).toISOString(), source: env.BACKUP_DATABASE_URL ? "backup_reader" : "secret key", missing: [], files: [] };
+  if (env.BACKUP_DATABASE_URL) await exportDatabase(env.BACKUP_DATABASE_URL, manifest);
+  else await exportOverApi(db, manifest);
   if (flag("--storage")) {
     const objects = await mirrorStorage(db);
     manifest.storage = { mirror: "../storage", objects: objects.length, bytes: objects.reduce((n, o) => n + o.bytes, 0) };
@@ -268,12 +326,17 @@ async function main() {
   const rows = manifest.files.reduce((n, f) => n + f.rows, 0);
   const bytes = manifest.files.reduce((n, f) => n + f.bytes, 0);
   const seconds = Math.round((Date.now() - started) / 1000);
-  log(`OK ${path.basename(DIR)} relations=${manifest.files.length} rows=${rows} compressed=${(bytes / 1048576).toFixed(1)}MB${manifest.storage ? ` storage=${manifest.storage.objects} objects ${(manifest.storage.bytes / 1048576).toFixed(1)}MB` : ""} verified=yes encrypted=${encrypted ? "yes" : "no"} seconds=${seconds} kept=${kept}`);
-  await recordRun("succeeded", {
+  const missing = manifest.missing.length ? `${manifest.missing.length} table(s) not readable: ${manifest.missing.join(", ")}` : null;
+  log(`${missing ? `INCOMPLETE (${missing})` : "OK"} ${path.basename(DIR)} relations=${manifest.files.length} rows=${rows} compressed=${(bytes / 1048576).toFixed(1)}MB${manifest.storage ? ` storage=${manifest.storage.objects} objects ${(manifest.storage.bytes / 1048576).toFixed(1)}MB` : ""} verified=yes encrypted=${encrypted ? "yes" : "no"} seconds=${seconds} kept=${kept}`);
+  await recordRun(missing ? "failed" : "succeeded", {
     backup: path.basename(DIR), relations: manifest.files.length, rows, compressed_bytes: bytes,
     storage_objects: manifest.storage?.objects ?? null, storage_bytes: manifest.storage?.bytes ?? null,
     encrypted: Boolean(encrypted), encrypted_sha256: encrypted?.sha256 ?? null, verified: true, seconds, kept,
-  });
+  }, missing);
+  if (missing) {
+    await alert(missing);
+    process.exitCode = 1;
+  }
 }
 
 async function fail(error) {

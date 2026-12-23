@@ -27,7 +27,6 @@ export const applications: ApplicationsMessages = {
     noActivity: "पिछले 30 दिनों में कोई यात्रा गतिविधि नहीं।",
     started: "ने यात्रा शुरू की",
     ended: "ने यात्रा समाप्त की",
-    allDrivers: "सभी चालक",
     openTrips: "यात्राएँ",
   },
   drivers: {
@@ -46,6 +45,12 @@ export const applications: ApplicationsMessages = {
     loadError: "चालक लोड नहीं हो सके। थोड़ी देर बाद फिर कोशिश करें।",
   },
   profile: {
+    message: "चालक को संदेश भेजें",
+    tasksTitle: "चालक को सौंपे गए कार्य",
+    tasksDescription: "खुले कार्य और पिछले 30 दिनों में पूरे हुए कार्य, हर कार्य के चरण के साथ। केवल देखने के लिए।",
+    noTasks: "इस चालक को कोई कार्य नहीं सौंपा गया है।",
+    tasksError: "चालक के कार्य लोड नहीं हो सके। थोड़ी देर बाद फिर कोशिश करें।",
+    taskAsBackup: "चालक वैकल्पिक व्यक्ति है · ज़िम्मेदार: {name}",
     back: "सभी चालक",
     contact: "संपर्क विवरण",
     phone: "फ़ोन",

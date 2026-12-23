@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FleetModal, ModalActions, ModalTabPanel, ModalTabs } from "@/components/fleet/modal";
@@ -9,7 +9,8 @@ import { fill, formatters, toLocalInput } from "@/components/fleet/format";
 import { isTaskLate } from "@/features/notifications/alerts";
 import { acceptMyTask, advanceMyTask, assignTask, holdMyTask, resumeMyTask } from "@/features/assignments/actions";
 import { LocationDialog } from "@/components/communications/location-dialog";
-import { locationMessage, type MapPoint } from "@/features/communications/text";
+import { lookUp } from "@/components/communications/location-card";
+import { locationMessage, readPlace, type MapPoint } from "@/features/communications/text";
 import type { HoldError } from "@/features/work/holds";
 import { HoldDialog } from "@/components/worker/hold-dialog";
 import { awaitsAcceptance, canAccept, canAdvance, canHold, canResume, countByStage, DESCRIPTION_MAX, handover, mustAccept, sortAssignments, startsLater, TASK_MINUTES_MAX, TASK_MINUTES_MIN, taskStage, waitsForShift, TASK_STAGES, type AssignedTask, type AssignmentError, type TaskStage } from "@/features/assignments/model";
@@ -140,12 +141,15 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
   const [backupId, setBackupId] = useState("");
   const [taskType, setTaskType] = useState("");
   const [vehicleId, setVehicleId] = useState("");
-  const [dueAt, setDueAt] = useState("");
   const [scheduledAt, setScheduledAt] = useState("");
   const [multiDay, setMultiDay] = useState(false);
   const [minutes, setMinutes] = useState("");
   const [location, setLocation] = useState<MapPoint | null>(null);
   const [choosingPlace, setChoosingPlace] = useState(false);
+  // A ready location (map link or coordinates) pasted instead of choosing on the map.
+  const [placeText, setPlaceText] = useState("");
+  const [placeState, setPlaceState] = useState<"idle" | "finding" | "failed">("idle");
+  const placeRead = useRef(0);
   const eligible = team.filter((person) => person.role !== null);
   const forDriver = eligible.find((person) => person.id === assigneeId)?.role === "driver";
   const assigneeRole = eligible.find((person) => person.id === assigneeId)?.role ?? null;
@@ -170,12 +174,33 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
     setBackupId("");
     setTaskType("");
     setVehicleId("");
-    setDueAt("");
     setScheduledAt("");
     setMultiDay(false);
     setMinutes("");
-    setLocation(null);
+    choosePlace(null);
     setChoosingPlace(false);
+  }
+
+  /** Sets the place from the map, or removes it; a pasted link still being read is ignored. */
+  function choosePlace(point: MapPoint | null) {
+    placeRead.current += 1;
+    setLocation(point);
+    setPlaceText("");
+    setPlaceState("idle");
+  }
+
+  async function readPlaceText(value: string) {
+    const read = ++placeRead.current;
+    const place = readPlace(value);
+    setPlaceText(value);
+    setLocation(place?.point ?? null);
+    if (error === "invalidLocation") setError(null);
+    if (!place || place.point) return setPlaceState(place || !value.trim() ? "idle" : "failed");
+    setPlaceState("finding");
+    const found = await lookUp(place.url);
+    if (read !== placeRead.current) return;
+    setLocation(found?.point ?? null);
+    setPlaceState(found?.point ? "idle" : "failed");
   }
 
   function close() {
@@ -201,11 +226,16 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
       setError("invalidAssignee");
       return;
     }
+    // A pasted location that was not understood is never dropped silently.
+    if (placeText.trim() && !location) {
+      setError("invalidLocation");
+      return;
+    }
     const data = new FormData(event.currentTarget);
     setBusy(true);
     setError(null);
     try {
-      const result = await assignTask({ branchId, assigneeId, backupId, taskType: data.get("taskType"), description, vehicleId: forDriver ? vehicleId : "", dueAt, scheduledAt, multiDay: multiDay && assigneeRole !== "supervisor", durationMinutes: assigneeRole === "worker" ? minutes : "", location });
+      const result = await assignTask({ branchId, assigneeId, backupId, taskType: data.get("taskType"), description, vehicleId: forDriver ? vehicleId : "", scheduledAt, multiDay: multiDay && assigneeRole !== "supervisor", durationMinutes: assigneeRole === "worker" ? minutes : "", location });
       if (result.ok) {
         reset();
         onAssigned(assignee.name);
@@ -322,36 +352,35 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
                       type="datetime-local"
                       value={scheduledAt}
                       min={toLocalInput(new Date().toISOString())}
-                      max={dueAt || undefined}
                       onChange={(event) => setScheduledAt(event.currentTarget.value)}
                       aria-describedby="assign-start-hint"
                       aria-invalid={error === "invalidStartTime" || undefined}
                     />
                     <small id="assign-start-hint" className="field-hint">{copy.form.scheduledHint}</small>
                   </label>
-                  <label className="field">
-                    <span className="field-label">{copy.form.dueAt}</span>
-                    <input
-                      className="input"
-                      name="dueAt"
-                      type="datetime-local"
-                      value={dueAt}
-                      min={scheduledAt || toLocalInput(new Date().toISOString())}
-                      onChange={(event) => setDueAt(event.currentTarget.value)}
-                      aria-describedby="assign-due-hint"
-                      aria-invalid={error === "invalidDueDate" || undefined}
-                    />
-                    <small id="assign-due-hint" className="field-hint">{copy.form.dueHint}</small>
-                  </label>
                   <div className="field">
-                    <span className="field-label" id="assign-location-label">{copy.form.location}</span>
+                    <label className="field-label" id="assign-location-label" htmlFor="assign-location-text">{copy.form.location}</label>
+                    <input
+                      id="assign-location-text"
+                      className="input"
+                      type="text"
+                      dir="auto"
+                      autoComplete="off"
+                      maxLength={2000}
+                      placeholder={copy.form.locationPaste}
+                      value={placeText}
+                      onChange={(event) => void readPlaceText(event.currentTarget.value)}
+                      aria-describedby="assign-location-status assign-location-hint"
+                      aria-invalid={placeState === "failed" || error === "invalidLocation" || undefined}
+                    />
+                    <small id="assign-location-status" className={placeState === "failed" ? "field-hint is-error" : "field-hint"} role="status">{placeState === "finding" ? copy.form.locationFinding : placeState === "failed" ? copy.form.locationNotFound : placeText && location ? copy.form.locationFound : copy.form.locationOr}</small>
                     <button type="button" id="assign-location" className="input driver-destination-field" onClick={() => setChoosingPlace(true)} aria-haspopup="dialog" aria-labelledby="assign-location-label assign-location" aria-describedby="assign-location-hint">
                       <LocationIcon />
                       <span className={location ? undefined : "is-placeholder"}>{location ? <bdi dir="ltr">{location.lat.toFixed(6)}, {location.lng.toFixed(6)}</bdi> : copy.form.locationChoose}</span>
                       {location ? <span className="driver-destination-change">{copy.form.locationChange}</span> : null}
                     </button>
                     <small id="assign-location-hint" className="field-hint">{copy.form.locationHint}</small>
-                    {location ? <button type="button" className="btn secondary compact assign-location-remove" onClick={() => setLocation(null)}><CancelIcon />{copy.form.locationRemove}</button> : null}
+                    {location ? <button type="button" className="btn secondary compact assign-location-remove" onClick={() => choosePlace(null)}><CancelIcon />{copy.form.locationRemove}</button> : null}
                   </div>
                   {assigneeRole === "worker" ? (
                     <label className="field">
@@ -391,7 +420,7 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
               {step === 1 ? (
                 <button className="btn primary" type="button" onClick={continueToDetails}><NextIcon />{copy.form.continue}</button>
               ) : (
-                <button className="btn primary" type="submit" aria-busy={busy || undefined}><SendIcon />{busy ? copy.form.submitting : copy.form.submit}</button>
+                <button className="btn primary" type="submit" disabled={placeState === "finding"} aria-busy={busy || undefined}><SendIcon />{busy ? copy.form.submitting : copy.form.submit}</button>
               )}
               <button className="btn secondary" type="button" onClick={close} disabled={busy}><CancelIcon />{copy.form.cancel}</button>
             </ModalActions>
@@ -407,7 +436,7 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
       initial={location}
       positionOnRequest
       onClose={() => setChoosingPlace(false)}
-      onSend={(point) => { setLocation(point); setChoosingPlace(false); }}
+      onSend={(point) => { choosePlace(point); setChoosingPlace(false); }}
     />
     </>
   );

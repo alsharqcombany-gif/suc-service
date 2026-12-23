@@ -15,7 +15,7 @@ function trip(id: string, over: Partial<MyTrip>): MyTrip {
   };
 }
 
-const task = (taskId: string, vehicleId: string): TripAssignment => ({ taskId, description: "نقل", vehicleId, plate: null, vehicleDescription: null, cardNumber: null });
+const task = (taskId: string, vehicleId: string): TripAssignment => ({ taskId, description: "نقل", vehicleId, plate: null, vehicleDescription: null, cardNumber: null, canStart: true });
 
 test("driverSummary counts today's trips in Riyadh time and odometer distance", () => {
   const trips = [

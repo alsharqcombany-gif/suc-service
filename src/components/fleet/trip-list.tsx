@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import type { Messages } from "@/i18n/types";
 import { useMemo } from "react";
 import { usePagedList } from "@/components/layout/load-more";
 import { loadMoreTrips } from "@/features/trips/actions";
@@ -34,4 +37,21 @@ export function useTripList(data: MyTripsData | null, size: number, filters: Tri
   const open = useMemo(() => new Map(openTrips.map((trip) => [trip.id, trip])), [openTrips]);
   const items = useMemo(() => list.items.map((trip) => open.get(trip.id) ?? trip), [list.items, open]);
   return { ...list, items };
+}
+
+/**
+ * The trip a search result names (`/trips?q=TR-12`), as this list's filters. The query goes to the server with
+ * the list's own scope, so it finds the trip even when it is not on the first page.
+ */
+export function useSearchedTrips(): { query: string; filters: TripFilters } {
+  const query = (useSearchParams().get("q") ?? "").trim().slice(0, SEARCHED_MAX);
+  const filters = useMemo(() => (query ? { ...NO_TRIP_FILTERS, query } : NO_TRIP_FILTERS), [query]);
+  return { query, filters };
+}
+const SEARCHED_MAX = 80;
+
+/** Says which trips are listed after a search, with the way back to all of them. */
+export function SearchedTripsNotice({ query, messages }: Readonly<{ query: string; messages: Messages }>) {
+  if (!query) return null;
+  return <p className="notice tone-info fleet-panel-note" role="status">{messages.search.trips.filtered.replace("{query}", query)} · <Link href="/trips">{messages.search.trips.showAll}</Link></p>;
 }

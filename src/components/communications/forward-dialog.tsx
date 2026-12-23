@@ -20,6 +20,8 @@ type Props = Readonly<{
   /** `fromContactId` is a group. */
   fromGroup?: boolean;
   contacts: readonly CommunicationContact[];
+  /** The rest of the contacts are being read. */
+  loading?: boolean;
   displayName: (contact: CommunicationContact) => string;
   onClose: () => void;
   /** Sent to these contacts, of `asked` chosen. */
@@ -38,7 +40,7 @@ export function ForwardDialog(props: Props) {
   );
 }
 
-function ForwardForm({ messages, message, summary, fromContactId, fromGroup, contacts, displayName, onClose, onForwarded, busy, setBusy }: Props & Readonly<{ busy: boolean; setBusy: (busy: boolean) => void }>) {
+function ForwardForm({ messages, message, summary, fromContactId, fromGroup, contacts, loading, displayName, onClose, onForwarded, busy, setBusy }: Props & Readonly<{ busy: boolean; setBusy: (busy: boolean) => void }>) {
   const copy = messages.communicationsPage;
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<readonly string[]>([]);
@@ -64,7 +66,7 @@ function ForwardForm({ messages, message, summary, fromContactId, fromGroup, con
         <span className="sr-only">{copy.searchLabel}</span>
         <input type="search" placeholder={copy.searchPlaceholder} value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
-      {visible.length === 0 ? <p className="field-hint" role="status">{copy.noSearchResults}</p> : (
+      {visible.length === 0 ? <p className="field-hint" role="status">{loading ? copy.loading : copy.noSearchResults}</p> : (
         <ul className="chat-forward-list">
           {visible.map((contact) => {
             const checked = chosen.includes(contact.id);

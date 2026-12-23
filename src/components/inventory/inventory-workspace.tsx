@@ -4,6 +4,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { Card } from "@/components/layout/card";
+import { useFocusTarget } from "@/components/layout/focus-target";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, PlusIcon, SaveIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
@@ -44,6 +45,8 @@ export function InventoryWorkspace({ locale, messages, data, title, cards }: Rea
     const term = search.trim().toLowerCase();
     return term ? data.items.filter((item) => item.name.toLowerCase().includes(term) || (item.partNumber ?? "").toLowerCase().includes(term)) : data.items;
   }, [data.items, search]);
+  // A search result (`?item=`) shows that part, highlighted.
+  const focusId = useFocusTarget("item", shown);
   const low = data.items.filter(isLowStock).length;
 
   const stats = [
@@ -100,7 +103,7 @@ export function InventoryWorkspace({ locale, messages, data, title, cards }: Rea
                 </thead>
                 <tbody>
                   {shown.map((item) => (
-                    <tr key={item.id}>
+                    <tr key={item.id} data-focus={`item:${item.id}`} className={item.id === focusId ? "is-focused" : undefined}>
                       <td className="vehicle-name">
                         <span className="cell-primary">
                           <strong>{item.name}</strong>

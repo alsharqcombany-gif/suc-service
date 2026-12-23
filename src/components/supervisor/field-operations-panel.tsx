@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
-import { CameraCapture, cameraSupported, type CameraProblem } from "@/components/media/camera-capture";
+import { CameraCapture, cameraSupported } from "@/components/media/camera-capture";
 import { compressImage } from "@/components/media/compress-image";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import { endFieldTrip, fetchCardPhotos, startFieldTrip } from "@/features/tracking/actions";
@@ -136,8 +136,8 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
     setCameraOpen(true);
   }
 
-  function onCameraProblem(problem: CameraProblem) {
-    setPhotoMessage({ tone: "danger", text: problem === "denied" || access?.camera === "denied" ? messages.fieldAccess.cameraDenied : copy.cameraUnavailable });
+  function onCameraProblem() {
+    setPhotoMessage({ tone: "danger", text: copy.cameraUnavailable });
   }
 
   async function onFileChosen(event: ChangeEvent<HTMLInputElement>) {
@@ -243,6 +243,8 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
       </div><CameraCapture
         open={cameraOpen}
         title={copy.cameraPreview}
+        accessCopy={messages.cameraAccess}
+        onChooseFile={() => fileRef.current?.click()}
         captureLabel={copy.capture}
         cancelLabel={copy.cancel}
         onCapture={(photo) => void upload(photo)}

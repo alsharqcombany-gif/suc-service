@@ -4,7 +4,7 @@ import { browserLiveEnv } from "@/components/layout/live-updates";
 import { pageReadAt, refreshPage } from "@/components/layout/page-refresh";
 import { LiveTask, type LiveState } from "@/features/live/task";
 import { Avatar } from "@/components/people/avatar";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { LoadMoreButton, REGISTER_PAGE_SIZE, useLoadMore } from "@/components/layout/load-more";
 import type { BranchOption } from "@/data/branch-directory";
 import { useRouter } from "next/navigation";
@@ -32,6 +32,8 @@ type Props = Readonly<{
   /** Current Riyadh month and day, already formatted. */
   monthLabel: string;
   dayLabel: string;
+  /** Admin: the page's tabs, under its header. */
+  tabs?: ReactNode;
 }>;
 
 /** Fallback refresh while the page is visible, in case a change signal is missed. */
@@ -68,7 +70,7 @@ function initials(name: string): string {
  * the branch ("excellence:<branch id>", no data in it) triggers a server
  * reload, so every Worker in the branch sees the same, current results.
  */
-export function ExcellenceBoard({ locale, messages, branchId, branches, branchName, viewerId, board, updatedAt, monthLabel, dayLabel }: Props) {
+export function ExcellenceBoard({ locale, messages, branchId, branches, branchName, viewerId, board, updatedAt, monthLabel, dayLabel, tabs }: Props) {
   const copy = messages.excellence.board;
   const router = useRouter();
   const format = formatters(locale);
@@ -191,6 +193,7 @@ export function ExcellenceBoard({ locale, messages, branchId, branches, branchNa
     <>
       {/* A Worker has no selectors: the branch is their own; the Admin chooses the branch; the periods are today and this month. */}
       <DashboardHeader title={copy.title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} action={toolbar} />
+      {tabs}
 
       {/* Podium (user request 2026-12-22): its own section with no card around it; the leader raised in the middle. */}
       <section className="excellence-top" aria-labelledby="excellence-top-title">

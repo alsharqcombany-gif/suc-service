@@ -11,7 +11,7 @@ import { initialState, liveStatus, processReport, type DeviceStatus, type Engine
 import { cleanTrackWithStats, distanceM, isInServiceRegion, type LatLng, type TrackStats } from "./geo";
 import { pathDistanceM, resolveHistoryMonth, routeRetention, type HistoryMonth, type HistoryTrip } from "./history";
 import { todayWindow, type ReportPayload, type ZoneInput } from "./model";
-import { accountLabel } from "@/features/auth/display-name";
+import { accountLabel, accountPhone } from "@/features/auth/display-name";
 import { loadAccounts } from "@/features/auth/account-directory";
 import { readAll } from "@/lib/supabase/read-all";
 
@@ -786,10 +786,7 @@ export async function loadTripDetail(userId: string, scope: TravelerScope, now: 
   if (notes.error) reportTrackingError("detailNotes", new TrackingStoreError("detailNotes", notes.error.code));
 
   const user = userResult.data?.user ?? null;
-  const profile = user?.user_metadata?.profile as { phone?: unknown } | undefined;
-  const metaPhone = typeof profile?.phone === "string" ? profile.phone.trim() : "";
-  const appPhone = typeof user?.app_metadata?.contact_phone === "string" ? user.app_metadata.contact_phone.trim() : "";
-  const phone = metaPhone || appPhone || user?.phone || null;
+  const phone = user ? accountPhone(user) : null;
 
   // Vehicle of the active trip, otherwise a vehicle assigned to this supervisor.
   type VehicleRow = { plate_number: string; description: string | null };

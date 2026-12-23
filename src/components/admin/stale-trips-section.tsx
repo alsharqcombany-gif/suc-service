@@ -38,7 +38,7 @@ export async function StaleTripsSection({ locale, messages, tripsPath }: Readonl
           <li key={trip.id}>
             <div>
               <strong>{trip.number !== null ? fill(copy.tripNumber, { number: trip.number }) : copy.trip} — <bdi>{trip.person}</bdi></strong>
-              <small><bdi>{trip.origin ?? "—"}</bdi> → <bdi>{trip.destination ?? "—"}</bdi></small>
+              <small>{fill(messages.driver.trips.route, { from: trip.origin ?? messages.driver.trips.startPoint, to: trip.destination ?? "—" })}</small>
               <small>
                 {fill(copy.started, { time: format.dateTime(trip.startedAt) })} · {trip.lastSeenAt ? fill(copy.lastSeen, { time: format.dateTime(trip.lastSeenAt) }) : copy.neverSeen}
               </small>

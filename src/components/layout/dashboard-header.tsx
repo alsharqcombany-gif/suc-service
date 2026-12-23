@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Messages } from "@/i18n/types";
 import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
+import { GlobalSearch } from "@/components/layout/global-search";
 import { HeaderInbox } from "@/components/layout/header-inbox";
 
 type DashboardHeaderProps = Readonly<{
@@ -14,7 +15,7 @@ type DashboardHeaderProps = Readonly<{
   notificationsHref?: string;
   notificationCount?: number;
   action?: ReactNode;
-  /** Live filter controls replacing the static ones (Follow-up dashboard). */
+  /** Live filter controls replacing the static ones (Follow-up dashboard); null shows none (Applications dashboard). */
   filters?: ReactNode;
   /** Live search and utility icons replacing the static ones (Follow-up dashboard). */
   search?: ReactNode;
@@ -44,7 +45,7 @@ export function DashboardHeader({ title, description, messages, showControls = t
           <p>{description}</p>
         </div>
         {showControls && filters ? filters : null}
-        {showControls && !filters && <div className="intro-filter-controls">
+        {showControls && filters === undefined && <div className="intro-filter-controls">
           <label className="intro-filter-select">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h1M14 10h1M9 14h1M14 14h1M10 21v-4h4v4" />
@@ -90,29 +91,10 @@ export function DashboardHeader({ title, description, messages, showControls = t
  */
 function HeaderSearch({ messages, notificationsHref, notificationCount }: Readonly<{ messages: Messages; notificationsHref?: string; notificationCount?: number }>) {
   return (
-    // `--global`: the static global search, which the mobile top bar replaces (hidden ≤ 1023px in responsive.css).
+    // `--global`: the global search, which the mobile top bar replaces (hidden ≤ 1023px in responsive.css).
     <div className="intro-search intro-search--global">
-      <HeaderSearchBox messages={messages} />
+      <GlobalSearch />
       <HeaderUtilities messages={messages} notificationsHref={notificationsHref} notificationCount={notificationCount} />
-    </div>
-  );
-}
-
-/** The global search field. */
-export function HeaderSearchBox({ messages }: Readonly<{ messages: Messages }>) {
-  const controls = messages.headerControls;
-  return (
-    <div className="global-search-wrap">
-      <label className="intro-search-box">
-        <span className="sr-only">{controls.searchLabel}</span>
-        <input type="search" autoComplete="off" placeholder={controls.searchPlaceholder} />
-        <button type="button" aria-label={controls.searchButton} title={controls.searchButton}>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="11" cy="11" r="7" />
-            <path d="m16 16 4 4" />
-          </svg>
-        </button>
-      </label>
     </div>
   );
 }

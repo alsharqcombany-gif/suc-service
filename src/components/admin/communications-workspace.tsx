@@ -9,18 +9,19 @@ import { useLiveUpdates } from "@/components/layout/live-updates";
 import { onConversationActivity, onMessagesArrived, pulseNow, setViewingConversation } from "@/components/layout/notification-pulse";
 import {
   addMessages, ATTACHMENT_MAX_BYTES, hideDeletedQuotes, markReadUpTo, matchesContactSearch, matchesGroupSearch, MESSAGE_MAX_LENGTH, pinnedFirst, VOICE_MESSAGE_MAX_SECONDS,
-  type ChatPin, type ChatRef, type CommunicationContact, type CommunicationError, type CommunicationGroup, type CommunicationMessage, type QuotedMessage,
+  type ChatPin, type ChatRef, type CommunicationContact, type CommunicationError, type CommunicationGroup, type CommunicationMessage, type ContactDirectory, type QuotedMessage,
 } from "@/features/communications/model";
 import { deleteChatMessage, joinChatGroup, setChatArchived, setChatPinned } from "@/features/communications/group-actions";
 import { CreateGroupDialog, EditMessageDialog, MembersDialog } from "@/components/communications/group-dialogs";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { useVoiceRecorder, voiceClock } from "@/components/media/use-voice-recorder";
 import { MicIcon, StopIcon, TrashIcon } from "@/components/media/voice-icons";
-import { CameraCapture, cameraSupported, type CameraProblem } from "@/components/media/camera-capture";
+import { CameraCapture, cameraSupported } from "@/components/media/camera-capture";
 import { compressImage } from "@/components/media/compress-image";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
+import { LoadMoreButton, REGISTER_PAGE_SIZE, useLoadMore } from "@/components/layout/load-more";
 import { useClock } from "@/components/layout/use-clock";
 import { useToast } from "@/components/fleet/toast";
 import { ArchiveIcon, AttachIcon, BackArrowIcon, ChatPinIcon, CloseIcon, GroupIcon, NewGroupIcon, PhotoIcon, PinIcon, SidebarIcon } from "@/components/communications/chat-icons";
@@ -33,7 +34,7 @@ import { FEED_TIME_ZONE, feedPeriod } from "@/features/notifications/model";
 export type CommunicationsState =
   | { kind: "loading" }
   | { kind: "error"; reason: "forbidden" | "notConfigured" | "unavailable" | "viewOnly" }
-  | { kind: "ready"; currentUserId: string; contacts: CommunicationContact[]; groups: CommunicationGroup[]; pins?: ChatPin[]; isAdmin: boolean; threadFeatures: boolean };
+  | { kind: "ready"; currentUserId: string; contacts: CommunicationContact[]; directory?: ContactDirectory | null; groups: CommunicationGroup[]; pins?: ChatPin[]; isAdmin: boolean; threadFeatures: boolean };
 
 /** `initialContactId`: open this contact's conversation on load (e.g. from Admin Trips), if it is an eligible contact. */
 type Props = Readonly<{ messages: Messages; locale: Locale; state: CommunicationsState; retryHref?: string; initialContactId?: string; }>;
@@ -117,6 +118,11 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   const copy = messages.communicationsPage;
   const ready = state.kind === "ready";
   const [contacts, setContacts] = useState<CommunicationContact[]>(ready ? state.contacts : []);
+  /** Set while only the opening part of the people was read; the rest are read when asked for (search, filter, "Load more", forward). */
+  const [directory, setDirectory] = useState<ContactDirectory | null>(ready ? state.directory ?? null : null);
+  const [directoryRead, setDirectoryRead] = useState<"idle" | "pending" | "failed">("idle");
+  /** The whole list was asked for: later refreshes read it whole too. */
+  const wholeListRef = useRef(directory === null);
   const [groups, setGroups] = useState<CommunicationGroup[]>(ready ? state.groups : []);
   // The reader's pinned chats (2026-12-22): chat id → when pinned. Their own; read with the whole list.
   const [pins, setPins] = useState<ReadonlyMap<string, string>>(() => new Map((ready ? state.pins ?? [] : []).map((pin) => [pin.chatId, pin.pinnedAt])));
@@ -125,6 +131,8 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   const [showArchived, setShowArchived] = useState(false);
   /** The open group's people, by id (senders and system lines). */
   const [threadNames, setThreadNames] = useState<Readonly<Record<string, string>>>({});
+  /** Names learnt from opened groups, for the list's previews (a sender may not be in the list yet). */
+  const [senderNames, setSenderNames] = useState<Readonly<Record<string, string>>>({});
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [editing, setEditing] = useState<CommunicationMessage | null>(null);
@@ -223,8 +231,8 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
     else captureInputRef.current?.click();
   }
 
-  function onCameraProblem(problem: CameraProblem) {
-    setPhotoNotice(problem === "denied" ? copy.cameraDenied : copy.cameraUnavailable);
+  function onCameraProblem() {
+    setPhotoNotice(copy.cameraUnavailable);
   }
 
   // The photo menu closes on Escape or a click outside it.
@@ -264,16 +272,20 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
     return pinnedFirst([...teams, ...people].sort((a, b) => activity(b) - activity(a)), (entry) => entryOf(entry).id, pins);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- branchMatches reads branchFilter
   }, [contacts, allGroups, query, roleFilter, branchFilter, showArchived, messages.navigation.roles, pins]);
+  const listPage = useLoadMore(visible, REGISTER_PAGE_SIZE, `${query}|${roleFilter}|${branchFilter}|${showArchived}`);
+  // Archived people have a conversation, so they are always here.
+  const morePeople = directory !== null && !showArchived;
   const archivedUnread = contacts.filter((contact) => contact.archived && contact.unreadCount > 0).length + groups.filter((group) => group.archived && group.unreadCount > 0).length;
   const contactsById = useMemo(() => new Map(contacts.map((contact) => [contact.id, contact])), [contacts]);
-  const availableRoles = useMemo(() => [...new Set(contacts.map((contact) => contact.role))], [contacts]);
+  const availableRoles = useMemo(() => directory?.roles ?? [...new Set(contacts.map((contact) => contact.role))], [contacts, directory]);
   const availableBranches = useMemo(() => {
     const byId = new Map<string, string>();
+    for (const branch of directory?.branches ?? []) byId.set(branch.id, branch.name);
     for (const contact of contacts) if (contact.branchId && contact.branchName) byId.set(contact.branchId, contact.branchName);
     for (const group of groups) if (group.branchId && group.branchName) byId.set(group.branchId, group.branchName);
     return [...byId].sort((a, b) => a[1].localeCompare(b[1], locale));
-  }, [contacts, groups, locale]);
-  const hasUnbranched = contacts.some((contact) => contact.branchId === null);
+  }, [contacts, directory, groups, locale]);
+  const hasUnbranched = directory?.unbranched || contacts.some((contact) => contact.branchId === null);
   const conversationCount = contacts.filter((contact) => contact.lastMessageAt !== null).length + groups.filter((group) => group.isMember).length;
   const selectedContact = contacts.find((contact) => contact.id === selectedId) ?? null;
   const selectedGroup = selectedContact ? null : allGroups.find((group) => group.id === selectedId) ?? null;
@@ -292,7 +304,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
     if (group.lastMessageAt === null || !group.isMember) return copy.groupChat.groupLabel;
     if (group.lastMessageDeleted) return copy.groupChat.deletedMessage;
     const mine = group.lastMessageSenderId === currentUserId;
-    const sender = mine ? copy.you : (group.lastMessageSenderId && contactsById.get(group.lastMessageSenderId) ? displayName(contactsById.get(group.lastMessageSenderId)!) : null);
+    const sender = mine ? copy.you : (group.lastMessageSenderId && contactsById.get(group.lastMessageSenderId) ? displayName(contactsById.get(group.lastMessageSenderId)!) : senderNames[group.lastMessageSenderId ?? ""] ?? null);
     if (group.lastMessageEvent) {
       const key = ({ created: "eventCreated", joined: "eventJoined", added: "eventAdded", removed: "eventRemoved", left: "eventLeft", auto_removed: "eventAutoRemoved", renamed: "eventRenamed", archived: "eventArchived" } as const)[group.lastMessageEvent];
       return copy.groupChat[key].replace("{actor}", sender ?? copy.groupChat.formerMember).replace(" {target}", "").replace("{target}", "").replace("{name}", group.lastMessage ?? "").trim();
@@ -324,19 +336,43 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
 
   async function refreshContacts() {
     const request = ++contactsRequestRef.current;
-    const [list, nextGroups] = await Promise.all([loadContactList(), loadGroups(), showArchivedRef.current ? refreshClosedGroups() : undefined]);
+    const whole = wholeListRef.current;
+    const [list] = await Promise.all([loadContactList(whole), showArchivedRef.current ? refreshClosedGroups() : undefined]);
     // Only the newest answer counts.
     if (request !== contactsRequestRef.current) return;
+    if (whole) {
+      // Not read: the opening part stays, and asking again tries again.
+      if (!list && directory !== null) wholeListRef.current = false;
+      setDirectoryRead(list ? "idle" : "failed");
+    }
+    if (list) setDirectory(list.directory);
     const next = list?.contacts;
     if (list?.pins) setPins(new Map(list.pins.map((pin) => [pin.chatId, pin.pinnedAt])));
-    if (next) setContacts(next.map((contact) => (contact.id === selectedIdRef.current ? { ...contact, unreadCount: 0 } : contact)));
-    if (nextGroups) applyGroups(nextGroups);
+    if (next) setContacts((current) => {
+      const open = selectedIdRef.current;
+      const shown = next.map((contact) => (contact.id === open ? { ...contact, unreadCount: 0 } : contact));
+      // The opening part may leave out the open contact (nothing written yet).
+      const kept = list.directory && !next.some((contact) => contact.id === open) ? current.filter((contact) => contact.id === open) : [];
+      return [...shown, ...kept];
+    });
+    if (list?.groups) applyGroups(list.groups);
+  }
+
+  /** Reads everyone in reach, once: a search, a filter, "Load more" or forwarding needs them. */
+  function needEveryone() {
+    if (wholeListRef.current) return;
+    wholeListRef.current = true;
+    setDirectoryRead("pending");
+    void refreshContacts();
   }
 
   /** The groups again (a message, a member or a name changed): one read for all of them. */
   async function refreshGroups() {
     const next = await loadGroups();
-    if (next) applyGroups(next);
+    if (!next) return;
+    applyGroups(next);
+    // Someone not in the opening part wrote in a group: their name is needed for its preview.
+    if (!wholeListRef.current && next.some((group) => group.isMember && group.lastMessageSenderId && group.lastMessageSenderId !== currentUserId && !contactsById.has(group.lastMessageSenderId) && !senderNames[group.lastMessageSenderId])) void refreshContacts();
   }
 
   function applyGroups(next: CommunicationGroup[]) {
@@ -450,9 +486,37 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
     clearAttachments();
   }
 
+  // Phones show the list or one conversation, so the conversation is a step of its own: Android's Back and the
+  // iPhone's back swipe return to the list instead of leaving Communications (2026-12-23). One opened by a link has
+  // no step: Back returns to the page that linked to it.
+  const threadStepRef = useRef(false);
+  useEffect(() => {
+    const onBack = () => {
+      if (!threadStepRef.current) return;
+      threadStepRef.current = false;
+      closeContact();
+    };
+    window.addEventListener("popstate", onBack);
+    return () => window.removeEventListener("popstate", onBack);
+  });
+
+  /** The arrow in the conversation header, and a group that is gone: the same way back as the phone's own. */
+  function leaveThread() {
+    if (threadStepRef.current) window.history.back();
+    else closeContact();
+  }
+
+  function learnNames(names: Readonly<Record<string, string>>) {
+    setSenderNames((current) => ({ ...current, ...names }));
+  }
+
   /** `member`: just joined, so read it whatever the list still says. */
   function openContact(contactId: string, member = false) {
     if (contactId === selectedId && thread?.status !== "error" && !member) return;
+    if (!selectedId && contactId !== initialContactId && window.matchMedia("(max-width: 760px)").matches) {
+      window.history.pushState(null, "", window.location.href);
+      threadStepRef.current = true;
+    }
     const request = ++requestRef.current;
     if (selectedId && selectedId !== contactId) draftsRef.current.set(selectedId, draft);
     setSelectedId(contactId);
@@ -477,7 +541,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
         if (request !== requestRef.current) return;
         loadedAtRef.current = Date.now();
         setThread(result.ok ? { status: "ready", messages: result.messages } : { status: "error" });
-        if (result.ok && result.names) setThreadNames(result.names);
+        if (result.ok && result.names) { setThreadNames(result.names); learnNames(result.names); }
         // Opening the conversation read its messages (on the server): the badges update now, not at the next pulse.
         if (result.ok) lastSeenRef.current = result.messages[result.messages.length - 1]?.createdAt ?? null;
         if (result.ok && liveState() !== "live" && result.messages.some((message) => message.senderId !== currentUserId)) void pulseNow(["message"]);
@@ -565,7 +629,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
       const arrived = change.update.messages.filter((message) => message.senderId !== currentUserId || !outgoingRef.current.some((sent) => sent.contactId === contactId && sent.body === message.body));
       apply = (current) => hideDeletedQuotes(markReadUpTo(addMessages(current, arrived), currentUserId, contactReadAt));
       const names = change.update.names;
-      if (names && Object.keys(names).length > 0) setThreadNames((current) => ({ ...current, ...names }));
+      if (names && Object.keys(names).length > 0) { setThreadNames((current) => ({ ...current, ...names })); learnNames(names); }
       // Only a new message moves the conversation up the list (not an edit of an older one).
       latest = arrived.filter((message) => Date.parse(message.createdAt) > Date.parse(last.createdAt)).at(-1);
     } else {
@@ -738,11 +802,11 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
             <label className="search-control communications-search">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m16 16 4 4" /></svg>
               <span className="sr-only">{copy.searchLabel}</span>
-              <input type="search" placeholder={copy.searchPlaceholder} value={query} onChange={(event) => setQuery(event.target.value)} disabled={!ready} />
+              <input type="search" placeholder={copy.searchPlaceholder} value={query} onChange={(event) => { setQuery(event.target.value); if (event.target.value.trim()) needEveryone(); }} disabled={!ready} />
             </label>
             <label className="communications-role-filter">
               <span className="sr-only">{copy.roleFilter}</span>
-              <select className="select" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value as CommunicationContact["role"] | "all")} disabled={!ready}>
+              <select className="select" value={roleFilter} onChange={(event) => { setRoleFilter(event.target.value as CommunicationContact["role"] | "all"); if (event.target.value !== "all") needEveryone(); }} disabled={!ready}>
                 <option value="all">{copy.allRoles}</option>
                 {availableRoles.map((role) => <option key={role} value={role}>{messages.navigation.roles[role]}</option>)}
               </select>
@@ -750,7 +814,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
             {availableBranches.length > 0 ? (
               <label className="communications-role-filter">
                 <span className="sr-only">{copy.branchFilter}</span>
-                <select className="select" value={branchFilter} onChange={(event) => setBranchFilter(event.target.value)} disabled={!ready}>
+                <select className="select" value={branchFilter} onChange={(event) => { setBranchFilter(event.target.value); if (event.target.value !== "all") needEveryone(); }} disabled={!ready}>
                   <option value="all">{copy.allBranches}</option>
                   {availableBranches.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
                   {hasUnbranched ? <option value="none">{copy.noBranch}</option> : null}
@@ -783,8 +847,8 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                 </button>
               </li>
               {visible.length === 0 ? (
-                <li><ListMessage role="status" title={showArchived && !query ? copy.groupChat.archivedEmpty : copy.noSearchResults} /></li>
-              ) : visible.map((entry) => {
+                <li><ListMessage role="status" title={showArchived && !query ? copy.groupChat.archivedEmpty : morePeople ? (directoryRead === "failed" ? copy.loadErrorTitle : copy.loading) : copy.noSearchResults} /></li>
+              ) : listPage.visible.map((entry) => {
                 const chat = entryOf(entry);
                 const name = entry.kind === "direct" ? displayName(entry.contact) : entry.group.name;
                 return (
@@ -821,12 +885,19 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                   </li>
                 );
               })}
+              {listPage.hasMore || morePeople ? (
+                <li className="communications-load-more">
+                  {directoryRead === "failed"
+                    ? <LoadMoreButton messages={messages} onClick={() => { listPage.more(); needEveryone(); }} failed controls="communications-list-body" />
+                    : <LoadOnScroll key={listPage.visible.length} label={messages.loadMore.loading} paused={directoryRead === "pending"} onReach={() => { listPage.more(); needEveryone(); }} />}
+                </li>
+              ) : null}
             </ul>
           )}</Card>
 
         <Card kind="content" className="communications-thread-panel" headClassName="communications-thread-head" lead={selected ? (
             <>
-              <button type="button" className="communications-icon-button is-quiet chat-back" onClick={closeContact} aria-label={copy.backToList} title={copy.backToList}><BackArrowIcon /></button>
+              <button type="button" className="communications-icon-button is-quiet chat-back" onClick={leaveThread} aria-label={copy.backToList} title={copy.backToList}><BackArrowIcon /></button>
               {selectedGroup
                 ? <span className="communications-contact-avatar communications-group-avatar" aria-hidden="true"><GroupIcon /></span>
                 : <Avatar className="communications-contact-avatar" url={selected.avatarUrl} fallback={selected.name.trim().charAt(0)} />}
@@ -858,7 +929,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
               now={now}
               features={features}
               onReply={startReply}
-              onForward={setForwarding}
+              onForward={(message) => { setForwarding(message); needEveryone(); }}
               onCopy={copyText}
               onRetry={deliver}
               onDiscard={(message) => setOutgoing((current) => current.filter((entry) => entry.id !== message.id))}
@@ -1007,6 +1078,8 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
               <CameraCapture
                 open={cameraOpen}
                 title={copy.cameraPreview}
+                accessCopy={messages.cameraAccess}
+                onChooseFile={chooseFromDevice}
                 captureLabel={copy.capture}
                 cancelLabel={copy.cancelCamera}
                 onCapture={(photo) => void pickImage(photo)}
@@ -1033,6 +1106,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
         fromContactId={selectedId}
         fromGroup={selectedGroup !== null}
         contacts={contacts}
+        loading={directoryRead === "pending"}
         displayName={displayName}
         onClose={() => setForwarding(null)}
         onForwarded={(sent, asked) => {
@@ -1044,7 +1118,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
         }}
       />
       {ready && isAdmin ? (
-        <CreateGroupDialog open={newGroupOpen} messages={messages} branches={availableBranches} onClose={() => setNewGroupOpen(false)}
+        <CreateGroupDialog open={newGroupOpen} messages={messages} onClose={() => setNewGroupOpen(false)}
           onCreated={(groupId) => {
             setNewGroupOpen(false);
             showToast(copy.groupChat.created);
@@ -1061,7 +1135,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
         <MembersDialog group={membersOpen ? selectedGroup : null} messages={messages} currentUserId={state.currentUserId} isAdmin={isAdmin}
           onClose={() => setMembersOpen(false)} notify={showToast}
           onChanged={() => { void refreshGroups(); void refreshThreadRef.current?.(); if (showArchived) void refreshClosedGroups(); }}
-          onGone={() => { setMembersOpen(false); closeContact(); void refreshGroups(); }} />
+          onGone={() => { setMembersOpen(false); leaveThread(); void refreshGroups(); }} />
       ) : null}
       <EditMessageDialog message={editing} group={selectedGroup !== null} messages={messages} onClose={() => setEditing(null)}
         onSaved={(message, body) => {
@@ -1073,6 +1147,24 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
       {toast}
     </>
   );
+}
+
+/** The end of the list: scrolling to it shows a spinner and asks for the next batch (user request 2026-12-23). Keyed by the rows shown, so each batch asks once. */
+function LoadOnScroll({ label, paused, onReach }: Readonly<{ label: string; paused: boolean; onReach: () => void }>) {
+  const end = useRef<HTMLDivElement>(null);
+  const reachRef = useRef(onReach);
+  useEffect(() => { reachRef.current = onReach; });
+  useEffect(() => {
+    if (paused || !end.current) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      reachRef.current();
+    });
+    observer.observe(end.current);
+    return () => observer.disconnect();
+  }, [paused]);
+  return <div className="load-more" ref={end} role="status"><span className="load-more-spinner" aria-hidden="true" /><small className="load-more-count">{label}</small></div>;
 }
 
 function ListMessage({ title, description, action, role, busy }: Readonly<{ title: string; description?: string; action?: ReactNode; role?: "status" | "alert"; busy?: boolean }>) {

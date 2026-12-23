@@ -2,7 +2,7 @@
 
 import { useLiveUpdates } from "@/components/layout/live-updates";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { LoadMoreButton, usePagedList, type PageResult } from "@/components/layout/load-more";
 import { acknowledgeAlarm, fetchEarlierFeed, fetchTodayFeed, markNotificationRead, markNotificationsRead } from "@/features/notifications/actions";
@@ -13,6 +13,9 @@ import type { Messages } from "@/i18n/types";
 import { GeneralNotificationsFeed } from "./general-notifications-feed";
 import { AlertSoundToggle, pulseNow, stopAlertSound } from "@/components/layout/notification-pulse";
 import { Card } from "@/components/layout/card";
+import { useNavBadges } from "@/components/layout/nav-badges";
+import { badgeText } from "@/features/navigation/model";
+import type { SystemRoleKey } from "@/lib/roles";
 import { TabBar, tabId } from "@/components/layout/tabs";
 
 type TabKey = "urgent" | "operational" | "accounts";
@@ -42,6 +45,8 @@ type Props = Readonly<{
   initialFeed: FeedParts | null;
   /** The signed-in account: Earlier pages are kept for the tab under it (no cache without it). */
   viewerId?: string;
+  /** With `showAccounts`: the account's role, for the count of requests awaiting review (the sidebar's own). */
+  viewerRole?: SystemRoleKey | null;
   /** The first load failed: show the notice and keep retrying. */
   initialFeedFailed?: boolean;
   tabListLabel: string;
@@ -72,8 +77,17 @@ export function NotificationsTabs({
   description,
   linkSection = "admin",
   viewerId,
+  viewerRole = null,
 }: Props) {
-  const [activeTab, setActiveTab] = useState<TabKey>("operational");
+  // The open tab is the URL's (`?tab=`), so a link opens the account requests directly, from this page too (2026-12-23).
+  const requestedTab = useSearchParams().get("tab");
+  const activeTab: TabKey = requestedTab === "urgent" || (requestedTab === "accounts" && showAccounts) ? requestedTab : "operational";
+  const selectTab = (tab: TabKey) => {
+    const url = new URL(window.location.href);
+    if (tab === "operational") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", tab);
+    window.history.replaceState(null, "", url);
+  };
   const router = useRouter();
   // Today's part, polled; the Earlier section is read page by page (`usePagedList`, keyed by the start of
   // today so a new day starts it again) and never polled: new items always arrive in Today.
@@ -112,13 +126,19 @@ export function NotificationsTabs({
   // Read and acknowledged states changed here (optimistic), over both sections; and what earlier visits marked.
   const [overrides, setOverrides] = useState<ReadonlyMap<string, Readonly<{ read: boolean; acked?: boolean }>>>(() => new Map());
   const [markedBefore] = useState(() => new Map(readInTab));
-  const withState = useCallback((item: FeedItem): FeedItem => {
+  // What was new at any moment of this visit: it keeps its "new" look and its place in the tabs' counts after the
+  // page has marked it read, also when the feed is read again (adjusted while rendering, so nothing flashes).
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
+  const arrived = readOnView([...(feed?.today ?? NO_ITEMS), ...earlierPages.items]).filter((id) => !fresh.has(id) && !markedBefore.get(id)?.read);
+  if (arrived.length > 0) setFresh(new Set([...fresh, ...arrived]));
+  const withState = useCallback((loaded: FeedItem): FeedItem => {
+    const item = loaded.read && fresh.has(loaded.id) ? { ...loaded, read: false } : loaded;
     const before = markedBefore.get(item.id);
     const override = overrides.get(item.id);
     let shown = before === undefined ? item : { ...item, ...(before.read ? { read: true } : {}), ...(before.acked ? { acked: true } : {}) };
     if (override) shown = { ...shown, read: override.read, ...(override.acked === undefined ? {} : { acked: override.acked }) };
     return shown;
-  }, [markedBefore, overrides]);
+  }, [fresh, markedBefore, overrides]);
   const todayItems = useMemo(() => (feed?.today ?? NO_ITEMS).map(withState), [feed, withState]);
   // An item whose time moved to today (a new message in a conversation, new ticket activity) shows in Today only.
   const earlierItems = useMemo(() => {
@@ -126,6 +146,15 @@ export function NotificationsTabs({
     return earlierPages.items.filter((item) => !inToday.has(item.id)).map(withState);
   }, [earlierPages.items, todayItems, withState]);
   const shownItems = useMemo(() => [...todayItems, ...earlierItems], [todayItems, earlierItems]);
+
+  // New items on each tab (user request 2026-12-23), by the sidebar badge's rule: messages and tickets have their own
+  // badges. A tab's count stays while the tab is open and goes when the reader leaves it for another one.
+  const newOn = (tab: TabKey) => tab === "accounts" ? [] : readOnView(tab === "urgent" ? shownItems.filter((item) => item.priority === "urgent") : shownItems);
+  const [seenOn, setSeenOn] = useState<Readonly<{ tab: TabKey; urgent?: ReadonlySet<string>; operational?: ReadonlySet<string> }>>({ tab: activeTab });
+  if (seenOn.tab !== activeTab) setSeenOn({ ...seenOn, [seenOn.tab]: new Set(newOn(seenOn.tab)), tab: activeTab });
+  // Account requests: everything awaiting review, the same number the sidebar adds.
+  const accountRequests = useNavBadges(showAccounts && viewerId !== undefined, viewerId ?? "", viewerRole)?.accountRequests;
+  const tabCount = (tab: TabKey) => badgeText(tab === "accounts" ? accountRequests : newOn(tab).filter((id) => !seenOn[tab]?.has(id)).length) ?? undefined;
 
   // Opening this page marks every unread item it shows as read (user requirements 2026-12-15, 2026-12-17), including
   // items that arrive while it stays open. They keep their "new" look for this visit; the sidebar badge,
@@ -211,9 +240,9 @@ export function NotificationsTabs({
           <TabBar
             idPrefix="notifications"
             label={tabListLabel}
-            tabs={tabs.map((tab) => ({ key: tab.key, label: tab.label, icon: tab.icon, hint: tab.label, controls: tab.key === "accounts" ? "accounts-notifications-panel" : "notifications-feed-panel" }))}
+            tabs={tabs.map((tab) => ({ key: tab.key, label: tab.label, icon: tab.icon, count: tabCount(tab.key), hint: tab.label, controls: tab.key === "accounts" ? "accounts-notifications-panel" : "notifications-feed-panel" }))}
             active={activeTab}
-            onSelect={setActiveTab}
+            onSelect={selectTab}
           />
           </div>
         )}

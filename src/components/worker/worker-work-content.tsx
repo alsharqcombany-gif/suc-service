@@ -31,7 +31,7 @@ export async function WorkerWorkContent({ locale, messages, userId, role, branch
   ]);
 
   return (
-    <AppealsProvider value={appeals ? { state: appeals, workerId: userId, now: Date.parse(generatedAt) } : null}>
+    <AppealsProvider value={appeals ? { state: appeals, workerId: userId } : null}>
       <MyWork locale={locale} messages={messages} vehicles={vehicles} participants={participants} branches={branches} taskTypes={taskTypes} reports={own?.reports ?? null} truncated={own?.truncated ?? false} generatedAt={generatedAt} />
     </AppealsProvider>
   );
@@ -56,7 +56,7 @@ export async function WorkerDashboardContent({ locale, messages, userId, role, b
 
   const due = assignments ? dueCounts(assignments, Date.parse(generatedAt)) : null;
   return (
-    <AppealsProvider value={appeals ? { state: appeals, workerId: userId, now: Date.parse(generatedAt) } : null}>
+    <AppealsProvider value={appeals ? { state: appeals, workerId: userId } : null}>
       <WorkerDashboard locale={locale} messages={messages} vehicles={vehicles} participants={participants} branches={branches} taskTypes={taskTypes} data={data} tasks={tasks ? { reports: tasks.reports, hasMore: tasks.truncated } : null} userId={userId} assignments={assignments} due={due} />
     </AppealsProvider>
   );

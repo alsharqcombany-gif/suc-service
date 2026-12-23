@@ -2,8 +2,8 @@
 
 import { authorize } from "@/features/auth/session";
 import { isUuid } from "@/features/maintenance/model";
-import { parseAppealDecision, parseAppealReason, parseAppealThresholds, type AppealError } from "./model";
-import { decideAppeal, reportAppealError, setAppealThresholds, submitAppeal, withdrawAppeal } from "./server";
+import { parseAppealDecision, parseAppealReason, type AppealError } from "./model";
+import { decideAppeal, reportAppealError, submitAppeal, withdrawAppeal } from "./server";
 
 type Result = { ok: true } | { ok: false; error: AppealError };
 
@@ -22,7 +22,7 @@ export async function appealWorkReport(reportId: unknown, reason: unknown): Prom
   }
 }
 
-/** Withdraws the Worker's own open appeal; it still counts for the week. */
+/** Withdraws the Worker's own open appeal. */
 export async function withdrawWorkAppeal(appealId: unknown): Promise<Result> {
   if (!isUuid(appealId)) return { ok: false, error: "notOpen" };
   const auth = await authorize("appeals:submit");
@@ -46,20 +46,6 @@ export async function decideWorkAppeal(appealId: unknown, input: { action: unkno
     return await decideAppeal(auth.user.id, appealId, decision);
   } catch (error) {
     reportAppealError("decide", error);
-    return { ok: false, error: "failed" };
-  }
-}
-
-/** Sets when an approved task counts as poor (`appeals:decide`); empty: that measure is not used. */
-export async function saveAppealThresholds(points: unknown, stars: unknown): Promise<Result> {
-  const thresholds = parseAppealThresholds(points, stars);
-  if (!thresholds) return { ok: false, error: "invalid" };
-  const auth = await authorize("appeals:decide");
-  if (!auth.ok) return { ok: false, error: "forbidden" };
-  try {
-    return await setAppealThresholds(auth.user.id, thresholds.pointsBelow, thresholds.starsBelow);
-  } catch (error) {
-    reportAppealError("settings", error);
     return { ok: false, error: "failed" };
   }
 }

@@ -8,6 +8,9 @@ import { fill, formatters } from "@/components/fleet/format";
 import { TeamMemberCard, VehicleCard } from "@/components/admin/branch-people";
 import { fetchBranchDetail } from "@/features/branches/detail-actions";
 import type { BranchDetail } from "@/features/branches/detail";
+import { orderTeam, orderVehicles } from "@/features/branches/team-order";
+import { ASSIGNABLE_ROLES, type AssignableRole } from "@/features/assignments/model";
+import { VEHICLE_STATUSES, type VehicleStatus } from "@/features/monitor/model";
 import type { BranchDirectoryRow } from "@/data/branch-directory";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -59,6 +62,10 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
   const assignCopy = messages.assignments;
   const summaryTabs = useCardTabs(copy.cardTabs.label, [copy.cardTabs.overview, copy.cardTabs.fleet, copy.cardTabs.finance]);
   const loaded = typeof detail === "object" && detail !== null ? detail : null;
+  const [role, setRole] = useState<AssignableRole | "">("");
+  const [vehicleStatus, setVehicleStatus] = useState<VehicleStatus | "">("");
+  const team = loaded ? orderTeam(loaded.team, loaded.ratings, role) : [];
+  const vehicles = loaded ? orderVehicles(loaded.vehicles, vehicleStatus) : [];
 
   function panelState(empty: string, hasItems: boolean) {
     if (detail === null) return <div className="empty-state centered branch-detail-empty" role="status" aria-busy="true"><strong>{copy.detailLoading}</strong></div>;
@@ -137,13 +144,20 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
         />
       </section>
       <section className="branch-detail-grid" aria-label={copy.detailTitle}>
-        <Card as="article" className="branch-detail-panel" headClassName="branch-team-head" title={copy.teamTitle} description={copy.teamDescription} actions={loaded?.canAssign ? (
+        <Card as="article" className="branch-detail-panel" headClassName="branch-team-head" title={copy.teamTitle} description={copy.teamDescription} actions={
+          <div className="card-head-filters">
+            <select className={`select${role ? " is-filtered" : ""}`} aria-label={copy.detailFilters.role} value={role} onChange={(event) => setRole(event.target.value as AssignableRole | "")}>
+              <option value="">{copy.detailFilters.allRoles}</option>
+              {ASSIGNABLE_ROLES.map((value) => <option key={value} value={value}>{assignCopy.roles[value]}</option>)}
+            </select>
+            {loaded?.canAssign ? (
               <button type="button" className="btn primary" onClick={() => { setAssigned(null); setAssigning(true); }} disabled={!loaded.team.some((member) => member.role !== null)} title={loaded.team.some((member) => member.role !== null) ? undefined : assignCopy.noEligible}>
                 ＋ {assignCopy.assign}
               </button>
-            ) : null}>{panelState(copy.teamEmpty, typeof detail === "object" && detail !== null && detail.team.length > 0) ?? (
+            ) : null}
+          </div>}>{panelState(role && loaded?.team.length ? copy.detailFilters.noMembers : copy.teamEmpty, team.length > 0) ?? (
             <ul className="branch-entity-list">
-              {(detail as BranchDetail).team.map((member) => (
+              {team.map((member) => (
                 <li key={member.id}>
                   <TeamMemberCard
                     branchId={branch.id}
@@ -161,9 +175,15 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
               ))}
             </ul>
           )}{assigned ? <p className="notice tone-success branch-assign-done" role="status">{fill(assignCopy.form.done, { name: assigned })}</p> : null}</Card>
-        <Card as="article" className="branch-detail-panel" title={copy.vehiclesTitle} description={copy.vehiclesDescription}>{panelState(copy.vehiclesEmpty, typeof detail === "object" && detail !== null && detail.vehicles.length > 0) ?? (
+        <Card as="article" className="branch-detail-panel" title={copy.vehiclesTitle} description={copy.vehiclesDescription} headClassName="branch-team-head" actions={
+          <div className="card-head-filters">
+            <select className={`select${vehicleStatus ? " is-filtered" : ""}`} aria-label={copy.detailFilters.status} value={vehicleStatus} onChange={(event) => setVehicleStatus(event.target.value as VehicleStatus | "")}>
+              <option value="">{copy.detailFilters.allStatuses}</option>
+              {VEHICLE_STATUSES.map((value) => <option key={value} value={value}>{messages.fleet.vehicleStatuses[value]}</option>)}
+            </select>
+          </div>}>{panelState(vehicleStatus && loaded?.vehicles.length ? copy.detailFilters.noVehicles : copy.vehiclesEmpty, vehicles.length > 0) ?? (
             <ul className="branch-entity-list">
-              {(detail as BranchDetail).vehicles.map((vehicle) => (
+              {vehicles.map((vehicle) => (
                 <li key={vehicle.id}>
                   <VehicleCard branchId={branch.id} locale={locale} messages={messages} vehicle={vehicle} />
                 </li>

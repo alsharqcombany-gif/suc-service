@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { badgesOf, badgeText, lateFleetCounts, navBadgeKeys, sumCounts } from "./model";
 
 test("each role counts only the badges its sidebar shows", () => {
-  assert.deepEqual(navBadgeKeys("admin"), ["support", "accountRequests", "onTheRoad"]);
+  assert.deepEqual(navBadgeKeys("admin"), ["support", "accountRequests", "onTheRoad", "evaluationRequests"]);
   assert.deepEqual(navBadgeKeys("developer"), ["support", "accountRequests"], "the Developer holds its explicit list (all 49 permissions) but has no fleet pages");
   assert.deepEqual(navBadgeKeys("followup"), ["support", "onTheRoad", "vehiclesNeedingAction", "lateWorkshops", "pendingReviews"]);
   assert.deepEqual(navBadgeKeys("supervisor"), ["support", "openCards", "lateWorkshops", "newTasks"]);
@@ -54,5 +54,7 @@ test("a change counts again only the badges it can move", () => {
   const signal = (area: string) => ({ area, id: "1", wide: true, refs: null, branch: null, chat: null }) as NonNullable<Parameters<typeof badgesOf>[1]>[number];
   assert.deepEqual(badgesOf("supervisor", [signal("fleet")]), ["openCards", "lateWorkshops"]);
   assert.deepEqual(badgesOf("admin", [signal("fleet")]), [], "no such badge in its sidebar");
+  assert.deepEqual(badgesOf("admin", [signal("appeals")]), ["evaluationRequests"]);
+  assert.deepEqual(badgesOf("worker", [signal("appeals")]), [], "only the Admin decides requests");
   assert.deepEqual(badgesOf("admin", null), navBadgeKeys("admin"));
 });

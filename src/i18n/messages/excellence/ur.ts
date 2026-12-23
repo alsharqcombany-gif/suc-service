@@ -40,9 +40,9 @@ export const excellence: ExcellenceMessages = {
   /** Admin Settings: one card with tabs for task types, evaluations and their criteria (2026-12-19). */
   manage: {
     title: "کاموں اور جانچ کا انتظام",
-    description: "کاموں کی اقسام، کارکنوں کی جانچ کے معیار اور اپیل کی حدیں مقرر کریں۔",
+    description: "کاموں کی اقسام اور کارکنوں کی جانچ کے معیار مقرر کریں۔",
     tabsLabel: "کاموں اور جانچ کے انتظام کے حصے",
-    tabs: { types: "کاموں کی اقسام", evaluations: "جانچ", appeals: "اپیل" },
+    tabs: { types: "کاموں کی اقسام", evaluations: "جانچ" },
   },
   cards: {
     title: "کارکنوں کے کام اور جانچ",

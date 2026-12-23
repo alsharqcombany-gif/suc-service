@@ -15,7 +15,7 @@ export default async function ResetPasswordPage({ params }: { params: Promise<{ 
   const { locale: localeParam } = await params;
   if (!isLocale(localeParam)) notFound();
 
-  const [messages, user] = await Promise.all([getMessages(localeParam), getCurrentUser()]);
+  const [messages, user] = await Promise.all([getMessages(localeParam), getCurrentUser().catch(() => null)]);
   const auth = messages.auth;
 
   return (

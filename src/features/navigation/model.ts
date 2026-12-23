@@ -23,6 +23,8 @@ import type { LiveArea, LiveSignal } from "../live/model";
  *   reader's scope — the workshops pages' "late" state.
  * - `openCards`: the Supervisor's open maintenance cards (unchanged rule).
  * - `pendingReviews`: finished worker tasks awaiting review (status pending).
+ * - `evaluationRequests`: open re-evaluation requests from Workers, waiting for
+ *   the Admin's decision — the Re-evaluation requests page.
  * - `newTasks`: tasks assigned to the reader (responsible or backup) not yet
  *   started — the dashboard's "Tasks assigned to me".
  */
@@ -35,6 +37,7 @@ export const NAV_BADGE_KEYS = [
   "lateWorkshops",
   "openCards",
   "pendingReviews",
+  "evaluationRequests",
   "newTasks",
 ] as const;
 export type NavBadgeKey = (typeof NAV_BADGE_KEYS)[number];
@@ -53,6 +56,7 @@ const BADGE_PERMISSION: Readonly<Record<NavBadgeKey, Permission | readonly Permi
   lateWorkshops: ["fleet:view", "maintenance:manage"],
   openCards: "maintenance:manage",
   pendingReviews: "work:review",
+  evaluationRequests: "appeals:decide",
   newTasks: "tasks:assigned",
 };
 
@@ -63,7 +67,7 @@ const BADGE_PERMISSION: Readonly<Record<NavBadgeKey, Permission | readonly Permi
  */
 const ROLE_BADGES: Readonly<Record<SystemRoleKey, readonly NavBadgeKey[]>> = {
   // Branches has no count (user request 2026-12-17): `delayedVehicles` is not shown, so it is not counted.
-  admin: ["support", "accountRequests", "onTheRoad"],
+  admin: ["support", "accountRequests", "onTheRoad", "evaluationRequests"],
   developer: ["support", "accountRequests"],
   followup: ["support", "onTheRoad", "vehiclesNeedingAction", "lateWorkshops", "pendingReviews"],
   supervisor: ["support", "openCards", "lateWorkshops", "newTasks"],
@@ -91,6 +95,7 @@ const AREA_BADGES: Readonly<Partial<Record<LiveArea, readonly NavBadgeKey[]>>> =
   trips: ["onTheRoad"],
   fleet: ["vehiclesNeedingAction", "lateWorkshops", "openCards"],
   work: ["pendingReviews"],
+  appeals: ["evaluationRequests"],
   tasks: ["newTasks"],
 };
 export const BADGE_AREAS = Object.keys(AREA_BADGES) as LiveArea[];

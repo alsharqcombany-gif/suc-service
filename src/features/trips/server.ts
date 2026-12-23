@@ -7,7 +7,7 @@ import { distanceM, isInServiceRegion, type LatLng } from "@/features/tracking/g
 import { findOrRegisterVehicle } from "@/features/vehicles/register";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
 import { acceptAssignment, advanceAssignment } from "@/features/assignments/server";
-import { estimateArrival, needsTripScan, NO_TRIP_FILTERS, TRIP_CURSOR, TRIP_PAGE_SIZE, tripMatches, tripStatsOf, tripStatus, type MyTrip, type TripAssignment, type TripFilters, type TripPurpose, type TripScopeKind, type TripStats } from "./model";
+import { estimateArrival, needsTripScan, taskTripReady, NO_TRIP_FILTERS, TRIP_CURSOR, TRIP_PAGE_SIZE, tripMatches, tripStatsOf, tripStatus, type MyTrip, type TripAssignment, type TripFilters, type TripPurpose, type TripScopeKind, type TripStats } from "./model";
 import { readAll } from "@/lib/supabase/read-all";
 
 /**
@@ -49,7 +49,7 @@ export function reportTripsError(source: string, error: unknown) {
 const num = (value: number | string | null | undefined): number | null => (value === null || value === undefined ? null : Number(value));
 
 /** Vehicles the actor supervises directly or through a branch; null = every vehicle (Developer). */
-async function supervisedVehicleIds(client: Client, actor: Actor): Promise<string[] | null> {
+export async function supervisedVehicleIds(client: Client, actor: Actor): Promise<string[] | null> {
   const scope = await loadScope(client, actor);
   if (scope === "all") return null;
   if (scope.branchIds.length === 0) return scope.vehicleIds;
@@ -125,7 +125,7 @@ export type MyTripsData = Readonly<{
 const NO_ID = "00000000-0000-0000-0000-000000000000";
 
 type AssignmentRow = {
-  id: string; description: string; status: string; vehicle_id: string | null; maintenance_card_id: string | null;
+  id: string; description: string; status: string; assignee_id: string; awaits_shift: boolean; scheduled_at: string | null; vehicle_id: string | null; maintenance_card_id: string | null;
   vehicle: { plate_number: string; description: string | null } | null;
   card: { card_number: number | string } | null;
 };
@@ -133,7 +133,7 @@ type AssignmentRow = {
 /** Open tasks assigned to the person (responsible or backup) that carry a vehicle, oldest first. */
 async function openVehicleAssignments(client: Client, userId: string): Promise<TripAssignment[]> {
   const { data, error } = await client.from("assigned_tasks")
-    .select("id,description,status,vehicle_id,maintenance_card_id,vehicle:vehicles(plate_number,description),card:maintenance_cards(card_number)")
+    .select("id,description,status,assignee_id,awaits_shift,scheduled_at,vehicle_id,maintenance_card_id,vehicle:vehicles(plate_number,description),card:maintenance_cards(card_number)")
     .or(`assignee_id.eq.${userId},backup_id.eq.${userId}`)
     .neq("status", "completed")
     .not("vehicle_id", "is", null)
@@ -147,6 +147,7 @@ async function openVehicleAssignments(client: Client, userId: string): Promise<T
     plate: row.vehicle?.plate_number ?? null,
     vehicleDescription: row.vehicle?.description ?? null,
     cardNumber: row.card ? Number(row.card.card_number) : null,
+    canStart: taskTripReady(row, userId, Date.now()),
   }));
 }
 
@@ -579,10 +580,8 @@ async function startDriverTrip(client: Client, actor: Actor, destination: TripDe
     if (error) throw new TripsStoreError("task", error.code);
     const task = data as unknown as { status: string; assignee_id: string; backup_id: string | null; accept_by: string | null; accepted_at: string | null; awaits_shift: boolean; scheduled_at: string | null; vehicle_id: string | null; maintenance_card_id: string | null; card: { status: string } | null } | null;
     if (!task || (task.assignee_id !== actor.id && task.backup_id !== actor.id) || task.status === "completed" || !task.vehicle_id) return { ok: false as const, error: "task" as const };
-    // Their shift has not begun: the task is not theirs to start yet (the backup person may step in).
-    if (task.awaits_shift && task.assignee_id === actor.id) return { ok: false as const, error: "task" as const };
-    // Nobody starts it before its start time (2026-12-22), the backup person included.
-    if (task.status === "new" && task.scheduled_at && Date.parse(task.scheduled_at) > Date.now()) return { ok: false as const, error: "task" as const };
+    // Not before the responsible person's shift, nor before the task's start time.
+    if (!taskTripReady(task, actor.id, Date.now())) return { ok: false as const, error: "task" as const };
     if (vehicleId !== null && vehicleId !== task.vehicle_id) return { ok: false as const, error: "vehicle" as const };
     vehicleId = task.vehicle_id;
     // The card is linked only while it is still open.

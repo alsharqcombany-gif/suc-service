@@ -18,9 +18,9 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
 /**
- * Workers' appeals against a poor evaluation (2026-12-22), on the Admin dashboard; a notification opens
- * its appeal here (`?appeal=`). Nothing is shown when there is nothing to decide. `appeals` null: they
- * could not be loaded.
+ * Workers' re-evaluation requests ("appeals" in the code and database), in their tab of the Admin's Excellence page
+ * (user request 2026-12-23); a notification opens its request here (`?appeal=`). `appeals` null: they could
+ * not be loaded.
  */
 export function AppealsCard({ locale, messages, appeals }: Readonly<{ locale: Locale; messages: Messages; appeals: OpenAppeal[] | null }>) {
   const copy = messages.appeals;
@@ -73,12 +73,12 @@ export function AppealsCard({ locale, messages, appeals }: Readonly<{ locale: Lo
     appeal.appealedStatus === "approved" ? fill(copy.queue.scores, { points: appeal.appealedPoints === null ? "—" : format.number(appeal.appealedPoints), stars: appeal.appealedStars === null ? "—" : format.number(appeal.appealedStars) }) : null,
   ].filter(Boolean).join(" · ");
 
-  if (appeals !== null && rows.length === 0) return null;
   return (
     <>
-      <Card span compact titleId="appeals-title" aria-labelledby="appeals-title" description={copy.queue.description}
-        title={<>{copy.queue.title}{rows.length > 0 ? <span className="status tone-warning no-dot">{format.number(rows.length)}</span> : null}</>}>
+      <Card span compact titleId="appeals-title" aria-labelledby="appeals-title"
+        title={<>{copy.queue.open}{rows.length > 0 ? <>{" "}<span className="status tone-warning no-dot">{format.number(rows.length)}</span></> : null}</>}>
         {appeals === null ? <p className="notice tone-warning" role="status">{copy.queue.loadError}</p> : null}
+        {appeals !== null && rows.length === 0 ? <div className="empty-state centered"><strong>{copy.queue.empty}</strong><p>{copy.queue.emptyHint}</p></div> : null}
         <ul className="admin-escalation-list" id="appeals-list">
           {list.visible.map((appeal) => (
             <li key={appeal.id} data-focus={`appeal:${appeal.id}`} className={appeal.id === focusId ? "is-focused" : undefined}>

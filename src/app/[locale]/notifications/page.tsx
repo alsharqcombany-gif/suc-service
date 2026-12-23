@@ -28,6 +28,7 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
         locale={localeParam}
         initialFeed={feed}
         viewerId={user.id}
+        viewerRole={user.role}
         initialFeedFailed={feed === null}
         tabListLabel={messages.notificationsCenter.title}
         operationalLabel={messages.notificationsCenter.operationalTitle}

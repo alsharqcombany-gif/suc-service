@@ -7,6 +7,7 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
+import { SAUDI_TIME_ZONE } from "@/components/fleet/format";
 
 /**
  * Admin side of the near-live field camera. Joins the supervisor's private
@@ -35,7 +36,7 @@ export function LiveCameraViewer({ userId, name, roleName, locale, messages }: P
   const [publishers, setPublishers] = useState(0);
   const [frame, setFrame] = useState<{ image: string; receivedAt: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const timeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { timeStyle: "medium" }), [locale]);
+  const timeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { timeStyle: "medium", timeZone: SAUDI_TIME_ZONE }), [locale]);
 
   useEffect(() => {
     const update = () => setVisible(document.visibilityState === "visible");

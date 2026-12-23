@@ -15,7 +15,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { LoadMoreButton } from "@/components/layout/load-more";
-import { useTripList } from "@/components/fleet/trip-list";
+import { SearchedTripsNotice, useSearchedTrips, useTripList } from "@/components/fleet/trip-list";
 import { TRIP_PAGE_SIZE } from "@/features/trips/model";
 import { Card } from "@/components/layout/card";
 
@@ -39,7 +39,8 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
   const [confirm, confirmNode] = useConfirm();
   const setTripActive = access?.setTripActive;
   // Own trips only (scope "own"), read page by page; the count is every trip, not the pages read.
-  const list = useTripList(data, TRIP_PAGE_SIZE);
+  const searched = useSearchedTrips();
+  const list = useTripList(data, TRIP_PAGE_SIZE, searched.filters);
   const trips = list.items;
   const total = data.ended + data.open.length;
 
@@ -64,8 +65,8 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
     <>
       <DashboardHeader title={messages.navigation.fieldPages.trips} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} />
 
-      <Card as="article" kind="page" title={copy.listTitle} description={copy.listDescription} actions={<span className="status sm tone-neutral">{fill(copy.count, { count: format.number(total) })}</span>}>{error ? <p className="notice tone-danger fleet-panel-note" role="alert">{error}</p> : null}{trips.length === 0 ? (
-          <p className="empty-state">{copy.empty}</p>
+      <Card as="article" kind="page" title={copy.listTitle} description={copy.listDescription} actions={<span className="status sm tone-neutral">{fill(copy.count, { count: format.number(total) })}</span>}>{error ? <p className="notice tone-danger fleet-panel-note" role="alert">{error}</p> : null}<SearchedTripsNotice query={searched.query} messages={messages} />{trips.length === 0 ? (
+          <p className="empty-state">{list.loading ? messages.loadMore.loading : searched.query ? messages.search.trips.none : copy.empty}</p>
         ) : (
           <>
             <div className="row-list row-grid" id="worker-trips-list">
@@ -83,7 +84,7 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
                 </div>
               ))}
             </div>
-            {list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} fit={list.fit} pending={list.pending} failed={list.failed} controls="worker-trips-list" shown={format.number(trips.length)} total={format.number(total)} /> : null}
+            {list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} fit={list.fit} pending={list.pending} failed={list.failed} controls="worker-trips-list" shown={format.number(trips.length)} total={searched.query ? undefined : format.number(total)} /> : null}
           </>
         )}</Card>
       {confirmNode}

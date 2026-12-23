@@ -49,8 +49,8 @@ export function feedItemHref(item: FeedItem, linkSection: FeedLinkSection): stri
       if (!item.mine) return `/?hold=${encodeURIComponent(item.holdId)}`;
       return item.assignedTaskId ? taskHref(item.assignedTaskId) : item.reportId ? `/?work=${encodeURIComponent(item.reportId)}` : null;
     case "appeal":
-      // The open appeal on the Admin's dashboard; the decision on the Worker's task.
-      return item.mine ? `/?work=${encodeURIComponent(item.reportId)}` : `/?appeal=${encodeURIComponent(item.appealId)}`;
+      // The open request on the Admin's Re-evaluation requests page; the decision on the Worker's task.
+      return item.mine ? `/?work=${encodeURIComponent(item.reportId)}` : `/excellence?tab=requests&appeal=${encodeURIComponent(item.appealId)}`;
     case "task":
       if (item.mine) return taskHref(item.taskId);
       if (linkSection === "admin") return `/branches?branch=${encodeURIComponent(item.branchId)}&task=${encodeURIComponent(item.taskId)}`;

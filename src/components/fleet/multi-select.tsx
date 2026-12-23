@@ -29,8 +29,12 @@ const LIST_MIN_BELOW = 200;
 
 /** Where an overlaid list goes; also used by `IconSelect`. */
 export function listPlacement(box: DOMRect): CSSProperties {
-  const below = window.innerHeight - box.bottom - LIST_GAP - EDGE;
-  const above = box.top - LIST_GAP - EDGE;
+  // With the iPhone keyboard open only part of the viewport is visible (keyboard-viewport.tsx re-places the list then).
+  const visible = document.documentElement.classList.contains("suc-keyboard-open") ? window.visualViewport : null;
+  const top = visible?.offsetTop ?? 0;
+  const bottom = visible ? top + visible.height : window.innerHeight;
+  const below = bottom - box.bottom - LIST_GAP - EDGE;
+  const above = box.top - top - LIST_GAP - EDGE;
   const up = below < LIST_MIN_BELOW && above > below;
   return {
     position: "fixed",

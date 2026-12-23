@@ -100,13 +100,14 @@ export class SeenSignals {
 // ── What each server-rendered page shows ────────────────────────────────────
 
 const ADMIN_PAGES: Readonly<Record<string, readonly LiveArea[]>> = {
-  dashboard: ["fleet", "delays", "trips", "work", "holds", "tasks", "appeals"],
+  dashboard: ["fleet", "delays", "trips", "work", "holds", "tasks"],
   branches: ["fleet", "delays", "trips", "work", "people"],
   // The map reads positions itself; the road incidents and overdue trips above it are part of the page.
   trips: ["trips", "delays"],
   saved: ["fleet"],
   // Every branch: the Workers' own board uses its branch channel instead (2026-12-23).
-  excellence: ["work", "people"],
+  // Its second tab is the Workers' re-evaluation requests ("appeals").
+  excellence: ["work", "people", "appeals"],
   // The Vault and its supervisor accounts tab (bank account entries signal "vault", 2026-12-22).
   vault: ["vault"],
   // The feed itself is read by its own component; the Accounts tab is part of the page.

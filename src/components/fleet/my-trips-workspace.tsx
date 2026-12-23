@@ -18,7 +18,7 @@ import { TRIP_TONE } from "./tones";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { useViewOnly } from "@/components/layout/view-only";
 import { LoadMoreButton } from "@/components/layout/load-more";
-import { useTripList } from "./trip-list";
+import { useSearchedTrips, useTripList } from "./trip-list";
 import { Card } from "@/components/layout/card";
 
 type Props = Readonly<{ locale: Locale; messages: Messages; data: MyTripsData; canStart: boolean }>;
@@ -38,8 +38,16 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
   const access = useFieldAccess();
   const format = formatters(locale);
   const now = Date.parse(data.generatedAt);
-  const [query, setQuery] = useState("");
-  const [searched, setSearched] = useState("");
+  // A search result (`?q=TR-12`) fills the page's own search, also when the page is already open.
+  const { query: asked } = useSearchedTrips();
+  const [seen, setSeen] = useState(asked);
+  const [query, setQuery] = useState(asked);
+  const [searched, setSearched] = useState(asked);
+  if (seen !== asked) {
+    setSeen(asked);
+    setQuery(asked);
+    setSearched(asked);
+  }
   const [status, setStatus] = useState("");
   const [branchId, setBranchId] = useState("");
   const [vehicleId, setVehicleId] = useState("");

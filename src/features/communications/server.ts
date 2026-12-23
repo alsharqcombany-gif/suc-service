@@ -11,8 +11,8 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { detectStoredImage } from "@/features/photos/model";
 import { detectVoiceType } from "@/features/work/model";
 import {
-  ATTACHMENT_MAX_BYTES, eligibleContacts, isAttachmentKind, isGroupEvent,
-  type AttachmentKind, type ChatPin, type ChatRef, type CommunicationContact, type CommunicationError, type CommunicationGroup, type CommunicationMessage,
+  ATTACHMENT_MAX_BYTES, eligibleContacts, isAttachmentKind, isGroupEvent, openingContacts,
+  type AttachmentKind, type ChatPin, type ChatRef, type CommunicationContact, type CommunicationError, type CommunicationGroup, type CommunicationMessage, type ContactDirectory,
 } from "./model";
 import { fetchGroups, fetchPins } from "./groups";
 
@@ -293,6 +293,8 @@ async function fetchContacts(client: SupabaseClient, contactId?: string): Promis
 export type CommunicationsData = Readonly<{
   currentUserId: string;
   contacts: CommunicationContact[];
+  /** Set when `contacts` is only the opening part of the list (see `openingContacts`). */
+  directory?: ContactDirectory | null;
   /** The caller's groups (and, for an Admin, the open groups it may join). */
   groups: CommunicationGroup[];
   /** The reader's pinned chats (2026-12-22); read with the whole list only. */
@@ -304,10 +306,11 @@ export type CommunicationsData = Readonly<{
 }>;
 
 /**
- * What to read: everything; one contact (`contactId`, after a message in that conversation); only the groups;
+ * What to read: everything; the part a page opens with (`opening`, always with the contact `keep`);
+ * one contact (`contactId`, after a message in that conversation); only the groups;
  * or only the groups an Admin closed (the Archived section, read when opened).
  */
-export type CommunicationsScope = Readonly<{ contactId?: string; only?: "groups" | "closedGroups" }>;
+export type CommunicationsScope = Readonly<{ contactId?: string; only?: "groups" | "closedGroups"; opening?: boolean; keep?: string }>;
 
 /** Eligible contacts (or one of them) with their latest message, and the groups. Authorizes `communications:manage` itself. */
 export async function loadCommunications(scope: CommunicationsScope = {}): Promise<{ ok: true; data: CommunicationsData } | { ok: false; reason: CommunicationLoadFailure }> {
@@ -328,6 +331,11 @@ export async function loadCommunications(scope: CommunicationsScope = {}): Promi
       // A failure leaves the list unpinned rather than unread (logged).
       scope.contactId ? Promise.resolve(undefined) : fetchPins(client).catch((error: unknown) => { reportCommunicationError("pins", error); return []; }),
     ]);
+    if (scope.opening) {
+      // Also who wrote last in each group (the list names them) and the pinned people.
+      const keep = [scope.keep, ...groups.map((group) => group.lastMessageSenderId), ...(pins ?? []).map((pin) => pin.chatId)];
+      return { ok: true, data: { ...base, ...direct, ...openingContacts(direct.contacts, new Set(keep.filter((id) => typeof id === "string"))), groups, pins } };
+    }
     return { ok: true, data: { ...base, ...direct, groups, pins } };
   } catch (error) {
     reportCommunicationError("contacts", error);

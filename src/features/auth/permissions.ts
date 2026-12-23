@@ -219,11 +219,11 @@ export const PERMISSIONS = [
    */
   "inventory:manage",
   /**
-   * Appeal a poor evaluation of one's own task (user decision 2026-12-22, M3): rejected tasks, and those
-   * rated below the Admin's thresholds; within 7 days, one appeal a week (Sunday–Saturday, Riyadh). Worker.
+   * Appeal any evaluation of one's own task, at any time (user decisions 2026-12-22 and 2026-12-23): no
+   * threshold, time or weekly limit; one open appeal per task. Worker.
    */
   "appeals:submit",
-  /** Decide appeals (keep, modify or reopen for re-review) and set the appeal thresholds (2026-12-22). Admin only. */
+  /** Decide appeals (keep, modify or reopen for re-review; 2026-12-22). Admin only. */
   "appeals:decide",
   /**
    * Manage a person from their profile on the Admin branch page (user request 2026-12-23): edit their

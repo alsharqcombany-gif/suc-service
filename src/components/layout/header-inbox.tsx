@@ -209,7 +209,7 @@ function InboxPanel({ ref, id, panel, state, locale, messages, accountRequests, 
       </header>
       <div className="header-inbox-body" aria-live="polite" aria-busy={state.status === "loading" || undefined}>
         {accountRequests > 0 ? (
-          <Link className="header-inbox-item unread" href="/notifications" onClick={onClose}>
+          <Link className="header-inbox-item unread" href="/notifications?tab=accounts" onClick={onClose}>
             <span className="icon-tile tone-info" aria-hidden="true"><svg viewBox="0 0 24 24"><NotificationIcon category="approvals" /></svg></span>
             <span className="notification-copy"><strong>{controls.accountRequests.replace("{count}", new Intl.NumberFormat(locale).format(accountRequests))}</strong></span>
           </Link>

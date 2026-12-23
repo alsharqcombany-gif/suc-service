@@ -4,7 +4,7 @@ import { BranchDirectoryLoading, BranchDirectoryPage } from "@/components/admin/
 import { CommunicationsLoading, CommunicationsPage } from "@/components/admin/communications-page";
 import { GpsTrackingPage } from "@/components/admin/gps-tracking-page";
 import { ReportsLoading, ReportsPage, type ReportsQuery } from "@/components/admin/reports-page";
-import { AdminExcellencePage } from "@/components/excellence/excellence-page";
+import { AdminExcellencePage, type ExcellenceQuery } from "@/components/excellence/excellence-page";
 import { SupportPage } from "@/components/support/support-page";
 import { FollowupLoading, SavedPage } from "@/components/followup/pages";
 import { VaultPage, type VaultQuery } from "@/components/admin/vault-page";
@@ -27,11 +27,11 @@ type Props = Readonly<{
   reportsQuery?: ReportsQuery;
   /** Vault history filters from the URL (validated on the server). */
   vaultQuery?: VaultQuery;
-  /** Excellence dashboard: the chosen branch from the URL (validated on the server); none = every branch. */
-  excellenceBranch?: string;
+  /** Excellence dashboard: its tab and the chosen branch from the URL (validated on the server); no branch = every branch. */
+  excellenceQuery?: ExcellenceQuery;
 }>;
 
-export function AdminSectionPage({ title, section, locale, messages, initialContactId, user, initialTicketId, reportsQuery, vaultQuery, excellenceBranch }: Props) {
+export function AdminSectionPage({ title, section, locale, messages, initialContactId, user, initialTicketId, reportsQuery, vaultQuery, excellenceQuery }: Props) {
   const isBranchesPage = section === "branches";
 
   if (isBranchesPage) {
@@ -58,7 +58,7 @@ export function AdminSectionPage({ title, section, locale, messages, initialCont
     );
   }
 
-  if (section === "excellence" && user) return <AdminExcellencePage locale={locale} messages={messages} user={user} branch={excellenceBranch} />;
+  if (section === "excellence" && user) return <AdminExcellencePage locale={locale} messages={messages} user={user} query={excellenceQuery ?? {}} />;
   if (section === "trips") return <GpsTrackingPage locale={locale} messages={messages} />;
   if (section === "communications") {
     return (

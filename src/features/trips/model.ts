@@ -67,7 +67,18 @@ export type TripAssignment = Readonly<{
   plate: string | null;
   vehicleDescription: string | null;
   cardNumber: number | null;
+  /** Its trip may start now (`taskTripReady`); the start form offers only these. */
+  canStart: boolean;
 }>;
+
+/**
+ * Whether the trip of an open assigned task may start now: not while the responsible person's shift has not
+ * begun (the backup person may step in), and by nobody before its start time (2026-12-22).
+ */
+export function taskTripReady(task: Readonly<{ status: string; assignee_id: string; awaits_shift: boolean; scheduled_at: string | null }>, userId: string, now: number): boolean {
+  if (task.awaits_shift && task.assignee_id === userId) return false;
+  return !(task.status === "new" && task.scheduled_at !== null && Date.parse(task.scheduled_at) > now);
+}
 
 export type TripFilters = Readonly<{ query: string; status: string; branchId: string }>;
 

@@ -9,6 +9,7 @@ import type { Messages } from "@/i18n/types";
 import { useStartTaskDialog } from "./start-task-dialog";
 import { useHoldRefresh, useTaskActions, WorkTaskRow } from "./work-task-row";
 import { Card } from "@/components/layout/card";
+import { useFocusTarget } from "@/components/layout/focus-target";
 
 type Props = Readonly<{
   locale: Locale;
@@ -30,6 +31,8 @@ export function MyWork({ locale, messages, vehicles, participants, branches, tas
   const addTask = useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes });
   const taskActions = useTaskActions(messages, addTask.show);
   useHoldRefresh(reports ?? []);
+  // A search result (`?work=`) shows that task, highlighted.
+  const focusId = useFocusTarget("work", reports);
   const format = formatters(locale);
   const days = reports ? groupByDay(reports, Date.parse(generatedAt)) : null;
   const title = messages.navigation.fieldPages.work;
@@ -52,7 +55,7 @@ export function MyWork({ locale, messages, vehicles, participants, branches, tas
                 </h3>
                 <div className="row-list">
                   {day.reports.map((report) => (
-                    <WorkTaskRow key={report.id} report={report} locale={locale} messages={messages} actions={taskActions.actions(report)} />
+                    <WorkTaskRow key={report.id} report={report} locale={locale} messages={messages} actions={taskActions.actions(report)} focused={report.id === focusId} />
                   ))}
                 </div>
               </section>

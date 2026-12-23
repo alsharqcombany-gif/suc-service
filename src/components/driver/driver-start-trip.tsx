@@ -50,7 +50,8 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
   const fleet = messages.fleet.trips;
   const access = useFieldAccess();
   const format = formatters(locale);
-  const assignments = data.start.assignments;
+  // Only tasks whose trip may start now: one waiting for the shift or its start time would be refused.
+  const assignments = data.start.assignments.filter((task) => task.canStart);
   const presetTask = assignments.some((task) => task.taskId === initialTaskId) ? initialTaskId : null;
   const [source, setSource] = useState<Source>(presetTask ? "task" : "plate");
   const [taskId, setTaskId] = useState(presetTask ?? "");

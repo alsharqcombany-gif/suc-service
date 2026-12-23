@@ -27,7 +27,6 @@ export const applications: ApplicationsMessages = {
     noActivity: "No trip activity in the last 30 days.",
     started: "started a trip",
     ended: "ended a trip",
-    allDrivers: "All drivers",
     openTrips: "Trips",
   },
   drivers: {
@@ -46,6 +45,12 @@ export const applications: ApplicationsMessages = {
     loadError: "Drivers could not be loaded. Try again shortly.",
   },
   profile: {
+    message: "Message driver",
+    tasksTitle: "Tasks assigned to the driver",
+    tasksDescription: "Open tasks and those completed in the last 30 days, with each task's stage. View only.",
+    noTasks: "No tasks are assigned to this driver.",
+    tasksError: "The driver's tasks could not be loaded. Try again shortly.",
+    taskAsBackup: "The driver is the backup · Responsible: {name}",
     back: "All drivers",
     contact: "Contact details",
     phone: "Phone",

@@ -12,7 +12,8 @@ import {
   toInternalPath,
 } from "@/features/auth/clean-routes";
 import { loginPath } from "@/features/auth/routes";
-import { getLocalizedPath, type Locale } from "@/i18n/config";
+import { getDirection, getLocalizedPath, type Locale } from "@/i18n/config";
+import { STATUS_TEXT } from "@/i18n/status-text";
 import { REGISTRATION_DEVICE_COOKIE } from "@/features/registration/device";
 import { decodeViewAs, isViewReferer, stripViewPrefix, viewAsActive, VIEW_AS_COOKIE, VIEW_AS_HEADER, withViewPrefix } from "@/features/view-as/model";
 import { updateSupabaseSession, withSessionCookies } from "@/lib/supabase/proxy";
@@ -73,6 +74,9 @@ export async function proxy(request: NextRequest) {
   // addresses to the dashboard: browsers send the same headers for a refresh, so it also sent every
   // refresh home. Pages still authorize every request; a page the role may not open redirects there.
 
+  // The Auth server did not answer: say so instead of sending a signed-in person to sign in again.
+  if (session.unavailable && !isPublicPath(pathname)) return finish(unavailableResponse(locale));
+
   if (!session.userId) {
     if (pathname === "/") return redirectTo(getLocalizedPath(locale, request.cookies.has(startSeenCookie) ? "login" : "start"));
     if (!isPublicPath(pathname)) {
@@ -117,6 +121,17 @@ export async function proxy(request: NextRequest) {
   if (waitingDevice && session.userId) response.cookies.delete(REGISTRATION_DEVICE_COOKIE);
 
   return response;
+}
+
+/** A plain page: the app's own pages need the session that could not be read. The retry link opens the same address. */
+function unavailableResponse(locale: Locale): NextResponse {
+  const text = STATUS_TEXT[locale];
+  return new NextResponse(
+    `<!doctype html><html lang="${locale}" dir="${getDirection(locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SUC Services</title></head>`
+    + `<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f6f9;color:#14213d;font:16px/1.7 Tahoma,sans-serif;text-align:center"><main style="max-width:420px;padding:24px"><h1 style="font-size:22px">${text.title}</h1><p>${text.description}</p>`
+    + `<p><a href="" style="display:inline-block;padding:10px 28px;border-radius:12px;background:#253d93;color:#fff;text-decoration:none">${text.retry}</a></p></main></body></html>`,
+    { status: 503, headers: { "content-type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "Retry-After": "10" } },
+  );
 }
 
 /** Saves the request's language so it survives navigation, refreshes, and later visits. */

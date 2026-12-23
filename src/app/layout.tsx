@@ -1,8 +1,9 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { cookies, headers } from "next/headers";
 import { LOCALE_COOKIE, resolveLocale } from "@/features/auth/clean-routes";
 import { getDirection } from "@/i18n/config";
 import { Cairo, IBM_Plex_Sans_Arabic, Noto_Nastaliq_Urdu, Noto_Sans_Devanagari } from "next/font/google";
+import { KeyboardViewport } from "@/components/layout/keyboard-viewport";
 import "./globals.css";
 // Phone and tablet layer; must load after globals.css.
 import "./responsive.css";
@@ -19,6 +20,11 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "SUC", statusBarStyle: "default" },
 };
 
+// Android status bar color: the app bar's navy (--suc-color-brand). Same value as src/app/manifest.ts.
+// `interactiveWidget`: on Android the keyboard shrinks the page instead of covering it (iPhone: KeyboardViewport).
+// `viewportFit`: gives `env(safe-area-inset-*)` its values (home indicator, notch); used in responsive.css.
+export const viewport: Viewport = { themeColor: "#253d93", interactiveWidget: "resizes-content", viewportFit: "cover" };
+
 /**
  * The document language and direction follow the page's locale, chosen the
  * same way the proxy routes it (saved cookie, else the browser's languages),
@@ -28,7 +34,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const locale = resolveLocale((await cookies()).get(LOCALE_COOKIE)?.value, (await headers()).get("accept-language"));
   return (
     <html lang={locale} dir={getDirection(locale)} className={`${cairo.variable} ${plexArabic.variable} ${devanagari.variable} ${nastaliq.variable}`}>
-      <body>{children}</body>
+      <body><KeyboardViewport />{children}</body>
     </html>
   );
 }

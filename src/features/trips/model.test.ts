@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateArrival, filterTrips, needsTripScan, TRIP_CURSOR, tripStatsOf, parseExpectedArrival, parseOdometer, parseTripDestination, parseTripPurpose, requiresOdometer, tripDistanceKm, tripScopeOf, tripStats, tripStatus, type MyTrip } from "./model";
+import { estimateArrival, filterTrips, needsTripScan, taskTripReady, TRIP_CURSOR, tripStatsOf, parseExpectedArrival, parseOdometer, parseTripDestination, parseTripPurpose, requiresOdometer, tripDistanceKm, tripScopeOf, tripStats, tripStatus, type MyTrip } from "./model";
 
 const now = Date.parse("2026-12-06T10:00:00Z");
 
@@ -111,4 +111,14 @@ test("parseTripPurpose accepts listed reasons and requires a written reason for 
   assert.equal(parseTripPurpose("other", "x".repeat(201)), null);
   assert.equal(parseTripPurpose("vacation", null), null);
   assert.equal(parseTripPurpose(undefined, undefined), null);
+});
+
+test("a task's trip waits for the responsible person's shift and the start time", () => {
+  const task = { status: "new", assignee_id: "a", awaits_shift: false, scheduled_at: null };
+  assert.equal(taskTripReady(task, "a", now), true);
+  assert.equal(taskTripReady({ ...task, awaits_shift: true }, "a", now), false);
+  assert.equal(taskTripReady({ ...task, awaits_shift: true }, "backup", now), true, "the backup person may step in");
+  assert.equal(taskTripReady({ ...task, scheduled_at: "2026-12-06T11:00:00Z" }, "backup", now), false);
+  assert.equal(taskTripReady({ ...task, scheduled_at: "2026-12-06T09:00:00Z" }, "a", now), true);
+  assert.equal(taskTripReady({ ...task, status: "in_progress", scheduled_at: "2026-12-06T11:00:00Z" }, "a", now), true);
 });

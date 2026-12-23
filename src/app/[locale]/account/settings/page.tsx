@@ -3,7 +3,6 @@ import { WorkShiftsCard } from "@/components/availability/work-shifts-card";
 import { TaskEvaluationAdmin } from "@/components/excellence/task-evaluation-admin";
 import { AppShell } from "@/components/layout/app-shell";
 import { FaultManagementAdmin } from "@/components/maintenance/fault-management-admin";
-import { loadAppealRules, reportAppealError } from "@/features/appeals/server";
 import { hasPermission } from "@/features/auth/permissions";
 import { requireUser } from "@/features/auth/session";
 import { listWorkShifts, reportAvailabilityError } from "@/features/availability/server";
@@ -35,9 +34,8 @@ export default async function AccountSettingsPage({ params }: { params: Promise<
   const canManageShifts = hasPermission(user.role, "branches:manage");
   const canManageFaultTypes = hasPermission(user.role, "fault-types:manage");
   const canManageEvaluations = hasPermission(user.role, "evaluations:manage");
-  const canDecideAppeals = hasPermission(user.role, "appeals:decide");
 
-  const [workShifts, faultCategories, faultReportCategories, taskTypes, branches, evaluations, stars, workers, appealRules] = await Promise.all([
+  const [workShifts, faultCategories, faultReportCategories, taskTypes, branches, evaluations, stars, workers] = await Promise.all([
     // The shifts every employee picks from in their own profile (2026-12-20).
     load(canManageShifts, listWorkShifts, (error) => reportAvailabilityError("adminShifts", error)),
     // Days per category for a new maintenance card's expected completion date (2026-12-13).
@@ -50,8 +48,6 @@ export default async function AccountSettingsPage({ params }: { params: Promise<
     load(canManageEvaluations, listEvaluations, (error) => reportExcellenceError("evaluations", error)),
     load(canManageEvaluations, loadStarValues, (error) => reportExcellenceError("stars", error)),
     load(canManageEvaluations, () => listEvaluationWorkerChoices(locale), (error) => reportExcellenceError("evaluationWorkers", error)),
-    // When an approved task may be appealed (2026-12-22).
-    load(canDecideAppeals, loadAppealRules, (error) => reportAppealError("settings", error)),
   ]);
 
   return (
@@ -62,7 +58,7 @@ export default async function AccountSettingsPage({ params }: { params: Promise<
         </header>
         {workShifts !== undefined ? <WorkShiftsCard locale={locale} messages={messages} shifts={workShifts} /> : null}
         {faultCategories !== undefined ? <FaultManagementAdmin locale={locale} messages={messages} categories={faultCategories} reportCategories={faultReportCategories ?? null} /> : null}
-        {taskTypes !== undefined ? <TaskEvaluationAdmin locale={locale} messages={messages} types={taskTypes} branches={branches ?? null} evaluations={evaluations ?? null} stars={stars ?? null} workers={workers ?? null} appealRules={appealRules} /> : null}
+        {taskTypes !== undefined ? <TaskEvaluationAdmin locale={locale} messages={messages} types={taskTypes} branches={branches ?? null} evaluations={evaluations ?? null} stars={stars ?? null} workers={workers ?? null} /> : null}
       </section>
     </AppShell>
   );

@@ -160,8 +160,8 @@ export function WorkTaskRow({ report, locale, messages, actions, focused = false
         {report.voiceUrl ? <audio className="work-voice" controls preload="none" src={report.voiceUrl} aria-label={copy.fields.description} /> : null}
         {report.notesVoiceUrl ? <audio className="work-voice" controls preload="none" src={report.notesVoiceUrl} aria-label={copy.fields.notes} /> : null}
         {report.reviewNote ? <small>{fill(copy.reviewNote, { note: report.reviewNote })}</small> : null}
-        {/* The Worker's appeal on a poor evaluation (2026-12-22): shown only inside AppealsProvider. */}
-        <AppealLine report={report} messages={messages} locale={locale} />
+        {/* The Worker's appeal on the evaluation (2026-12-22): shown only inside AppealsProvider. */}
+        <AppealLine report={report} messages={messages} />
         {actions}
       </div>
       {active && report.holds.paused

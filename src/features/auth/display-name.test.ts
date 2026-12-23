@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { accountDisplayName, accountLabel } from "./display-name";
+import { accountDisplayName, accountLabel, accountPhone } from "./display-name";
 
 describe("account display name (server-held, audit v4)", () => {
   it("prefers the server-held app_metadata name over a self-edited user_metadata name", () => {
@@ -17,5 +17,12 @@ describe("account display name (server-held, audit v4)", () => {
     assert.equal(accountLabel({ app_metadata: { full_name: 42, username: "emp7" } }), "emp7");
     assert.equal(accountLabel({}, "x"), "x");
     assert.equal(accountLabel({ app_metadata: null, user_metadata: "bad" }), "—");
+  });
+
+  it("the phone falls through empty values to the contact phone, then the sign-in phone", () => {
+    assert.equal(accountPhone({ user_metadata: { profile: { phone: " 0501 " } }, app_metadata: { contact_phone: "0502" }, phone: "0503" }), "0501");
+    assert.equal(accountPhone({ user_metadata: { profile: { phone: "" } }, app_metadata: { contact_phone: "0502" }, phone: "0503" }), "0502");
+    assert.equal(accountPhone({ user_metadata: { profile: { phone: " " } }, app_metadata: {}, phone: "0503" }), "0503");
+    assert.equal(accountPhone({ user_metadata: null, app_metadata: { contact_phone: 5 } }), null);
   });
 });

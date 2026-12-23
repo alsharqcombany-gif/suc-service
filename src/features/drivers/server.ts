@@ -3,6 +3,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { loadAccounts, type DirectoryAccount } from "@/features/auth/account-directory";
 import { accountLabel } from "@/features/auth/display-name";
 import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
+import { isInternalEmail } from "@/features/registration/model";
 import { todayWindow } from "@/features/tracking/model";
 import { readAll } from "@/lib/supabase/read-all";
 import { driverActivity, driverTotals, summarizeDrivers, type DriverAccount, type DriverActivity, type DriverSummary, type DriverTotals, type DriverTrip } from "./model";
@@ -53,11 +54,10 @@ function toTrip(row: TripRow): DriverTrip {
   };
 }
 
-function toDriver(user: DirectoryAccount, now: number): DriverAccount {
-  const profile = user.user_metadata?.profile as { branch?: unknown; phone?: unknown } | undefined;
+function toDriver(user: DirectoryAccount, phones: ReadonlyMap<string, string>, now: number): DriverAccount {
+  const profile = user.user_metadata?.profile as { branch?: unknown } | undefined;
   const branch = typeof profile?.branch === "string" ? profile.branch.trim() : "";
-  const phone = typeof profile?.phone === "string" ? profile.phone.trim() : typeof user.app_metadata?.contact_phone === "string" ? user.app_metadata.contact_phone.trim() : "";
-  return { id: user.id, name: accountLabel(user), branch: branch || null, phone: phone || null, suspended: user.banned_until !== null && Date.parse(user.banned_until) > now };
+  return { id: user.id, name: accountLabel(user), branch: branch || null, phone: phones.get(user.id) ?? null, suspended: user.banned_until !== null && Date.parse(user.banned_until) > now };
 }
 
 async function driverAccounts(ids?: readonly string[]): Promise<DirectoryAccount[]> {
@@ -67,22 +67,36 @@ async function driverAccounts(ids?: readonly string[]): Promise<DirectoryAccount
   return users.filter((user) => resolveRoleFromAppMetadata(user.app_metadata) === "driver");
 }
 
+/**
+ * Drivers' phone numbers. The shared account directory leaves numbers out on purpose; `driver_phones` returns only
+ * an id and a number, for Driver accounts only (migration 20261223230000). `driverId`: that one only.
+ * Best effort: the directory and the profile still show without them.
+ */
+async function driverPhones(driverId?: string): Promise<Map<string, string>> {
+  const client = createSupabaseAdminClient();
+  const { data, error } = await readAll<{ id: string; phone: string }>((from, to) =>
+    client.rpc("driver_phones", { p_ids: driverId ? [driverId] : null }).range(from, to));
+  if (error) reportDriverError("phones", new DriverStoreError("phones", error.code));
+  return new Map(data.map((row) => [row.id, row.phone]));
+}
+
 export type DriverDirectory = Readonly<{ drivers: DriverSummary[]; totals: DriverTotals; activity: DriverActivity[]; generatedAt: string; todayStart: string }>;
 
-/** Every Driver (all branches) with status and today's figures, and the latest trip events. */
-export async function loadDriverDirectory(activityLimit = 12, now: number = Date.now()): Promise<DriverDirectory> {
+/** Every Driver (all branches) with status and today's figures, and the latest trip events. `withPhones`: only for the list that shows them. */
+export async function loadDriverDirectory({ withPhones = false, activityLimit = 12, now = Date.now() }: Readonly<{ withPhones?: boolean; activityLimit?: number; now?: number }> = {}): Promise<DriverDirectory> {
   const client = createSupabaseAdminClient();
   const today = todayWindow(now);
   const since = new Date(now - DIRECTORY_DAYS * DAY_MS).toISOString();
-  const [users, trips] = await Promise.all([
+  const [users, phones, trips] = await Promise.all([
     driverAccounts(),
+    withPhones ? driverPhones() : Promise.resolve(new Map<string, string>()),
     readAll((from, to) => client.from("trips").select(TRIP_COLUMNS).eq("traveler_role", "driver")
       .or(`started_at.gte.${since},ended_at.is.null`).not("started_at", "is", null)
       .order("started_at", { ascending: false }).order("id").range(from, to), { max: 10_000 }),
   ]);
   if (trips.error) throw new DriverStoreError("trips", trips.error.code);
   const rows = (trips.data as unknown as TripRow[]).map(toTrip);
-  const accounts = users.map((user) => toDriver(user, now));
+  const accounts = users.map((user) => toDriver(user, phones, now));
   const known = new Set(accounts.map((account) => account.id));
   const drivers = summarizeDrivers(accounts, rows, today.start);
   return {
@@ -101,11 +115,12 @@ export async function loadDriverProfile(driverId: string, now: number = Date.now
   const [user] = await driverAccounts([driverId]);
   if (!user) return null;
   const client = createSupabaseAdminClient();
-  const { data, error } = await client.from("trips").select(TRIP_COLUMNS).eq("driver_id", driverId).eq("traveler_role", "driver")
-    .not("started_at", "is", null).order("started_at", { ascending: false }).limit(PROFILE_TRIPS + 1);
+  const [phones, { data, error }] = await Promise.all([driverPhones(user.id), client.from("trips").select(TRIP_COLUMNS).eq("driver_id", driverId).eq("traveler_role", "driver")
+    .not("started_at", "is", null).order("started_at", { ascending: false }).limit(PROFILE_TRIPS + 1)]);
   if (error) throw new DriverStoreError("profileTrips", error.code);
   const rows = ((data ?? []) as unknown as TripRow[]).map(toTrip);
   const trips = rows.slice(0, PROFILE_TRIPS);
-  const [driver] = summarizeDrivers([toDriver(user, now)], trips, todayWindow(now).start);
-  return { driver, email: user.email, trips, limited: rows.length > PROFILE_TRIPS, generatedAt: new Date(now).toISOString() };
+  const [driver] = summarizeDrivers([toDriver(user, phones, now)], trips, todayWindow(now).start);
+  // An account created with a phone only has an internal address that receives no mail: never shown.
+  return { driver, email: isInternalEmail(user.email) ? null : user.email, trips, limited: rows.length > PROFILE_TRIPS, generatedAt: new Date(now).toISOString() };
 }

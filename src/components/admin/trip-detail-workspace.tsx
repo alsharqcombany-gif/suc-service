@@ -1,7 +1,7 @@
 "use client";
 
 import { useLiveUpdates } from "@/components/layout/live-updates";
-import { useEffect, useMemo, useState, useSyncExternalStore, useTransition, type FormEvent, type ReactNode } from "react";
+import { useMemo, useState, useSyncExternalStore, useTransition, type FormEvent, type ReactNode } from "react";
 import { LiveCameraViewer } from "@/components/admin/live-camera-viewer";
 import { TripDetailMap } from "@/components/admin/trip-detail-map";
 import type { UploadedPhoto } from "@/features/photos/model";
@@ -13,7 +13,7 @@ import type { TripDetail } from "@/features/tracking/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { BackIcon } from "@/components/fleet/modal-icons";
-import { fill } from "@/components/fleet/format";
+import { fill, SAUDI_TIME_ZONE } from "@/components/fleet/format";
 import { Card } from "@/components/layout/card";
 import { CloseTripButton } from "@/components/admin/close-trip-button";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
@@ -89,8 +89,8 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
   const [note, setNote] = useState("");
   const [noteMessage, setNoteMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, startSaving] = useTransition();
-  const timeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { timeStyle: "short" }), [locale]);
-  const dateTimeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }), [locale]);
+  const timeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: SAUDI_TIME_ZONE }), [locale]);
+  const dateTimeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", timeZone: SAUDI_TIME_ZONE }), [locale]);
 
   const refresh = async () => {
     const result = await fetchTripDetail(userId).catch(() => null);
@@ -102,18 +102,11 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
     }
   };
 
-  useLiveUpdates(["trips"], refresh, { match: (signal) => !signal.refs || signal.refs.includes(userId), minGapMs: 2_000 });
-
-  useEffect(() => {
-    const tick = () => { if (document.visibilityState === "visible") void refresh(); };
-    const timer = window.setInterval(tick, REFRESH_MS);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- polls the same person for the page's lifetime
-  }, [userId]);
+  // Read every 15 s, whatever the live connection, and at once when this person's trip changes. One read at a
+  // time: a slow answer delays the next read instead of queuing more behind it.
+  useLiveUpdates(["trips"], refresh, {
+    match: (signal) => !signal.refs || signal.refs.includes(userId), baseMs: REFRESH_MS, liveMs: REFRESH_MS, minGapMs: 2_000,
+  });
 
   const { person } = data;
   const now = Date.parse(data.generatedAt);

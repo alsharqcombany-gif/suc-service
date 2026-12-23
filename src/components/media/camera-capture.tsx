@@ -1,11 +1,25 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ModalActions, ModalHeader } from "@/components/fleet/modal";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { PhotoIcon } from "@/components/communications/chat-icons";
+import { FleetModal, ModalActions, ModalHeader } from "@/components/fleet/modal";
 import { CameraIcon, CancelIcon } from "@/components/fleet/modal-icons";
+import type { Messages } from "@/i18n/types";
 import { encodeCompressedJpeg } from "./compress-image";
 
-export type CameraProblem = "unsupported" | "denied" | "unavailable";
+export type CameraProblem = "unsupported" | "unavailable";
+
+/** The camera was refused. "ask": the browser can still show its prompt; "blocked": only the person can allow it, in the browser settings. */
+type Refusal = Readonly<{ kind: "ask" | "blocked"; retried: boolean }>;
+
+/** Reading the permission never prompts; null where the browser cannot tell (then treated as blocked). */
+async function cameraPermission(): Promise<PermissionStatus | null> {
+  try {
+    return await navigator.permissions.query({ name: "camera" as PermissionName });
+  } catch {
+    return null;
+  }
+}
 
 /** Whether this browser can show a camera preview (needs a secure page). Check it inside the click handler to fall back to a file input there. */
 export function cameraSupported(): boolean {
@@ -16,6 +30,10 @@ type Props = Readonly<{
   /** The camera is requested while true; the parent sets it back to false in `onClose`. */
   open: boolean;
   title: string;
+  /** Copy of the dialog that asks for camera access after a refusal. */
+  accessCopy: Messages["cameraAccess"];
+  /** Choose a picture from the device instead, offered in that dialog. */
+  onChooseFile: () => void;
   captureLabel: string;
   cancelLabel: string;
   /** The photo taken, already compressed (global image rule). */
@@ -31,9 +49,9 @@ type Props = Readonly<{
   captureDisabled?: boolean;
   /** Ask for a detailed picture (reading small print). */
   highResolution?: boolean;
-  /** Called whenever the camera closes: capture, cancel, Escape, a problem, or the page hidden. */
+  /** Called whenever the camera closes: capture, cancel, Escape, a problem, or the page hidden. A refused permission keeps it open and asks again in a dialog. */
   onClose: () => void;
-  /** No camera API ("unsupported"), permission refused ("denied"), or any other failure. */
+  /** No camera API ("unsupported"), or any failure other than a refused permission. */
   onProblem: (problem: CameraProblem) => void;
   /** True while the camera is starting or shown (e.g. to pause another use of the camera). */
   onActiveChange?: (active: boolean) => void;
@@ -46,8 +64,14 @@ type Props = Readonly<{
  * Escape, a hidden or closed page, and unmount, so the camera (and its
  * indicator) turns off.
  */
-export function CameraCapture({ open, title, captureLabel, cancelLabel, onCapture, onRawCapture, onPreviewFrame, overlay, guidance, captureDisabled, highResolution, onClose, onProblem, onActiveChange }: Props) {
+export function CameraCapture({ open, title, accessCopy, onChooseFile, captureLabel, cancelLabel, onCapture, onRawCapture, onPreviewFrame, overlay, guidance, captureDisabled, highResolution, onClose, onProblem, onActiveChange }: Props) {
+  const accessId = useId();
   const [showing, setShowing] = useState(false);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const [asking, setAsking] = useState(false);
+  /** Bumped to request the camera again after a refusal. */
+  const [attempt, setAttempt] = useState(0);
+  const refusedRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -58,6 +82,7 @@ export function CameraCapture({ open, title, captureLabel, cancelLabel, onCaptur
   useEffect(() => {
     callbacks.current = { onCapture, onRawCapture, onPreviewFrame, onClose, onProblem, onActiveChange };
     openRef.current = open;
+    refusedRef.current = refusal !== null;
   });
 
   function release() {
@@ -94,15 +119,55 @@ export function CameraCapture({ open, title, captureLabel, cancelLabel, onCaptur
           setShowing(false);
           callbacks.current.onClose();
         }));
+        setAsking(false);
+        setRefusal(null);
         setShowing(true);
       },
-      (error: unknown) => {
+      async (error: unknown) => {
         if (current !== session.current) return;
-        callbacks.current.onProblem(error instanceof DOMException && error.name === "NotAllowedError" ? "denied" : "unavailable");
+        if (error instanceof DOMException && error.name === "NotAllowedError") {
+          const permission = await cameraPermission();
+          if (current !== session.current) return;
+          setAsking(false);
+          setRefusal((previous) => ({ kind: permission?.state === "prompt" ? "ask" : "blocked", retried: previous !== null }));
+          return;
+        }
+        setAsking(false);
+        setRefusal(null);
+        callbacks.current.onProblem("unavailable");
         callbacks.current.onClose();
       },
     );
-  }, [open, highResolution]);
+  }, [open, highResolution, attempt]);
+
+  function askAgain() {
+    setAsking(true);
+    setAttempt((value) => value + 1);
+  }
+
+  // Refused: once the person allows the camera in the browser settings, it opens without another press.
+  const refused = open && refusal !== null;
+  useEffect(() => {
+    if (!refused) return;
+    let cancelled = false;
+    let status: PermissionStatus | null = null;
+    const check = async () => {
+      const permission = await cameraPermission();
+      if (!cancelled && permission?.state === "granted" && document.visibilityState === "visible") askAgain();
+    };
+    const onCheck = () => void check();
+    void cameraPermission().then((permission) => {
+      if (cancelled || !permission) return;
+      status = permission;
+      status.addEventListener("change", onCheck);
+    });
+    document.addEventListener("visibilitychange", onCheck);
+    return () => {
+      cancelled = true;
+      status?.removeEventListener("change", onCheck);
+      document.removeEventListener("visibilitychange", onCheck);
+    };
+  }, [refused]);
 
   useEffect(() => { callbacks.current.onActiveChange?.(open); }, [open]);
   useEffect(() => () => callbacks.current.onActiveChange?.(false), []);
@@ -135,7 +200,8 @@ export function CameraCapture({ open, title, captureLabel, cancelLabel, onCaptur
   // Never leave the camera on in the background or after leaving the page.
   useEffect(() => {
     const onHidden = () => {
-      if (document.visibilityState === "hidden" && openRef.current) {
+      // After a refusal the camera is off and the person may be in the phone settings: keep the dialog.
+      if (document.visibilityState === "hidden" && openRef.current && !refusedRef.current) {
         release();
         setShowing(false);
         callbacks.current.onClose();
@@ -182,10 +248,28 @@ export function CameraCapture({ open, title, captureLabel, cancelLabel, onCaptur
   function cancel() {
     release();
     setShowing(false);
+    setAsking(false);
+    setRefusal(null);
     callbacks.current.onClose();
   }
 
   return (
+    <>
+    <FleetModal open={refused} onClose={cancel} titleId={`${accessId}-access`} title={accessCopy.title} description={accessCopy.description} icon={<CameraIcon />}>
+      {refusal?.kind === "blocked" ? (
+        <>
+          {refusal.retried && !asking ? <p className="notice tone-warning" role="alert">{accessCopy.stillBlocked}</p> : null}
+          <p>{accessCopy.blocked}</p>
+          <ol className="camera-access-steps">{accessCopy.steps.map((step) => <li key={step}>{step}</li>)}</ol>
+          <p className="hint">{accessCopy.phoneSettings}</p>
+        </>
+      ) : <p>{accessCopy.ask}</p>}
+      <ModalActions>
+        <button className="btn primary" type="button" disabled={asking} aria-busy={asking || undefined} onClick={askAgain}><CameraIcon />{refusal?.kind === "blocked" ? accessCopy.retry : accessCopy.allow}</button>
+        <button className="btn secondary" type="button" onClick={() => { cancel(); onChooseFile(); }}><PhotoIcon />{accessCopy.chooseFile}</button>
+        <button className="btn secondary" type="button" onClick={cancel}><CancelIcon />{cancelLabel}</button>
+      </ModalActions>
+    </FleetModal>
     <dialog
       ref={dialogRef}
       className="modal-card fleet-modal field-camera-dialog"
@@ -205,5 +289,6 @@ export function CameraCapture({ open, title, captureLabel, cancelLabel, onCaptur
         </ModalActions>
       </div>
     </dialog>
+    </>
   );
 }

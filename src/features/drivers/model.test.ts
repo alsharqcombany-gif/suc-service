@@ -60,3 +60,9 @@ test("directory search and status filter", () => {
   assert.deepEqual(filterDrivers(list, "", "onTrip").map((d) => d.id), ["b"]);
   assert.deepEqual(filterDrivers(list, "", "available").map((d) => d.id), ["a"]);
 });
+
+test("a phone is found in the local or international form", () => {
+  const drivers = summarizeDrivers([driver("a", "Ahmad", { phone: "+966501234567" }), driver("b", "Badr", { phone: null })], [], TODAY, "en");
+  for (const query of ["0501234567", "+966 50 123 4567", "٠٥٠١٢٣٤٥٦٧"]) assert.deepEqual(filterDrivers(drivers, query, "").map((item) => item.id), ["a"], query);
+  assert.deepEqual(filterDrivers(drivers, "0559", ""), []);
+});

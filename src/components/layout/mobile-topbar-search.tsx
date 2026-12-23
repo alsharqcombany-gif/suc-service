@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { HeaderSearchBox } from "@/components/layout/dashboard-header";
+import { GlobalSearch } from "@/components/layout/global-search";
 import type { Messages } from "@/i18n/types";
 
 /**
@@ -50,7 +50,7 @@ export function MobileTopbarSearch({ messages }: Readonly<{ messages: Messages }
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m16 16 4 4" /></svg>
       </button>
       <div className="mobile-topbar-search" id={panelId} hidden={!open}>
-        <HeaderSearchBox messages={messages} />
+        <GlobalSearch onNavigate={() => setOpen(false)} />
       </div>
     </div>
   );

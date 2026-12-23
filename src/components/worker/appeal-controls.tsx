@@ -9,12 +9,11 @@ import { CancelIcon, SendIcon, WarningIcon } from "@/components/fleet/modal-icon
 import { useToast } from "@/components/fleet/toast";
 import { useViewOnly } from "@/components/layout/view-only";
 import { appealWorkReport, withdrawWorkAppeal } from "@/features/appeals/actions";
-import { APPEAL_REASON_MAX, APPEAL_REASON_MIN, appealRefusal, latestAppeal, type AppealRules, type ReportAppeal, type WorkerAppeals } from "@/features/appeals/model";
+import { APPEAL_REASON_MAX, APPEAL_REASON_MIN, appealRefusal, latestAppeal, type ReportAppeal, type WorkerAppeals } from "@/features/appeals/model";
 import type { WorkReport } from "@/features/work/model";
-import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
-type AppealsContext = Readonly<{ state: WorkerAppeals; workerId: string; /** When the page was made (ms): the 7 days and the week are counted from it. */ now: number }>;
+type AppealsContext = Readonly<{ state: WorkerAppeals; workerId: string }>;
 
 const Context = createContext<AppealsContext | null>(null);
 
@@ -23,25 +22,13 @@ export function AppealsProvider({ value, children }: Readonly<{ value: AppealsCo
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 
-/** "You may appeal a rejected task or an approval with fewer than 5 points within 7 days…" */
-export function appealRulesLine(rules: AppealRules, messages: Messages, locale: Locale): string {
-  const copy = messages.appeals;
-  const number = new Intl.NumberFormat(locale);
-  const cases = [
-    copy.rulesRejected,
-    rules.pointsBelow !== null ? fill(copy.rulesPoints, { value: number.format(rules.pointsBelow) }) : null,
-    rules.starsBelow !== null ? fill(copy.rulesStars, { value: number.format(rules.starsBelow) }) : null,
-  ].filter((item): item is string => item !== null);
-  return fill(copy.rulesLine, { list: new Intl.ListFormat(locale, { type: "disjunction" }).format(cases), days: number.format(rules.days) });
-}
-
 function stateLabel(appeal: ReportAppeal, messages: Messages): string {
   const states = messages.appeals.states;
   return appeal.status === "reopened" && appeal.rereviewedAt ? states.rereviewed : states[appeal.status];
 }
 
 /** A task's appeal: its state and the Admin's reason, or the Appeal button when the task may be appealed now. */
-export function AppealLine({ report, messages, locale }: Readonly<{ report: WorkReport; messages: Messages; locale: Locale }>) {
+export function AppealLine({ report, messages }: Readonly<{ report: WorkReport; messages: Messages }>) {
   const context = useContext(Context);
   const copy = messages.appeals;
   const router = useRouter();
@@ -53,11 +40,9 @@ export function AppealLine({ report, messages, locale }: Readonly<{ report: Work
   const [confirm, confirmNode] = useConfirm();
   if (!context) return null;
   const latest = latestAppeal(context.state, report.id);
-  const refusal = appealRefusal(report, context.state, context.workerId, context.now);
+  const refusal = appealRefusal(report, context.state);
   // Nothing to say about a task that was never appealed and cannot be.
-  if (!latest && refusal !== "ok" && refusal !== "weekly") return null;
-  // The weekly limit is worth saying only on a task that could otherwise be appealed.
-  const weekly = refusal === "weekly" && !latest;
+  if (!latest && refusal !== "ok") return null;
 
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -94,7 +79,6 @@ export function AppealLine({ report, messages, locale }: Readonly<{ report: Work
           {latest.decisionNote ? <span dir="auto">{fill(copy.decisionLine, { note: latest.decisionNote })}</span> : null}
         </small>
       ) : null}
-      {weekly ? <small className="field-hint">{copy.weeklyHint}</small> : null}
       {viewOnly ? null : (
         <div className="form-actions">
           {refusal === "ok" ? <button type="button" className="btn compact" onClick={() => { setError(null); setOpen(true); }} disabled={pending}>{copy.appeal}</button> : null}
@@ -106,7 +90,6 @@ export function AppealLine({ report, messages, locale }: Readonly<{ report: Work
         <FleetModal open onClose={() => { if (!pending) setOpen(false); }} titleId={`appeal-title-${report.id}`} title={copy.dialogTitle} description={copy.dialogDescription} busy={pending} icon={<WarningIcon />}>
           <form className="fleet-form" onSubmit={send} aria-busy={pending || undefined}>
             <fieldset className="fleet-fieldset" disabled={pending}>
-              <p className="field-hint">{appealRulesLine(context.state.rules, messages, locale)}</p>
               {report.participants.length > 0 ? <p className="field-hint">{copy.sharedHint}</p> : null}
               <label className="field">
                 <span className="field-label">{copy.reason} <span className="required">*</span></span>

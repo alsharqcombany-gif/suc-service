@@ -7,14 +7,14 @@ type Props = Readonly<{ locale: Locale; messages: Messages; retryHref?: string; 
 
 /** Loads eligible contacts on the server (signed-in session; the database re-checks every rule). */
 export async function CommunicationsPage({ locale, messages, retryHref, initialContactId }: Props) {
-  const result = await loadCommunications();
+  const result = await loadCommunications({ opening: true, keep: initialContactId });
   return (
     <CommunicationsWorkspace
       locale={locale}
       messages={messages}
       retryHref={retryHref ?? `/communications`}
       initialContactId={initialContactId}
-      state={result.ok ? { kind: "ready", currentUserId: result.data.currentUserId, contacts: result.data.contacts, groups: result.data.groups, pins: result.data.pins, isAdmin: result.data.isAdmin, threadFeatures: result.data.threadFeatures } : { kind: "error", reason: result.reason }}
+      state={result.ok ? { kind: "ready", currentUserId: result.data.currentUserId, contacts: result.data.contacts, directory: result.data.directory, groups: result.data.groups, pins: result.data.pins, isAdmin: result.data.isAdmin, threadFeatures: result.data.threadFeatures } : { kind: "error", reason: result.reason }}
     />
   );
 }

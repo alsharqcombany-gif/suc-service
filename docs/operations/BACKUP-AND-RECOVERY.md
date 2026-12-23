@@ -39,7 +39,24 @@ node scripts/backup/export-data.mjs --out /mnt/backup --keep 30
 - Re-reads every file and checks row counts and SHA-256 before reporting `OK`. Results go to `~/suc-backups/backup.log`. A failure exits with code 1 and, if `BACKUP_ALERT_WEBHOOK_URL` is set, posts an alert.
 - Keeps the last 14 runs (`--keep N`). Folders are owner-only (0700/0600) because they contain personal data.
 - **Never** put backups inside the git repository. The repository is public, and `db/backups/` is now git-ignored.
-- Limits: no password hashes (Supabase's admin API never returns them), so restored accounts must reset their passwords. The schema comes from `supabase/migrations/`, not from the export. Ephemeral throttle counters (`registration_rate_limits`) are skipped.
+- The schema comes from `supabase/migrations/`, not from the export.
+- Left out on purpose: password hashes (restored accounts must set a new password), the password hash and device token of a pending registration, and two tables whose rows expire (`registration_rate_limits`, `registration_handoffs`).
+- A table that cannot be read no longer stops the run. Everything else and the files are saved, the log says `INCOMPLETE` with the table's name, and the run is recorded and alerted as failed until it is fixed.
+
+#### The read-only backup account (`backup_reader`)
+
+Without `BACKUP_DATABASE_URL` the export reads tables with the app's `SUPABASE_SECRET_KEY`. That key can change and delete everything, and it cannot read four history tables (`message_revisions`, `appeal_settings`, `work_report_evaluation_history`, `evaluation_ranking_changes`), so those runs are `INCOMPLETE`. Migration `20261223240000_backup_reader.sql` (applied 2026-12-23) created an account that can only read what a restore needs. It has no password yet. To start using it, once:
+
+1. Make a long random password. In Supabase → SQL Editor: `ALTER ROLE backup_reader PASSWORD '…';`
+2. Download the database certificate (Supabase → Database → Settings → SSL configuration) to a folder outside the repository.
+3. In `.env.local` on the backup computer only (never in Vercel: the app does not use it):
+   - `BACKUP_DATABASE_URL`: the **session pooler** URI (port 5432) with user `backup_reader.<project-ref>`
+   - `BACKUP_DATABASE_CA`: the path of the certificate
+4. `systemctl --user start suc-backup.service`; the log must say `OK`, not `INCOMPLETE`.
+
+All tables are then read at one moment in time, and `auth.identities` and the position of every number counter are saved too. The files are still downloaded with the secret key, and the run is recorded with it: this account has no access to Storage.
+
+To stop it: `ALTER ROLE backup_reader NOLOGIN;`
 
 #### Local scheduled backup (installed 2026-12-16 on the operator workstation)
 
@@ -61,6 +78,8 @@ loginctl enable-linger "$USER"                       # optional: also run while 
 
 Tested 2026-12-16: run started by systemd succeeded (48 relations, 103,509 rows, 12,187 files, 192 s incremental, verified, recorded); a concurrent manual run exited `SKIPPED`; a forced failure (output path blocked) exited 1, logged `FAILED` and was recorded as `failed`.
 
+The file mirror only grows: a file deleted in the app (90-day image retention, removed account) stays in the mirror until someone removes it there.
+
 Then copy `~/suc-backups` to a **second, independent location** (an external disk, or company cloud storage with versioning). One copy on one laptop is not a backup.
 
 ### 3.2 Daily encrypted `pg_dump` in GitHub Actions (full fidelity; needs setup)
@@ -80,6 +99,20 @@ Artifacts last 30 days. For longer retention, download a weekly artifact to the 
 
 Pro keeps 7 daily backups and can restore in place from the dashboard (Database → Backups). These do **not** include Storage files, and they live inside the same provider: keep 3.1 and 3.2 running anyway.
 
+### 3.4 Which migrations are applied
+
+`supabase_migrations.schema_migrations` in the database holds one row per applied file (since 2026-12-23; the same table the Supabase CLI uses). To find files that were never applied, compare it with `supabase/migrations/`:
+
+```sql
+SELECT version, name FROM supabase_migrations.schema_migrations ORDER BY version DESC;
+```
+
+Every new migration ends, before its `COMMIT`, with its own row; `npm test` fails if it does not:
+
+```sql
+INSERT INTO supabase_migrations.schema_migrations (version, name) VALUES ('<version>', '<name>') ON CONFLICT DO NOTHING;
+```
+
 ## 4. Recovery procedures
 
 Always restore into a **new or staging project first**. Never experiment on production.
@@ -95,15 +128,32 @@ Always restore into a **new or staging project first**. Never experiment on prod
 | Bad application deployment | Vercel → Deployments → promote the previous deployment (instant). Database changes stay compatible because migrations are additive first. |
 | Supabase outage | Nothing to restore. Watch https://status.supabase.com and communicate. The developer runbook and backups live outside Supabase (this repository and `~/suc-backups`). |
 
+### Restore from the daily export (3.1)
+
+`scripts/backup/restore.mjs` refuses the app's own project, a database that already has accounts, and a backup with a changed or missing file. Tables are loaded in one transaction and undone completely if a count or a foreign key does not match.
+
+```bash
+# 0. An encrypted backup first: gpg --decrypt data-<stamp>.tar.gpg | tar -x -C ~/suc-backups
+node scripts/backup/restore.mjs --from ~/suc-backups/data-<stamp>              # 1. check only, writes nothing
+# 2. New Supabase project: apply every file of supabase/migrations in order (this also makes the buckets and scheduled jobs)
+export RESTORE_DATABASE_URL='…'  RESTORE_DATABASE_CA='…'                      # 3. NEW project, user postgres, session pooler
+node scripts/backup/restore.mjs --from ~/suc-backups/data-<stamp> --database
+export RESTORE_SUPABASE_URL='…'  RESTORE_SECRET_KEY='…'                       # 4. NEW project
+node scripts/backup/restore.mjs --from ~/suc-backups/data-<stamp> --files      #    safe to run again: it continues
+```
+
+5. Set the environment variables of the new project in Vercel, redeploy, then give people a way to set a new password. Accounts that have only a phone number cannot use the e-mail reset: the Admin sets theirs.
+
 ## 5. Restore test (do it monthly; a backup that was never restored is a guess)
 
 1. Create a temporary Supabase project (Free is fine for a test).
-2. `pg_restore` the decrypted `public.dump` into it (`age -d -i suc-backup.key …`, `tar xf …`), or apply the migrations and load the NDJSON export.
+2. Restore the daily export (above), or `pg_restore` the decrypted `public.dump` (`age -d -i suc-backup.key …`, `tar xf …`).
 3. Compare row counts with the `manifest.json` of the same backup.
 4. Point a local `next dev` at it (`.env.local` of the test project only) and open the Admin dashboard.
 5. Record the date, the backup used, the duration (that is your measured RTO) and the result here, then delete the test project.
 
 | Date | Backup | Result | Duration |
 |---|---|---|---|
+| 2026-12-23 | `data-20261223T171254Z` (106,573 rows, 12,347 files, 209 MB) | **Restored into an empty local PostgreSQL 17** built from all 105 migrations: 64 tables, 106,561 rows (the other 12 belong to a view), 173 foreign keys without a missing row. Exported again as `backup_reader` and restored into a second empty database: every table identical except the two that hold withheld secrets; counters identical. Files uploaded to a local stand-in for Storage with the real bucket limits and read back identical. **Not yet done in a second Supabase project**, so Supabase sign-in, the real Storage service and the network time are untested. | 4 s database, 8 s files (local) |
 | 2026-12-16 | `data-20261216T113747Z` (systemd run) | Integrity verified; recorded in the database. **Not restored into a second project.** | n/a |
 | 2026-12-16 | `data-20261216T091057Z` logical export (103,241 rows, 12,187 files, 201 MB) | Integrity verified (counts and SHA-256 re-read). **Not yet restored into a second project: no second project exists.** | n/a |

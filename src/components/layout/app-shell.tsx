@@ -59,6 +59,7 @@ import { useNotificationPulse } from "@/components/layout/notification-pulse";
 import { NotificationPopups } from "@/components/layout/notification-popups";
 import type { PulseArrival } from "@/features/notifications/model";
 import { HeaderInbox, HeaderInboxProvider } from "@/components/layout/header-inbox";
+import { GlobalSearchProvider } from "@/components/layout/global-search";
 import { MobileTopbarSearch } from "@/components/layout/mobile-topbar-search";
 import type { FeedLinkSection } from "@/components/admin/feed-item-href";
 import { ViewOnlyProvider } from "./view-only";
@@ -208,6 +209,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
   const adminNavCount = (page: AdminPageKey) => {
     switch (page) {
       case "trips": return badge("onTheRoad", badgeLabels.onTheRoad);
+      case "excellence": return badge("evaluationRequests", badgeLabels.evaluationRequests);
       default: return sharedNavCount(page);
     }
   };
@@ -272,7 +274,14 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
     };
 
     window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
+    // Android's Back closes the open menu, not the page (dialogs already do this by themselves).
+    const { CloseWatcher } = window as { CloseWatcher?: new () => EventTarget & { destroy(): void } };
+    const watcher = CloseWatcher ? new CloseWatcher() : null;
+    watcher?.addEventListener("close", () => setMobileOpen(false));
+    return () => {
+      window.removeEventListener("keydown", closeOnEscape);
+      watcher?.destroy();
+    };
   }, [mobileOpen]);
 
   // Drawer focus and scroll: move focus into the drawer, lock the page behind it,
@@ -325,6 +334,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
       {/* Header bell and chat icon (2026-12-13): the same pulse as the sidebar badges, for roles with a notifications feed.
           Around the whole shell so the mobile top bar (2026-12-14) and the page headers share it. */}
       <HeaderInboxProvider value={feedEnabled ? { locale, pulse, linkSection: feedLinkSection(currentRole), canChat: user.permissions.includes("communications:manage") } : null}>
+      <GlobalSearchProvider value={user.role ? { locale, messages, role: user.role } : null}>
       <AuthSessionListener locale={locale} />
       {/* Phones and tablets: app bar with the menu button (hidden on desktop by CSS); name and role, no logo (user request 2026-12-14). */}
       <header className="mobile-topbar" inert={drawerOpen}>
@@ -522,6 +532,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
         </main>
       </div>
       {feedEnabled && !user.viewedBy ? <NotificationPopups arrival={arrival} alarm={pulse?.alarm ?? null} userId={user.id} locale={locale} messages={messages} linkSection={feedLinkSection(currentRole)} /> : null}
+      </GlobalSearchProvider>
       </HeaderInboxProvider>
     </div>
   );

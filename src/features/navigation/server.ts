@@ -65,6 +65,11 @@ async function countPendingReviews(client: Client): Promise<number> {
   return counted("pendingReviews", await client.from("worker_work_reports").select("id", { count: "exact", head: true }).eq("status", "pending"));
 }
 
+/** Workers' re-evaluation requests waiting for the Admin's decision. */
+async function countEvaluationRequests(client: Client): Promise<number> {
+  return counted("evaluationRequests", await client.from("work_report_appeals").select("id", { count: "exact", head: true }).eq("status", "open"));
+}
+
 /** Assigned tasks not yet started where the reader is responsible or backup. */
 async function countNewTasks(client: Client, userId: string): Promise<number> {
   return counted("newTasks", await client.from("assigned_tasks").select("id", { count: "exact", head: true })
@@ -115,7 +120,7 @@ export async function loadNavBadges(user: Pick<CurrentUser, "id"> & { role: Syst
   const client = createSupabaseAdminClient();
   const reader: Reader = { id: user.id, role: user.role };
   const supervisor = supervisorRole(user.role) && (keys.has("openCards") || keys.has("lateWorkshops"));
-  const [support, accountRequests, delayed, onTheRoad, fleet, own, pendingReviews, newTasks] = await Promise.all([
+  const [support, accountRequests, delayed, onTheRoad, fleet, own, pendingReviews, evaluationRequests, newTasks] = await Promise.all([
     keys.has("support") ? settle("support", async () => (await loadUnreadTickets(supportActorOf(reader))).length) : null,
     keys.has("accountRequests") ? settle("accountRequests", () => countAccountRequests(client)) : null,
     keys.has("delayedVehicles") ? settle("delayedVehicles", async () => sumCounts(await delayedVehicleCounts())) : null,
@@ -123,6 +128,7 @@ export async function loadNavBadges(user: Pick<CurrentUser, "id"> & { role: Syst
     !supervisorRole(user.role) && (keys.has("vehiclesNeedingAction") || keys.has("lateWorkshops")) ? settle("fleet", () => fleetCounts(client, now)) : null,
     supervisor ? settle("supervisor", () => supervisorCounts(client, reader, now)) : null,
     keys.has("pendingReviews") ? settle("pendingReviews", () => countPendingReviews(client)) : null,
+    keys.has("evaluationRequests") ? settle("evaluationRequests", () => countEvaluationRequests(client)) : null,
     keys.has("newTasks") ? settle("newTasks", () => countNewTasks(client, reader.id)) : null,
   ]);
   const badges: Partial<Record<NavBadgeKey, number | null>> = {};
@@ -135,6 +141,7 @@ export async function loadNavBadges(user: Pick<CurrentUser, "id"> & { role: Syst
   // Late workshops: the Supervisor's own cards, or every branch for Follow-up.
   if (keys.has("lateWorkshops")) badges.lateWorkshops = (supervisor ? own?.lateWorkshops : fleet?.lateWorkshops) ?? null;
   if (keys.has("pendingReviews")) badges.pendingReviews = pendingReviews;
+  if (keys.has("evaluationRequests")) badges.evaluationRequests = evaluationRequests;
   if (keys.has("newTasks")) badges.newTasks = newTasks;
   return badges;
 }

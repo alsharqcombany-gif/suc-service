@@ -107,17 +107,17 @@ export async function sendGroupText(client: SupabaseClient, groupId: string, bod
   return message;
 }
 
-type PersonRow = { id: string; full_name: string | null; username: string | null; role: string | null; joined_at?: string };
+type PersonRow = { id: string; full_name: string | null; username: string | null; role: string | null; branch_id?: string | null; branch_name?: string | null; joined_at?: string };
 
 export async function fetchGroupMembers(client: SupabaseClient, groupId: string): Promise<GroupMember[]> {
   const { data, error } = await client.rpc("chat_group_members", { p_group: groupId });
   if (error) throw new CommunicationStoreError("groupMembers", error.code);
-  return ((data ?? []) as PersonRow[]).map((row) => ({ id: row.id, name: row.full_name, username: row.username, role: row.role, joinedAt: row.joined_at ?? "" }));
+  return ((data ?? []) as PersonRow[]).map((row) => ({ id: row.id, name: row.full_name, username: row.username, role: row.role, branchName: row.branch_name ?? null, joinedAt: row.joined_at ?? "" }));
 }
 
-/** Who an Admin may add: of the branch (or of the group's branch), fitting with `selected` (or the members) under the reach rules. */
-export async function fetchGroupCandidates(client: SupabaseClient, branchId: string | null, groupId: string | null, selected: readonly string[]): Promise<GroupCandidate[]> {
-  const { data, error } = await client.rpc("chat_group_candidates", { p_branch: branchId, p_group: groupId, p_selected: selected });
+/** Who an Admin may add to a new group, or to the group `groupId`: anyone not in it, of any branch (not the Developer). */
+export async function fetchGroupCandidates(client: SupabaseClient, groupId: string | null): Promise<GroupCandidate[]> {
+  const { data, error } = await client.rpc("chat_group_candidates", { p_group: groupId });
   if (error) throw new CommunicationStoreError("groupCandidates", error.code);
-  return ((data ?? []) as PersonRow[]).map((row) => ({ id: row.id, name: row.full_name, username: row.username, role: row.role }));
+  return ((data ?? []) as PersonRow[]).map((row) => ({ id: row.id, name: row.full_name, username: row.username, role: row.role, branchId: row.branch_id ?? null, branchName: row.branch_name ?? null }));
 }

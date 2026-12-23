@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ROLE_KEYS } from "../../lib/roles";
 import {
-  communicationPairAllowed, eligibleContacts, isAttachmentKind, isCommunicationContactRole, isContactId, matchesContactSearch, parseCaption, parseForwardTargets, parseMessageBody, MESSAGE_MAX_LENGTH, addMessages, markReadUpTo, hideDeletedQuotes, matchesGroupSearch, parseGroupName, isGroupEvent, type CommunicationMessage,
+  communicationPairAllowed, eligibleContacts, isAttachmentKind, isCommunicationContactRole, isContactId, matchesContactSearch, parseCaption, parseForwardTargets, parseMessageBody, MESSAGE_MAX_LENGTH, addMessages, markReadUpTo, hideDeletedQuotes, matchesGroupSearch, parseGroupName, isGroupEvent, openingContacts, type CommunicationContact, type CommunicationMessage,
 } from "./model";
 
 const account = (role: "admin" | "followup" | "supervisor" | "worker" | "driver" | "carwash" | "applications" | "developer", branchId: string | null = null, branchName: string | null = null) => ({ role, branchId, branchName });
@@ -200,4 +200,25 @@ test("pinned chats come first, the latest pinned on top; the rest keep their ord
   const pins = new Map([["c", "2026-12-22T10:00:00Z"], ["a", "2026-12-22T12:00:00Z"]]);
   assert.deepEqual(pinnedFirst(["a", "b", "c", "d"], (id) => id, pins), ["a", "c", "b", "d"]);
   assert.deepEqual(pinnedFirst(["b", "d"], (id) => id, new Map()), ["b", "d"]);
+});
+
+const person = (id: string, more: Partial<CommunicationContact> = {}): CommunicationContact => ({
+  id, name: id, username: null, avatarUrl: null, role: "worker", branchId: null, branchName: null, lastMessage: null, lastMessageAt: null,
+  lastMessageMine: false, lastMessageKind: null, unreadCount: 0, lastMessageDeleted: false, archived: false, ...more,
+});
+
+test("the page opens with every conversation, the kept people and the first others, in order", () => {
+  const list = [
+    person("talk", { lastMessageAt: "2026-12-23T10:00:00Z" }), person("a"), person("b"), person("c", { role: "driver", branchId: "x", branchName: "Tabuk" }),
+    person("kept"), person("old", { lastMessageAt: "2026-12-01T10:00:00Z", archived: true }),
+  ];
+  const opening = openingContacts(list, new Set(["kept"]), 2);
+  assert.deepEqual(opening.contacts.map((contact) => contact.id), ["talk", "a", "b", "kept", "old"]);
+  // The filters still offer what only the people left out have.
+  assert.deepEqual(opening.directory, { total: 6, roles: ["worker", "driver"], branches: [{ id: "x", name: "Tabuk" }], unbranched: true });
+});
+
+test("a short list is sent whole", () => {
+  const list = [person("a"), person("b")];
+  assert.deepEqual(openingContacts(list, new Set(), 2), { contacts: list, directory: null });
 });

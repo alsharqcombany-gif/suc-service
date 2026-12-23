@@ -26,15 +26,22 @@ type Copy = Messages["communicationsPage"];
 const roleName = (messages: Messages, role: string | null) => (role && isSystemRoleKey(role) ? messages.navigation.roles[role] : "");
 const personName = (copy: Copy, person: Readonly<{ name: string | null; username: string | null }>) => person.name ?? person.username ?? copy.unnamedContact;
 
-/** People to tick, searched by name or role. `chosen` is kept by the caller. */
+/** Role, then the branch when the person has one: people of different branches may share a name. */
+const personDetail = (messages: Messages, person: Readonly<{ role: string | null; branchName: string | null }>) => [roleName(messages, person.role), person.branchName].filter(Boolean).join(" · ");
+
+/** People to tick, searched by name or role and filtered by role and branch. `chosen` is kept by the caller, whatever the filters show. */
 function PeoplePicker({ messages, people, chosen, onToggle, max, busy }: Readonly<{
   messages: Messages; people: readonly GroupCandidate[] | null; chosen: readonly string[]; onToggle: (id: string) => void; max: number; busy: boolean;
 }>) {
   const copy = messages.communicationsPage;
   const [query, setQuery] = useState("");
+  const [role, setRole] = useState("all");
+  const [branch, setBranch] = useState("all");
   if (people === null) return <p className="field-hint" role="status">{copy.groupChat.candidatesLoading}</p>;
-  const visible = people.filter((person) => matchesContactSearch(person, roleName(messages, person.role), query));
+  const visible = people.filter((person) => (role === "all" || person.role === role) && (branch === "all" || (person.branchId ?? "none") === branch) && matchesContactSearch(person, roleName(messages, person.role), query));
   const full = chosen.length >= max;
+  const roles = [...new Set(people.map((person) => person.role))].filter((value) => value !== null);
+  const branches = [...new Map(people.flatMap((person) => (person.branchId && person.branchName ? [[person.branchId, person.branchName] as const] : [])))].sort((a, b) => a[1].localeCompare(b[1]));
   return (
     <>
       <label className="search-control">
@@ -42,6 +49,17 @@ function PeoplePicker({ messages, people, chosen, onToggle, max, busy }: Readonl
         <span className="sr-only">{copy.searchLabel}</span>
         <input type="search" placeholder={copy.searchPlaceholder} value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
+      <div className="chat-group-filters">
+        <select className="select" aria-label={copy.roleFilter} value={role} onChange={(event) => setRole(event.target.value)}>
+          <option value="all">{copy.allRoles}</option>
+          {roles.map((value) => <option key={value} value={value}>{roleName(messages, value)}</option>)}
+        </select>
+        <select className="select" aria-label={copy.branchFilter} value={branch} onChange={(event) => setBranch(event.target.value)}>
+          <option value="all">{copy.allBranches}</option>
+          {branches.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          {people.some((person) => !person.branchId) ? <option value="none">{copy.noBranch}</option> : null}
+        </select>
+      </div>
       {people.length === 0 ? <p className="field-hint" role="status">{copy.groupChat.candidatesEmpty}</p> : visible.length === 0 ? <p className="field-hint" role="status">{copy.noSearchResults}</p> : (
         <ul className="chat-forward-list">
           {visible.map((person) => {
@@ -50,7 +68,7 @@ function PeoplePicker({ messages, people, chosen, onToggle, max, busy }: Readonl
               <li key={person.id}>
                 <label className="chat-forward-contact">
                   <input type="checkbox" checked={checked} disabled={busy || (!checked && full)} onChange={() => onToggle(person.id)} />
-                  <span><strong>{personName(copy, person)}</strong><small>{roleName(messages, person.role)}</small></span>
+                  <span><strong>{personName(copy, person)}</strong><small>{personDetail(messages, person)}</small></span>
                 </label>
               </li>
             );
@@ -62,57 +80,44 @@ function PeoplePicker({ messages, people, chosen, onToggle, max, busy }: Readonl
   );
 }
 
-/**
- * Candidates for `branchId` (new group) or `groupId` (adding), asked again whenever the choice changes: who
- * fits depends on who is already chosen (reach rules between the members).
- */
-function useCandidates(branchId: string | null, groupId: string | null, chosen: readonly string[], enabled: boolean) {
+/** Who can be added to a new group (`groupId` null) or to `groupId`, read once when `enabled`. Null: still reading. */
+function useCandidates(groupId: string | null, enabled: boolean) {
   const [people, setPeople] = useState<GroupCandidate[] | null>(null);
-  const key = chosen.join(",");
   useEffect(() => {
-    if (!enabled || (!branchId && !groupId)) return;
+    if (!enabled) return;
     let current = true;
-    void chatGroupCandidates(branchId, groupId, key ? key.split(",") : []).then((result) => {
-      if (!current) return;
-      // Those already chosen stay listed (they fit with each other by construction).
-      setPeople((previous) => {
-        if (!result.ok) return previous ?? [];
-        const kept = (previous ?? []).filter((person) => key.split(",").includes(person.id) && !result.value.some((next) => next.id === person.id));
-        return [...kept, ...result.value];
-      });
-    }, () => { if (current) setPeople((previous) => previous ?? []); });
+    void chatGroupCandidates(groupId).then((result) => { if (current) setPeople(result.ok ? result.value : []); }, () => { if (current) setPeople([]); });
     return () => { current = false; };
-  }, [branchId, groupId, key, enabled]);
-  return { people, reset: () => setPeople(null) };
+  }, [groupId, enabled]);
+  return people;
 }
 
-export function CreateGroupDialog({ open, messages, branches, onClose, onCreated }: Readonly<{
-  open: boolean; messages: Messages; branches: readonly (readonly [string, string])[]; onClose: () => void; onCreated: (groupId: string) => void;
+export function CreateGroupDialog({ open, messages, onClose, onCreated }: Readonly<{
+  open: boolean; messages: Messages; onClose: () => void; onCreated: (groupId: string) => void;
 }>) {
   const copy = messages.communicationsPage;
   const [busy, setBusy] = useState(false);
   return (
     <FleetModal open={open} onClose={onClose} busy={busy} titleId="chat-group-new-title" title={copy.groupChat.newGroup} description={copy.groupChat.newGroupDescription} icon={<GroupIcon />}>
-      {open ? <CreateGroupForm messages={messages} branches={branches} onClose={onClose} onCreated={onCreated} busy={busy} setBusy={setBusy} /> : null}
+      {open ? <CreateGroupForm messages={messages} onClose={onClose} onCreated={onCreated} busy={busy} setBusy={setBusy} /> : null}
     </FleetModal>
   );
 }
 
-function CreateGroupForm({ messages, branches, onClose, onCreated, busy, setBusy }: Readonly<{
-  messages: Messages; branches: readonly (readonly [string, string])[]; onClose: () => void; onCreated: (groupId: string) => void; busy: boolean; setBusy: (busy: boolean) => void;
+function CreateGroupForm({ messages, onClose, onCreated, busy, setBusy }: Readonly<{
+  messages: Messages; onClose: () => void; onCreated: (groupId: string) => void; busy: boolean; setBusy: (busy: boolean) => void;
 }>) {
   const copy = messages.communicationsPage;
   const [name, setName] = useState("");
-  const [branchId, setBranchId] = useState<string>("");
   const [chosen, setChosen] = useState<readonly string[]>([]);
   const [failed, setFailed] = useState(false);
-  const { people, reset } = useCandidates(branchId || null, null, chosen, true);
+  const people = useCandidates(null, true);
 
   async function create() {
-    if (busy || !name.trim() || !branchId || chosen.length === 0) return;
+    if (busy || !name.trim() || chosen.length === 0) return;
     setBusy(true);
     setFailed(false);
-    const result = await createChatGroup(name, branchId, chosen).catch(() => null);
+    const result = await createChatGroup(name, chosen).catch(() => null);
     setBusy(false);
     if (result?.ok) onCreated(result.value);
     else setFailed(true);
@@ -124,23 +129,14 @@ function CreateGroupForm({ messages, branches, onClose, onCreated, busy, setBusy
         <span>{copy.groupChat.groupName}</span>
         <input className="input" value={name} maxLength={GROUP_NAME_MAX_LENGTH} onChange={(event) => setName(event.target.value)} dir="auto" autoFocus />
       </label>
-      <label className="field">
-        <span>{copy.groupChat.groupBranch}</span>
-        <select className="select" value={branchId} onChange={(event) => { setBranchId(event.target.value); setChosen([]); reset(); }}>
-          <option value="" disabled>{copy.groupChat.chooseBranch}</option>
-          {branches.map(([id, branch]) => <option key={id} value={id}>{branch}</option>)}
-        </select>
-      </label>
       <fieldset className="field">
         <legend>{copy.groupChat.members}{chosen.length > 0 ? ` · ${copy.groupChat.selectedCount.replace("{count}", String(chosen.length))}` : ""}</legend>
-        {branchId ? (
-          <PeoplePicker messages={messages} people={people} chosen={chosen} busy={busy} max={GROUP_MAX_MEMBERS - 1}
-            onToggle={(id) => setChosen((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]))} />
-        ) : <p className="field-hint">{copy.groupChat.chooseBranchFirst}</p>}
+        <PeoplePicker messages={messages} people={people} chosen={chosen} busy={busy} max={GROUP_MAX_MEMBERS - 1}
+          onToggle={(id) => setChosen((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]))} />
       </fieldset>
       {failed ? <p className="notice tone-danger" role="alert">{copy.groupChat.failed}</p> : null}
       <ModalActions>
-        <button type="button" className="btn primary" disabled={busy || !name.trim() || !branchId || chosen.length === 0} aria-busy={busy || undefined} onClick={() => void create()}>
+        <button type="button" className="btn primary" disabled={busy || !name.trim() || chosen.length === 0} aria-busy={busy || undefined} onClick={() => void create()}>
           <CheckIcon />{copy.groupChat.create}
         </button>
         <button type="button" className="btn secondary" disabled={busy} onClick={onClose}><CancelIcon />{copy.cancelCamera}</button>
@@ -177,7 +173,7 @@ function MembersPanel({ group, messages, currentUserId, isAdmin, onClose, onChan
   const [name, setName] = useState(group.name);
   const [confirm, confirmNode] = useConfirm();
   const manage = isAdmin && group.isMember && !group.closed;
-  const { people } = useCandidates(null, group.id, chosen, adding && manage);
+  const people = useCandidates(group.id, adding && manage);
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
@@ -230,7 +226,7 @@ function MembersPanel({ group, messages, currentUserId, isAdmin, onClose, onChan
         <ul className="chat-forward-list chat-group-members">
           {members.map((member) => (
             <li key={member.id} className="chat-forward-contact">
-              <span><strong>{member.id === currentUserId ? text.youMember : personName(copy, member)}</strong><small>{roleName(messages, member.role)}</small></span>
+              <span><strong>{member.id === currentUserId ? text.youMember : personName(copy, member)}</strong><small>{personDetail(messages, member)}</small></span>
               {manage && member.id !== currentUserId ? (
                 <button type="button" className="communications-icon-button is-quiet" disabled={busy} onClick={() => void remove(member)} aria-label={`${text.remove} ${personName(copy, member)}`} title={text.remove}><TrashIcon /></button>
               ) : null}

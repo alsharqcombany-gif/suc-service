@@ -1,7 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { applySessionCookiePolicy, REMEMBER_ME_COOKIE, shouldPersistSession } from "./cookie-policy";
 import { getSupabasePublicEnv } from "./env";
+import { fetchWithTimeout } from "./timeout";
 import { resolveEffectiveRole } from "@/features/auth/permissions";
 import type { SystemRoleKey } from "@/lib/roles";
 
@@ -14,6 +16,8 @@ export type SessionUpdate = Readonly<{
   userId: string | null;
   /** True when the request carried Supabase auth cookies (used to detect expired sessions). */
   hadSessionCookie: boolean;
+  /** The Auth server could not be reached, so whether the visitor is signed in is unknown (never "signed out"). */
+  unavailable: boolean;
   /**
    * Role from the verified JWT's `app_metadata`. Used only to pick which page a
    * clean URL renders; pages re-authorize with `getUser()` on the server.
@@ -42,6 +46,7 @@ export async function updateSupabaseSession(request: NextRequest): Promise<Sessi
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(url, publishableKey, {
+    global: { fetch: fetchWithTimeout() },
     cookies: {
       getAll() {
         return request.cookies.getAll();
@@ -76,7 +81,7 @@ export async function updateSupabaseSession(request: NextRequest): Promise<Sessi
   };
 
   // A getter: signing out in `confirmUser` replaces the response (cleared cookies).
-  return { get response() { return response; }, userId, hadSessionCookie, role, confirmUser };
+  return { get response() { return response; }, userId, hadSessionCookie, unavailable: hadSessionCookie && isAuthRetryableFetchError(error), role, confirmUser };
 }
 
 /** Copies refreshed auth cookies and no-store headers onto a redirect or rewrite. */

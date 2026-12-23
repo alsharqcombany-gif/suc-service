@@ -55,6 +55,10 @@ export function LoginForm({ locale, messages, next, initialError }: LoginFormPro
                 type={inputTypes[field]}
                 name={field}
                 autoComplete={autocomplete[field]}
+                // Phone keyboards must not capitalize or "correct" an email.
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 defaultValue={state?.email}
                 placeholder={messages.loginIdentifierPlaceholder}
                 data-placeholder-tone="muted"

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { resolveShortMapLink } from "./map-link";
-import { isShortMapLink, locationMessage, mapTiles, messageSummary, readMapLink, readSharedLocation, splitLinks } from "./text";
+import { isShortMapLink, locationMessage, mapTiles, messageSummary, readMapLink, readPlace, readSharedLocation, splitLinks } from "./text";
 
 const links = (text: string) => splitLinks(text).filter((part) => part.href).map((part) => part.href);
 
@@ -93,4 +93,11 @@ test("a short link never makes the server request another host, and never loops"
   const seen: string[] = [];
   assert.equal(await resolveShortMapLink(short, redirects({ [short]: short }, seen)), null);
   assert.equal(seen.length, 4);
+});
+
+test("a pasted place: coordinates, a link, or a link inside a message", () => {
+  assert.deepEqual(readPlace(" 24.7136, 46.6753 ")?.point, { lat: 24.7136, lng: 46.6753 });
+  assert.deepEqual(readPlace("https://www.google.com/maps?q=24.7136,46.6753")?.point, { lat: 24.7136, lng: 46.6753 });
+  assert.deepEqual(readPlace("لوكيشن https://maps.app.goo.gl/AbCd123\nرقم العميل"), { url: "https://maps.app.goo.gl/AbCd123", point: null, name: null });
+  for (const text of ["", "الرياض", "99, 46", "https://example.com/24.7,46.6"]) assert.equal(readPlace(text), null);
 });

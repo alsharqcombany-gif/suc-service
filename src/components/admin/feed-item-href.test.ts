@@ -38,9 +38,9 @@ describe("notification destinations", () => {
     assert.equal(feedItemHref(hold, "admin"), `/?hold=${CARD}`);
     assert.equal(feedItemHref(hold, "followup"), `/?hold=${CARD}`);
     assert.equal(feedItemHref({ ...hold, state: "approved", mine: true }, "field"), `/?work=${TASK}`);
-    // Appeals (2026-12-22): the open appeal on the Admin's dashboard; the decision on the Worker's task.
+    // Appeals (2026-12-22): the open one on the Admin's Re-evaluation requests page; the decision on the Worker's task.
     const appeal: FeedItem = { ...base, category: "approvals", id: `p:${CARD}:o`, source: "appeal", appealId: CARD, reportId: TASK, state: "open", worker: "س", task: null, vehicle: null, mine: false };
-    assert.equal(feedItemHref(appeal, "admin"), `/?appeal=${CARD}`);
+    assert.equal(feedItemHref(appeal, "admin"), `/excellence?tab=requests&appeal=${CARD}`);
     assert.equal(feedItemHref({ ...appeal, state: "kept", mine: true }, "field"), `/?work=${TASK}`);
   });
 

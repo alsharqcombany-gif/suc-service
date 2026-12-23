@@ -9,7 +9,8 @@ const empty = (status: number) => new Response(null, { status, headers: { "Cache
  * version never changes, so the browser keeps it.
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string; version: string }> }) {
-  const user = await getSignedInUser();
+  const user = await getSignedInUser().catch(() => undefined);
+  if (user === undefined) return empty(503);
   if (!user) return empty(401);
   if (!user.role) return empty(403);
   const { id, version } = await params;

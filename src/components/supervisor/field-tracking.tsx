@@ -13,6 +13,7 @@ import { ModalActions, ModalHeader } from "@/components/fleet/modal";
 import { CameraIcon, CancelIcon, CheckIcon, LocationIcon } from "@/components/fleet/modal-icons";
 import { GpsDiagnosticsPanel } from "./gps-diagnostics-panel";
 import { LiveCameraPublisher } from "./live-camera-publisher";
+import { readTimeout } from "@/lib/http/read-timeout";
 
 /**
  * Field access for trips: Location and Camera are requested only when a trip
@@ -193,6 +194,8 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
             body: JSON.stringify({ points, status: nextStatus, health: health() }),
             credentials: "same-origin",
             cache: "no-store",
+            // A hung request would stop tracking for good. Sending the same points again is safe: one per person and time.
+            signal: readTimeout(),
           });
         } catch {
           setOnline(false);

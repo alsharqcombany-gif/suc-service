@@ -17,7 +17,7 @@ export type StartViewAsResult = { ok: true; url: string } | { ok: false; error: 
  * target from Auth; the start is audited before the view begins (fail closed).
  */
 export async function startViewAs(targetId: unknown): Promise<StartViewAsResult> {
-  const actor = await getSignedInUser();
+  const actor = await getSignedInUser().catch(() => null);
   if (!actor?.role || !hasPermission(actor.role, "accounts:view-as")) return { ok: false, error: "forbidden" };
   // Started from the viewer's own tab, never from a view tab. A new view replaces the previous one.
   if (await isViewTabRequest()) return { ok: false, error: "forbidden" };

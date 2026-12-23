@@ -79,6 +79,9 @@
 }
 
 :where(.suc-ds) dialog.modal-card { margin: auto; }
+/* Opened with showModal(): fixed to the viewport, so it opens in front of the user wherever the page is scrolled
+   (the `position: relative` above would anchor it to the top of the page and scroll there). */
+:where(.suc-ds) dialog.modal-card:modal { position: fixed; }
 :where(.suc-ds) dialog.modal-card::backdrop { background: var(--suc-color-backdrop); }
 :where(.suc-ds) .modal-card h2 { margin: 0 0 4px; color: var(--suc-color-text); font: var(--suc-weight-extrabold) 18px var(--suc-font-display); }
 :where(.suc-ds) .modal-card p { margin: 0 0 14px; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-small); }

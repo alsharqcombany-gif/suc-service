@@ -26,8 +26,6 @@ import { loadPageHeaderContext } from "@/features/header/server";
 import { feedSummary } from "@/features/notifications/model";
 import { loadFeedFor, reportNotificationError } from "@/features/notifications/server";
 import { HoldRequestsCard } from "@/components/followup/hold-requests";
-import { AppealsCard } from "@/components/admin/appeals-card";
-import { listOpenAppeals, reportAppealError } from "@/features/appeals/server";
 import { listHoldRequests, reportHoldError } from "@/features/work/holds-server";
 import { loadTaskLock } from "@/features/availability/server";
 import { getMessages } from "@/i18n/dictionaries";
@@ -113,7 +111,7 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
 
   // Admin. Live fleet/maintenance figures, the "open alerts" count, and the header's bell and
   // "Switch account" choices (shared with the other Admin pages); each fails independently.
-  const [dashboardData, feed, header, holds, appeals] = await Promise.all([
+  const [dashboardData, feed, header, holds] = await Promise.all([
     loadAdminDashboard({ branch: single(query.branch), period: single(query.period) }).catch((error: unknown) => { reportMonitorError("admin-dashboard", error); return null; }),
     user.role && hasPermission(user.role, "notifications:operational")
       ? loadFeedFor({ id: user.id, role: user.role, viewedBy: user.viewedBy }).then(
@@ -123,8 +121,6 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
       : Promise.resolve(null),
     loadPageHeaderContext(user, locale),
     hasPermission(user.role, "work:hold-decide") ? listHoldRequests(user.id).catch((error: unknown) => { reportHoldError("admin-dashboard", error); return null; }) : Promise.resolve(undefined),
-    // Appeals against a poor evaluation (2026-12-22): the Admin decides them.
-    hasPermission(user.role, "appeals:decide") ? listOpenAppeals().catch((error: unknown) => { reportAppealError("admin-dashboard", error); return null; }) : Promise.resolve(undefined),
   ]);
 
   return (
@@ -137,11 +133,7 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
         notificationsHref={header.notificationsHref}
         notificationCount={header.notificationCount}
         viewAs={header.viewAs}
-        // The decisions waiting for the Admin: further holds, then appeals.
-        holdRequests={<>
-          {holds === undefined ? null : <HoldRequestsCard locale={locale} messages={messages} requests={holds} />}
-          {appeals === undefined ? null : <AppealsCard locale={locale} messages={messages} appeals={appeals} />}
-        </>}
+        holdRequests={holds === undefined ? null : <HoldRequestsCard locale={locale} messages={messages} requests={holds} />}
       />
     </AppShell>
   );

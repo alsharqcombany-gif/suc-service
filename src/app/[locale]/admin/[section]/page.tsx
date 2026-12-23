@@ -16,7 +16,7 @@ export default async function AdminSectionRoute({ params, searchParams }: { para
 
   return (
     <AppShell locale={localeParam} messages={messages} activeRole="admin" activeAdminPage={section} user={user}>
-      <AdminSectionPage title={messages.navigation.adminPages[section]} section={section} locale={localeParam} messages={messages} initialContactId={typeof contact === "string" ? contact : undefined} user={user} initialTicketId={typeof ticket === "string" ? ticket : undefined} reportsQuery={section === "reports" ? { tab: one(tab), month: one(month), branch: one(branch), focus: one(focus), role: one(role) } : undefined} excellenceBranch={section === "excellence" ? one(branch) : undefined} vaultQuery={section === "vault" ? { kind: one(kind), month: one(month), tab: one(tab), entry: one(entry), supervisor: one(supervisor) } : undefined} />
+      <AdminSectionPage title={messages.navigation.adminPages[section]} section={section} locale={localeParam} messages={messages} initialContactId={typeof contact === "string" ? contact : undefined} user={user} initialTicketId={typeof ticket === "string" ? ticket : undefined} reportsQuery={section === "reports" ? { tab: one(tab), month: one(month), branch: one(branch), focus: one(focus), role: one(role) } : undefined} excellenceQuery={section === "excellence" ? { tab: one(tab), branch: one(branch) } : undefined} vaultQuery={section === "vault" ? { kind: one(kind), month: one(month), tab: one(tab), entry: one(entry), supervisor: one(supervisor) } : undefined} />
     </AppShell>
   );
 }

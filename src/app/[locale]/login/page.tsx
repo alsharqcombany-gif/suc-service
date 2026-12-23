@@ -19,7 +19,7 @@ export default async function LoginPage({ params, searchParams }: PageProps<"/[l
   const next = safeNextPath(query.next) ?? undefined;
 
   // Signed-in users with an approved role go straight to their dashboard.
-  const user = await getCurrentUser();
+  const user = await getCurrentUser().catch(() => null);
   if (user?.role) redirect(next ?? getRoleHomePath(localeParam, user.role));
 
   const messages = await getMessages(localeParam);

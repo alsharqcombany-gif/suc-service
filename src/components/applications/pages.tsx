@@ -5,8 +5,11 @@ import { Card } from "@/components/layout/card";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { RoadIncidentsSection } from "@/components/delays/road-incidents-section";
 import { StaleTripsSection } from "@/components/admin/stale-trips-section";
+import { DriverTasksCard } from "@/components/applications/driver-tasks-card";
 import { DriversDirectory } from "@/components/applications/drivers-directory";
+import { listMyAssignments, reportAssignmentError } from "@/features/assignments/server";
 import { authorize } from "@/features/auth/session";
+import { hasPermission } from "@/features/auth/permissions";
 import { DRIVER_STATUS_TONE, tripKm, type DriverTrip } from "@/features/drivers/model";
 import { loadDriverDirectory, loadDriverProfile, reportDriverError } from "@/features/drivers/server";
 import { riyadhDateKey } from "@/features/reports/model";
@@ -36,11 +39,17 @@ function tripHref(trip: Pick<DriverTrip, "id" | "driverId" | "endedAt" | "starte
   return `${base}/history?${month}trip=${encodeURIComponent(trip.id)}`;
 }
 
-async function loadDirectory() {
+/** "From ← to" in the reader's direction; a trip started outside every known zone begins at "Start point", as the Driver sees it. */
+function routeLine(trip: Pick<DriverTrip, "origin" | "destination">, messages: Messages): string {
+  const copy = messages.driver.trips;
+  return fill(copy.route, { from: trip.origin ?? copy.startPoint, to: trip.destination ?? "—" });
+}
+
+async function loadDirectory(withPhones = false) {
   const auth = await authorize("drivers:view");
   if (!auth.ok) return null;
   try {
-    return await loadDriverDirectory();
+    return await loadDriverDirectory({ withPhones });
   } catch (error) {
     reportDriverError("directory", error);
     return null;
@@ -68,8 +77,7 @@ export async function ApplicationsDashboardPage({ locale, messages }: Base) {
 
   return (
     <>
-      <DashboardHeader title={roleName} description={copy.description} messages={messages} showControls={false} compact={false}
-        action={<Link className="btn secondary" href="/drivers">{copy.allDrivers}</Link>} />
+      <DashboardHeader title={roleName} description={copy.description} messages={messages} filters={null} notificationsHref="/notifications" />
       <section className="metrics" aria-label={copy.summaryLabel}>
         {metrics.map((metric) => (
           <article className="metric" key={metric.key}>
@@ -112,7 +120,7 @@ export async function ApplicationsDashboardPage({ locale, messages }: Base) {
                   <Link className="row-item" key={event.key} href={event.kind === "started" && !event.trip.endedAt ? `/trips/${event.trip.driverId}` : tripHref(event.trip)}>
                     <div className="row-text">
                       <strong><bdi>{driver?.name ?? "—"}</bdi> {event.kind === "started" ? copy.started : copy.ended}</strong>
-                      <small><bdi>{event.trip.origin ?? "—"}</bdi> → <bdi>{event.trip.destination ?? "—"}</bdi>{event.trip.vehicle ? ` · ${event.trip.vehicle}` : ""}</small>
+                      <small>{routeLine(event.trip, messages)}{event.trip.vehicle ? ` · ${event.trip.vehicle}` : ""}</small>
                     </div>
                     <small className="cell-muted">{format.ago(event.at, now)}</small>
                   </Link>
@@ -127,7 +135,7 @@ export async function ApplicationsDashboardPage({ locale, messages }: Base) {
 }
 
 export async function DriversPage({ locale, messages }: Base) {
-  const data = await loadDirectory();
+  const data = await loadDirectory(true);
   return (
     <>
       <DashboardHeader title={messages.navigation.applicationsPages.drivers} description={messages.applications.drivers.description} messages={messages} showControls={false} showHeaderImage={false} />
@@ -166,11 +174,17 @@ export async function DriverProfilePage({ locale, messages, driverId }: Base & R
     );
   }
   const { driver, trips } = profile;
+  // Only after the account is known to be a Driver; the rest of the profile shows without them.
+  const tasks = await listMyAssignments(driver.id).catch((error: unknown) => { reportAssignmentError("driverProfile", error); return null; });
+  const canMessage = auth.ok && !driver.suspended && hasPermission(auth.user.role, "communications:manage");
   const current = driver.currentTrip;
   return (
     <>
       <DashboardHeader title={driver.name} description={fill(copy.todayLine, { trips: format.number(driver.tripsToday), completed: format.number(driver.completedToday), km: format.number(driver.kmToday) })} messages={messages} showControls={false} showHeaderImage={false}
-        action={<Link className="btn secondary" href="/drivers">{copy.back}</Link>} />
+        action={<>
+          <Link className="btn secondary" href="/drivers">{copy.back}</Link>
+          {canMessage ? <Link className="btn primary" href={`/communications?contact=${encodeURIComponent(driver.id)}`}>{copy.message}</Link> : null}
+        </>} />
       <section className="content-grid">
         <Card as="article" titleId="driver-contact-title" title={copy.contact} aria-labelledby="driver-contact-title"
           actions={<span className={`status sm ${DRIVER_STATUS_TONE[driver.status]}`}>{statuses[driver.status]}</span>}>
@@ -187,7 +201,7 @@ export async function DriverProfilePage({ locale, messages, driverId }: Base & R
               <div className="row-item">
                 <div className="row-text">
                   <strong>{current.number !== null ? fill(copy.tripNumber, { number: current.number }) : copy.trip}</strong>
-                  <small><bdi>{current.origin ?? "—"}</bdi> → <bdi>{current.destination ?? "—"}</bdi></small>
+                  <small>{routeLine(current, messages)}</small>
                   <small>{[current.vehicle ?? copy.noVehicle, format.dateTime(current.startedAt)].join(" · ")}</small>
                 </div>
                 <Link className="btn primary sm" href={`/trips/${driver.id}`}>{copy.track}</Link>
@@ -195,6 +209,7 @@ export async function DriverProfilePage({ locale, messages, driverId }: Base & R
             </div>
           ) : <p className="empty-state">{copy.noCurrent}</p>}
         </Card>
+        <DriverTasksCard locale={locale} messages={messages} driverId={driver.id} tasks={tasks} generatedAt={profile.generatedAt} />
         <Card as="article" kind="page" span titleId="driver-trips-title" title={copy.tripsTitle} description={copy.tripsDescription} aria-labelledby="driver-trips-title">
           {trips.length === 0 ? <p className="empty-state">{copy.noTrips}</p> : (
             <div className="row-list">
@@ -204,7 +219,7 @@ export async function DriverProfilePage({ locale, messages, driverId }: Base & R
                   <Link className="row-item" key={trip.id} href={tripHref(trip)}>
                     <div className="row-text">
                       <strong>{trip.number !== null ? fill(copy.tripNumber, { number: trip.number }) : copy.trip} · {trip.vehicle ?? copy.noVehicle}</strong>
-                      <small><bdi>{trip.origin ?? "—"}</bdi> → <bdi>{trip.destination ?? "—"}</bdi>{trip.purpose && isTripPurpose(trip.purpose) ? ` · ${purposes[trip.purpose]}` : ""}</small>
+                      <small>{routeLine(trip, messages)}{trip.purpose && isTripPurpose(trip.purpose) ? ` · ${purposes[trip.purpose]}` : ""}</small>
                       <small>
                         {format.dateTime(trip.startedAt)}{trip.endedAt ? ` → ${format.dateTime(trip.endedAt)}` : ""}
                         {trip.startKm !== null ? ` · ${fill(copy.odometer, { start: format.number(trip.startKm), end: trip.endKm !== null ? format.number(trip.endKm) : "—" })}` : ""}

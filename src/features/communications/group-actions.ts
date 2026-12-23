@@ -45,18 +45,17 @@ const ids = (value: unknown, max: number): string[] | null => {
 
 const invalid = { ok: false, error: "invalid" } as const;
 
-export async function createChatGroup(name: unknown, branchId: unknown, memberIds: unknown): Promise<GroupActionResult<string>> {
+export async function createChatGroup(name: unknown, memberIds: unknown): Promise<GroupActionResult<string>> {
   const groupName = parseGroupName(name);
   const members = ids(memberIds, GROUP_MAX_MEMBERS - 1);
-  if (!groupName || !isContactId(branchId) || !members || members.length === 0) return invalid;
-  return run("groupCreate", true, async (client) => String(await rpc(client, "chat_group_create", { p_name: groupName, p_branch: branchId, p_members: members })));
+  if (!groupName || !members || members.length === 0) return invalid;
+  return run("groupCreate", true, async (client) => String(await rpc(client, "chat_group_create", { p_name: groupName, p_members: members })));
 }
 
-/** Who may be added: to a new group of `branchId` next to `selected`, or to the group `groupId`. */
-export async function chatGroupCandidates(branchId: unknown, groupId: unknown, selected: unknown): Promise<GroupActionResult<GroupCandidate[]>> {
-  const chosen = ids(selected ?? [], GROUP_MAX_MEMBERS);
-  if (!chosen || (groupId !== null && !isContactId(groupId)) || (groupId === null && !isContactId(branchId))) return invalid;
-  return run("groupCandidates", true, (client) => fetchGroupCandidates(client, isContactId(branchId) ? branchId : null, groupId, chosen));
+/** Who may be added to a new group (`groupId` null) or to the group `groupId`. */
+export async function chatGroupCandidates(groupId: unknown): Promise<GroupActionResult<GroupCandidate[]>> {
+  if (groupId !== null && !isContactId(groupId)) return invalid;
+  return run("groupCandidates", true, (client) => fetchGroupCandidates(client, groupId));
 }
 
 export async function chatGroupMembers(groupId: unknown): Promise<GroupActionResult<GroupMember[]>> {

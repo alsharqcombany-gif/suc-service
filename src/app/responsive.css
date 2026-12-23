@@ -207,6 +207,21 @@
   /* The language select fills its picker, so the whole picker is the touch target. */
   .auth-page .locale-picker .locale-select { align-self: stretch; min-height: calc(var(--suc-touch-target) - 2px); }
 
+  /* `<small>` without a size of its own is 0.8 of the text around it: 9-11px here, below the 12px text floor. */
+  :where(.suc-ds) small { font-size: max(12px, .8em); }
+
+  /* Small controls reach the 44px floor on touch (phone audit 2026-12-23): their look stays, the box grows. */
+  .suc-ds :is(.btn.sm, .btn.compact, .segmented button, .trip-contact-button, .branch-name-link, .assignment-location) { min-height: var(--suc-touch-target); }
+  .suc-ds :is(.trip-contact-button, .branch-name-link) { display: inline-flex; align-items: center; }
+  .suc-ds :is(.task-combo-toggle, .branch-row-action-buttons .branch-icon-action) { width: var(--suc-touch-target); min-width: var(--suc-touch-target); height: var(--suc-touch-target); }
+  /* Badge links and the small icon buttons in rows keep their size; the area that answers the finger is larger. */
+  :where(.suc-ds) :is(a.status, .icon-btn.sm, .icon-btn.subtle) { position: relative; }
+  .suc-ds a.status::after { content: ""; position: absolute; inset: -8px 0; }
+  .suc-ds :is(.icon-btn.sm, .icon-btn.subtle)::after { content: ""; position: absolute; inset: -6px; }
+  .suc-ds :is(.shift-days label, .shift-split) { min-height: var(--suc-touch-target); }
+  .password-visibility-toggle { width: var(--suc-touch-target); inset-inline-end: 0; }
+  .trip-live-filters select { height: var(--suc-touch-target); }
+
   /* Bar charts: the 800-unit SVG is scaled to the panel, so its text shrinks with it. On tablets (about x0.9)
      13 SVG units render near the 12px floor; phones are handled in the block below. */
   .admin-report-chart--bars:has(> svg.admin-report-plot) text { font-size: 13px; }
@@ -291,6 +306,11 @@
   .suc-ds .intro-heading-row h1 { flex: 1 1 auto; }
   .suc-ds .intro-heading-row .intro-actions { width: auto; margin-inline-start: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
   .suc-ds .intro-actions :is(.notification-actions, .notification-tabs, .tab-bar, .reports-header-actions) { width: auto; flex-wrap: nowrap; gap: 6px; }
+  /* Notifications page: the sound switch stays beside the title; the tabs, with their counts, take a full line so none is cut off. */
+  .suc-ds .intro-heading-row .intro-actions:has(> .notification-actions), .suc-ds .intro-actions > .notification-actions { display: contents; }
+  .suc-ds .notification-actions > .tab-bar { flex: 1 0 100%; gap: 4px; }
+  .suc-ds .notification-actions > .tab-bar button { flex: 1 1 auto; justify-content: center; padding-inline: 6px; }
+  .suc-ds .notification-actions > .tab-bar button > svg { display: none; }
   .suc-ds .page-heading { flex-direction: row; flex-wrap: wrap; align-items: flex-start; row-gap: 8px; }
   .suc-ds .page-heading > div:first-child { flex: 1 1 10rem; min-width: 0; }
   .suc-ds .page-heading-actions { align-self: center; margin-inline-start: auto; justify-content: flex-end; gap: 6px; }
@@ -299,6 +319,7 @@
     padding: 0; gap: 0; justify-content: center; font-size: 0;
   }
   .suc-ds :is(.intro-actions, .page-heading-actions) .btn:has(> svg) > svg { width: 20px; height: 20px; }
+  .suc-ds .intro-actions .reports-download-button > .reports-download-chevron { display: none; }
 
   /* Header filters (dashboards): beside the title as icons; the native list still opens on tap (the select
      covers the icon, invisible). A dot marks a non-default choice (.is-filtered). */
@@ -400,4 +421,55 @@
   .suc-ds .notification-popups.is-urgent .alert-banner-copy small { -webkit-line-clamp: 1; margin-top: 2px; }
   .suc-ds .notification-popups.is-urgent .alert-banner .btn { flex: 1 1 0; height: 40px; padding-inline: 10px; }
   .suc-ds .notification-popups.is-urgent .alert-banner-close { top: 4px; inset-inline-end: 4px; right: auto; width: 36px; height: 36px; font-size: 20px; }
+}
+
+/* Fields and the on-screen keyboard (user report 2026-12-23, iPhone and Android).
+   1. iPhone zooms the page into any field below 16px and stays zoomed, cutting the page off at the side. The design
+      system's touch tier sets 16px on its own fields; this covers every other one (`font: inherit`, own sizes).
+      `!important` so a page's own rule cannot bring the zoom back. Plate letters are larger (18px) on purpose. */
+@media (max-width: 1023px), (pointer: coarse) {
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], .plate-letter), select, textarea) { font-size: 16px !important; }
+}
+/* 2. While the keyboard is open, chat and dialogs use only the height above it (keyboard-viewport.tsx on iPhone;
+      Android shrinks the page, so `dvh` is already right there). The page behind an open dialog does not move. */
+@media (max-width: 1023px) {
+  html:has(dialog:modal) { overflow: hidden; }
+  .suc-ds dialog.modal-card { overscroll-behavior: contain; }
+  html.suc-keyboard-open .suc-ds dialog.modal-card:modal { max-height: calc(var(--suc-visible-height) - 12px); margin-block-end: var(--suc-keyboard-inset); }
+}
+@media (max-width: 760px) {
+  .chat-layout.has-thread { min-height: 220px; }
+  html.suc-keyboard-open .chat-layout.has-thread { height: calc(var(--suc-visible-height) - 96px); }
+}
+
+/* Installed app (2026-12-23): the page reaches under the iPhone home indicator and Android's gesture bar
+   (`viewportFit: "cover"` in layout.tsx), so the safe-area insets used above have real values. Sideways, the page
+   keeps clear of the notch; at the bottom, its last content keeps clear of the indicator. */
+/* iPhone enlarges text by itself when turned sideways. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); -webkit-tap-highlight-color: transparent; }
+/* `100vh` counts the strip behind the browser bars, so short pages scrolled for nothing; the padding above is part of the height. */
+body { box-sizing: border-box; min-height: 100dvh; }
+.auth-page { min-height: calc(100dvh - env(safe-area-inset-bottom)); }
+
+@media (max-width: 760px) {
+  /* Half a phone's width cuts the time off a date-and-time field. */
+  .suc-ds .field:has(> input[type="datetime-local"]) { grid-column: 1 / -1; }
+  .suc-ds input:is([type="date"], [type="time"], [type="month"], [type="datetime-local"]) { min-width: 0; max-width: 100%; }
+  /* Cards placed one after the other outside a layout grid. */
+  .suc-ds main > .panel + .panel,
+  .suc-ds main > .vault-summary-line + * { margin-block-start: var(--suc-layout-stack-gap); }
+  /* No page title above the map: keep it clear of the app bar. */
+  .suc-ds main > .gps-tracking-layout:first-child { margin-block-start: 12px; }
+}
+@media (max-width: 760px) {
+  .chat-layout { height: calc(100dvh - 96px - env(safe-area-inset-bottom)); }
+}
+/* Sideways: the app bar's color reaches both edges, and its buttons and the menu keep clear of the notch. */
+@media (max-width: 1023px) and (orientation: landscape) {
+  .suc-ds .mobile-topbar {
+    margin-right: calc(-1 * env(safe-area-inset-right)); margin-left: calc(-1 * env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right)); padding-left: max(12px, env(safe-area-inset-left));
+  }
+  [dir] .suc-ds .sidebar { padding-right: max(12px, env(safe-area-inset-right)); padding-left: max(12px, env(safe-area-inset-left)); }
 }

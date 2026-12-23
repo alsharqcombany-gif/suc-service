@@ -72,7 +72,7 @@ export const GROUP_MAX_MEMBERS = 100;
 export const GROUP_NAME_MAX_LENGTH = 80;
 
 /**
- * A group chat (Admin-made, one branch; 2026-12-22). `isMember` false: an Admin who has not joined it, shown
+ * A group chat (Admin-made, of anyone in any branch since 2026-12-23; `branchId` is then null). `isMember` false: an Admin who has not joined it, shown
  * without any content. `closed`: closed by an Admin (read-only for everyone, listed under Archived).
  */
 export type CommunicationGroup = Readonly<{
@@ -94,9 +94,9 @@ export type CommunicationGroup = Readonly<{
   unreadCount: number;
 }>;
 
-export type GroupMember = Readonly<{ id: string; name: string | null; username: string | null; role: string | null; joinedAt: string }>;
-/** An account an Admin may add to a group (the database checks branch and reach again). */
-export type GroupCandidate = Readonly<{ id: string; name: string | null; username: string | null; role: string | null }>;
+export type GroupMember = Readonly<{ id: string; name: string | null; username: string | null; role: string | null; branchName: string | null; joinedAt: string }>;
+/** An account an Admin may add to a group (any role but the Developer, any branch: user decision 2026-12-23; the database checks again). */
+export type GroupCandidate = Readonly<{ id: string; name: string | null; username: string | null; role: string | null; branchId: string | null; branchName: string | null }>;
 
 /** Which conversation: a direct one (with a contact) or a group. Ids never clash (both are UUIDs of different tables). */
 export type ChatRef = Readonly<{ kind: "direct" | "group"; id: string }>;
@@ -109,6 +109,33 @@ export function pinnedFirst<T>(items: readonly T[], idOf: (item: T) => string, p
   const pinned = items.filter((item) => pins.has(idOf(item)))
     .sort((a, b) => Date.parse(pins.get(idOf(b)) ?? "") - Date.parse(pins.get(idOf(a)) ?? ""));
   return [...pinned, ...items.filter((item) => !pins.has(idOf(item)))];
+}
+
+/** People without a conversation sent with the page; the rest are read when they are asked for. */
+export const DIRECTORY_FIRST_SIZE = 20;
+
+/** What the list's filters and count need about everyone in reach, while only part of the people were sent. */
+export type ContactDirectory = Readonly<{ total: number; roles: CommunicationContactRole[]; branches: { id: string; name: string }[]; unbranched: boolean }>;
+
+/**
+ * The part of the list a page opens with (2026-12-23): everyone the reader has a conversation with, the people in
+ * `keep`, and the first `size` others, in the list's order. `directory` null: that is everyone.
+ */
+export function openingContacts(contacts: readonly CommunicationContact[], keep: ReadonlySet<string>, size = DIRECTORY_FIRST_SIZE): { contacts: CommunicationContact[]; directory: ContactDirectory | null } {
+  let others = 0;
+  const first = contacts.filter((contact) => contact.lastMessageAt !== null || keep.has(contact.id) || others++ < size);
+  if (first.length === contacts.length) return { contacts: first, directory: null };
+  const branches = new Map<string, string>();
+  for (const contact of contacts) if (contact.branchId && contact.branchName) branches.set(contact.branchId, contact.branchName);
+  return {
+    contacts: first,
+    directory: {
+      total: contacts.length,
+      roles: [...new Set(contacts.map((contact) => contact.role))],
+      branches: [...branches].map(([id, name]) => ({ id, name })),
+      unbranched: contacts.some((contact) => contact.branchId === null),
+    },
+  };
 }
 
 /** The message another one answers, as shown above it. `body` is its first 200 characters. */

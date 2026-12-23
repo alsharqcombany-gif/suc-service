@@ -26,7 +26,6 @@ export const applications = {
     noActivity: "لا يوجد نشاط رحلات خلال آخر 30 يوماً.",
     started: "بدأ رحلة",
     ended: "أنهى رحلة",
-    allDrivers: "كل السائقين",
     openTrips: "الرحلات",
   },
   drivers: {
@@ -45,6 +44,12 @@ export const applications = {
     loadError: "تعذّر تحميل السائقين. أعد المحاولة بعد قليل.",
   },
   profile: {
+    message: "مراسلة السائق",
+    tasksTitle: "المهام المسندة للسائق",
+    tasksDescription: "المهام المفتوحة وما اكتمل خلال آخر 30 يومًا، مع مرحلة كل مهمة. للاطلاع فقط.",
+    noTasks: "لا توجد مهام مسندة لهذا السائق.",
+    tasksError: "تعذّر تحميل مهام السائق. أعد المحاولة بعد قليل.",
+    taskAsBackup: "السائق هو الشخص البديل · المسؤول: {name}",
     back: "كل السائقين",
     contact: "بيانات التواصل",
     phone: "الجوال",

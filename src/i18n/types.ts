@@ -25,6 +25,7 @@ import type { delays as delaysSource } from "@/i18n/messages/delays/ar";
 import type { operations as operationsSource } from "@/i18n/messages/operations/ar";
 import type { appeals as appealsSource } from "@/i18n/messages/appeals/ar";
 import type { faults as faultsSource } from "@/i18n/messages/faults/ar";
+import type { search as searchSource } from "@/i18n/messages/search/ar";
 
 /** Car Washes (Workers, 2026-12-15); the Arabic dictionary defines the keys. */
 /** Maintenance cards, workshops, and My Trips strings; the Arabic dictionary defines the keys. */
@@ -52,6 +53,8 @@ export type OperationsMessages = typeof operationsSource;
 export type AppealMessages = typeof appealsSource;
 /** Fault reports «اكتشاف عطل» (2026-12-22); the Arabic dictionary defines the keys. */
 export type FaultMessages = typeof faultsSource;
+/** Global search (2026-12-23); the Arabic dictionary defines the keys. */
+export type SearchMessages = typeof searchSource;
 /** Driver dashboard, trips, and vehicle pages; the Arabic dictionary defines the keys. */
 export type DriverMessages = typeof driverSource;
 /** Applications Department dashboard, Drivers directory and profile (2026-12-22); the Arabic dictionary defines the keys. */
@@ -85,6 +88,7 @@ export type Messages = {
   operations: OperationsMessages;
   appeals: AppealMessages;
   faults: FaultMessages;
+  search: SearchMessages;
   adminDashboardMetrics: readonly {
     /** Which live figure the card shows (see `components/dashboard/admin-dashboard.tsx`). */
     id: AdminDashboardMetricId;
@@ -162,6 +166,7 @@ export type Messages = {
       vehiclesNeedingAction: string;
       lateWorkshops: string;
       pendingReviews: string;
+      evaluationRequests: string;
       newTasks: string;
     };
     hideSidebar: string;
@@ -288,8 +293,6 @@ export type Messages = {
     console: Record<"glanceLabel" | "glanceStatus" | "glanceStatusNote" | "glanceAttention" | "glanceAttentionNote" | "glanceAllClear" | "glanceDatabase" | "glanceStorage" | "glanceUsage" | "glanceAudit" | "glanceAuditNote" | "checksTitle" | "checksDescription" | "detailsTitle" | "detailsDescription" | "otherTitle" | "configTitle" | "activityRecentTitle" | "viewAll" | "permissionsCount" | "permissionsHint" | "searchLabel" | "searchPlaceholder" | "roleFilter" | "allRoles" | "noRole" | "apply" | "clear" | "totalAccounts" | "matchingAccounts" | "byRole" | "pageOf" | "filtersLabel" | "sourceColumn" | "filteredHint", string>;
   };
   headerControls: {
-    searchPlaceholder: string;
-    searchLabel: string;
     searchButton: string;
     messages: string;
     unreadCount: string;
@@ -464,6 +467,7 @@ export type Messages = {
     vehiclesTitle: string;
     vehiclesDescription: string;
     vehiclesEmpty: string;
+    detailFilters: { role: string; allRoles: string; status: string; allStatuses: string; noMembers: string; noVehicles: string; };
     detailLoading: string;
     detailLoadError: string;
     teamBranchSupervisor: string;
@@ -568,7 +572,10 @@ export type Messages = {
       /** Shown in a cell with no value. */
       notAvailable: string;
       exportButton: string;
+      exportPdf: string;
       exportPdfHint: string;
+      exportExcel: string;
+      exportExcelHint: string;
       exportPreparing: string;
       exportFailed: string;
       exportNotSaved: string;
@@ -692,6 +699,19 @@ export type Messages = {
     /** Admin trip detail: stored points of this path and how many the filter hid. */
     stored: { title: string; note: string; stored: string; drawn: string; lowAccuracy: string; jumps: string; outOfOrder: string; confirmed: string; maxGap: string };
   };
+  /** Asking for the camera again after it was refused (shared by every photo camera). */
+  cameraAccess: {
+    title: string;
+    description: string;
+    ask: string;
+    blocked: string;
+    steps: string[];
+    phoneSettings: string;
+    stillBlocked: string;
+    allow: string;
+    retry: string;
+    chooseFile: string;
+  };
   fieldAccess: {
     dialogTitle: string;
     dialogDescription: string;
@@ -724,7 +744,6 @@ export type Messages = {
     signalLostHelp: string;
     connectionLostHelp: string;
     unsupportedHelp: string;
-    cameraDenied: string;
     /** A trip was refused: no Location (user decision 2026-12-22: no trip without Location and Camera). */
     tripNeedsLocation: string;
     /** A trip was refused: no Camera. */
@@ -1028,7 +1047,6 @@ export type Messages = {
     capture: string;
     cancelCamera: string;
     cameraUnavailable: string;
-    cameraDenied: string;
     recordVoice: string;
     stopRecording: string;
     deleteRecording: string;
@@ -1080,7 +1098,7 @@ export type Messages = {
     locationDenied: string;
     locationUnavailable: string;
     /** Group chats, personal archive, Admin moderation (2026-12-22). */
-    groupChat: Record<"newGroup" | "newGroupDescription" | "groupName" | "groupBranch" | "chooseBranch" | "members" | "membersCount" | "memberCount" | "candidatesEmpty" | "candidatesLoading" | "chooseBranchFirst" | "selectedCount" | "tooMany" | "create" | "created" | "failed" | "groupLabel" | "join" | "joinHint" | "joined" | "leave" | "leaveConfirmTitle" | "leaveConfirmMessage" | "left" | "remove" | "removeConfirmTitle" | "removeConfirmMessage" | "addMembers" | "add" | "rename" | "renameSave" | "renamed" | "closeGroup" | "closeConfirmTitle" | "closeConfirmMessage" | "closedNotice" | "closedLabel" | "membersTitle" | "youMember" | "formerMember" | "eventCreated" | "eventJoined" | "eventAdded" | "eventRemoved" | "eventLeft" | "eventAutoRemoved" | "eventRenamed" | "eventArchived" | "editMessage" | "editTitle" | "editSave" | "edited" | "deleteMessage" | "deleteConfirmTitle" | "deleteConfirmMessage" | "deletedMessage" | "editedLabel" | "moderationFailed" | "chatActions" | "archive" | "unarchive" | "archivedSection" | "archivedTitle" | "archivedEmpty" | "backFromArchive" | "archivedDone" | "unarchivedDone" | "pin" | "unpin" | "pinnedDone" | "unpinnedDone" | "pinnedLabel" | "notAdmin", string>;
+    groupChat: Record<"newGroup" | "newGroupDescription" | "groupName" | "members" | "membersCount" | "memberCount" | "candidatesEmpty" | "candidatesLoading" | "selectedCount" | "tooMany" | "create" | "created" | "failed" | "groupLabel" | "join" | "joinHint" | "joined" | "leave" | "leaveConfirmTitle" | "leaveConfirmMessage" | "left" | "remove" | "removeConfirmTitle" | "removeConfirmMessage" | "addMembers" | "add" | "rename" | "renameSave" | "renamed" | "closeGroup" | "closeConfirmTitle" | "closeConfirmMessage" | "closedNotice" | "closedLabel" | "membersTitle" | "youMember" | "formerMember" | "eventCreated" | "eventJoined" | "eventAdded" | "eventRemoved" | "eventLeft" | "eventAutoRemoved" | "eventRenamed" | "eventArchived" | "editMessage" | "editTitle" | "editSave" | "edited" | "deleteMessage" | "deleteConfirmTitle" | "deleteConfirmMessage" | "deletedMessage" | "editedLabel" | "moderationFailed" | "chatActions" | "archive" | "unarchive" | "archivedSection" | "archivedTitle" | "archivedEmpty" | "backFromArchive" | "archivedDone" | "unarchivedDone" | "pin" | "unpin" | "pinnedDone" | "unpinnedDone" | "pinnedLabel" | "notAdmin", string>;
   };
   supportPage: {
     description: string;

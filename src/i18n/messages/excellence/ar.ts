@@ -55,9 +55,9 @@ export const excellence = {
   /** Admin Settings: one card with tabs for task types, evaluations and their criteria (2026-12-19). */
   manage: {
     title: "إدارة المهام والتقييمات",
-    description: "إعداد أنواع المهام ومعايير تقييم أداء العمال وحدود التظلّم.",
+    description: "إعداد أنواع المهام ومعايير تقييم أداء العمال.",
     tabsLabel: "أقسام إدارة المهام والتقييمات",
-    tabs: { types: "أنواع المهام", evaluations: "التقييمات", appeals: "التظلّم" },
+    tabs: { types: "أنواع المهام", evaluations: "التقييمات" },
   },
   cards: {
     title: "المهام والتقييمات للعمال",

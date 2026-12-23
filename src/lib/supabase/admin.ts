@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import { getSupabasePublicEnv, isPrivilegedSupabaseKey, SupabaseConfigError } from "./env";
+import { fetchWithTimeout } from "./timeout";
 
 /**
  * Privileged Supabase client (secret / service-role key). Server-only: the
@@ -23,6 +24,7 @@ export function createSupabaseAdminClient() {
   }
 
   return createClient(url, secretKey, {
+    global: { fetch: fetchWithTimeout() },
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
 }

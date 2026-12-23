@@ -3,7 +3,7 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
-import type { User } from "@supabase/supabase-js";
+import { isAuthRetryableFetchError, type User } from "@supabase/supabase-js";
 import { getLocalizedPath, type Locale } from "@/i18n/config";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -79,7 +79,15 @@ export type AuthorizeOptions = Readonly<{
 
 export type AuthorizationResult =
   | { ok: true; user: CurrentUser & { role: SystemRoleKey } }
-  | { ok: false; reason: "unauthenticated" | "forbidden" | "activeTask" };
+  | { ok: false; reason: "unauthenticated" | "forbidden" | "activeTask" | "unavailable" };
+
+/** The Auth server could not be reached or did not answer in time: who is asking is unknown, which is not "signed out". */
+export class AuthUnavailableError extends Error {
+  constructor() {
+    super("The Auth server did not answer");
+    this.name = "AuthUnavailableError";
+  }
+}
 
 /**
  * The role a Supabase user effectively holds. The protected Developer role is
@@ -118,10 +126,11 @@ function toCurrentUser(user: User): CurrentUser {
   };
 }
 
-/** The real signed-in account (never the viewed one), or null. Memoized per render pass. */
+/** The real signed-in account (never the viewed one), or null. Throws `AuthUnavailableError`. Memoized per render pass. */
 export const getSignedInUser = cache(async (): Promise<CurrentUser | null> => {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.getUser();
+  if (isAuthRetryableFetchError(error)) throw new AuthUnavailableError();
   if (error || !data.user) return null;
   return toCurrentUser(data.user);
 });
@@ -153,6 +162,8 @@ const getViewedUser = cache(async (): Promise<CurrentUser | null> => {
   const actor = await getSignedInUser();
   if (!actor?.role || actor.id.toLowerCase() !== ticket.actorId || !hasPermission(actor.role, "accounts:view-as")) return null;
   const { data, error } = await createSupabaseAdminClient().auth.admin.getUserById(ticket.targetId);
+  // Never fall back to the viewer's own data because the viewed account could not be read.
+  if (isAuthRetryableFetchError(error)) throw new AuthUnavailableError();
   if (error || !data.user || isBanned(data.user, now)) return null;
   const target = toCurrentUser(data.user);
   if (!isViewAsRole(target.role) || target.role !== ticket.role) return null;
@@ -186,7 +197,13 @@ export async function getCurrentRole(): Promise<SystemRoleKey | null> {
  * `readOnly` (rendering a page is a read and is served).
  */
 export async function authorize(permission?: Permission, options?: AuthorizeOptions): Promise<AuthorizationResult> {
-  const user = await getCurrentUser();
+  let user: CurrentUser | null;
+  try {
+    user = await getCurrentUser();
+  } catch (error) {
+    if (error instanceof AuthUnavailableError) return { ok: false, reason: "unavailable" };
+    throw error;
+  }
   if (!user) return { ok: false, reason: "unauthenticated" };
   // A signed-in account without an approved role has no access at all.
   if (!user.role) return { ok: false, reason: "forbidden" };
@@ -219,6 +236,8 @@ export async function requireUser(locale: Locale, options?: { permission?: Permi
     }
     return result.user;
   }
+  // Shown by `app/[locale]/error.tsx`; sending the person to sign in would be wrong.
+  if (result.reason === "unavailable") throw new AuthUnavailableError();
 
   // A view that is no longer valid (expired, account changed) or a page the
   // viewed account may not open: leave the view rather than redirect in a loop.
@@ -241,11 +260,11 @@ export async function authorizeRequest(permission?: Permission, options?: Author
     return { ok: false, response: NextResponse.json({ error: "View only" }, { status: 403, headers: { "Cache-Control": "private, no-store" } }) };
   }
   if (result.ok) return result;
-  const status = result.reason === "unauthenticated" ? 401 : 403;
+  const status = result.reason === "unauthenticated" ? 401 : result.reason === "unavailable" ? 503 : 403;
   return {
     ok: false,
     response: NextResponse.json(
-      { error: result.reason === "unauthenticated" ? "Authentication required" : result.reason === "activeTask" ? "activeTask" : "Forbidden" },
+      { error: result.reason === "unauthenticated" ? "Authentication required" : result.reason === "activeTask" ? "activeTask" : result.reason === "unavailable" ? "Unavailable" : "Forbidden" },
       { status, headers: { "Cache-Control": "private, no-store" } },
     ),
   };

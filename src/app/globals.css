@@ -55,10 +55,10 @@ body:has(.auth-page) { background: var(--suc-color-canvas); }
    the cards) over the cards (user reports 2026-12-14). The background stays in the bottom positioned layer: under the
    header's other children (made positioned, so painted after it; the capsule keeps its own absolute position) and
    under the cards. */
-.suc-ds .intro:has(.header-inbox-panel) { isolation: auto; }
-.suc-ds .intro:has(.header-inbox-panel)::before { z-index: 0; }
-.suc-ds .intro:has(.header-inbox-panel) > :not(.intro-search) { position: relative; }
-.suc-ds .intro:has(.header-inbox-panel) > .intro-search { z-index: 3; }
+.suc-ds .intro:has(.header-inbox-panel, .global-search-panel) { isolation: auto; }
+.suc-ds .intro:has(.header-inbox-panel, .global-search-panel)::before { z-index: 0; }
+.suc-ds .intro:has(.header-inbox-panel, .global-search-panel) > :not(.intro-search) { position: relative; }
+.suc-ds .intro:has(.header-inbox-panel, .global-search-panel) > .intro-search { z-index: 3; }
 .suc-ds .intro-icon-group > .intro-notification.is-open { background: #f2f5fb; color: var(--suc-color-brand); }
 .suc-ds .header-inbox-panel { position: absolute; inset-block-start: calc(100% + 8px); inset-inline-end: 0; z-index: 40; display: flex; flex-direction: column; width: min(360px, calc(100vw - 24px)); max-height: min(480px, 70vh); border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-lg); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-raised); overflow: hidden; text-align: start; }
 .suc-ds .header-inbox-panel > header { padding: 12px 14px; border-bottom: 1px solid var(--suc-color-border-subtle); color: var(--suc-color-text); font-size: var(--suc-text-control); }
@@ -208,6 +208,20 @@ body:has(.auth-page) { background: var(--suc-color-canvas); }
 .suc-ds .profile-menu-search:focus-within { border-color: var(--suc-color-focus-border); background: var(--suc-color-surface); box-shadow: var(--suc-focus-ring); }
 .suc-ds .profile-menu-search .intro-search-box button { order: -1; color: var(--suc-color-icon); }
 .suc-ds .profile-menu-search .intro-search-box input { text-align: start; }
+/* Global search results (2026-12-23). Inside the profile menu and the mobile search bar they open in place, under the
+   field; under the page header's capsule they are a pop-up over the page. */
+.suc-ds .global-search-wrap { min-width: 0; }
+.suc-ds .global-search-panel { max-height: min(360px, 50dvh); overflow-y: auto; overscroll-behavior: contain; padding: 4px 0; border-top: 1px solid var(--suc-color-border-subtle); color: var(--suc-color-text); text-align: start; }
+.suc-ds .global-search-group { margin: 0; padding: 8px 8px 4px; color: var(--suc-color-text-secondary); font: var(--suc-weight-bold) var(--suc-text-small) var(--suc-font-body); }
+.suc-ds .global-search-option { display: grid; gap: 2px; min-height: 40px; align-content: center; padding: 6px 8px; border-radius: var(--suc-radius-sm); cursor: pointer; }
+.suc-ds .global-search-option.is-active { background: var(--suc-color-accent-wash); }
+.suc-ds .global-search-option :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The sidebar card around the menu colours its text white: the results set their own. */
+.suc-ds .global-search-panel .global-search-option strong { color: var(--suc-color-text); font-size: var(--suc-text-control); }
+.suc-ds .global-search-panel .global-search-option small { color: var(--suc-color-text-secondary); font-size: var(--suc-text-small); }
+.suc-ds .global-search-state { margin: 0; padding: 8px; color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); overflow-wrap: anywhere; }
+.suc-ds .intro-search .global-search-wrap { position: relative; }
+.suc-ds .intro-search .global-search-panel { position: absolute; inset-block-start: calc(100% + 10px); inset-inline: 0; z-index: 40; min-width: min(320px, calc(100vw - 24px)); padding: 4px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-lg); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-raised); }
 .suc-ds .profile-menu-item,
 .suc-ds .profile-menu-switch .intro-account-switch { width: 100%; min-height: 40px; display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 0 10px; border: 0; border-radius: var(--suc-radius-sm); background: transparent; color: var(--suc-color-text); font: var(--suc-weight-medium) var(--suc-text-body) var(--suc-font-body); text-align: start; text-decoration: none; cursor: pointer; transform: none; }
 .suc-ds .profile-menu-item:is(a, button):hover,
@@ -329,6 +343,7 @@ body:has(.auth-page) { background: var(--suc-color-canvas); }
 .suc-ds .intro-heading-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .suc-ds .intro-heading-row h1 { min-width: 0; }
 .suc-ds .intro-heading-row .intro-actions { flex: none; }
+.suc-ds .intro-heading-row .intro-actions:has(> .btn + .btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 button.notification-item { width: 100%; color: inherit; font: inherit; text-align: start; cursor: pointer; appearance: none; }
 .suc-ds .notification-item.unread {
   border-color: var(--suc-color-border-subtle);
@@ -622,6 +637,7 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .assignment-location { display: inline-flex; align-items: center; gap: 6px; justify-self: start; width: fit-content; min-height: 32px; color: var(--suc-color-accent); font-size: var(--suc-text-caption); font-weight: var(--suc-weight-bold); }
 .suc-ds .assignment-location svg { width: 16px; height: 16px; flex: none; }
 .suc-ds .assign-location-remove { justify-self: start; width: fit-content; }
+.suc-ds .assign-task-form .field-hint.is-error { color: var(--suc-color-danger); }
 .suc-ds .assignment-notice { margin: 0 20px 12px; }
 /* Assign-task dialog (design: user mockup 2026-12-09): tinted header, two tabbed sections, icon selects, icon footer. */
 .suc-ds .fleet-modal.assign-task-modal { width: min(640px, 100%); }
@@ -739,6 +755,10 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .chat-unread { flex: none; min-width: 20px; height: 20px; display: inline-grid; place-items: center; padding-inline: 6px; border-radius: 999px; background: var(--suc-color-brand); color: #fff; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .chat-layout .communications-contact-line { min-width: 0; align-items: center; }
 .chat-layout .communications-contacts { grid-template-columns: minmax(0, 1fr); }
+.suc-ds .communications-load-more .load-more { position: static; padding: 12px 8px 8px; box-shadow: none; }
+.chat-layout.is-list-collapsed .communications-load-more .load-more { padding: 8px 0; }
+.chat-layout.is-list-collapsed .communications-load-more .load-more-count { display: none; }
+.chat-layout.is-list-collapsed .communications-load-more .btn { width: 100%; height: auto; padding: 6px 2px; white-space: normal; font-size: 11px; }
 .chat-layout .communications-contact-preview { min-width: 0; }
 .chat-layout .communications-contact-line time::first-letter { text-transform: uppercase; }
 .chat-area { position: relative; min-height: 0; flex: 1; display: flex; flex-direction: column; background: var(--suc-color-surface-sunken); }
@@ -777,6 +797,7 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .communications-closed-notice { text-align: center; }
 .chat-group-rename { display: flex; align-items: flex-end; gap: 8px; }
 .chat-group-rename .field { flex: 1 1 auto; min-width: 0; }
+.chat-group-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-block: 8px; }
 .chat-group-members .chat-forward-contact { justify-content: space-between; cursor: default; }
 .chat-quote { width: 100%; min-width: 0; display: grid; gap: 1px; margin: 0 0 4px; padding: 5px 10px; border: 0; border-inline-start: 4px solid var(--suc-color-accent); border-radius: 6px; background: rgb(0 0 0 / 5%); color: inherit; font: inherit; font-size: 13px; text-align: start; }
 button.chat-quote { cursor: pointer; }
@@ -1391,6 +1412,7 @@ form.developer-toolbar { justify-content: flex-start; }
 /* ID card scan: the preview is cropped to 4:3 (video and frame alike) so the card frame is large on a phone. */
 .camera-framed { position: relative; overflow: hidden; aspect-ratio: 4 / 3; border-radius: 10px; background: #000; }
 .camera-framed .field-camera-video { height: 100%; max-height: none; object-fit: cover; }
+.camera-access-steps { display: grid; gap: 8px; list-style: decimal; margin: 12px 0; padding-inline-start: 22px; }
 .id-scan-frame { position: absolute; inset: 0; width: 100%; height: 100%; }
 .id-scan-frame path { fill: rgb(0 0 0 / 45%); }
 .id-scan-frame rect { fill: none; stroke: #fff; stroke-width: 3px; vector-effect: non-scaling-stroke; }
@@ -1515,10 +1537,14 @@ form.developer-toolbar { justify-content: flex-start; }
 /* Monthly reports: month bar, tabs, and the monthly branch and Worker tables. */
 .suc-ds .reports-month-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .suc-ds .reports-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.suc-ds .reports-download { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.suc-ds .reports-download { position: relative; display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .suc-ds .reports-download-notice { color: var(--suc-tone-danger-text); font-size: var(--suc-text-small); }
 .suc-ds .reports-download-button { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .suc-ds .reports-download-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.suc-ds .reports-download-button .reports-download-chevron { width: 16px; height: 16px; }
+.suc-ds .reports-download-menu { z-index: 20; top: calc(100% + 8px); bottom: auto; width: max-content; max-width: min(320px, calc(100vw - 32px)); }
+.suc-ds .reports-download-menu button { white-space: normal; }
+.suc-ds .reports-download-menu small { display: block; margin-top: 2px; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-small); }
 .suc-ds .reports-month-step { width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-control); background: var(--suc-color-surface); color: var(--suc-color-text-emphasis); }
 .suc-ds a.reports-month-step:hover { background: var(--suc-color-accent-soft); }
 .suc-ds .reports-month-step[aria-disabled="true"] { color: var(--suc-color-text-placeholder); background: var(--suc-color-surface-sunken); }
@@ -1529,6 +1555,8 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .reports-month-picker:focus-within { border-color: var(--suc-color-focus-border); box-shadow: var(--suc-focus-ring); }
 .suc-ds .reports-month-picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; cursor: pointer; font-size: 16px; }
 .suc-ds .reports-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Directly on the page, outside a layout grid. */
+.suc-ds main > .reports-tabs + * { margin-block-start: var(--suc-layout-stack-gap); }
 .suc-ds .reports-tabs a { min-height: 42px; display: inline-flex; align-items: center; gap: 8px; padding: 0 22px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-md); background: var(--suc-color-surface); color: var(--suc-color-text-secondary); font-weight: var(--suc-weight-semibold); }
 .suc-ds .reports-tabs a:hover { background: var(--suc-color-accent-soft); color: var(--suc-color-text-emphasis); }
 .suc-ds .reports-tabs a.is-active { border-color: var(--suc-color-brand-2); background: var(--suc-color-brand-2); color: #fff; }
@@ -1634,7 +1662,8 @@ form.developer-toolbar { justify-content: flex-start; }
   .suc-ds .fleet-modal .modal-body { padding: 18px 16px 18px; }
   .suc-ds .fleet-modal .modal-footer { margin: 18px -16px -18px; padding: 14px 16px; }
   .suc-ds .fleet-modal .modal-body > .modal-footer:only-child { margin-top: -18px; }
-  .suc-ds .fleet-modal .modal-footer .btn { flex: 1 1 auto; min-width: 0; padding-inline: 16px; }
+  /* A label that does not fit beside the other button takes a line of its own; it is never cut. */
+  .suc-ds .fleet-modal .modal-footer .btn { flex: 1 1 auto; width: auto; min-width: fit-content; max-width: 100%; height: auto; padding-inline: 16px; white-space: normal; }
 }
 .suc-ds .driver-trip-modal { width: min(560px, 100%); }
 /* The same footer outside a dialog (the Driver's inline start-trip form). */
@@ -2156,15 +2185,18 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .tab-bar button svg { flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .suc-ds .tab-count { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--suc-tone-danger-bg); color: var(--suc-tone-danger-text); font-size: var(--suc-text-caption); line-height: 1.6; text-align: center; }
 
+/* `.card-head-filters`: the same filters in any card head (branch team and vehicles, 2026-12-23). */
 /* Follow-up vehicles table filters (user request 2026-12-17): at the end of the card head (the left in Arabic and Urdu). */
 .suc-ds .followup-vehicles-panel > .panel-head { flex-wrap: wrap; align-items: center; }
 .suc-ds .followup-table-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 14px; min-width: 0; margin-inline-start: auto; }
-.suc-ds .followup-table-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.suc-ds .followup-table-filters .select { width: auto; min-width: 128px; max-width: 210px; height: var(--suc-control-height-compact); padding-block: 0; font-size: var(--suc-text-control); }
-.suc-ds .followup-table-filters .select.is-filtered { border-color: var(--suc-color-accent); background-color: var(--suc-color-accent-wash); color: var(--suc-color-text); }
+.suc-ds :is(.followup-table-filters, .card-head-filters) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.suc-ds :is(.followup-table-filters, .card-head-filters) .select { width: auto; min-width: 128px; max-width: 210px; height: var(--suc-control-height-compact); padding-block: 0; font-size: var(--suc-text-control); }
+.suc-ds :is(.followup-table-filters, .card-head-filters) .select.is-filtered { border-color: var(--suc-color-accent); background-color: var(--suc-color-accent-wash); color: var(--suc-color-text); }
+.suc-ds .branch-team-head { flex-wrap: wrap; }
+.suc-ds .card-head-filters { margin-inline-start: auto; }
 @media (max-width: 760px) {
-  .suc-ds .followup-table-tools, .suc-ds .followup-table-filters { width: 100%; }
-  .suc-ds .followup-table-filters .select { flex: 1 1 140px; max-width: none; }
+  .suc-ds .followup-table-tools, .suc-ds :is(.followup-table-filters, .card-head-filters) { width: 100%; }
+  .suc-ds :is(.followup-table-filters, .card-head-filters) .select { flex: 1 1 140px; max-width: none; }
 }
 /* Load more (2026-12-16): at the end of a card's list, inside its scroll area, so new rows are reached by scrolling.
    System-wide (user request 2026-12-17): the bar stays pinned to the card's bottom edge, so it is visible without scrolling
@@ -2371,3 +2403,21 @@ form.developer-toolbar { justify-content: flex-start; }
   .suc-ds .stat-card.with-icon > :not(.icon-tile, .stat-label) { grid-column: 1 / -1; }
   .suc-ds .stat-card.with-icon .stat-value { font-size: clamp(13px, 3.9vw, 19px); white-space: nowrap; overflow-wrap: normal; }
 }
+
+/* Error and loading screens (2026-12-23): `components/layout/page-status.tsx`. */
+.page-status { min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; background: var(--suc-color-canvas); }
+.page-status-card { width: min(460px, 100%); padding: 32px 24px; border: 1px solid var(--suc-color-border-subtle); border-radius: 18px; background: var(--suc-color-surface); box-shadow: var(--suc-shadow-card); color: var(--suc-color-text); text-align: center; }
+.page-status-card h1 { margin: 0 0 8px; font: var(--suc-weight-extrabold) 21px var(--suc-font-display); }
+.page-status-card p { margin: 0 0 20px; color: var(--suc-color-text-secondary); font-size: 15px; line-height: 1.7; }
+.page-status-card small { display: block; margin-top: 18px; color: var(--suc-color-text-tertiary); font-size: 12px; }
+.page-status-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.page-status-actions .btn { min-height: 44px; padding-inline: 24px; }
+/* The outline fades in only when the wait is noticeable, so a fast page does not flash it. */
+.page-loading i { display: block; border-radius: 14px; background: var(--suc-color-border-subtle); opacity: 0; animation: page-loading-in .3s ease .25s forwards, page-loading-pulse 1.4s ease-in-out .55s infinite alternate; }
+.page-loading .page-loading-title { width: min(260px, 60%); height: 34px; margin: 28px 0 24px; }
+.page-loading-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(146px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.page-loading-tiles i { height: 88px; }
+.page-loading .page-loading-card { height: 220px; margin-bottom: 16px; }
+@keyframes page-loading-in { to { opacity: 1; } }
+@keyframes page-loading-pulse { from { opacity: 1; } to { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .page-loading i { animation: page-loading-in .01s linear .25s forwards; } }

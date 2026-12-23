@@ -23,7 +23,7 @@ export default async function RegistrationPendingPage({ params, searchParams }: 
   let status: DeviceRegistrationStatus | null = null;
   if (token !== undefined) {
     // Already signed in (e.g. another tab finished the approval): nothing to wait for.
-    if (await getCurrentUser()) redirect("/");
+    if (await getCurrentUser().catch(() => null)) redirect("/");
     const hash = deviceTokenHash(token);
     status = "none";
     if (hash) {
