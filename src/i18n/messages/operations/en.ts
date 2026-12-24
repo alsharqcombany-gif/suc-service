@@ -151,6 +151,7 @@ export const operations: OperationsMessages = {
     editSaved: "Changes saved.",
     errors: {
       reason: "Choose the time and write the reason (2 to 500 characters).",
+      voice: "The recording could not be saved: it is invalid or larger than 5 MB. Delete it and record again.",
       notFound: "This task no longer exists.",
       notActive: "This task is no longer in progress.",
       onHold: "This task is already paused.",

@@ -9,6 +9,9 @@ with refs as (
   union all select 'profile-pictures', id::text || '/' || (raw_app_meta_data->>'avatar') || '.jpg' from auth.users where raw_app_meta_data->>'avatar' is not null
   union all select 'task-type-images', image_path from worker_task_types where image_path is not null
   union all select 'worker-work-voice', final_voice_path from worker_work_reports where final_voice_path is not null
+  union all select 'worker-work-voice', voice_path from vehicle_fault_reports where voice_path is not null
+  union all select 'worker-work-photos', path from vehicle_fault_photos
+  union all select 'worker-work-voice', voice_path from work_task_holds where voice_path is not null
 )
 select o.bucket_id, count(*) filter (where r.p is null) orphan_objects,
        coalesce(sum((o.metadata->>'size')::bigint) filter (where r.p is null),0) orphan_bytes,

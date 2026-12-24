@@ -7,15 +7,15 @@ import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, CheckIcon, SendIcon, WarningIcon } from "@/components/fleet/modal-icons";
 import { compressImage } from "@/components/media/compress-image";
-import { useVoiceRecorder, voiceClock } from "@/components/media/use-voice-recorder";
-import { MicIcon, StopIcon, TrashIcon } from "@/components/media/voice-icons";
+import { useVoiceRecorder } from "@/components/media/use-voice-recorder";
 import { loadFaultReportForm } from "@/features/faults/actions";
-import { FAULT_DESCRIPTION_MAX, FAULT_PHOTOS_MAX, faultCategoryName, type FaultError } from "@/features/faults/model";
+import { FAULT_DESCRIPTION_MAX, FAULT_DESCRIPTION_MIN, FAULT_PHOTOS_MAX, faultCategoryName, type FaultError } from "@/features/faults/model";
 import type { FaultForm } from "@/features/faults/server";
 import { PHOTO_MAX_BYTES } from "@/features/photos/model";
 import { VOICE_MAX_BYTES, VOICE_MAX_SECONDS, type WorkReport } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { ReasonComposer } from "./reason-composer";
 import { TaskPhotoField } from "./task-photos";
 
 type Stage = { kind: "closed" } | { kind: "form"; form: FaultForm } | { kind: "notice"; text: string; tone: "warning" | "danger" } | { kind: "sent"; text: string };
@@ -67,7 +67,6 @@ export function FaultReportButton({ report, locale, messages, disabled }: Readon
   const recorder = useVoiceRecorder({ maxSeconds: VOICE_MAX_SECONDS, onChange: setVoice });
   const recording = recorder.state === "recording";
   const form = stage.kind === "form" ? stage.form : null;
-  const category = form?.categories.find((item) => item.id === categoryId);
   const plate = form?.plate ?? report.vehicle ?? "—";
 
   if (!report.vehicle) return null;
@@ -143,7 +142,7 @@ export function FaultReportButton({ report, locale, messages, disabled }: Readon
 
   return (
     <>
-      <button type="button" className="btn secondary" onClick={() => void start()} disabled={disabled || loading} aria-busy={loading || undefined}>
+      <button type="button" className="btn danger" onClick={() => void start()} disabled={disabled || loading} aria-busy={loading || undefined}>
         <WarningIcon />{loading ? text.loading : text.button}
       </button>
       <FleetModal
@@ -170,29 +169,21 @@ export function FaultReportButton({ report, locale, messages, disabled }: Readon
               <label className="field">
                 <span className="field-label">{text.category} <span className="required">*</span></span>
                 <select className="select" name="category" required value={categoryId} onChange={(event) => setCategoryId(event.currentTarget.value)}
-                  aria-invalid={error === copy.errors.invalidCategory || undefined} aria-describedby={`${titleId}-level`}>
+                  aria-invalid={error === copy.errors.invalidCategory || undefined}>
                   <option value="" disabled>{text.categoryPlaceholder}</option>
                   {form.categories.map((item) => (
                     <option key={item.id} value={item.id}>{faultCategoryName(item.names, locale)}{item.level === "critical" ? ` · ${copy.levels.critical}` : ""}</option>
                   ))}
                 </select>
-                <small id={`${titleId}-level`} className={`field-hint${category?.level === "critical" ? " tone-warning-text" : ""}`}>
-                  {category ? (category.level === "critical" ? text.criticalHint : text.normalHint) : null}
-                </small>
-              </label>
-              <label className="field">
-                <span className="field-label">{text.details} <span className="required">*</span></span>
-                <textarea className="textarea" name="description" rows={3} required minLength={2} maxLength={FAULT_DESCRIPTION_MAX} placeholder={text.detailsPlaceholder}
-                  aria-invalid={error === copy.errors.invalidDescription || undefined} />
               </label>
               <div className="field">
-                <span className="field-label" id={`${titleId}-voice`}>{text.voice} <small className="field-hint">({text.optional})</small></span>
-                <VoiceNote messages={messages} labelId={`${titleId}-voice`} recorder={recorder} disabled={sending} />
+                <span className="field-label" id={`${titleId}-reason`}>{text.details} <span className="required">*</span></span>
+                <ReasonComposer messages={messages} labelId={`${titleId}-reason`} name="description" minLength={FAULT_DESCRIPTION_MIN} maxLength={FAULT_DESCRIPTION_MAX} placeholder={text.detailsPlaceholder}
+                  recorder={recorder} disabled={sending} invalid={error === copy.errors.invalidDescription} />
               </div>
               <TaskPhotoField messages={messages} title={text.photos} min={0} count={photos.length} previews={previews} max={FAULT_PHOTOS_MAX}
                 busyLabel={progress ? fill(text.uploading, { done: format.number(progress.done), total: format.number(progress.total) }) : null}
                 disabled={sending} onFiles={(files) => void addPhotos(files)} onRemove={(index) => setPhotos((current) => current.filter((_, at) => at !== index))} />
-              <p className={`notice ${form.action === "transfer" ? "tone-warning" : ""}`} role="note">{form.action === "transfer" ? text.transferNote : text.continueNote}</p>
               {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
               <ModalActions>
                 <button type="submit" className="btn primary" disabled={sending || recording} aria-busy={sending || undefined}><SendIcon />{sending ? text.submitting : text.submit}</button>
@@ -204,32 +195,5 @@ export function FaultReportButton({ report, locale, messages, disabled }: Readon
       </FleetModal>
       {confirmNode}
     </>
-  );
-}
-
-/** An optional voice note beside the written reason: record, stop, play back or delete (the composer's look). */
-function VoiceNote({ messages, labelId, recorder, disabled }: Readonly<{ messages: Messages; labelId: string; recorder: ReturnType<typeof useVoiceRecorder>; disabled: boolean }>) {
-  const voice = messages.monitor.work.voice;
-  const { state, problem, seconds, url, start, stop, remove } = recorder;
-  return (
-    <div className="composer-wrap" role="group" aria-labelledby={labelId}>
-      <div className={`composer is-${state}`}>
-        {state === "idle" ? (
-          <button type="button" className="btn secondary sm" onClick={() => void start()} disabled={disabled}><MicIcon />{voice.record}</button>
-        ) : state === "recording" ? (
-          <>
-            <button type="button" className="composer-icon is-quiet" onClick={remove} aria-label={voice.delete} title={voice.delete}><TrashIcon /></button>
-            <span className="composer-recording" role="status"><span className="composer-dot" aria-hidden="true" />{fill(voice.recording, { time: voiceClock(seconds) })}</span>
-            <button type="button" className="composer-icon is-recording" onClick={stop} aria-label={voice.stop} title={voice.stop}><StopIcon /></button>
-          </>
-        ) : (
-          <>
-            {url ? <audio className="composer-audio" controls src={url} aria-label={fill(voice.recorded, { time: voiceClock(seconds) })} /> : null}
-            <button type="button" className="composer-icon is-quiet" onClick={remove} disabled={disabled} aria-label={voice.delete} title={voice.delete}><TrashIcon /></button>
-          </>
-        )}
-      </div>
-      {problem ? <small className="field-hint tone-warning-text" role="status">{voice[problem]}</small> : null}
-    </div>
   );
 }

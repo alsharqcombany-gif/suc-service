@@ -61,6 +61,7 @@ export function HoldRequestsCard({ locale, messages, requests }: Readonly<{ loca
                   <small>{[request.assigned ? messages.notificationsCenter.categories.tasks : null, request.task, request.vehicle, request.branch].filter(Boolean).join(" · ")}</small>
                   <strong>{request.openEnded ? messages.operations.hold.openEnded : messages.operations.hold.quarter}</strong>
                   <span dir="auto">{fill(messages.operations.hold.reasonLine, { reason: request.reason })}</span>
+                  {request.voiceUrl ? <audio className="work-voice" controls preload="none" src={request.voiceUrl} aria-label={messages.faults.report.voice} /> : null}
                   <small>{fill(copy.requestedAt, { time: format.dateTime(request.requestedAt) })} · {fill(copy.used, { count: format.number(request.count), minutes: format.number(request.minutes) })}</small>
                   {error?.id === request.id ? <small className="notice tone-danger" role="alert">{error.message}</small> : null}
                 </div>

@@ -12,6 +12,7 @@ import { LocationDialog } from "@/components/communications/location-dialog";
 import { lookUp } from "@/components/communications/location-card";
 import { locationMessage, readPlace, type MapPoint } from "@/features/communications/text";
 import type { HoldError } from "@/features/work/holds";
+import { sendHoldWithVoice } from "@/features/work/send-hold-voice";
 import { HoldDialog } from "@/components/worker/hold-dialog";
 import { awaitsAcceptance, canAccept, canAdvance, canHold, canResume, countByStage, DESCRIPTION_MAX, handover, mustAccept, sortAssignments, startsLater, TASK_MINUTES_MAX, TASK_MINUTES_MIN, taskStage, waitsForShift, TASK_STAGES, type AssignedTask, type AssignmentError, type TaskStage } from "@/features/assignments/model";
 import type { BranchTeamMember } from "@/features/assignments/server";
@@ -577,12 +578,12 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
     });
   }
 
-  function sendHold(event: FormEvent<HTMLFormElement>) {
+  function sendHold(event: FormEvent<HTMLFormElement>, voice: Blob | null) {
     event.preventDefault();
     if (!holding || pending) return;
     const reason = new FormData(event.currentTarget).get("reason");
     const task = holding;
-    changeHold(task, () => holdMyTask(task.id, reason, openEnded));
+    changeHold(task, () => voice ? sendHoldWithVoice("assigned", task.id, String(reason ?? ""), openEnded, voice) : holdMyTask(task.id, reason, openEnded));
   }
 
   function advance(task: AssignedTask) {

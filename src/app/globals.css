@@ -617,6 +617,8 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
   .suc-ds .assignment-list li { grid-template-columns: auto minmax(0, 1fr); }
   .suc-ds .assignment-list .assignment-actions { grid-column: 1 / -1; }
 }
+/* The two lengths of a hold, side by side. */
+.suc-ds .hold-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .suc-ds .hold-entry { display: block; color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); overflow-wrap: anywhere; }
 /* A task's appeal (2026-12-22): its state chip, then the reasons. */
 .suc-ds .work-appeal { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; overflow-wrap: anywhere; }
@@ -1220,6 +1222,9 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .composer-icon { display: inline-grid; flex: none; place-items: center; width: 40px; height: 40px; margin-inline-start: auto; border: 0; border-radius: 50%; background: var(--suc-color-brand); color: #fff; cursor: pointer; }
 .suc-ds .composer-icon.is-recording { background: var(--suc-tone-danger-text); }
 .suc-ds .composer-icon.is-quiet { margin-inline-start: 0; background: transparent; color: var(--suc-color-text-secondary); }
+/* Delete and stop keep their own colours on hover, not the composer's brand hover. */
+.suc-ds .composer-icon.is-quiet:not(:disabled):hover { background: var(--suc-color-surface-sunken); color: var(--suc-color-text); }
+.suc-ds .composer-icon.is-recording:not(:disabled):hover { background: var(--suc-tone-danger-text); }
 .suc-ds .composer-icon:disabled { opacity: .5; cursor: not-allowed; }
 .suc-ds .composer-icon:focus-visible { outline: 2px solid var(--suc-color-focus-border); outline-offset: 2px; }
 .suc-ds .composer-recording { display: inline-flex; flex: 1; align-items: center; gap: 8px; color: var(--suc-tone-danger-text); font-variant-numeric: tabular-nums; font-weight: 600; }
@@ -1325,12 +1330,16 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .task-drop-plus { position: absolute; inset-inline-end: 4px; bottom: 0; display: grid; place-items: center; width: 40px; height: 40px; border: 3px solid #fff; border-radius: 50%; background: var(--suc-color-brand); color: #fff; }
 .suc-ds .work-photo-thumb { position: relative; margin: 0; }
 .suc-ds .work-photo-remove { position: absolute; top: 4px; inset-inline-end: 4px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: rgb(24 34 53 / .7); color: #fff; cursor: pointer; }
-.suc-ds .task-form .composer { min-height: 88px; border-radius: 12px; padding-inline: 16px 12px; }
+.suc-ds .task-form .composer, .suc-ds .composer.has-note { min-height: 88px; border-radius: 12px; padding-inline: 16px 12px; }
 .suc-ds .composer textarea.composer-input { height: 50px; padding: 4px 0; border: 0; border-radius: 0; outline: 0; box-shadow: none; background: transparent; }
-.suc-ds .task-form .composer textarea.composer-input { height: 70px; font-size: max(15px, var(--suc-text-control)); }
+.suc-ds .task-form .composer textarea.composer-input, .suc-ds .composer.has-note textarea.composer-input { height: 70px; font-size: max(15px, var(--suc-text-control)); }
 .suc-ds .composer-wrap .work-fixed-hint { min-height: 1.5em; color: var(--suc-color-text-tertiary); font-size: 12px; font-weight: 400; }
 .suc-ds .composer-divider { align-self: stretch; width: 1px; margin-block: 2px; background: var(--suc-color-border); }
-.suc-ds .task-form .composer-icon { width: 56px; height: 56px; }
+/* Text and an added recording in one box (fault report): the recording takes a line under the text. */
+.suc-ds .composer.has-note { flex-direction: column; align-items: stretch; justify-content: center; }
+.suc-ds .composer-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.suc-ds .composer-note { padding-block-start: 6px; border-block-start: 1px solid var(--suc-color-border); }
+.suc-ds .task-form .composer-icon, .suc-ds .composer-line:not(.composer-note) .composer-icon { width: 56px; height: 56px; }
 @media (max-width: 720px) {
   .suc-ds .task-card-grid { grid-template-columns: 1fr; gap: 12px; }
   .suc-ds .task-participants-row { flex-direction: column; align-items: stretch; }

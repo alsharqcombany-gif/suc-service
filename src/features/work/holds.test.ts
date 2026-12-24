@@ -4,13 +4,13 @@ import { heldMs, HOLD_REASON_MAX, holdErrorOf, NO_HOLDS, parseHoldReason, summar
 
 const T0 = Date.parse("2026-12-20T08:00:00Z");
 const at = (minutes: number) => new Date(T0 + minutes * 60_000).toISOString();
-const granted = (start: number, patch: Partial<Hold> = {}): Hold => ({ reason: "Waiting for parts", decidedBy: null, needsApproval: false, status: "granted", requestedAt: at(start), startedAt: at(start), endsAt: at(start + 15), endedAt: null, openEnded: false, byAdmin: false, priority: null, ...patch });
-const request = (start: number, status: Hold["status"]): Hold => ({ reason: "Waiting for parts", decidedBy: null, needsApproval: true, status, requestedAt: at(start), startedAt: null, endsAt: null, endedAt: null, openEnded: false, byAdmin: false, priority: null });
+const granted = (start: number, patch: Partial<Hold> = {}): Hold => ({ reason: "Waiting for parts", voiceUrl: null, decidedBy: null, needsApproval: false, status: "granted", requestedAt: at(start), startedAt: at(start), endsAt: at(start + 15), endedAt: null, openEnded: false, byAdmin: false, priority: null, ...patch });
+const request = (start: number, status: Hold["status"]): Hold => ({ reason: "Waiting for parts", voiceUrl: null, decidedBy: null, needsApproval: true, status, requestedAt: at(start), startedAt: null, endsAt: null, endedAt: null, openEnded: false, byAdmin: false, priority: null });
 
 test("the first hold needs nobody; after it every hold needs approval", () => {
   assert.deepEqual(summarizeHolds([], T0), NO_HOLDS);
   const running = summarizeHolds([granted(0)], T0 + 5 * 60_000);
-  assert.deepEqual(running, { count: 1, minutes: 5, paused: true, until: at(15), requested: false, rejected: false, priorityOpen: false, needsApproval: true, entries: [{ reason: "Waiting for parts", status: "granted", at: at(0), minutes: 5, decidedBy: null, openEnded: false }] });
+  assert.deepEqual(running, { count: 1, minutes: 5, paused: true, until: at(15), requested: false, rejected: false, priorityOpen: false, needsApproval: true, entries: [{ reason: "Waiting for parts", voiceUrl: null, status: "granted", at: at(0), minutes: 5, decidedBy: null, openEnded: false }] });
   assert.equal(summarizeHolds([granted(0)], T0 + 15 * 60_000).until, null, "over after 15 minutes");
 });
 
@@ -26,6 +26,7 @@ test("every hold needs a reason, and keeps it with who decided", () => {
   assert.equal(parseHoldReason("  no parts "), "no parts");
   for (const value of ["", " a ", "x".repeat(HOLD_REASON_MAX + 1), null, undefined, 5]) assert.equal(parseHoldReason(value), null);
   const entries = summarizeHolds([granted(0), { ...request(20, "rejected"), reason: "Lunch", decidedBy: "Sara" }], T0 + 60 * 60_000).entries;
+  assert.equal(summarizeHolds([granted(0, { voiceUrl: "https://example.test/a.webm" })], T0).entries[0].voiceUrl, "https://example.test/a.webm");
   assert.deepEqual(entries.map((entry) => [entry.reason, entry.minutes, entry.decidedBy]), [["Waiting for parts", 15, null], ["Lunch", null, "Sara"]]);
 });
 

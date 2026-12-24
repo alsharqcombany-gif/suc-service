@@ -3,7 +3,7 @@
 import { Avatar } from "@/components/people/avatar";
 import type { HoldSummary } from "@/features/work/holds";
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { Fragment, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { fill, formatters } from "@/components/fleet/format";
@@ -237,7 +237,12 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                       <div><dt>{copy.facts.duration}</dt><dd>{report.durationMinutes ? fill(messages.monitor.durationValue, { minutes: format.number(report.durationMinutes) }) : "—"}</dd></div>
                       {report.holds.entries.length > 0 ? <div><dt>{messages.operations.hold.label}</dt><dd>{format.number(report.holds.count)} · {fill(messages.monitor.durationValue, { minutes: format.number(report.holds.minutes) })}
                         {/* Each hold or request: reason, length and who decided it. */}
-                        {report.holds.entries.map((hold) => <small key={hold.at} className="hold-entry" dir="auto">{holdLine(hold, messages, format)}</small>)}</dd></div> : null}
+                        {report.holds.entries.map((hold) => (
+                          <Fragment key={hold.at}>
+                            <small className="hold-entry" dir="auto">{holdLine(hold, messages, format)}</small>
+                            {hold.voiceUrl ? <audio className="work-voice" controls preload="none" src={hold.voiceUrl} aria-label={messages.faults.report.voice} /> : null}
+                          </Fragment>
+                        ))}</dd></div> : null}
                       {report.allottedMinutes !== null ? (
                         <div>
                           <dt>{copy.facts.allotted}</dt>

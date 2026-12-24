@@ -11,6 +11,7 @@ import { FinishTaskDialog } from "./finish-task-dialog";
 import { useViewOnly } from "@/components/layout/view-only";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { holdWorkTask, resumeWorkTask } from "@/features/work/hold-actions";
+import { sendHoldWithVoice } from "@/features/work/send-hold-voice";
 import { HoldDialog } from "./hold-dialog";
 import type { HoldError } from "@/features/work/holds";
 import { AppealLine } from "./appeal-controls";
@@ -62,11 +63,11 @@ export function useTaskActions(messages: Messages, onPaused?: () => void) {
   }
 
   /** The reason comes first; the hold starts (or is requested) when it is sent. */
-  function sendHold(event: FormEvent<HTMLFormElement>) {
+  function sendHold(event: FormEvent<HTMLFormElement>, voice: Blob | null) {
     event.preventDefault();
     if (!holding || pending) return;
     const reason = new FormData(event.currentTarget).get("reason");
-    changeHold(holding, () => holdWorkTask(holding.id, reason, openEnded));
+    changeHold(holding, () => voice ? sendHoldWithVoice("work", holding.id, String(reason ?? ""), openEnded, voice) : holdWorkTask(holding.id, reason, openEnded));
   }
 
   function askPause(report: WorkReport) {
