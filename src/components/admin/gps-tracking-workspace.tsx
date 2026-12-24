@@ -194,7 +194,7 @@ export function GpsTrackingWorkspace({ messages, locale, initial, canView, trips
                                 <span>{live.remaining.replace("{km}", (progress.remainingM / 1000).toFixed(progress.remainingM < 10_000 ? 1 : 0))}</span>
                                 {progress.etaAt !== null ? <b>{duration((progress.etaAt - now) / 1000)}</b> : null}
                               </div>
-                              <div className="trip-live-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.fraction * 100)}>
+                              <div className="trip-live-progress" role="progressbar" aria-label={live.remaining.replace("{km}", (progress.remainingM / 1000).toFixed(progress.remainingM < 10_000 ? 1 : 0))} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.fraction * 100)}>
                                 <i className={person.deviated ? "is-late" : ""} style={{ inlineSize: `${Math.round(progress.fraction * 100)}%` }} />
                               </div>
                             </>
@@ -276,7 +276,7 @@ function ZoneRow({ messages, zone, onSaved }: Readonly<{ messages: Messages; zon
 
   function save() {
     startTransition(async () => {
-      const result = await saveGeofence({ type: zone.type, id: zone.id, lat, lng, radius });
+      const result = await saveGeofence({ type: zone.type, id: zone.id, lat, lng, radius }).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (result.ok) {
         const cleared = !lat.trim() && !lng.trim() && !radius.trim();
         onSaved({ ...zone, lat: cleared ? null : Number(lat), lng: cleared ? null : Number(lng), radiusM: cleared ? null : Number(radius) });

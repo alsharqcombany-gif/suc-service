@@ -67,7 +67,8 @@ body:has(.auth-page) { background: var(--suc-color-canvas); }
 .suc-ds .header-inbox-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px; width: 100%; padding: 9px 8px; border: 0; border-radius: var(--suc-radius-sm); background: transparent; color: inherit; font: inherit; text-align: start; text-decoration: none; cursor: pointer; }
 .suc-ds .header-inbox-item:hover { background: #f4f6fa; }
 .suc-ds .header-inbox-item:focus-visible { outline: var(--suc-focus-outline); outline-offset: -2px; }
-.suc-ds .header-inbox-item.read { opacity: .65; }
+.suc-ds .header-inbox-item.read { color: var(--suc-color-text-secondary); }
+.suc-ds .header-inbox-item.read .icon-tile { opacity: .65; }
 .suc-ds .header-inbox-item.unread { background: var(--suc-color-surface-subtle); }
 .suc-ds .header-inbox-item.unread:hover { background: #eef2f9; }
 .suc-ds .header-inbox-item .icon-tile { width: 32px; height: 32px; border-radius: 50%; }
@@ -350,7 +351,8 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
   background: color-mix(in srgb, var(--suc-color-surface) 88%, var(--suc-color-accent-soft));
 }
 .suc-ds .notification-item.urgent { border-color: var(--suc-tone-danger-border); background: var(--suc-tone-danger-bg); }
-.suc-ds .notification-item.urgent.read { opacity: 1; }
+.suc-ds .notification-item.urgent.read .notification-copy strong { color: #222b3a; font-weight: var(--suc-weight-bold); }
+.suc-ds .notification-item.urgent.read .icon-tile { opacity: 1; }
 .suc-ds .notification-item .unread-dot.urgent { background: var(--suc-color-danger); }
 @media (max-width: 760px) {
   /* Page-header controls on phones: responsive.css (icons at the reading end). */
@@ -387,6 +389,11 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
   background: var(--suc-color-surface-sunken);
   color: var(--suc-color-text-secondary);
 }
+.recovery-code-input { font-size: 20px; letter-spacing: .12em; text-align: center; }
+.recovery-code-input + .field-hint { font-weight: var(--suc-weight-regular, 400); }
+.auth-more { margin-top: 18px; border-top: 1px solid var(--suc-color-border-subtle); padding-top: 14px; }
+.auth-more > summary { cursor: pointer; color: var(--suc-color-accent); font-weight: var(--suc-weight-semibold); }
+.auth-more > p { margin: 10px 0 14px; color: var(--suc-color-text-secondary); }
 .auth-switch { margin: 16px 0 12px; color: var(--suc-color-text-secondary); font-size: var(--suc-text-body); }
 .auth-switch a { color: var(--suc-color-accent); font-weight: var(--suc-weight-semibold); }
 
@@ -526,6 +533,8 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .branch-directory-panel .table-scroll > table tbody tr.branch-clickable-row { cursor: pointer; }
 .suc-ds .branch-name-link { padding: 0; border: 0; background: transparent; color: var(--suc-color-brand); font: inherit; font-weight: var(--suc-weight-bold); text-align: start; cursor: pointer; }
 .suc-ds .branch-name-link:hover { text-decoration: underline; }
+/* Pointer targets of at least 24px (WCAG 2.2, 2.5.8); touch layouts use the larger size in responsive.css. */
+.suc-ds :is(.branch-name-link, .followup-refresh) { display: inline-flex; align-items: center; min-height: 24px; }
 .suc-ds .branch-name-link:focus-visible { outline: var(--suc-focus-outline); outline-offset: 2px; }
 .suc-ds .branch-row-action-buttons { display: flex; justify-content: center; gap: 4px; }
 .suc-ds .branch-row-actions { padding-inline: 4px !important; }
@@ -608,8 +617,9 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .shift-days label, .suc-ds .shift-split { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 .suc-ds .shift-hours { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .suc-ds .active-task-cards { display: grid; gap: var(--suc-layout-stack-gap); }
-/* The active task: the "Add new task" dialog's card, on the page. */
-.suc-ds .active-task-card.fleet-modal { width: min(900px, 100%); max-height: none; margin-inline: auto; overflow: hidden; border: 1px solid var(--suc-color-border-subtle); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-card); }
+/* The active task: the "Add new task" dialog's card, on the page. It grows with its content and the page scrolls:
+   `.task-modal` is in the selector so the dialog's height cap further down never applies here and cuts the last button. */
+.suc-ds .active-task-card.fleet-modal.task-modal { width: min(900px, 100%); max-height: none; margin-inline: auto; overflow: hidden; border: 1px solid var(--suc-color-border-subtle); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-card); }
 .suc-ds .active-task-card .notice { margin-block-end: 14px; }
 .suc-ds .active-task-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 /* Phones: an assigned task's buttons go under its text instead of squeezing it. */
@@ -1581,6 +1591,8 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .reports-day-cell small { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-cell-secondary); font-weight: normal; }
 .suc-ds .reports-days-table tbody tr:nth-child(even) :is(th, td) { background: var(--suc-color-surface-sunken); }
 .suc-ds .reports-days-table tbody tr.is-today :is(th, td) { background: var(--suc-color-accent-soft); }
+/* The usual red is 4.3:1 on this tint; the button red keeps it above 4.5:1. */
+.suc-ds .reports-days-table tbody tr.is-today .cell-overdue { color: var(--suc-button-danger-text); }
 .suc-ds .reports-days-table tbody tr.is-today th.reports-day-cell { border-inline-start: 3px solid var(--suc-color-brand-2); }
 .suc-ds .reports-days-table tbody tr.is-upcoming :is(th, td) { color: var(--suc-color-text-tertiary); }
 .suc-ds .reports-fit-table { table-layout: auto; }
@@ -2102,6 +2114,24 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .wallet-address { display: flex; gap: 8px; }
 .suc-ds .wallet-address .input { flex: 1; min-width: 0; font-family: var(--suc-font-mono, monospace); font-size: 13px; }
 .suc-ds .wallet-setup { display: grid; gap: 14px; }
+/* One-time password recovery code (2026-12-24): the Developer's dialog and the "forgot password" page. */
+.suc-ds .recovery-code { display: grid; gap: 14px; }
+.suc-ds .recovery-code-value { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 20px; padding: 18px; border: 1px solid var(--suc-color-border); border-radius: 12px; background: var(--suc-color-surface-sunken); }
+.suc-ds .recovery-code-value output { font-family: var(--suc-font-mono, monospace); font-size: 34px; font-weight: 700; letter-spacing: .08em; color: var(--suc-color-text-emphasis); user-select: all; }
+.suc-ds .recovery-code-value.is-over output { opacity: .4; text-decoration: line-through; }
+.suc-ds .recovery-code ol { list-style: decimal; margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; color: var(--suc-color-text-secondary); }
+.recovery-code-left { margin: 0; text-align: center; color: var(--suc-color-text-secondary); font-variant-numeric: tabular-nums; }
+.suc-ds .recovery-spoke { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.suc-ds .recovery-spoke input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--suc-color-brand); }
+/* Admin's account requests: people waiting for a confirmation call. */
+.suc-ds .recovery-requests { display: grid; gap: 10px; margin-bottom: 20px; padding: 16px; border: 1px solid var(--suc-color-border); border-radius: 12px; background: var(--suc-color-surface-sunken); }
+.suc-ds .recovery-requests > :is(h2, p) { margin: 0; }
+.suc-ds .recovery-requests > h2 { font-size: 16px; }
+.suc-ds .recovery-requests > ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.suc-ds .recovery-requests > ul > li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 12px 14px; border: 1px solid var(--suc-color-border); border-radius: 10px; background: var(--suc-color-surface); }
+.suc-ds .recovery-requests > ul > li.is-wanted { border-color: var(--suc-color-brand); }
+.suc-ds .recovery-requests > ul > li > div { display: grid; gap: 2px; flex: 1 1 220px; min-width: 0; }
+.suc-ds .recovery-requests > ul > li small { color: var(--suc-color-text-secondary); }
 .suc-ds .wallet-setup-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .suc-ds .wallet-setup-steps h3 { margin: 0 0 6px; font-size: 15px; color: var(--suc-color-text-emphasis); }
 .suc-ds .wallet-setup-steps ol { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; color: var(--suc-color-text-secondary); }
@@ -2313,7 +2343,9 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .record-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
 .suc-ds .record-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 1fr auto; gap: 14px; align-items: start; min-width: 0; padding: 16px; border: 1px solid var(--suc-color-border-subtle); border-radius: 16px; background: var(--suc-color-surface); }
 .suc-ds .record-tile.is-muted { border-style: dashed; background: var(--suc-color-surface-sunken); }
-.suc-ds .record-tile.is-muted :is(.record-tile-icon, .record-tile-head h3) { opacity: .6; }
+/* Text keeps a readable contrast (4.5:1); only the icon is faded. */
+.suc-ds .record-tile.is-muted .record-tile-icon { opacity: .6; }
+.suc-ds .record-tile.is-muted .record-tile-head h3 { color: var(--suc-color-text-secondary); }
 .suc-ds .record-tile-icon { width: 52px; height: 52px; border-radius: 14px; background: var(--suc-color-accent-wash); color: var(--suc-color-brand); }
 .suc-ds .record-tile-icon svg { width: 28px; height: 28px; }
 .suc-ds .record-tile-body { display: grid; gap: 8px; min-width: 0; }
@@ -2430,3 +2462,6 @@ form.developer-toolbar { justify-content: flex-start; }
 @keyframes page-loading-in { to { opacity: 1; } }
 @keyframes page-loading-pulse { from { opacity: 1; } to { opacity: .55; } }
 @media (prefers-reduced-motion: reduce) { .page-loading i { animation: page-loading-in .01s linear .25s forwards; } }
+
+/* Dashboard header filters: the control fills its 36px box, so a click anywhere in it opens the list. */
+.suc-ds :is(.intro-filter-select select, .intro-search-box input) { min-height: 34px; }

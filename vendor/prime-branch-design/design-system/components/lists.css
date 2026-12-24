@@ -83,11 +83,13 @@
 }
 
 :where(.suc-ds) .notification-item:hover { border-color: #e5e9f1; background: #f4f6fa; }
-:where(.suc-ds) .notification-item.read { opacity: .65; }
+/* Read: quieter by colour and weight, not by fading, so the text keeps its 4.5:1 contrast. */
+:where(.suc-ds) .notification-item.read .icon-tile { opacity: .65; }
 :where(.suc-ds) .notification-item .icon-tile { width: 34px; height: 34px; border-radius: 50%; }
 :where(.suc-ds) .notification-item .icon-tile svg { width: 16px; height: 16px; stroke-width: 1.8; }
 :where(.suc-ds) .notification-copy { min-width: 0; }
 :where(.suc-ds) .notification-copy strong { display: block; color: #222b3a; font-size: var(--suc-text-strong-sm); font-weight: var(--suc-weight-bold); }
+:where(.suc-ds) .notification-item.read .notification-copy strong { color: var(--suc-color-text-secondary); font-weight: var(--suc-weight-semibold); }
 :where(.suc-ds) .notification-copy small { display: block; margin-top: 3px; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-caption); line-height: 1.6; }
 :where(.suc-ds) .notification-item time { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-caption); white-space: nowrap; }
 :where(.suc-ds) .unread-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--suc-color-accent); }

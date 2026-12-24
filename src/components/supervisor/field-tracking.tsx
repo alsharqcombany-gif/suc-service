@@ -155,6 +155,8 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
   const [online, setOnline] = useState(true);
   const watchId = useRef<number | null>(null);
   const flushing = useRef(false);
+  /** Beacons sent so far: a report that a beacon overtook no longer says what the server was told last. */
+  const beacons = useRef(0);
   const stopped = useRef(false);
 
   const persistQueue = useCallback(() => {
@@ -185,6 +187,7 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
       for (let first = true; ; first = false) {
         const points = queue.current.slice(0, TRACKING_CONFIG.maxPointsPerBatch);
         const nextStatus = pendingStatus.current;
+        const beaconsBefore = beacons.current;
         if (points.length === 0 && nextStatus === null && !(heartbeat && first)) return;
         let response: Response;
         try {
@@ -209,11 +212,17 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
         }
         if (!response.ok && response.status !== 400) return; // Server busy: retry later.
         // OK, or 400 (a malformed batch would fail forever): drop what was sent.
-        queue.current = queue.current.slice(points.length);
-        if (pendingStatus.current === nextStatus) pendingStatus.current = null;
-        if (nextStatus !== null) reportedStatus.current = nextStatus;
+        // By point, not by count: a beacon or the size limit may have shortened the queue while this request was on its way.
+        const sent = new Set(points);
+        queue.current = queue.current.filter((point) => !sent.has(point));
+        // Hidden meanwhile: the beacon's "paused" is the newer word. Taking this one as the last left the server
+        // on "paused" after the return, because the page believed "active" had already been said.
+        if (beacons.current === beaconsBefore) {
+          if (pendingStatus.current === nextStatus) pendingStatus.current = null;
+          if (nextStatus !== null) reportedStatus.current = nextStatus;
+        }
         persistQueue();
-        if (queue.current.length === 0) return;
+        // The next round sends what is left, or a status that came up meanwhile, and otherwise ends.
       }
     } finally {
       flushing.current = false;
@@ -233,6 +242,8 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
     const sent = typeof navigator.sendBeacon === "function" && navigator.sendBeacon("/api/tracking/report", new Blob([body], { type: "application/json" }));
     if (sent) {
       queue.current = queue.current.slice(TRACKING_CONFIG.maxPointsPerBatch);
+      beacons.current += 1;
+      pendingStatus.current = null; // Whatever was still waiting to be said is older than this.
       reportedStatus.current = next;
       persistQueue();
     }
@@ -276,7 +287,9 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
       fixRef.current = { lat: point.lat, lng: point.lng, accuracyM: point.accuracyM, at: point.recordedAt };
       setFix(fixRef.current);
       setStatus("active");
-      if (reportedStatus.current !== "active") pendingStatus.current = "active";
+      // Against what the server will know once a report on its way has arrived: right after a refusal, the
+      // first position used to be skipped here and the server said "denied" until the next one.
+      if ((pendingStatus.current ?? reportedStatus.current) !== "active") pendingStatus.current = "active";
     } else {
       recordFailure("low_accuracy");
     }
@@ -430,11 +443,6 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
 
   /** Opens the camera once to verify access (prompting when undecided), then releases it. */
   const verifyCamera = useCallback(async (): Promise<CameraState> => {
-    const cameraPermission = await queryPermission("camera");
-    if (cameraPermission?.state === "granted") {
-      setCamera("granted");
-      return "granted";
-    }
     try {
       sessionStorage.setItem(CAMERA_ASKED_KEY, "1");
     } catch {
@@ -856,7 +864,7 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d={minimized ? "m6 15 6-6 6 6" : "m6 9 6 6 6-6"} /></svg>
         </button>
       ) : null}
-      <LiveCameraPublisher userId={userId} active={!photoCameraOpen && !cameraPreview} messages={messages} />
+      <LiveCameraPublisher userId={userId} active={!photoCameraOpen && !cameraPreview} allowed={camera === "granted"} messages={messages} />
       <div className="field-access-status" role="status" aria-live="polite" aria-label={copy.statusLabel}>
         <span className={`status ${tone}`}>{copy.status[display]}</span>
         {status === "prompt" ? <button className="btn primary sm" type="button" onClick={() => setDialogOpen(true)}>{copy.enable}</button> : null}

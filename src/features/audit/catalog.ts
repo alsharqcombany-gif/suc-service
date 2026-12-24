@@ -73,7 +73,13 @@ export const AUDIT_ACTIONS = {
   "auth.session.revoked": def({ category: "authentication", severity: "notice", outcome: "success", entity: "required", entityTypes: ["session"], failClosed: true }),
   "auth.password.changed": def({ category: "authentication", severity: "notice", outcome: "either", entity: "required", entityTypes: ["user"], failClosed: true }),
   "auth.password.reset_requested": def({ category: "authentication", severity: "notice", outcome: "either", entity: "optional", entityTypes: ["user"], failClosed: false }),
-  "auth.password.reset_completed": def({ category: "authentication", severity: "notice", outcome: "either", entity: "required", entityTypes: ["user"], failClosed: true }),
+  // Recovery with a one-time code from the Developer (2026-12-24); the code itself is never recorded.
+  "auth.password.recovery_code_created": def({ category: "authentication", severity: "warning", outcome: "either", entity: "required", entityTypes: ["user"], failClosed: true }),
+  "auth.password.recovery_code_failed": def({ category: "authentication", severity: "warning", outcome: "failure", entity: "optional", entityTypes: ["user"], failClosed: false }),
+  "auth.password.recovery_code_accepted": def({ category: "authentication", severity: "warning", outcome: "success", entity: "required", entityTypes: ["user"], failClosed: true }),
+  /** An Admin's answer: the number the person read out was right (success), or wrong, refused or not possible. */
+  "auth.password.recovery_confirmed": def({ category: "authentication", severity: "warning", outcome: "either", entity: "required", entityTypes: ["user"], failClosed: true }),
+  "auth.password.reset_completed": def({ category: "authentication", severity: "warning", outcome: "either", entity: "required", entityTypes: ["user"], failClosed: true }),
   "auth.account.activated": def({ category: "authentication", severity: "notice", outcome: "either", entity: "required", entityTypes: ["user"], failClosed: true }),
   "auth.account.deactivated": def({ category: "authentication", severity: "warning", outcome: "either", entity: "required", entityTypes: ["user"], failClosed: true }),
   "auth.account.locked": def({ category: "authentication", severity: "warning", outcome: "success", entity: "required", entityTypes: ["user"], failClosed: true }),

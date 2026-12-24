@@ -39,8 +39,8 @@
   /* Text (secondary/tertiary raised to WCAG AA on white; replaces ~12 near-identical greys) */
   --suc-color-text: #182235;
   --suc-color-text-emphasis: #202b3e;
-  --suc-color-text-secondary: #61708a; /* 5.0:1 on white, 4.6:1 on canvas */
-  --suc-color-text-tertiary: #66748a;  /* 4.7:1 on white */
+  --suc-color-text-secondary: #5e6d87; /* 5.2:1 on white, 4.8:1 on canvas, 4.6:1 on #eef1f5 */
+  --suc-color-text-tertiary: #5f6d83;  /* 5.2:1 on white, 4.8:1 on canvas */
   --suc-color-text-placeholder: #687791; /* 4.5:1 on white */
   --suc-color-text-on-brand: #fff;
   --suc-color-text-on-brand-muted: #ffffffbf;
@@ -87,7 +87,7 @@
   --suc-tone-success-border: #b9ead7; --suc-tone-success-bg: #effbf6; --suc-tone-success-text: #16815d;
   --suc-tone-info-border: #b6ddff;    --suc-tone-info-bg: #eff8ff;    --suc-tone-info-text: #2376b3;
   --suc-tone-brand-border: #cbd9fb;   --suc-tone-brand-bg: #f3f6ff;   --suc-tone-brand-text: #3659bd;
-  --suc-tone-neutral-border: #d8dfea; --suc-tone-neutral-bg: #f6f8fb; --suc-tone-neutral-text: #61708a;
+  --suc-tone-neutral-border: #d8dfea; --suc-tone-neutral-bg: #f6f8fb; --suc-tone-neutral-text: #5e6d87;
   --suc-tone-violet-border: #e4d4f7;  --suc-tone-violet-bg: #f3eaff;  --suc-tone-violet-text: #9052c8;
 
   /* Strong tones (trip-detail live chips) */

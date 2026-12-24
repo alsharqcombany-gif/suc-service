@@ -15,7 +15,8 @@ const base = (): SystemMetrics => ({
   maintenance_runs: [
     { job: "gps_retention", status: "succeeded", started_at: ago(10), finished_at: ago(10), details: {}, error: null, last_success: ago(10) },
     { job: "backup-local", status: "succeeded", started_at: ago(5), finished_at: ago(5), details: {}, error: null, last_success: ago(5) },
-    { job: "image_retention", status: "succeeded", started_at: ago(8), finished_at: ago(8), details: { days: 90 }, error: null, last_success: ago(8) },
+    { job: "file_retention", status: "succeeded", started_at: ago(8), finished_at: ago(8), details: { photo: { deleting: true, due: 4, deleted: 4 }, voice: { deleting: false, due: 2 } }, error: null, last_success: ago(8) },
+    { job: "account_erasure", status: "succeeded", started_at: ago(8), finished_at: ago(8), details: { erasing: false, due: 1 }, error: null, last_success: ago(8) },
   ],
   gps: { retention_days: 30, oldest_point: ago(24 * 29), estimated_points: 1000 },
   open_trips: { total: 2, older_than_12h: 0 },
@@ -40,13 +41,17 @@ test("no backup recorded is unknown, and the overall status is not healthy", () 
   assert.equal(run(metrics).status, "unknown");
 });
 
-test("image retention: unknown before its first run, warning when stale or failed", () => {
-  const runs = base().maintenance_runs.filter((entry) => entry.job !== "image_retention");
-  assert.equal(check({ ...base(), maintenance_runs: runs }, "imageRetention"), "unknown");
-  const image = base().maintenance_runs.find((entry) => entry.job === "image_retention")!;
-  assert.equal(check(base(), "imageRetention"), "healthy");
-  assert.equal(check({ ...base(), maintenance_runs: [...runs, { ...image, last_success: ago(49) }] }, "imageRetention"), "warning");
-  assert.equal(check({ ...base(), maintenance_runs: [...runs, { ...image, status: "failed" }] }, "imageRetention"), "warning");
+test("daily file and account jobs: unknown before the first run, warning when stale or failed", () => {
+  for (const [job, key] of [["file_retention", "fileRetention"], ["account_erasure", "accountErasure"]] as const) {
+    const others = base().maintenance_runs.filter((entry) => entry.job !== job);
+    const last = base().maintenance_runs.find((entry) => entry.job === job)!;
+    assert.equal(check({ ...base(), maintenance_runs: others }, key), "unknown");
+    assert.equal(check(base(), key), "healthy");
+    assert.equal(check({ ...base(), maintenance_runs: [...others, { ...last, last_success: ago(49) }] }, key), "warning");
+    assert.equal(check({ ...base(), maintenance_runs: [...others, { ...last, status: "failed", last_success: null }] }, key), "warning");
+  }
+  const values = run(base()).checks.find((entry) => entry.key === "fileRetention")!.values;
+  assert.deepEqual(values, { hoursSinceSuccess: 8, photosOn: 1, photosDue: 4, photosDeleted: 4, voiceOn: 0, voiceDue: 2, voiceDeleted: null });
 });
 
 test("backup age: warning after 26 h, critical after 48 h", () => {

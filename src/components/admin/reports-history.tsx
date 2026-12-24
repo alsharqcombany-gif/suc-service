@@ -28,7 +28,7 @@ export function ReportsHistory({ copy, roleLabels, locale, dir, history }: Props
     setPendingId(entry.id);
     setFailedId(null);
     startTransition(async () => {
-      const result = await downloadSavedReport(entry.id);
+      const result = await downloadSavedReport(entry.id).catch(() => ({ ok: false as const }));
       setPendingId(null);
       if (!result.ok) {
         setFailedId(entry.id);

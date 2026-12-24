@@ -67,7 +67,7 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
   function perform(action: () => Promise<Result>, after?: () => void) {
     setError(null);
     startTransition(async () => {
-      const result = await action();
+      const result = await action().catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) {
         setError(copy.errors[result.error]);
         return;

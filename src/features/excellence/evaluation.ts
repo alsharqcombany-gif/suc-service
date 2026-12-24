@@ -5,7 +5,7 @@ import { isTaskTypeKey, type TaskType } from "../work/model";
  * Branch evaluation (التقييم), Admin Settings. User request 2026-12-17:
  *
  * - The Admin creates evaluations, each for one branch or every branch, with a
- *   period (monthly, quarterly, or a fixed range of days) and the criteria it
+ *   period (monthly, quarterly, annual, or a fixed range of days) and the criteria it
  *   uses. There is no fixed formula: every criterion the Admin enables turns
  *   the period's finished tasks into stars, multiplied by the Admin's weight;
  *   the evaluation's score is the sum.
@@ -19,7 +19,7 @@ import { isTaskTypeKey, type TaskType } from "../work/model";
  *
  * Only tasks Follow-up approved earn stars; the time & quality criterion also
  * reads tasks awaiting review (on time) and rejected tasks (approval rate).
- * Days, months and quarters are Asia/Riyadh.
+ * Days, months, quarters and years are Asia/Riyadh.
  *
  * User request 2026-12-19: an evaluation covers either branches (every
  * branch, or several chosen ones) or a group of Workers the Admin picks
@@ -91,8 +91,10 @@ export const EVALUATION_WORKERS_MAX = 500;
 export const CUSTOM_RANGE_MAX_DAYS = 367;
 export const MONTH_CHOICES = 12;
 export const QUARTER_CHOICES = 8;
+export const YEAR_CHOICES = 5;
 
-export const EVALUATION_PERIODS = ["month", "quarter", "custom"] as const;
+/** `year` (user request 2026-12-24): the calendar year, 1 January to 31 December. */
+export const EVALUATION_PERIODS = ["month", "quarter", "year", "custom"] as const;
 export type EvaluationPeriod = (typeof EVALUATION_PERIODS)[number];
 /**
  * Who an evaluation covers: branches (all, or chosen ones), chosen Workers, or chosen Drivers (user
@@ -356,7 +358,7 @@ function parseIds(value: unknown, max: number): string[] | null {
 
 const DAY_MS = 24 * 60 * 60_000;
 
-/** One period an evaluation can be shown for: `key` is "2026-12", "2026-Q4" or "custom". */
+/** One period an evaluation can be shown for: `key` is "2026-12", "2026-Q4", "2026" or "custom". */
 export type EvaluationWindow = Readonly<{ key: string; start: number; end: number }>;
 
 function monthStart(year: number, month: number): number {
@@ -379,6 +381,9 @@ export function evaluationWindows(evaluation: Pick<EvaluationConfig, "period" | 
       return { key: riyadhDateKey(start).slice(0, 7), start, end: monthStart(year, month - back + 1) };
     });
   }
+  if (evaluation.period === "year") {
+    return Array.from({ length: YEAR_CHOICES }, (_, back) => ({ key: String(year - back), start: monthStart(year - back, 1), end: monthStart(year - back + 1, 1) }));
+  }
   const quarter = Math.floor((month - 1) / 3);
   return Array.from({ length: QUARTER_CHOICES }, (_, back) => {
     const index = year * 4 + quarter - back;
@@ -386,6 +391,22 @@ export function evaluationWindows(evaluation: Pick<EvaluationConfig, "period" | 
     const q = index % 4;
     return { key: `${y}-Q${q + 1}`, start: monthStart(y, q * 3 + 1), end: monthStart(y, q * 3 + 4) };
   });
+}
+
+/**
+ * The window cut at Riyadh month starts, oldest first. Buckets are per Riyadh day, so reading the parts and
+ * joining them gives exactly the buckets of the whole window.
+ */
+export function monthlyParts(window: Pick<EvaluationWindow, "start" | "end">): Readonly<{ start: number; end: number }>[] {
+  const parts: { start: number; end: number }[] = [];
+  let start = window.start;
+  while (start < window.end) {
+    const [year, month] = riyadhDateKey(start).split("-").map(Number);
+    const end = Math.min(monthStart(year, month + 1), window.end);
+    parts.push({ start, end });
+    start = end;
+  }
+  return parts;
 }
 
 /** The requested period, or the most recent one when the key is missing or not offered. */
@@ -440,14 +461,14 @@ export type ScoreFacts = Readonly<{
   approvalRate: number | null;
 }>;
 
-/** One day of a Worker's points history (task points criterion). */
+/** One row of a Worker's points history (task points criterion): a day, or a month of an annual evaluation. */
 export type DailyPoints = Readonly<{
-  /** Asia/Riyadh day, "YYYY-MM-DD". */
+  /** Asia/Riyadh day, "YYYY-MM-DD" (annual: the month, "YYYY-MM"). */
   day: string;
   approved: number;
   /** Follow-up's points earned that day (null when the rule does not add them). */
   followup: number | null;
-  /** Points earned that day, and the period's total at its end (two decimals). */
+  /** Points earned in the row, and the period's total at its end (two decimals). */
   points: number;
   cumulative: number;
 }>;
@@ -464,7 +485,11 @@ export type Score = Readonly<{
   days: readonly DailyPoints[];
 }>;
 
-const round2 = (value: number) => Math.round(value * 100) / 100;
+/**
+ * Two decimals, half up. The digits past the sixth are binary-fraction noise that depends on the order tasks were added up;
+ * dropped first, or the same tasks done in another order could round to different points, and so to different ranks.
+ */
+const round2 = (value: number) => Math.round(Number((value * 100).toFixed(6))) / 100;
 const sum = (buckets: readonly TaskBucket[], pick: (bucket: TaskBucket) => number) => buckets.reduce((total, bucket) => total + pick(bucket), 0);
 
 /** Points one approved task of `type` earns by the table (a Driver's trip has no type: `other`). */
@@ -496,11 +521,20 @@ export function pointsFor(rule: PointsRule, table: number, followup = 0): number
   return effectivePoints(rule, table + (rule.followupPoints ? followup : 0));
 }
 
-/** One Worker's points history: every day with finished tasks, oldest first. */
-export function dailyPoints(criteria: Pick<EvaluationCriteria, "taskPoints" | "volume">, buckets: readonly TaskBucket[]): DailyPoints[] {
+/** A points history has a row per day; an annual one a row per month (365 rows per Worker would be unreadable and slow to send). */
+export type HistoryUnit = "day" | "month";
+export const historyUnitOf = (period: EvaluationPeriod): HistoryUnit => (period === "year" ? "month" : "day");
+
+/** One Worker's points history: every day (or month) with finished tasks, oldest first. */
+export function dailyPoints(criteria: Pick<EvaluationCriteria, "taskPoints" | "volume">, buckets: readonly TaskBucket[], unit: HistoryUnit = "day"): DailyPoints[] {
   const rule = criteria.volume;
   const days = new Map<string, TaskBucket[]>();
-  for (const bucket of buckets) days.set(bucket.day, [...(days.get(bucket.day) ?? []), bucket]);
+  for (const bucket of buckets) {
+    const key = unit === "month" ? bucket.day.slice(0, 7) : bucket.day;
+    const own = days.get(key);
+    if (own) own.push(bucket);
+    else days.set(key, [bucket]);
+  }
   let table = 0;
   let followup = 0;
   return [...days.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([day, own]) => {
@@ -533,7 +567,7 @@ function workedDays(buckets: readonly TaskBucket[]): number[] {
  * facts): the points of every criterion, without limit. The rating here is
  * as if these tasks were the best of their group; `rateGroup` sets it.
  */
-export function scoreBuckets(buckets: readonly TaskBucket[], criteria: EvaluationCriteria): Score {
+export function scoreBuckets(buckets: readonly TaskBucket[], criteria: EvaluationCriteria, history: HistoryUnit = "day"): Score {
   const approved = buckets.filter((bucket) => bucket.status === "approved");
   const done = buckets.filter((bucket) => bucket.status !== "rejected");
   const approvedCount = sum(approved, (bucket) => bucket.tasks);
@@ -582,7 +616,7 @@ export function scoreBuckets(buckets: readonly TaskBucket[], criteria: Evaluatio
       targetDays: criteria.target.enabled ? targetDays : null,
       workedDays: days.length,
     },
-    days: criteria.volume.enabled && byWorker.size === 1 ? dailyPoints(criteria, buckets) : [],
+    days: criteria.volume.enabled && byWorker.size === 1 ? dailyPoints(criteria, buckets, history) : [],
   };
 }
 
@@ -648,7 +682,7 @@ export function withPenalty(score: Score, penalty: number): Score {
  * Penalties lower the Workers' own ratings and ranks, never their branch's.
  */
 export function buildEvaluationResults(input: Readonly<{
-  evaluation: Pick<EvaluationConfig, "branchIds" | "aggregate" | "criteria">;
+  evaluation: Pick<EvaluationConfig, "branchIds" | "aggregate" | "criteria"> & Partial<Pick<EvaluationConfig, "period">>;
   branches: readonly Readonly<{ id: string; name: string }>[];
   workers: readonly EvaluatedWorker[];
   buckets: readonly TaskBucket[];
@@ -656,6 +690,7 @@ export function buildEvaluationResults(input: Readonly<{
   locale: string;
 }>): BranchResult[] {
   const { criteria } = input.evaluation;
+  const history = historyUnitOf(input.evaluation.period ?? "month");
   const chosen = new Set(input.evaluation.branchIds);
   const branches = chosen.size === 0 ? input.branches : input.branches.filter((branch) => chosen.has(branch.id));
   const byWorker = bucketsByWorker(input.buckets);
@@ -665,7 +700,7 @@ export function buildEvaluationResults(input: Readonly<{
     const workers = rankRows(
       rateGroup(members.map((worker) => {
         const own = byWorker.get(worker.id) ?? [];
-        return { id: worker.id, name: worker.name, active: own.length > 0, score: scoreBuckets(own, criteria), penalty: input.penalties?.get(worker.id) ?? 0 };
+        return { id: worker.id, name: worker.name, active: own.length > 0, score: scoreBuckets(own, criteria, history), penalty: input.penalties?.get(worker.id) ?? 0 };
       })).map((worker) => ({ ...worker, score: withPenalty(worker.score, worker.penalty) })),
       (a, b) => a.name.localeCompare(b.name, input.locale) || a.id.localeCompare(b.id),
     ).map((worker): WorkerResult => ({ id: worker.id, name: worker.name, rank: worker.rank, score: worker.score, penalty: worker.penalty }));
@@ -695,7 +730,7 @@ function bucketsByWorker(buckets: readonly TaskBucket[]): Map<string, TaskBucket
  * that role are left out.
  */
 export function buildWorkerGroupResults(input: Readonly<{
-  evaluation: Pick<EvaluationConfig, "workerIds" | "criteria">;
+  evaluation: Pick<EvaluationConfig, "workerIds" | "criteria"> & Partial<Pick<EvaluationConfig, "period">>;
   branches: readonly Readonly<{ id: string; name: string }>[];
   workers: readonly EvaluatedWorker[];
   buckets: readonly TaskBucket[];
@@ -703,6 +738,7 @@ export function buildWorkerGroupResults(input: Readonly<{
   locale: string;
 }>): GroupWorkerResult[] {
   const { criteria } = input.evaluation;
+  const history = historyUnitOf(input.evaluation.period ?? "month");
   const chosen = new Set(input.evaluation.workerIds);
   const branchNames = new Map(input.branches.map((branch) => [branch.id, branch.name]));
   const byWorker = bucketsByWorker(input.buckets);
@@ -710,7 +746,7 @@ export function buildWorkerGroupResults(input: Readonly<{
   return rankRows(
     rateGroup(group.map((worker) => {
       const own = byWorker.get(worker.id) ?? [];
-      return { ...worker, active: own.length > 0, score: scoreBuckets(own, criteria), penalty: input.penalties?.get(worker.id) ?? 0 };
+      return { ...worker, active: own.length > 0, score: scoreBuckets(own, criteria, history), penalty: input.penalties?.get(worker.id) ?? 0 };
     })).map((worker) => ({ ...worker, score: withPenalty(worker.score, worker.penalty) })),
     (a, b) => a.name.localeCompare(b.name, input.locale) || a.id.localeCompare(b.id),
   ).map((worker): GroupWorkerResult => ({

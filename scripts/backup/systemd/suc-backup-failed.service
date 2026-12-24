@@ -1,0 +1,8 @@
+# Started by suc-backup.service when a backup fails or is incomplete: a desktop message that stays until it is closed.
+# The reason is in ~/suc-backups/backup.log and on the Developer dashboard (System health).
+[Unit]
+Description=SUC Services backup failure message
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/notify-send --urgency=critical --app-name="SUC Services" --icon=dialog-error "SUC backup failed / فشل النسخ الاحتياطي" "No complete backup was made. Reason: ~/suc-backups/backup.log"

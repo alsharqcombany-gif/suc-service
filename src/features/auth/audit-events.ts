@@ -60,3 +60,21 @@ export async function recordLogout(user: CurrentUser | null) {
     reportAuditFailure("auth.logout", error);
   }
 }
+
+/** "Forgot password" by email: the request (only a fingerprint of the address), and the new password once it is set. */
+export async function recordPasswordReset(event: { step: "requested"; email: string } | { step: "completed"; userId: string }) {
+  const action = event.step === "requested" ? "auth.password.reset_requested" : "auth.password.reset_completed";
+  try {
+    const request = getAuditRequestContext(await headers());
+    await getAuditLogger().record({
+      action,
+      actor: event.step === "requested" ? { type: "anonymous", attemptedIdentifier: event.email } : { type: "system", component: "password-reset" },
+      outcome: "success",
+      request,
+      metadata: { method: "email_link" },
+      ...(event.step === "completed" ? { entity: { type: "user", id: event.userId } } : {}),
+    });
+  } catch (error) {
+    reportAuditFailure(action, error);
+  }
+}

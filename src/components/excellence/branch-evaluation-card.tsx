@@ -9,7 +9,7 @@ import { CancelIcon, ClipboardIcon, EditIcon, NextIcon, PlusIcon, SaveIcon, Star
 import { loadBranchEvaluationResults, removeBranchEvaluation, saveBranchEvaluation, setBranchEvaluationActive } from "@/features/excellence/evaluation-actions";
 import {
   DAILY_COUNT_MAX, DEFAULT_CRITERIA, EVALUATION_BRANCHES_MAX, EVALUATION_NAME_MAX, EVALUATION_PERIODS, EVALUATION_SCOPES,
-  EVALUATION_WORKERS_MAX, evaluationWindows, HARD_FROM_MAX, POINTS_MAX, SCORED_CRITERIA, STAR_SCALE,
+  EVALUATION_WORKERS_MAX, evaluationWindows, HARD_FROM_MAX, historyUnitOf, POINTS_MAX, SCORED_CRITERIA, STAR_SCALE,
   type BranchEvaluation, type BranchResult, type EvaluationError, type EvaluationPeriod, type EvaluationScope,
   type EvaluationWindow, type GroupWorkerResult, type ScoredCriterion, type StarValues,
 } from "@/features/excellence/evaluation";
@@ -153,7 +153,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
   function perform(action: () => Promise<Result>, after?: () => void) {
     setError(null);
     startTransition(async () => {
-      const result = await action();
+      const result = await action().catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) {
         setError(copy.errors[result.error]);
         return;
@@ -203,7 +203,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
       historyWorker: state?.evaluation.id === evaluation.id ? state.historyWorker : null,
     }));
     startResults(async () => {
-      const result = await loadBranchEvaluationResults(evaluation.id, period, locale);
+      const result = await loadBranchEvaluationResults(evaluation.id, period, locale).catch(() => ({ ok: false as const, error: "failed" as const }));
       setViewing((state) => state && state.evaluation.id === evaluation.id
         ? (result.ok ? { ...state, windows: result.windows, period: result.period, results: result.results, workers: result.workers, error: null } : { ...state, period, results: null, workers: [], error: copy.errors[result.error] })
         : state);
@@ -226,6 +226,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
       return fill(copy.card.customRange, { from: format.date(new Date(window.start + 12 * 60 * 60_000).toISOString()), to: format.date(new Date(window.end - 12 * 60 * 60_000).toISOString()) });
     }
     const quarter = /^(\d{4})-Q(\d)$/.exec(window.key);
+    if (/^\d{4}$/.test(window.key)) return fill(copy.results.yearLabel, { year: new Intl.DateTimeFormat(locale, { year: "numeric", timeZone: SAUDI_TIME_ZONE }).format(middle) });
     if (quarter) return fill(copy.results.quarterLabel, { quarter: format.number(Number(quarter[2])), year: new Intl.DateTimeFormat(locale, { year: "numeric", timeZone: SAUDI_TIME_ZONE }).format(middle) });
     return new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: SAUDI_TIME_ZONE }).format(middle);
   };
@@ -304,7 +305,10 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
     ? viewing.workers.filter((worker) => worker.score.days.length > 0).map((worker) => ({ id: worker.id, label: worker.branchName ? `${worker.name} · ${worker.branchName}` : worker.name, days: worker.score.days, score: worker.score }))
     : results.flatMap((row) => row.workers.filter((worker) => worker.score.days.length > 0).map((worker) => ({ id: worker.id, label: `${worker.name} · ${row.branchName}`, days: worker.score.days, score: worker.score })));
   const history = historyChoices.find((choice) => choice.id === viewing?.historyWorker) ?? historyChoices[0] ?? null;
-  const dayLabel = (day: string) => format.date(`${day}T12:00:00+03:00`);
+  const historyByMonth = viewing !== null && historyUnitOf(viewing.evaluation.period) === "month";
+  const dayLabel = (day: string) => (historyByMonth
+    ? new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: SAUDI_TIME_ZONE }).format(new Date(`${day}-01T12:00:00+03:00`))
+    : format.date(`${day}T12:00:00+03:00`));
 
   return (
     <>
@@ -417,6 +421,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
                 <select className="select" value={draft.period} onChange={(event) => set("period", event.target.value as EvaluationPeriod)}>
                   {EVALUATION_PERIODS.map((period) => <option key={period} value={period}>{copy.periods[period]}</option>)}
                 </select>
+                {draft.period === "year" ? <small className="field-hint">{copy.fields.yearHint}</small> : null}
               </label>
               {draft.period === "custom" ? (
                 <>
@@ -514,10 +519,11 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
             </div>
             {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
             <ModalActions>
+              {/* Distinct keys: otherwise React turns the Next button into Save during its own click, and that click saves the form. */}
               {evaluationTabs.tab === "general" ? (
-                <button className="btn primary" type="button" onClick={continueToCriteria} disabled={pending}><NextIcon />{copy.form.next}</button>
+                <button key="next" className="btn primary" type="button" onClick={continueToCriteria} disabled={pending}><NextIcon />{copy.form.next}</button>
               ) : (
-                <button className="btn primary" type="submit" disabled={pending}><SaveIcon />{pending ? copy.form.saving : copy.form.save}</button>
+                <button key="submit" className="btn primary" type="submit" disabled={pending}><SaveIcon />{pending ? copy.form.saving : copy.form.save}</button>
               )}
               <button className="btn secondary" type="button" onClick={() => setEditing(null)} disabled={pending}><CancelIcon />{copy.form.cancel}</button>
             </ModalActions>
@@ -538,7 +544,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
               </label>
             </div>
             <p className="evaluation-card-hint">
-              {viewing.evaluation.scope === "drivers" ? copy.results.driversNote : viewing.evaluation.scope === "workers" ? copy.results.workersNote : fill(copy.results.aggregateNote, { aggregate: copy.aggregates[viewing.evaluation.aggregate] })}
+              {viewing.evaluation.scope === "drivers" ? copy.results.driversNote : viewing.evaluation.scope === "workers" ? copy.results.workersNote : fill(copy.results.aggregateNote, { aggregate: copy.aggregates.per_worker })}
               {viewing.evaluation.scope === "branches" && showDaily ? ` ${copy.results.pointsBranchNote}` : null}
               {` ${copy.results.ratingNote}`}
             </p>
@@ -624,7 +630,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
             {!loadingResults && history ? (
               <section className="branch-evaluation-history" aria-labelledby="branch-evaluation-history-title">
                 <div className="evaluation-settings">
-                  <strong id="branch-evaluation-history-title" className="field-label">{copy.results.historyTitle}</strong>
+                  <strong id="branch-evaluation-history-title" className="field-label">{historyByMonth ? copy.results.monthHistoryTitle : copy.results.historyTitle}</strong>
                   <label className="field">
                     <span className="field-label">{copy.results.worker}</span>
                     <select className="select" value={history.id} onChange={(event) => setViewing((state) => state && { ...state, historyWorker: event.target.value })}>
@@ -637,10 +643,10 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
                   <table className="branch-evaluation-table">
                     <thead>
                       <tr>
-                        <th scope="col">{copy.results.day}</th>
+                        <th scope="col">{historyByMonth ? copy.results.month : copy.results.day}</th>
                         <th scope="col">{copy.results.approved}</th>
                         {viewing.evaluation.criteria.volume.followupPoints ? <th scope="col">{copy.results.dayFollowup}</th> : null}
-                        <th scope="col">{copy.results.dayPoints}</th>
+                        <th scope="col">{historyByMonth ? copy.results.monthPoints : copy.results.dayPoints}</th>
                         <th scope="col">{copy.results.cumulative}</th>
                       </tr>
                     </thead>

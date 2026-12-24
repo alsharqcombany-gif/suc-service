@@ -89,7 +89,7 @@ export function AccountSwitch({ messages, options }: Props) {
     if (!person) return;
     const tab = window.open("", "_blank");
     startTransition(async () => {
-      const result = await startViewAs(person.id);
+      const result = await startViewAs(person.id).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) {
         tab?.close();
         setConfirming(false);

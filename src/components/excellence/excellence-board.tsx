@@ -50,12 +50,14 @@ const LEVEL_TONE: Record<DailyLevel, string> = {
   good: "tone-info",
   needsImprovement: "tone-warning",
   awaitingRating: "tone-neutral",
+  unrated: "tone-neutral",
   noActivity: "tone-neutral",
 };
 const STATE_TONE: Record<CompletionState, string> = {
   inProgress: "tone-info",
   awaitingReview: "tone-warning",
   reviewed: "tone-success",
+  completed: "tone-success",
   notStarted: "tone-neutral",
 };
 

@@ -3,10 +3,11 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { TaskType } from "@/features/work/model";
 import { listBranchChoices } from "@/features/work/server";
 import {
-  buildEvaluationResults, buildWorkerGroupResults, EVALUATIONS_MAX, followupInputs, parseCriteria, type FollowupInputs, type BranchEvaluation, type BranchResult, type EvaluationAggregate,
+  buildEvaluationResults, buildWorkerGroupResults, EVALUATIONS_MAX, followupInputs, monthlyParts, parseCriteria, type FollowupInputs, type BranchEvaluation, type BranchResult, type EvaluationAggregate,
   type EvaluationConfig, type EvaluationScope, type GroupWorkerResult, type EvaluationError, type EvaluationPeriod, type EvaluationWindow, type StarPenalties, type StarValues, type TaskBucket,
 } from "./evaluation";
 import { readAll } from "@/lib/supabase/read-all";
+import { unpackBuckets } from "./buckets";
 import { ExcellenceStoreError, listRoleAccounts } from "./server";
 
 /**
@@ -117,13 +118,18 @@ export async function createEvaluation(adminId: string, config: EvaluationConfig
   const { count, error: countError } = await client.from("branch_evaluations").select("id", { count: "exact", head: true });
   if (countError) throw new ExcellenceStoreError("countEvaluations", countError.code);
   if ((count ?? 0) >= EVALUATIONS_MAX) return { ok: false, error: "tooMany" };
-  const { error } = await client.from("branch_evaluations").insert({ ...columns(config), active: true, created_by: adminId, updated_by: adminId });
+  const { data, error } = await client.from("branch_evaluations").insert({ ...columns(config), active: true, created_by: adminId, updated_by: adminId }).select("id").single();
   if (error) {
     const known = writeError(error.code);
     if (known) return { ok: false, error: known };
     throw new ExcellenceStoreError("createEvaluation", error.code);
   }
-  return { ok: true };
+  // Creates at the same moment can all pass the count above; past the limit an evaluation would be stored but never listed.
+  const { count: stored, error: recountError } = await client.from("branch_evaluations").select("id", { count: "exact", head: true });
+  if (recountError) throw new ExcellenceStoreError("countEvaluations", recountError.code);
+  if ((stored ?? 0) <= EVALUATIONS_MAX) return { ok: true };
+  await deleteEvaluation((data as { id: string }).id);
+  return { ok: false, error: "tooMany" };
 }
 
 export async function updateEvaluation(adminId: string, id: string, config: EvaluationConfig): Promise<Result> {
@@ -153,27 +159,39 @@ export async function deleteEvaluation(id: string): Promise<Result> {
 
 // ── Results ─────────────────────────────────────────────────────────────────
 
-const PAGE = 1000;
 /** Safety bound on buckets read for one period (each bucket groups many tasks). */
-const MAX_BUCKETS = 200_000;
+const MAX_BUCKETS = 400_000;
 
 type BucketRow = { worker_id: string; day: string; task_type: TaskType | null; status: TaskBucket["status"]; rating: number | null; followup_rating: number | null; followup_stars: number | null; on_time: boolean | null; tasks: number; stars: number | string; starred: number };
 
-/** Finished tasks of every Worker in the window, grouped (read in pages: the API returns at most 1000 rows per request). */
+/** Months read at the same time (an annual evaluation has twelve). */
+const PARALLEL_MONTHS = 3;
+
+/**
+ * Finished tasks of every Worker in the window, grouped. Read month by month, each month in one request
+ * (`evaluation_task_buckets_packed`, migration 20261224190000); in pages of 1000 rows where that is not applied yet.
+ * Past the safety bound the results are refused: a silent cut would show wrong totals and ranks.
+ */
 async function loadBuckets(window: EvaluationWindow): Promise<TaskBucket[]> {
   const client = createSupabaseAdminClient();
-  const buckets: TaskBucket[] = [];
-  for (let from = 0; from < MAX_BUCKETS; from += PAGE) {
-    const page = await client.rpc("evaluation_task_buckets", { p_from: new Date(window.start).toISOString(), p_to: new Date(window.end).toISOString() }).range(from, from + PAGE - 1);
-    if (page.error) throw new ExcellenceStoreError("buckets", page.error.code);
-    const rows = (page.data ?? []) as BucketRow[];
-    buckets.push(...rows.map((row) => ({
-      workerId: row.worker_id, day: row.day, taskType: row.task_type, status: row.status, rating: row.rating, followupRating: row.followup_rating, followupStars: row.followup_stars ?? null, onTime: row.on_time,
-      tasks: row.tasks, stars: Number(row.stars), starred: row.starred,
+  const parts = monthlyParts(window);
+  const months: TaskBucket[][] = [];
+  for (let at = 0; at < parts.length; at += PARALLEL_MONTHS) {
+    months.push(...await Promise.all(parts.slice(at, at + PARALLEL_MONTHS).map(async ({ start, end }) => {
+      const month = { p_from: new Date(start).toISOString(), p_to: new Date(end).toISOString() };
+      const packed = await client.rpc("evaluation_task_buckets_packed", month);
+      if (!packed.error) return unpackBuckets(packed.data);
+      if (packed.error.code !== "PGRST202") throw new ExcellenceStoreError("buckets", packed.error.code);
+      const { data, error } = await readAll((from, to) => client.rpc("evaluation_task_buckets", month).range(from, to), { max: MAX_BUCKETS });
+      if (error) throw new ExcellenceStoreError("buckets", error.code);
+      return (data as BucketRow[]).map((row): TaskBucket => ({
+        workerId: row.worker_id, day: row.day, taskType: row.task_type, status: row.status, rating: row.rating, followupRating: row.followup_rating, followupStars: row.followup_stars ?? null, onTime: row.on_time,
+        tasks: row.tasks, stars: Number(row.stars), starred: row.starred,
+      }));
     })));
-    if (rows.length < PAGE) break;
+    if (months.reduce((total, month) => total + month.length, 0) >= MAX_BUCKETS) throw new ExcellenceStoreError("buckets", "tooManyBuckets");
   }
-  return buckets;
+  return months.flat();
 }
 
 /** What Drivers finished in the window (`evaluation_driver_buckets`), as approved work: nobody reviews it. */

@@ -26,6 +26,8 @@ export default async function FieldSectionPage({ params, searchParams }: { param
   const query = await searchParams;
   // Driver: /trips?task={id} pre-selects an assigned task to start its trip (the server re-checks the task).
   const taskId = typeof query.task === "string" && /^[0-9a-f-]{36}$/i.test(query.task) ? query.task.toLowerCase() : undefined;
+  // My work: /work?work={id} (a search result, a decision) shows that task, however old.
+  const workId = typeof query.work === "string" && /^[0-9a-f-]{36}$/i.test(query.work) ? query.work.toLowerCase() : undefined;
   // Communications: /communications?contact={id} opens that conversation (the server and database re-check the contact).
   const contactId = typeof query.contact === "string" ? query.contact : undefined;
   if (!isLocale(localeValue) || !FIELD_PAGE_KEYS.includes(section as FieldPageKey)) notFound();
@@ -56,7 +58,7 @@ export default async function FieldSectionPage({ params, searchParams }: { param
         </Suspense>
       ) : page === "work" ? (
         // My work: renders its own header with the add-task button.
-        <WorkerWorkContent locale={localeValue} messages={messages} userId={user.id} role={user.role} branchId={user.branchId} />
+        <WorkerWorkContent locale={localeValue} messages={messages} userId={user.id} role={user.role} branchId={user.branchId} focusId={workId} />
       ) : page === "excellence" ? (
         // لوحة التميز والتقييم (2026-12-09): replaces the empty "نقاط التميز والتقييم" page at the same route.
         <ExcellencePage locale={localeValue} messages={messages} user={user} />

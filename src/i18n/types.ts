@@ -2,6 +2,7 @@ import type { CameraProblem } from "@/components/media/camera-capture";
 import type { PhotoProblem } from "@/features/id-scan/quality";
 import type { DashboardMetricKey } from "@/data/dashboard-metrics";
 import type { RegistrationReviewError } from "@/features/registration/model";
+import type { RecoveryConfirmResult, RecoveryCreateError } from "@/features/auth/recovery";
 import type { AuthErrorCode } from "@/features/auth/errors";
 import type { ProfileError } from "@/features/auth/profile";
 import type { BranchFormError } from "@/features/branches/model";
@@ -195,8 +196,12 @@ export type Messages = {
       monitorValue: string;
       gpsValue: string;
       gpsNever: string;
-      imagesValue: string;
-      imagesNever: string;
+      /** The app's daily jobs. filesValue: {photos} and {voice} hold jobPreview or jobDeleted ({count}); erasureValue: {accounts} the same. */
+      filesValue: string;
+      erasureValue: string;
+      jobNever: string;
+      jobPreview: string;
+      jobDeleted: string;
       backupValue: string;
       backupNone: string;
       staleValue: string;
@@ -225,7 +230,7 @@ export type Messages = {
       apiLatencyUnavailable: string;
       notMeasured: string;
       statuses: Record<"healthy" | "warning" | "critical" | "disconnected" | "unknown", string>;
-      checks: Record<"database" | "databaseSize" | "storageSize" | "connections" | "cronJobs" | "delayMonitor" | "gpsRetention" | "imageRetention" | "backups" | "staleTrips", string>;
+      checks: Record<"database" | "databaseSize" | "storageSize" | "connections" | "cronJobs" | "delayMonitor" | "gpsRetention" | "fileRetention" | "accountErasure" | "backups" | "staleTrips", string>;
     };
     overviewTitle: string;
     overviewDescription: string;
@@ -288,7 +293,16 @@ export type Messages = {
       privilegedAccess: string;
       accessDenied: string;
       auditViewed: string;
+      passwordRecoveryCode: string;
+      passwordRecoveryFailed: string;
+      passwordRecoveryAccepted: string;
+      passwordRecoveryConfirmed: string;
+      passwordResetRequested: string;
+      passwordReset: string;
     };
+    /** One-time password recovery code (2026-12-24). description: {name}, {identifier}; expiresIn: {time} left. */
+    recovery: Readonly<Record<"column" | "button" | "title" | "description" | "confirm" | "create" | "creating" | "code" | "copy" | "copied" | "expiresIn" | "expired" | "warning" | "close" | "cancel", string>
+      & { steps: readonly string[]; errors: Record<RecoveryCreateError, string> }>;
     /** Developer console layout (2026-12-16). */
     console: Record<"glanceLabel" | "glanceStatus" | "glanceStatusNote" | "glanceAttention" | "glanceAttentionNote" | "glanceAllClear" | "glanceDatabase" | "glanceStorage" | "glanceUsage" | "glanceAudit" | "glanceAuditNote" | "checksTitle" | "checksDescription" | "detailsTitle" | "detailsDescription" | "otherTitle" | "configTitle" | "activityRecentTitle" | "viewAll" | "permissionsCount" | "permissionsHint" | "searchLabel" | "searchPlaceholder" | "roleFilter" | "allRoles" | "noRole" | "apply" | "clear" | "totalAccounts" | "matchingAccounts" | "byRole" | "pageOf" | "filtersLabel" | "sourceColumn" | "filteredHint", string>;
   };
@@ -1058,6 +1072,8 @@ export type Messages = {
     captionPlaceholder: string;
     openImage: string;
     attachmentUnavailable: string;
+    /** A photo or recording deleted after 90 days (2026-12-24), shown wherever its record is. */
+    fileExpired: string;
     attachmentTooLarge: string;
     attachmentInvalid: string;
     voiceUnsupported: string;
@@ -1193,6 +1209,10 @@ export type Messages = {
     passwordHelpDescription: string;
     sendResetLink: string;
     resetLinkSent: string;
+    /** Recovery with a one-time code from the Developer (2026-12-24), next to the email link. */
+    recovery: Record<"code" | "codePlaceholder" | "codeHint" | "submit" | "byEmail" | "byEmailHint" | "again"
+      /** After the code: the number for the Admin who calls. waitingLeft: {time}. */
+      | "waitTitle" | "waitDescription" | "number" | "numberWarning" | "waiting" | "waitingLeft", string>;
     backToLogin: string;
     resetTitle: string;
     resetDescription: string;
@@ -1223,6 +1243,9 @@ export type Messages = {
     errors: Record<AuthErrorCode, string>;
   };
   accountReview: {
+    /** People waiting for an Admin to confirm their password recovery (2026-12-24). askedAt: {time}. */
+    recovery: Readonly<Record<"title" | "hint" | "askedAt" | "noPhone" | "unavailable" | "open" | "dialogTitle" | "stepCall" | "stepMeet" | "stepAsk" | "warning" | "number" | "spoke" | "confirm" | "confirming" | "deny" | "denyMessage", string>
+      & { results: Record<RecoveryConfirmResult, string> }>;
     title: string;
     description: string;
     empty: string;
@@ -1273,6 +1296,8 @@ export type Messages = {
     taskAssignedTitle: string;
     /** {deadline}: a task's due date (description line). */
     taskDue: string;
+    /** Recovery with the Developer's code: `asked` and `own` to the account's owner, `confirm` and `done` ({name}) to the Admins. */
+    recovery: Record<"asked" | "askedHint" | "confirm" | "confirmHint" | "own" | "ownHint" | "done" | "doneHint", string>;
     /** Sidebar badges. {count}: unread notifications / messages. */
     unreadBadge: string;
     unreadMessagesBadge: string;

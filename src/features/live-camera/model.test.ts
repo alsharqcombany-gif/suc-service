@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cameraErrorState, countPresence, feedStatus, LIVE_CAMERA, liveCameraTopic, parseLiveFrame } from "./model";
+import { BEST_QUALITY, cameraErrorState, countPresence, feedStatus, LIVE_CAMERA, liveCameraTopic, nextFrameQuality, parseLiveFrame } from "./model";
 
 test("topic is per user", () => {
   assert.equal(liveCameraTopic("8a1f0c2e-0000-4000-8000-000000000001"), "live-camera:8a1f0c2e-0000-4000-8000-000000000001");
@@ -43,4 +43,24 @@ test("maps camera errors to states", () => {
   assert.equal(cameraErrorState(err("SecurityError")), "unsupported");
   assert.equal(cameraErrorState(new TypeError("x")), "unsupported");
   assert.equal(cameraErrorState(null), "unavailable");
+});
+
+test("a frame a second, and stale only after several missed frames", () => {
+  assert.equal(LIVE_CAMERA.frameIntervalMs, 1_000);
+  assert.ok(LIVE_CAMERA.staleAfterMs > LIVE_CAMERA.sendTimeoutMs, "one lost frame does not show the feed as delayed");
+});
+
+test("quality drops on a slow or lost frame and returns after a run of fast ones", () => {
+  const fast = { ok: true, tookMs: 80 };
+  const slow = { ok: true, tookMs: LIVE_CAMERA.slowSendMs + 1 };
+  assert.deepEqual(nextFrameQuality(BEST_QUALITY, fast), BEST_QUALITY);
+  let quality = nextFrameQuality(BEST_QUALITY, slow);
+  assert.deepEqual(quality, { index: 1, fast: 0 });
+  quality = nextFrameQuality(quality, { ok: false, tookMs: 0 });
+  quality = nextFrameQuality(quality, slow);
+  assert.deepEqual(quality, { index: LIVE_CAMERA.qualities.length - 1, fast: 0 }, "never past the lowest");
+  for (let sent = 1; sent < LIVE_CAMERA.fastSendsToRecover; sent += 1) quality = nextFrameQuality(quality, fast);
+  assert.equal(quality.index, 2, "not yet");
+  quality = nextFrameQuality(quality, fast);
+  assert.deepEqual(quality, { index: 1, fast: 0 });
 });

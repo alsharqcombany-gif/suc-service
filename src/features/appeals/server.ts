@@ -28,7 +28,6 @@ export function reportAppealError(source: string, error: unknown) {
   }));
 }
 
-type Client = ReturnType<typeof createSupabaseAdminClient>;
 type Change = { ok: true } | { ok: false; error: AppealError };
 
 /** The function or table is not there yet (migration not applied): appeals are simply off. */

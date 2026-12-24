@@ -1,5 +1,6 @@
 "use client";
 
+import { VoiceNote } from "@/components/media/voice-note";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
@@ -137,7 +138,7 @@ export function WorkTaskRow({ report, locale, messages, actions, focused = false
     : [report.durationMinutes ? fill(messages.monitor.durationValue, { minutes: format.number(report.durationMinutes) }) : null,
       finishedOnTime(report) === null ? null : finishedOnTime(report) ? messages.monitor.onTime : messages.monitor.late,
       fill(messages.monitor.workerDashboard.completedAt, { time: format.time(report.completedAt) })].filter(Boolean).join(" · ");
-  const photoTotal = report.beforePhotoUrls.length + report.afterPhotoUrls.length;
+  const photoTotal = (report.photoCounts?.before ?? report.beforePhotoUrls.length) + (report.photoCounts?.after ?? report.afterPhotoUrls.length);
   const photos = photoTotal > 0 ? fill(copy.photosCount, { count: format.number(photoTotal) }) : null;
   const people = participantNames(report, messages.monitor.work.carWashChip);
   const participants = people.length > 0 ? `${copy.fields.participants}: ${new Intl.ListFormat(locale).format(people)}` : null;
@@ -158,8 +159,8 @@ export function WorkTaskRow({ report, locale, messages, actions, focused = false
         {type && report.title ? <small dir="auto">{copy.fields.description}: {report.title}</small> : null}
         {participants ? <small>{participants}</small> : null}
         {holdFacts ? <small>{holdFacts}</small> : null}
-        {report.voiceUrl ? <audio className="work-voice" controls preload="none" src={report.voiceUrl} aria-label={copy.fields.description} /> : null}
-        {report.notesVoiceUrl ? <audio className="work-voice" controls preload="none" src={report.notesVoiceUrl} aria-label={copy.fields.notes} /> : null}
+        <VoiceNote url={report.voiceUrl} gone={report.voiceGone} label={copy.fields.description} messages={messages} />
+        <VoiceNote url={report.notesVoiceUrl} gone={report.notesVoiceGone} label={copy.fields.notes} messages={messages} />
         {report.reviewNote ? <small>{fill(copy.reviewNote, { note: report.reviewNote })}</small> : null}
         {/* The Worker's appeal on the evaluation (2026-12-22): shown only inside AppealsProvider. */}
         <AppealLine report={report} messages={messages} />

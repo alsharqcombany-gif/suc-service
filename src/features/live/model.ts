@@ -114,7 +114,8 @@ const ADMIN_PAGES: Readonly<Record<string, readonly LiveArea[]>> = {
   notifications: ["accounts"],
 };
 const FOLLOWUP_PAGES: Readonly<Record<string, readonly LiveArea[]>> = {
-  dashboard: ["fleet", "delays", "trips"],
+  // "holds": the requests to pause a task are decided here (2026-12-24: they appeared only when something else refreshed the page).
+  dashboard: ["fleet", "delays", "trips", "holds"],
   vehicles: ["fleet", "delays"],
   "worker-evaluation": ["work", "holds"],
   "maintenance-centers": ["fleet"],
@@ -123,7 +124,8 @@ const FOLLOWUP_PAGES: Readonly<Record<string, readonly LiveArea[]>> = {
 };
 const APPLICATIONS_PAGES: Readonly<Record<string, readonly LiveArea[]>> = {
   dashboard: ["trips", "delays"],
-  drivers: ["trips"],
+  // "tasks": the tasks assigned to Drivers, on the driver profile (2026-12-24).
+  drivers: ["trips", "tasks"],
   trips: ["trips", "delays"],
 };
 const SUPERVISOR_PAGES: Readonly<Record<string, readonly LiveArea[]>> = {

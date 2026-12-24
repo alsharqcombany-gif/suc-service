@@ -2,13 +2,14 @@ import type { RegistrationQueueResult } from "@/features/registration/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { AccountReviewControls } from "./account-review-controls";
+import { SAUDI_TIME_ZONE } from "@/components/fleet/format";
 
 type Props = Readonly<{ locale: Locale; messages: Messages; result: RegistrationQueueResult }>;
 
 /** Registration requests awaiting review. Rendered only for `accounts:review`; the data loader and the actions re-check it. */
 export function AccountRequestsPanel({ locale, messages, result }: Props) {
   const copy = messages.accountReview;
-  const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: SAUDI_TIME_ZONE });
 
   return (
     <div className="account-requests-content">

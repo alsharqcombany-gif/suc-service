@@ -330,7 +330,6 @@ export const monitor: MonitorMessages = {
     listDescription: "Grouped by completion day, newest first.",
     count: "{count} tasks",
     days: { today: "Today", yesterday: "Yesterday" },
-    truncated: "Only the latest 500 tasks are shown.",
   },
   workerTrips: {
     description: "Record every time you move with a vehicle, from start to arrival.",

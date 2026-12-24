@@ -127,7 +127,7 @@ function FinishTaskForm({ messages, report, onBusyChange, onFinished, onCancel }
         ) : null}
 
         {/* Recorded notes are played; otherwise they are written. */}
-        {report.notesVoiceUrl ? <TaskDescription label={copy.fields.notes} text={null} voiceUrl={report.notesVoiceUrl} /> : (
+        {report.notesVoiceUrl ? <TaskDescription label={copy.fields.notes} text={null} voiceUrl={report.notesVoiceUrl} messages={messages} /> : (
           <label className="field">
             <span className="field-label">{copy.fields.notes}</span>
             <textarea className="textarea" name="notes" rows={2} maxLength={NOTES_MAX} defaultValue={report.notes ?? ""} />

@@ -1,6 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { inChunks } from "@/lib/supabase/in-chunks";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { ownOrSupervised, SCOPE_VEHICLE, withScope, type Scope } from "@/features/maintenance/scope";
 import { loadScope, serverBranchOf, type Actor } from "@/features/maintenance/server";
 import { activeZones, displayNames, endTrip, fetchZoneRecords, startTrip, TrackingStoreError, type TripDestination, type TripError, type TripLinks } from "@/features/tracking/server";
 import { distanceM, isInServiceRegion, type LatLng } from "@/features/tracking/geo";
@@ -8,7 +10,6 @@ import { findOrRegisterVehicle } from "@/features/vehicles/register";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
 import { acceptAssignment, advanceAssignment } from "@/features/assignments/server";
 import { estimateArrival, needsTripScan, taskTripReady, NO_TRIP_FILTERS, TRIP_CURSOR, TRIP_PAGE_SIZE, tripMatches, tripStatsOf, tripStatus, type MyTrip, type TripAssignment, type TripFilters, type TripPurpose, type TripScopeKind, type TripStats } from "./model";
-import { readAll } from "@/lib/supabase/read-all";
 
 /**
  * My Trips: the signed-in account's own trips (it traveled) and the trips of
@@ -47,16 +48,6 @@ export function reportTripsError(source: string, error: unknown) {
 }
 
 const num = (value: number | string | null | undefined): number | null => (value === null || value === undefined ? null : Number(value));
-
-/** Vehicles the actor supervises directly or through a branch; null = every vehicle (Developer). */
-export async function supervisedVehicleIds(client: Client, actor: Actor): Promise<string[] | null> {
-  const scope = await loadScope(client, actor);
-  if (scope === "all") return null;
-  if (scope.branchIds.length === 0) return scope.vehicleIds;
-  const { data, error } = await readAll((from, to) => client.from("vehicles").select("id").in("branch_id", scope.branchIds).order("id").range(from, to));
-  if (error) throw new TripsStoreError("branchVehicles", error.code);
-  return [...new Set([...scope.vehicleIds, ...((data ?? []) as { id: string }[]).map((row) => row.id)])];
-}
 
 type TripRow = {
   id: string;
@@ -155,8 +146,8 @@ async function openVehicleAssignments(client: Client, userId: string): Promise<T
 type TripContext = {
   client: Client;
   actor: Actor;
-  /** Vehicles whose trips are listed besides the account's own; null = every trip (Developer). */
-  vehicleIds: string[] | null;
+  /** Vehicles whose trips are listed besides the account's own ("all": every trip, Developer). */
+  vehicles: Scope;
   now: number;
   /** Branch names, read alongside the trips (awaited only when trips are built). */
   branchNames: Promise<Map<string, string>>;
@@ -174,23 +165,21 @@ async function tripContext(client: Client, actor: Actor, scope: TripScope, now: 
   // Handled where it is awaited; this only keeps a failure from being reported as unhandled meanwhile.
   branchNames.catch(() => undefined);
   // "own" and "driver": no supervised vehicles, so only the account's own trips are listed.
-  const vehicleIds = scope === "supervised" ? await supervisedVehicleIds(client, actor) : [];
-  return { client, actor, vehicleIds, now, branchNames, live: new Map() };
+  const vehicles = scope === "supervised" ? await loadScope(client, actor) : "none";
+  return { client, actor, vehicles, now, branchNames, live: new Map() };
 }
 
 /** Trips in the context's scope: the account's own, plus its supervised vehicles' (all for the Developer). */
 function scopedTrips(ctx: TripContext) {
-  const query = ctx.client.from("trips").select(TRIP_COLUMNS);
-  if (ctx.vehicleIds === null) return query;
-  return ctx.vehicleIds.length > 0 ? query.or(`driver_id.eq.${ctx.actor.id},vehicle_id.in.(${ctx.vehicleIds.join(",")})`) : query.eq("driver_id", ctx.actor.id);
+  const query = ctx.client.from("trips").select(`${TRIP_COLUMNS},${SCOPE_VEHICLE}`);
+  if (ctx.vehicles === "all") return query;
+  return withScope(query, ownOrSupervised(ctx.actor.id, ctx.vehicles));
 }
 
 /** How many ended trips are in scope. */
 async function countTrips(ctx: TripContext): Promise<number> {
-  let query = ctx.client.from("trips").select("id", { count: "exact", head: true });
-  if (ctx.vehicleIds !== null) {
-    query = ctx.vehicleIds.length > 0 ? query.or(`driver_id.eq.${ctx.actor.id},vehicle_id.in.(${ctx.vehicleIds.join(",")})`) : query.eq("driver_id", ctx.actor.id);
-  }
+  let query = ctx.client.from("trips").select(`id,${SCOPE_VEHICLE}`, { count: "exact", head: true });
+  if (ctx.vehicles !== "all") query = withScope(query, ownOrSupervised(ctx.actor.id, ctx.vehicles));
   const { count, error } = await query.not("ended_at", "is", null);
   if (error) throw new TripsStoreError("count", error.code);
   return count ?? 0;
@@ -202,7 +191,7 @@ async function buildTrips(ctx: TripContext, rows: readonly TripRow[]): Promise<M
   const openTravelers = [...new Set(rows.filter((row) => row.ended_at === null).map((row) => row.driver_id))].filter((id) => !ctx.live.has(id));
   const [states, speeds, names, branchNames] = await Promise.all([
     openTravelers.length
-      ? client.from("tracking_state").select("user_id,last_latitude,last_longitude,stop_started_at").in("user_id", openTravelers)
+      ? inChunks<StateRow>(openTravelers, (chunk) => client.from("tracking_state").select("user_id,last_latitude,last_longitude,stop_started_at").in("user_id", chunk))
       : Promise.resolve({ data: [], error: null }),
     openTravelers.length
       ? client.rpc("latest_location_speeds", { p_since: new Date(now - 10 * 60_000).toISOString(), p_user_ids: openTravelers })
@@ -353,16 +342,22 @@ export async function loadTripPage(actor: Actor, scope: TripScope, filters: Trip
 export async function loadMyTrips(actor: Actor, now: number = Date.now(), scope: TripScope = "supervised", branchId: string | null = null, list: TripFilters = NO_TRIP_FILTERS, pageSize: number = TRIP_PAGE_SIZE, roomForOwnOpen = false): Promise<MyTripsData> {
   const client = createSupabaseAdminClient();
   const ctx = await tripContext(client, actor, scope, now);
-  const { vehicleIds } = ctx;
+  const supervised = ctx.vehicles;
 
   let vehicleQuery = client.from("vehicles").select("id,plate_number,description,status,branch_id").order("plate_number").limit(1000);
-  if (vehicleIds !== null && scope === "supervised") vehicleQuery = vehicleIds.length > 0 ? vehicleQuery.in("id", vehicleIds) : vehicleQuery.eq("id", NO_ID);
+  if (scope === "supervised" && supervised !== "all") {
+    vehicleQuery = vehicleQuery.eq("branch_id", supervised === "none" ? NO_ID : supervised.branchId);
+    if (supervised !== "none" && !supervised.headsBranch) vehicleQuery = vehicleQuery.eq("supervisor_id", supervised.supervisorId);
+  }
   if (scope === "driver") vehicleQuery = vehicleQuery.eq("branch_id", branchId ?? NO_ID);
   // A Worker's trips may link only vehicles of their own server-held branch (branch isolation, 2026-12-15).
   if (scope === "own" && !actor.unrestricted) vehicleQuery = vehicleQuery.eq("branch_id", (await serverBranchOf(client, actor.id)) ?? NO_ID);
   // Open cards of supervised vehicles, to link a trip to the card it serves.
-  let cardQuery = client.from("maintenance_cards").select("id,card_number,vehicle_id,maintenance_center_id").eq("status", "open").order("card_number", { ascending: false }).limit(1000);
-  if (vehicleIds !== null) cardQuery = vehicleIds.length > 0 ? cardQuery.in("vehicle_id", vehicleIds) : cardQuery.eq("vehicle_id", NO_ID);
+  let cardQuery = client.from("maintenance_cards").select("id,card_number,vehicle_id,maintenance_center_id,vehicle:vehicles!vehicle_id!inner(id)").eq("status", "open").order("card_number", { ascending: false }).limit(1000);
+  if (supervised !== "all") {
+    cardQuery = cardQuery.eq("vehicle.branch_id", supervised === "none" ? NO_ID : supervised.branchId);
+    if (supervised !== "none" && !supervised.headsBranch) cardQuery = cardQuery.eq("vehicle.supervisor_id", supervised.supervisorId);
+  }
   // The open trips and the list's first page are read together (pageSize 0: no list, the Driver's vehicle page);
   // a first page with text or branch filters is read after, through `tripPage`.
   const sqlPage = pageSize > 0 && !needsTripScan(list);
@@ -536,9 +531,15 @@ export async function startMyTrip(
   }
   if (vehicleId) {
     // "own" (Worker) may link any vehicle of their own server-held branch (branch isolation, 2026-12-15).
-    const allowed = scope === "own" ? null : await supervisedVehicleIds(client, actor);
-    if (allowed !== null && !allowed.includes(vehicleId)) return { ok: false, error: links.cardId ? "card" : "vehicle" };
-    if (allowed === null) {
+    const allowed = scope === "own" ? "all" : await loadScope(client, actor);
+    if (allowed === "none") return { ok: false, error: links.cardId ? "card" : "vehicle" };
+    if (allowed !== "all") {
+      let query = client.from("vehicles").select("id").eq("id", vehicleId).eq("branch_id", allowed.branchId);
+      if (!allowed.headsBranch) query = query.eq("supervisor_id", allowed.supervisorId);
+      const { data, error } = await query.maybeSingle();
+      if (error) throw new TripsStoreError("vehicle", error.code);
+      if (!data) return { ok: false, error: links.cardId ? "card" : "vehicle" };
+    } else {
       const ownBranch = actor.unrestricted ? null : await serverBranchOf(client, actor.id);
       let existsQuery = client.from("vehicles").select("id").eq("id", vehicleId);
       if (!actor.unrestricted) existsQuery = existsQuery.eq("branch_id", ownBranch ?? NO_ID);

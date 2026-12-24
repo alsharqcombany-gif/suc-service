@@ -14,6 +14,7 @@ import type { ShiftOption } from "@/features/availability/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { ProfileBranchRule } from "@/lib/roles";
+import { SAUDI_TIME_ZONE } from "@/components/fleet/format";
 
 type Dialog = "edit" | "remove" | "suspend" | "delete" | "restore" | null;
 type Result = PersonWorkResult | AccountActionResult;
@@ -88,7 +89,7 @@ export function PersonManageControls({ locale, messages, branchId, userId, name,
 
   const status = account
     ? account.state === "suspended" ? copy.statusSuspended
-      : account.state === "pending_deletion" && account.purgeAfter ? fill(copy.statusPending, { date: new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(account.purgeAfter)) })
+      : account.state === "pending_deletion" && account.purgeAfter ? fill(copy.statusPending, { date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: SAUDI_TIME_ZONE }).format(new Date(account.purgeAfter)) })
       : copy.statusDeleted
     : null;
   const branchEditable = branchRule === "required" || branchRule === "optional";

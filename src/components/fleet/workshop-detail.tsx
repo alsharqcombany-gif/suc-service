@@ -54,7 +54,7 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
 
   function saveRating() {
     startTransition(async () => {
-      const result = await saveWorkshopRating(workshop.id, rating);
+      const result = await saveWorkshopRating(workshop.id, rating).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setError(copy.workshopErrors[result.error]);
       setError(null);
       toast.show(text.ratingSaved);
@@ -75,7 +75,7 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
     });
     if (!confirmed) return;
     startTransition(async () => {
-      const result = await changeWorkshopActive(workshop.id, activate);
+      const result = await changeWorkshopActive(workshop.id, activate).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setError(copy.workshopErrors[result.error]);
       setError(null);
       toast.show(copy.common.updatedToast);

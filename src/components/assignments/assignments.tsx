@@ -151,7 +151,7 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
   const [placeText, setPlaceText] = useState("");
   const [placeState, setPlaceState] = useState<"idle" | "finding" | "failed">("idle");
   const placeRead = useRef(0);
-  const eligible = team.filter((person) => person.role !== null);
+  const eligible = team.filter((person) => person.role !== null && !person.closed);
   const forDriver = eligible.find((person) => person.id === assigneeId)?.role === "driver";
   const assigneeRole = eligible.find((person) => person.id === assigneeId)?.role ?? null;
   // Off shift, a Worker's or Driver's task waits for their next shift, and only then do the 10 minutes to accept begin.
@@ -418,10 +418,11 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
               {error ? <p className="notice tone-danger" role="alert">{copy.errors[error]}</p> : null}
             </div>
             <ModalActions>
+              {/* Distinct keys: otherwise React turns the Continue button into Submit during its own click, and that click assigns the task. */}
               {step === 1 ? (
-                <button className="btn primary" type="button" onClick={continueToDetails}><NextIcon />{copy.form.continue}</button>
+                <button key="continue" className="btn primary" type="button" onClick={continueToDetails}><NextIcon />{copy.form.continue}</button>
               ) : (
-                <button className="btn primary" type="submit" disabled={placeState === "finding"} aria-busy={busy || undefined}><SendIcon />{busy ? copy.form.submitting : copy.form.submit}</button>
+                <button key="submit" className="btn primary" type="submit" disabled={placeState === "finding"} aria-busy={busy || undefined}><SendIcon />{busy ? copy.form.submitting : copy.form.submit}</button>
               )}
               <button className="btn secondary" type="button" onClick={close} disabled={busy}><CancelIcon />{copy.form.cancel}</button>
             </ModalActions>

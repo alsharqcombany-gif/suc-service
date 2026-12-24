@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { signFiles } from "@/lib/supabase/signed-files";
 import { inChunks } from "@/lib/supabase/in-chunks";
 import { displayNames } from "@/features/tracking/server";
 import { detectVoiceType, VOICE_MAX_BYTES } from "./model";
@@ -51,14 +52,6 @@ async function readHolds<T extends { error: { code?: string } | null }>(columns:
   return result.error?.code === "42703" ? query(columns.replace("voice_path,", "")) : result;
 }
 
-/** Signed addresses of these recordings, by path; one that cannot be signed is left out (the reason is still shown). */
-async function voiceUrls(client: Client, paths: readonly (string | null | undefined)[]): Promise<Map<string, string>> {
-  const known = paths.filter((path): path is string => Boolean(path));
-  if (known.length === 0) return new Map();
-  const { data } = await client.storage.from(VOICE_BUCKET).createSignedUrls(known, SIGNED_URL_SECONDS);
-  return new Map((data ?? []).flatMap((entry) => entry.path && entry.signedUrl ? [[entry.path, entry.signedUrl] as const] : []));
-}
-
 /** Every hold of these tasks, by task: Workers' own tasks (`report_id`), or assigned tasks (`assigned_task_id`, 2026-12-22). */
 export async function loadHolds(client: Client, ids: readonly string[], column: "report_id" | "assigned_task_id" = "report_id"): Promise<Map<string, Hold[]>> {
   const { data, error } = await readHolds(HOLD_COLUMNS, (columns) => inChunks(ids, (chunk) => client.from("work_task_holds")
@@ -68,11 +61,11 @@ export async function loadHolds(client: Client, ids: readonly string[], column: 
   const deciders = [...new Set(rows.map((row) => row.decided_by).filter((id): id is string => id !== null))];
   const [names, voices] = await Promise.all([
     deciders.length > 0 ? displayNames(client, deciders) : null,
-    voiceUrls(client, rows.map((row) => row.voice_path)),
+    signFiles(client, VOICE_BUCKET, rows.map((row) => row.voice_path), SIGNED_URL_SECONDS),
   ]);
   const holds = new Map<string, Hold[]>();
   for (const row of rows) {
-    const hold: Hold = { reason: row.reason, voiceUrl: row.voice_path ? voices.get(row.voice_path) ?? null : null, decidedBy: row.decided_by ? names?.get(row.decided_by)?.name ?? "—" : null, needsApproval: row.needs_approval, status: row.status, requestedAt: row.requested_at, startedAt: row.started_at, endsAt: row.ends_at, endedAt: row.ended_at, openEnded: row.open_ended, byAdmin: row.priority_task_id !== null && !row.needs_approval, priority: priorityOf(row) };
+    const hold: Hold = { reason: row.reason, voiceUrl: voices.urls.get(row.voice_path ?? "") ?? null, voiceGone: voices.gone.has(row.voice_path ?? ""), decidedBy: row.decided_by ? names?.get(row.decided_by)?.name ?? "—" : null, needsApproval: row.needs_approval, status: row.status, requestedAt: row.requested_at, startedAt: row.started_at, endsAt: row.ends_at, endedAt: row.ended_at, openEnded: row.open_ended, byAdmin: row.priority_task_id !== null && !row.needs_approval, priority: priorityOf(row) };
     const key = row[column];
     if (key) holds.set(key, [...(holds.get(key) ?? []), hold]);
   }
@@ -152,14 +145,14 @@ export async function listHoldRequests(viewerId: string, now: number = Date.now(
     loadHolds(client, ids("report_id")),
     // Requests on assigned tasks (2026-12-22) are decided here too.
     ids("assigned_task_id").length > 0 ? loadHolds(client, ids("assigned_task_id"), "assigned_task_id") : Promise.resolve(new Map<string, Hold[]>()),
-    voiceUrls(client, rows.map((row) => row.voice_path)),
+    signFiles(client, VOICE_BUCKET, rows.map((row) => row.voice_path), SIGNED_URL_SECONDS),
   ]);
   return rows.map((row) => {
     const used = summarizeHolds((row.assigned_task_id ? assignedHolds.get(row.assigned_task_id) : holds.get(row.report_id ?? "")) ?? [], now);
     const task = row.assigned ?? row.report;
     return {
       id: row.id, worker: people.get(row.worker_id)?.name ?? "—", branch: people.get(row.worker_id)?.branch ?? null,
-      task: (row.assigned ? row.assigned.description : row.report?.title) ?? null, vehicle: task?.vehicle?.plate_number ?? null, reason: row.reason, voiceUrl: row.voice_path ? voices.get(row.voice_path) ?? null : null, openEnded: row.open_ended, requestedAt: row.requested_at, count: used.count, minutes: used.minutes,
+      task: (row.assigned ? row.assigned.description : row.report?.title) ?? null, vehicle: task?.vehicle?.plate_number ?? null, reason: row.reason, voiceUrl: voices.urls.get(row.voice_path ?? "") ?? null, voiceGone: voices.gone.has(row.voice_path ?? ""), openEnded: row.open_ended, requestedAt: row.requested_at, count: used.count, minutes: used.minutes,
       assigned: row.assigned_task_id !== null,
     };
   });

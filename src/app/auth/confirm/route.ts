@@ -2,6 +2,8 @@ import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, localeInPath, resolveLocale } from "@/features/auth/clean-routes";
 import { loginPath, safeNextPath } from "@/features/auth/routes";
+import { requestOrigin } from "@/features/auth/request-origin";
+import { RECOVERY_COOKIE } from "@/features/auth/recovery";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const OTP_TYPES: readonly EmailOtpType[] = ["recovery", "invite", "magiclink", "email", "email_change", "signup"];
@@ -36,8 +38,11 @@ export async function GET(request: NextRequest) {
   }
 
   const destination = ok ? (next ?? "/") : loginPath(locale, { error: "linkInvalid" });
-  const response = NextResponse.redirect(new URL(destination, request.nextUrl.origin));
+  // The address the person opened (the session cookie belongs to it); behind some hosts nextUrl names the server itself.
+  const response = NextResponse.redirect(new URL(destination, (await requestOrigin()) ?? request.nextUrl.origin));
   if (linkLocale) response.cookies.set(LOCALE_COOKIE, linkLocale, { sameSite: "lax", secure: request.nextUrl.protocol === "https:", path: "/", maxAge: LOCALE_COOKIE_MAX_AGE });
+  // The email link decides whose password is set now, not an earlier recovery code.
+  if (ok) response.cookies.delete(RECOVERY_COOKIE);
   response.headers.set("Cache-Control", "private, no-store");
   return response;
 }

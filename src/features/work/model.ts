@@ -334,6 +334,8 @@ export type WorkReport = Readonly<{
   /** Short-lived signed URLs, oldest first: before the work (taken at start) and after it. Older reports have one "after" photo. */
   beforePhotoUrls: string[];
   afterPhotoUrls: string[];
+  /** Photos recorded on each side; the files are deleted 90 days after upload, so there can be fewer addresses. */
+  photoCounts?: Readonly<{ before: number; after: number }>;
   /** Names of the other Workers who took part. */
   participants: string[];
   /** Car-wash staff who took part, by name. */
@@ -341,6 +343,9 @@ export type WorkReport = Readonly<{
   voiceUrl: string | null;
   /** Notes recorded instead of written (`notes`); null when none. */
   notesVoiceUrl: string | null;
+  /** There was a recording, but its file was deleted after 90 days (2026-12-24). */
+  voiceGone?: boolean;
+  notesVoiceGone?: boolean;
   inspection: Inspection | null;
   /** The paused task this one goes before (a higher-priority task, 2026-12-20); null otherwise. */
   interrupts: string | null;
@@ -407,6 +412,19 @@ export function isFinished(status: WorkStatus): boolean {
 
 /** Tasks per batch on the Worker dashboard's "My tasks" card: the first batch and each "Load more" (2026-12-16). */
 export const OWN_TASKS_PAGE = 5;
+
+/** The same on the "My work" page: a few screens of rows; it used to draw up to 500 at once (2026-12-24). */
+export const MY_WORK_PAGE = 40;
+
+/** Tasks per batch on Follow-up's page of one Worker. It read the newest 500, so an older task awaiting review could not be reached (2026-12-24). */
+export const REVIEW_PAGE = 40;
+
+/** Where Follow-up's list of one Worker goes on: the last task shown (tasks awaiting review come first, then decided ones). */
+export type ReviewCursor = Readonly<{ phase: "pending" | "decided"; at: string; id: string }>;
+
+export function reviewCursor(report: Pick<WorkReport, "id" | "status" | "createdAt" | "reviewedAt">): ReviewCursor {
+  return report.status === "pending" ? { phase: "pending", at: report.createdAt, id: report.id } : { phase: "decided", at: report.reviewedAt ?? report.createdAt, id: report.id };
+}
 
 /** Worker dashboard figures, each from the Worker's own reports in the database. */
 export type WorkerDashboardData = Readonly<{

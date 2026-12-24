@@ -94,7 +94,11 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
       case "cronJobs": return [v.failing ? fill(copy.cronFailing, { jobs: v.failing }) : null, v.notRunYet ? fill(copy.cronNotRun, { jobs: v.notRunYet }) : null].filter(Boolean).join(" · ") || fill(copy.cronOk, { count: v.jobs });
       case "delayMonitor": return fill(copy.monitorValue, { minutes: v.minutesSinceRun, failures: v.failures24h, runs: v.runs24h });
       case "gpsRetention": return v.hoursSinceSuccess === null ? fill(copy.gpsNever, { days: v.retentionDays }) : fill(copy.gpsValue, { hours: v.hoursSinceSuccess, days: v.retentionDays });
-      case "imageRetention": return v.hoursSinceSuccess === null ? fill(copy.imagesNever, { days: v.retentionDays }) : fill(copy.imagesValue, { hours: v.hoursSinceSuccess, days: v.retentionDays });
+      case "fileRetention": {
+        const files = (on: unknown, due: unknown, deleted: unknown) => fill(on ? copy.jobDeleted : copy.jobPreview, { count: number.format(Number((on ? deleted : due) ?? 0)) });
+        return v.hoursSinceSuccess === null ? copy.jobNever : fill(copy.filesValue, { hours: v.hoursSinceSuccess, photos: files(v.photosOn, v.photosDue, v.photosDeleted), voice: files(v.voiceOn, v.voiceDue, v.voiceDeleted) });
+      }
+      case "accountErasure": return v.hoursSinceSuccess === null ? copy.jobNever : fill(copy.erasureValue, { hours: v.hoursSinceSuccess, accounts: fill(v.on ? copy.jobDeleted : copy.jobPreview, { count: number.format(Number((v.on ? v.erased : v.due) ?? 0)) }) });
       case "backups": return v.hoursSinceSuccess === null ? copy.backupNone : fill(copy.backupValue, { hours: v.hoursSinceSuccess, time: v.lastSuccess ? dateTime.format(new Date(String(v.lastSuccess))) : "—" });
       case "staleTrips": return fill(copy.staleValue, { count: v.count });
     }
@@ -168,7 +172,7 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
           tabsLabel={ui.detailsTitle} active={tab} onSelect={setTab}
           tabs={[
             { ...tabs[0], content: (
-            <div className="table-scroll developer-table-wrap developer-detail-table">
+            <div className="table-scroll developer-table-wrap developer-detail-table" tabIndex={0}>
               <table className="developer-table">
                 <thead><tr><th scope="col">{copy.table}</th><th scope="col" className="num">{copy.size}</th><th scope="col" className="num">{copy.rows}</th></tr></thead>
                 <tbody>{metrics.tables.map((table) => <tr key={table.name}><th scope="row"><code>{table.name}</code></th><td className="num">{formatBytes(table.total_bytes)}</td><td className="num">{number.format(table.estimated_rows)}</td></tr>)}</tbody>
@@ -176,7 +180,7 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
             </div>
             ) },
             { ...tabs[1], content: (
-            <div className="table-scroll developer-table-wrap developer-detail-table">
+            <div className="table-scroll developer-table-wrap developer-detail-table" tabIndex={0}>
               <table className="developer-table">
                 <thead><tr><th scope="col">{copy.bucket}</th><th scope="col" className="num">{copy.objects}</th><th scope="col" className="num">{copy.size}</th></tr></thead>
                 <tbody>{metrics.storage.map((bucket) => <tr key={bucket.bucket}><th scope="row"><code>{bucket.bucket}</code></th><td className="num">{number.format(bucket.objects)}</td><td className="num">{formatBytes(bucket.bytes)}</td></tr>)}</tbody>
@@ -184,7 +188,7 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
             </div>
             ) },
             { ...tabs[2], content: (
-            <div className="table-scroll developer-table-wrap developer-detail-table">
+            <div className="table-scroll developer-table-wrap developer-detail-table" tabIndex={0}>
               <table className="developer-table developer-cron-table">
                 <thead><tr><th scope="col">{copy.job}</th><th scope="col">{copy.schedule}</th><th scope="col">{copy.lastRun}</th><th scope="col">{copy.failures}</th></tr></thead>
                 <tbody>{metrics.cron_jobs.map((job) => (
@@ -199,7 +203,7 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
             </div>
             ) },
             { ...tabs[3], content: (
-            <div className="table-scroll developer-table-wrap developer-detail-table">
+            <div className="table-scroll developer-table-wrap developer-detail-table" tabIndex={0}>
               <>
                 <table className="developer-table">
                   <thead><tr><th scope="col">{copy.day}</th><th scope="col" className="num">{copy.database}</th><th scope="col" className="num">{copy.storage}</th></tr></thead>

@@ -154,14 +154,15 @@ export async function loadDeveloperAccounts(pageNumber: number, filter: Develope
   for (const account of directoryAccounts ?? []) byRole[account.role ?? "none"] += 1;
 
   if (!filtered) {
-    const { data, error } = await client.auth.admin.listUsers({ page, perPage: USERS_PER_PAGE + 1 });
-    if (error) throw new Error("Could not list Supabase accounts");
+    // Exactly one page: asking for one more made Auth start the next page one account too late, so it was never shown.
+    const { data, error } = await client.auth.admin.listUsers({ page, perPage: USERS_PER_PAGE });
+    if (error) throw new Error(`Could not list Supabase accounts (${error.code ?? error.status ?? "unknown"})`);
     const total = directoryAccounts?.length ?? null;
     return {
       page,
       pages: total === null ? null : Math.max(1, Math.ceil(total / USERS_PER_PAGE)),
-      accounts: data.users.slice(0, USERS_PER_PAGE).map((user) => toDeveloperAccount(user)),
-      hasNext: data.users.length > USERS_PER_PAGE,
+      accounts: data.users.map((user) => toDeveloperAccount(user)),
+      hasNext: page * USERS_PER_PAGE < (total ?? data.total),
       totals: total === null ? null : { all: total, matching: total, byRole },
     };
   }

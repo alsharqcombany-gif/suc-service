@@ -35,7 +35,7 @@ export const PLAN_LIMITS: Record<PlanLimits["plan"], PlanLimits> = {
   pro: { plan: "pro", databaseBytes: 8 * GB, storageBytes: 100 * GB, egressBytes: 250 * GB },
 };
 
-export type HealthCheckKey = "database" | "databaseSize" | "storageSize" | "connections" | "cronJobs" | "delayMonitor" | "gpsRetention" | "imageRetention" | "backups" | "staleTrips";
+export type HealthCheckKey = "database" | "databaseSize" | "storageSize" | "connections" | "cronJobs" | "delayMonitor" | "gpsRetention" | "fileRetention" | "accountErasure" | "backups" | "staleTrips";
 
 export type HealthCheck = Readonly<{ key: HealthCheckKey; status: HealthStatus; /** Values for the message (sizes in bytes, ages in hours, …). */ values: Record<string, number | string | null> }>;
 
@@ -52,8 +52,6 @@ export type SystemHealth = Readonly<{
 }>;
 
 const HOUR = 3_600_000;
-/** Uploaded images are kept this long when a run does not report the setting (`retention_settings.uploaded_images`). */
-const IMAGE_RETENTION_DEFAULT_DAYS = 90;
 const ratioStatus = (used: number, limit: number): HealthStatus => (used >= limit * 0.9 ? "critical" : used >= limit * 0.7 ? "warning" : "healthy");
 const ageHours = (iso: string | null | undefined, now: number) => (iso ? Math.max(0, (now - Date.parse(iso)) / HOUR) : null);
 const round1 = (value: number | null) => (value === null ? null : Math.round(value * 10) / 10);
@@ -106,15 +104,29 @@ export function evaluateHealth(metrics: SystemMetrics | null, input: { latencyMs
     values: { hoursSinceSuccess: round1(gpsAge), retentionDays: metrics.gps.retention_days, oldestPoint: metrics.gps.oldest_point },
   });
 
-  // Image retention runs in the app (GET /api/cron/image-retention, daily), so it is not a pg_cron job.
-  const images = run("image_retention");
-  const imagesAge = ageHours(images?.last_success, now);
-  const imageDays = typeof images?.details.days === "number" ? images.details.days : IMAGE_RETENTION_DEFAULT_DAYS;
+  // The app's own daily jobs (vercel.json crons), so they are not pg_cron jobs. While their switches are off they only count.
+  const appJob = (job: string) => {
+    const last = run(job);
+    const age = ageHours(last?.last_success, now);
+    const status: HealthStatus = last?.status === "failed" ? "warning" : age === null ? "unknown" : age > 48 ? "warning" : "healthy";
+    return { status, hours: round1(age), details: last?.details ?? {} };
+  };
+  const files = appJob("file_retention");
+  const kind = (key: string) => {
+    const value = files.details[key] as { deleting?: unknown; due?: unknown; deleted?: unknown } | undefined;
+    const count = (figure: unknown) => (typeof figure === "number" ? figure : null);
+    return { on: value?.deleting === true ? 1 : 0, due: count(value?.due), deleted: count(value?.deleted) };
+  };
+  const photos = kind("photo");
+  const voice = kind("voice");
   checks.push({
-    key: "imageRetention",
-    status: imagesAge === null ? "unknown" : images?.status === "failed" || imagesAge > 48 ? "warning" : "healthy",
-    values: { hoursSinceSuccess: round1(imagesAge), retentionDays: imageDays },
+    key: "fileRetention",
+    status: files.status,
+    values: { hoursSinceSuccess: files.hours, photosOn: photos.on, photosDue: photos.due, photosDeleted: photos.deleted, voiceOn: voice.on, voiceDue: voice.due, voiceDeleted: voice.deleted },
   });
+  const erasure = appJob("account_erasure");
+  const figure = (key: string) => (typeof erasure.details[key] === "number" ? (erasure.details[key] as number) : null);
+  checks.push({ key: "accountErasure", status: erasure.status, values: { hoursSinceSuccess: erasure.hours, on: erasure.details.erasing === true ? 1 : 0, due: figure("due"), erased: figure("erased") } });
 
   // Backups: the newest verified run of any backup tool. None recorded: unknown, never healthy.
   const backups = ["backup-local", "backup-github"].map(run).filter((entry) => entry !== undefined);

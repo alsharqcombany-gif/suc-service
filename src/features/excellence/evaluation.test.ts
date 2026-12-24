@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildEvaluationResults, buildWorkerGroupResults, DEFAULT_CRITERIA, evaluationWindows, parseCriteria, parseEvaluation, parseStarValues, resolveEvaluationWindow,
+  buildEvaluationResults, buildWorkerGroupResults, DEFAULT_CRITERIA, evaluationWindows, monthlyParts, parseCriteria, parseEvaluation, parseStarValues, resolveEvaluationWindow,
   dailyPoints, followupInputs, pointsFor, scoreBuckets, type EvaluationCriteria, type TaskBucket,
 } from "./evaluation";
 
@@ -204,6 +204,7 @@ test("evaluation: name, branch, period (custom range up to 367 days) and aggrega
   assert.deepEqual(parseEvaluation({ ...base, name: "x" }), { ok: false, error: "invalidName" });
   assert.deepEqual(parseEvaluation({ ...base, branchIds: ["branch-1"] }), { ok: false, error: "invalidBranch" });
   assert.deepEqual(parseEvaluation({ ...base, branchIds: BRANCH_A }), { ok: false, error: "invalidBranch" }, "not a list");
+  assert.ok(parseEvaluation({ ...base, period: "year" }).ok, "annual");
   assert.deepEqual(parseEvaluation({ ...base, period: "week" }), { ok: false, error: "invalidPeriod" });
   assert.deepEqual(parseEvaluation({ ...base, aggregate: "max" }), { ok: false, error: "invalidAggregate" });
   assert.ok(parseEvaluation({ ...base, period: "custom", periodStart: "2026-01-01", periodEnd: "2027-01-02" }).ok, "367 days");
@@ -230,6 +231,50 @@ test("periods: Riyadh months and quarters, most recent first; custom range is in
   assert.deepEqual(custom, [{ key: "custom", start: Date.parse("2026-11-30T21:00:00Z"), end: Date.parse("2026-12-15T21:00:00Z") }]);
   assert.equal(resolveEvaluationWindow({ period: "month", periodStart: null, periodEnd: null }, "2026-05", now)?.key, "2026-05");
   assert.equal(resolveEvaluationWindow({ period: "month", periodStart: null, periodEnd: null }, "2020-01", now)?.key, "2027-01", "unknown key → current period");
+});
+
+test("annual period: the Riyadh calendar year, distinct from months, leap years included", () => {
+  // 01:00 on 1 January 2027 in Riyadh is still 2026 in UTC.
+  const now = Date.parse("2026-12-31T22:00:00Z");
+  const annual = { period: "year", periodStart: null, periodEnd: null } as const;
+  const years = evaluationWindows(annual, now);
+  assert.deepEqual(years.map((window) => window.key), ["2027", "2026", "2025", "2024", "2023"]);
+  assert.equal(years[1].start, Date.parse("2025-12-31T21:00:00Z"));
+  assert.equal(years[1].end, Date.parse("2026-12-31T21:00:00Z"));
+  assert.equal(years[1].end, years[0].start);
+  const DAY = 24 * 60 * 60_000;
+  assert.equal((years[1].end - years[1].start) / DAY, 365);
+  assert.equal((years[3].end - years[3].start) / DAY, 366, "2024 is a leap year");
+  assert.equal(resolveEvaluationWindow(annual, "2025", now)?.key, "2025");
+  assert.equal(resolveEvaluationWindow(annual, "2026-12", now)?.key, "2027", "a month key is not a year");
+
+  const parts = monthlyParts(years[1]);
+  assert.equal(parts.length, 12);
+  assert.equal(parts[0].start, years[1].start);
+  assert.equal(parts[11].end, years[1].end);
+  for (let index = 1; index < parts.length; index += 1) assert.equal(parts[index].start, parts[index - 1].end, "no gap or overlap");
+  const range = evaluationWindows({ period: "custom", periodStart: "2026-01-15", periodEnd: "2026-03-10" }, now)[0];
+  assert.deepEqual(monthlyParts(range).map((part) => (part.end - part.start) / DAY), [17, 28, 10]);
+});
+
+test("annual results: summed over the year against annual thresholds, history by month", () => {
+  const criteria = parseCriteria({ taskPoints: { types: {}, other: 1 }, volume: { enabled: true, hardFrom: 20, hardShare: 50 } });
+  assert.ok(criteria.ok);
+  const bucket = (workerId: string, day: string, tasks: number): TaskBucket => ({ workerId, day, taskType: null, status: "approved", rating: null, followupRating: null, followupStars: null, onTime: null, tasks, stars: 0, starred: 0 });
+  const buckets = [bucket("w1", "2026-01-01", 10), bucket("w1", "2026-01-20", 5), bucket("w1", "2026-12-31", 15), bucket("w2", "2026-06-10", 5)];
+  const input = { branches: [{ id: "b1", name: "B" }], workers: [{ id: "w1", name: "A", branchId: "b1" }, { id: "w2", name: "Z", branchId: "b1" }], buckets, locale: "en" };
+  const evaluation = { branchIds: [], aggregate: "total" as const, criteria: criteria.value };
+  const [annual] = buildEvaluationResults({ ...input, evaluation: { ...evaluation, period: "year" } });
+  const [first, second] = annual.workers;
+  // 30 tasks: 20 points in full, the 10 after the yearly threshold at half.
+  assert.equal(first.score.earned, 25);
+  assert.equal(first.score.total, 10);
+  assert.deepEqual([second.score.earned, second.score.total, second.rank], [5, 2, 2]);
+  assert.deepEqual(first.score.days.map(({ day, approved, points, cumulative }) => [day, approved, points, cumulative]), [["2026-01", 15, 15, 15], ["2026-12", 15, 10, 25]]);
+  // The same tasks give the same scores whatever the history's rows are.
+  const [daily] = buildEvaluationResults({ ...input, evaluation: { ...evaluation, period: "month" } });
+  assert.deepEqual(daily.workers.map((worker) => [worker.rank, worker.score.earned, worker.score.facts]), annual.workers.map((worker) => [worker.rank, worker.score.earned, worker.score.facts]));
+  assert.equal(daily.workers[0].score.days.length, 3);
 });
 
 test("evaluation: scope of chosen branches or chosen Workers", () => {
@@ -259,4 +304,25 @@ test("points have no ceiling; the most points = 10 stars, the others their share
   const buckets = [bucket({ workerId: "a", tasks: 140 }), bucket({ workerId: "m", tasks: 70 })];
   const group = buildWorkerGroupResults({ evaluation: { workerIds: ["a", "m"], criteria: VOLUME }, branches: [], workers, buckets, locale: "en" });
   assert.deepEqual(group.map((worker) => [worker.name, worker.score.earned, worker.score.total]), [["Ali", 140, 10], ["Mohamed", 70, 5]]);
+});
+
+test("the same work earns the same points and rank whatever order it was done in", () => {
+  const parsed = parseEvaluation({
+    name: "Order", scope: "branches", branchIds: [], period: "month",
+    criteria: { taskPoints: { types: { other: 3.33, refueling: 2.51, standard_wash: 0.77 }, other: 0 }, volume: { enabled: true, hardFrom: 70, hardShare: 50, followupPoints: false } },
+  });
+  assert.ok(parsed.ok);
+  const types = ["other", "refueling", "standard_wash"];
+  for (let seed = 0; seed < 500; seed += 1) {
+    const work = Array.from({ length: 6 }, (_, i) => ({ taskType: types[(seed + i * (1 + (seed % 5))) % 3], tasks: 3 + ((seed * 7 + i * 5) % 12) }));
+    const buckets = (workerId: string, list: typeof work): TaskBucket[] => list.map((entry, i) => ({
+      workerId, day: `2026-12-0${i + 1}`, status: "approved", rating: null, followupRating: null, followupStars: null, onTime: null, stars: 0, starred: 0, ...entry,
+    }));
+    const [branch] = buildEvaluationResults({
+      evaluation: parsed.value, branches: [{ id: "b", name: "B" }], locale: "en",
+      workers: [{ id: "1", name: "A", branchId: "b" }, { id: "2", name: "C", branchId: "b" }],
+      buckets: [...buckets("1", work), ...buckets("2", [...work].reverse())],
+    });
+    assert.deepEqual(branch.workers.map((worker) => [worker.rank, worker.score.earned]), [[1, branch.workers[0].score.earned], [1, branch.workers[0].score.earned]], `seed ${seed}`);
+  }
 });

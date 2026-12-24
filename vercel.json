@@ -1,7 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "npm run vercel-build",
+  "regions": ["fra1"],
   "crons": [
-    { "path": "/api/cron/image-retention", "schedule": "15 2 * * *" }
+    { "path": "/api/cron/file-retention", "schedule": "15 4 * * *" },
+    { "path": "/api/cron/account-erasure", "schedule": "45 4 * * *" }
   ]
 }

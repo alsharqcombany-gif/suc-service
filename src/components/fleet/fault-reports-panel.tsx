@@ -1,5 +1,6 @@
 "use client";
 
+import { VoiceNote } from "@/components/media/voice-note";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -145,10 +146,10 @@ export function FaultReportsPanel({ locale, messages, reports, focused, branches
               <span className="field-label">{text.reason}</span>
               <p className="fault-report-reason" dir="auto">{shown.description}</p>
             </section>
-            {shown.voiceUrl ? (
+            {shown.voiceUrl || shown.voiceGone ? (
               <section className="field">
                 <span className="field-label">{text.voice}</span>
-                <audio className="work-voice" controls preload="none" src={shown.voiceUrl} aria-label={text.voice} />
+                <VoiceNote url={shown.voiceUrl} gone={shown.voiceGone} label={text.voice} messages={messages} />
               </section>
             ) : null}
             <section className="field">
@@ -163,7 +164,7 @@ export function FaultReportsPanel({ locale, messages, reports, focused, branches
                     </a>
                   ))}
                 </div>
-              ) : <p className="field-hint">{text.noPhotos}</p>}
+              ) : <p className="field-hint">{shown.photoCount > 0 ? messages.communicationsPage.fileExpired : text.noPhotos}</p>}
             </section>
             {shown.unassigned ? <p className="notice tone-warning" role="note">{text.unassigned}</p> : null}
             {!shown.cardId && shown.openCard ? <p className="notice" role="note">{text.linkHint}</p> : null}

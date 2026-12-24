@@ -114,7 +114,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget).entries());
     startInspection(async () => {
-      const result = await saveCardInspection(card.id, { ...data, updatedAt: card.updatedAt });
+      const result = await saveCardInspection(card.id, { ...data, updatedAt: card.updatedAt }).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setInspectionError(copy.cardErrors[result.error]);
       setInspectionError(null);
       done(text.inspectionSaved);
@@ -126,7 +126,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
     const formElement = event.currentTarget;
     const title = new FormData(formElement).get("title");
     startTask(async () => {
-      const result = await addCardTask(card.id, title);
+      const result = await addCardTask(card.id, title).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setTaskError(copy.cardErrors[result.error]);
       setTaskError(null);
       formElement.reset();
@@ -136,7 +136,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
 
   function completeTask(taskId: string) {
     startTask(async () => {
-      const result = await completeCardTask(card.id, taskId);
+      const result = await completeCardTask(card.id, taskId).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setTaskError(copy.cardErrors[result.error]);
       setTaskError(null);
       done(copy.common.updatedToast);
@@ -364,6 +364,8 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
               ) : null)}
             </div>
           )}
+          {/* The record stays when its file was deleted after 90 days (2026-12-24). */}
+          {card.photos.some((photo) => !photo.url) ? <p className="field-hint">{messages.communicationsPage.fileExpired}</p> : null}
         </ModalTabPanel>
         <ModalTabPanel idPrefix="fleet-work" tab="trips" active={workTab === "trips"}>
           {card.trips.length === 0 ? <p className="empty-state">{text.noTrips}</p> : (

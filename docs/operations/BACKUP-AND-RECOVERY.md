@@ -45,7 +45,7 @@ node scripts/backup/export-data.mjs --out /mnt/backup --keep 30
 
 #### The read-only backup account (`backup_reader`)
 
-Without `BACKUP_DATABASE_URL` the export reads tables with the app's `SUPABASE_SECRET_KEY`. That key can change and delete everything, and it cannot read four history tables (`message_revisions`, `appeal_settings`, `work_report_evaluation_history`, `evaluation_ranking_changes`), so those runs are `INCOMPLETE`. Migration `20261223240000_backup_reader.sql` (applied 2026-12-23) created an account that can only read what a restore needs. It has no password yet. To start using it, once:
+Without `BACKUP_DATABASE_URL` the export reads tables with the app's `SUPABASE_SECRET_KEY`. That key can change and delete everything, and it cannot read four history tables (`message_revisions`, `appeal_settings`, `work_report_evaluation_history`, `evaluation_ranking_changes`), so those runs are `INCOMPLETE`. Migration `20261223240000_backup_reader.sql` created an account that can only read what a restore needs. **In use on live since 2026-12-24 14:46 UTC** (first run: `OK`, 68 tables, 107,013 rows, 12,366 files, 37 s). To set it up again on another computer, or to change its password:
 
 1. Make a long random password. In Supabase → SQL Editor: `ALTER ROLE backup_reader PASSWORD '…';`
 2. Download the database certificate (Supabase → Database → Settings → SSL configuration) to a folder outside the repository.
@@ -54,7 +54,11 @@ Without `BACKUP_DATABASE_URL` the export reads tables with the app's `SUPABASE_S
    - `BACKUP_DATABASE_CA`: the path of the certificate
 4. `systemctl --user start suc-backup.service`; the log must say `OK`, not `INCOMPLETE`.
 
-All tables are then read at one moment in time, and `auth.identities` and the position of every number counter are saved too. The files are still downloaded with the secret key, and the run is recorded with it: this account has no access to Storage.
+It needs migration `20261224170000_backup_reader_access.sql` (on live since 2026-12-24). Supabase does not let anyone grant this account the `auth` schema, so without the migration these steps end in `permission denied for schema auth`. It adds two read-only functions for the accounts (`backup_auth_users()`, `backup_auth_identities()`) that only `backup_reader` may call, and lets it read the list of stored files.
+
+All tables, and the list of files, are then read at one moment in time, and `auth.identities` and the position of every number counter are saved too. The run needs about 80 database statements instead of about 5,400 and takes a few seconds plus the new files (measured on a test copy). The files themselves are still downloaded with the secret key, and the run is recorded with it.
+
+Tested 2026-12-24 on the test copy with the real systemd service: with the app's key `INCOMPLETE` (the four tables); with `backup_reader` but without the migration `FAILED`; with both `OK` (68 tables, 106,969 rows, 12,366 files, 4 s).
 
 To stop it: `ALTER ROLE backup_reader NOLOGIN;`
 
@@ -63,7 +67,7 @@ To stop it: `ALTER ROLE backup_reader NOLOGIN;`
 Unit files are in `scripts/backup/systemd/`. Install or reinstall:
 
 ```bash
-cp scripts/backup/systemd/suc-backup.{service,timer} ~/.config/systemd/user/
+cp scripts/backup/systemd/*.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now suc-backup.timer
 systemctl --user list-timers suc-backup.timer        # next run
 systemctl --user start suc-backup.service            # run now
@@ -71,16 +75,43 @@ journalctl --user -u suc-backup.service -n 50        # output of the last runs
 loginctl enable-linger "$USER"                       # optional: also run while nobody is signed in
 ```
 
-- Daily at 04:30 local time (+ up to 10 min random delay). `Persistent=true`: a run missed while the computer was off is made at the next start.
+- Daily at 04:30 local time (+ up to 10 min random delay). `Persistent=true`: a run missed while the computer was off is made at the next start. In practice this has meant about 11:15 on working days, when the live database is busiest; leave the computer on overnight, or switch to the `backup_reader` route above, which is far lighter.
 - One run at a time: a lock file (`~/suc-backups/.backup.lock`) makes a second run exit with `SKIPPED`; a lock left by a crashed run is taken over.
 - Each run, succeeded or failed, is written to `~/suc-backups/backup.log` and recorded in the database (`record_backup_run`, job `backup-local`).
+- A failed or incomplete run also shows a message on the desktop that stays until it is closed (`suc-backup-failed.service`, tested 2026-12-24 with an incomplete run and with an unreachable server). A run that never starts (computer off) is noticed by the Developer dashboard: warning after 26 h, critical after 48 h.
 - Encryption: set `BACKUP_GPG_RECIPIENT` (a GPG public key id) in `.env.local`. After verification the data folder becomes `data-<stamp>.tar.gpg`, its packets are checked, and the plain folder is removed. Keep the private key **off this computer** (password manager + offline copy): without it the backups cannot be restored. Not enabled yet: no key has been chosen. The Storage mirror (`~/suc-backups/storage`) stays unencrypted on the owner-only folder; encrypt the disk or the off-site copy.
 
 Tested 2026-12-16: run started by systemd succeeded (48 relations, 103,509 rows, 12,187 files, 192 s incremental, verified, recorded); a concurrent manual run exited `SKIPPED`; a forced failure (output path blocked) exited 1, logged `FAILED` and was recorded as `failed`.
 
-The file mirror only grows: a file deleted in the app (90-day image retention, removed account) stays in the mirror until someone removes it there.
+A photo or recording deleted by the 90-day cleanup stays in the mirror for 90 more days (user decision 2026-12-24). With `BACKUP_EXPIRE_DELETED_FILES=true` the run then removes it here and in the off-device copy; without it the run only counts them (`deleted-files=` in the log). A file that disappeared for any other reason is never removed.
 
-Then copy `~/suc-backups` to a **second, independent location** (an external disk, or company cloud storage with versioning). One copy on one laptop is not a backup.
+One copy on one laptop is not a backup: set up 3.1b.
+
+### 3.1b Encrypted copy outside this computer (`scripts/backup/offsite.mjs`; needs setup)
+
+After every good local backup the same run sends an encrypted copy to a storage bucket, using [restic](https://restic.net). Everything, names included, is encrypted on this computer first, so the provider holds only unreadable data. If the copy fails, the run is `INCOMPLETE`: desktop message, log, Developer dashboard. The local backup stays. The run also checks the copy, and reads back a different thirtieth of it every day.
+
+Set up once:
+
+1. Open a storage account with an S3 address (for example Backblaze B2, EU region), owned by the company. Make one **private** bucket, and a key that opens only that bucket.
+2. Install restic 0.17 or later. Download the program and `SHA256SUMS` from its GitHub releases and compare the checksum.
+3. Make the password: `(umask 077; openssl rand -base64 32 > ~/.config/suc/offsite.key)`. **Write it into the company's password manager and keep a paper copy. If it is lost, no off-device backup can ever be opened; if it exists only on this computer, the copy is useless when the computer is lost.**
+4. In `.env.local` on this computer only (never Vercel, never git: the repository is public): `BACKUP_OFFSITE_REPOSITORY=s3:https://<endpoint>/<bucket>`, `BACKUP_OFFSITE_KEY_ID`, `BACKUP_OFFSITE_KEY`, `BACKUP_OFFSITE_PASSWORD_FILE`, and `BACKUP_RESTIC` if restic is not on the PATH.
+5. `node scripts/backup/offsite.mjs init`, then `systemctl --user start suc-backup.service`. The log must say `OK … offsite=yes`.
+6. Restore it once **on another computer**, with only the bucket key and the password from the password manager.
+
+Restore, on any computer with this repository, restic and those settings:
+
+```bash
+node scripts/backup/offsite.mjs status                      # what is there
+node scripts/backup/offsite.mjs verify                      # reads everything back
+node scripts/backup/offsite.mjs restore --to ~/suc-restore  # newest backup, or --data <id>
+node scripts/backup/restore.mjs --from ~/suc-restore/data-<stamp>   # then as in section 4
+```
+
+A backup older than the removal of some photo copies still restores completely, except those photos: add `--missing-files-ok`.
+
+An unreachable provider is retried for about 15 minutes before the run fails.
 
 ### 3.2 Daily encrypted `pg_dump` in GitHub Actions (full fidelity; needs setup)
 
@@ -154,6 +185,8 @@ node scripts/backup/restore.mjs --from ~/suc-backups/data-<stamp> --files      #
 
 | Date | Backup | Result | Duration |
 |---|---|---|---|
+| 2026-12-24 | `snapshot-20261224T135734Z` (106,967 rows, 12,366 files) | **Restored into an isolated Supabase copy built from live's 105 migrations: 0 rows differ, 173 foreign keys valid, 0 files missing, 200 of 200 sampled checksums equal.** The seven pending migrations were then applied, re-run and rolled back on it without changing a row. | 6 s database, 2 min 41 s files, plus the project setup |
+| 2026-12-24 | `snapshot-20261224T124750Z` (106,961 rows, 12,366 files) | **Restored into an isolated Supabase copy (database and files) and compared row by row: 0 differences, 0 files missing, 200 of 200 sampled checksums equal.** All 116 pages of the eight roles opened on it without an error. | about 5 min plus the project setup |
 | 2026-12-23 | `data-20261223T171254Z` (106,573 rows, 12,347 files, 209 MB) | **Restored into an empty local PostgreSQL 17** built from all 105 migrations: 64 tables, 106,561 rows (the other 12 belong to a view), 173 foreign keys without a missing row. Exported again as `backup_reader` and restored into a second empty database: every table identical except the two that hold withheld secrets; counters identical. Files uploaded to a local stand-in for Storage with the real bucket limits and read back identical. **Not yet done in a second Supabase project**, so Supabase sign-in, the real Storage service and the network time are untested. | 4 s database, 8 s files (local) |
 | 2026-12-16 | `data-20261216T113747Z` (systemd run) | Integrity verified; recorded in the database. **Not restored into a second project.** | n/a |
 | 2026-12-16 | `data-20261216T091057Z` logical export (103,241 rows, 12,187 files, 201 MB) | Integrity verified (counts and SHA-256 re-read). **Not yet restored into a second project: no second project exists.** | n/a |

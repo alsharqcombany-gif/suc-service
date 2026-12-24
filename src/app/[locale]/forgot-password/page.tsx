@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AuthScreen } from "@/components/auth/auth-screen";
-import { PasswordResetRequestForm } from "@/components/auth/password-forms";
+import { PasswordResetRequestForm, RecoveryCodeForm } from "@/components/auth/password-forms";
 import { getLocalizedPath, isLocale } from "@/i18n/config";
 import { getMessages } from "@/i18n/dictionaries";
 
@@ -21,7 +21,12 @@ export default async function ForgotPasswordPage({ params }: { params: Promise<{
       description={auth.passwordHelpDescription}
       cardClassName="password-help-card"
     >
-      <PasswordResetRequestForm locale={localeParam} messages={auth} />
+      <RecoveryCodeForm locale={localeParam} messages={auth} />
+      <details className="auth-more">
+        <summary>{auth.recovery.byEmail}</summary>
+        <p>{auth.recovery.byEmailHint}</p>
+        <PasswordResetRequestForm locale={localeParam} messages={auth} />
+      </details>
       <p className="auth-switch">
         <Link className="auth-back-link" href={getLocalizedPath(localeParam, "login")}>
           {auth.backToLogin}

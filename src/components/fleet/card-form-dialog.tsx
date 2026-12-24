@@ -188,13 +188,13 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, branche
     const values = { ...data, faultType, centerId, technicians, ...(editing ? {} : { faultDays: days, faultUnit: hoursAllowed ? unit : "days" }) };
     startTransition(async () => {
       if (editing) {
-        const result = await updateMaintenanceCard(card.id, { ...values, updatedAt: card.updatedAt });
+        const result = await updateMaintenanceCard(card.id, { ...values, updatedAt: card.updatedAt }).catch(() => ({ ok: false as const, error: "failed" as const }));
         if (!result.ok) return setError(copy.cardErrors[result.error]);
         setError(null);
         onSaved(copy.common.updatedToast, card.id);
         return;
       }
-      const result = await createMaintenanceCard(values);
+      const result = await createMaintenanceCard(values).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setError(copy.cardErrors[result.error]);
       const failed = files.length ? await uploadPhotos(result.value, files) : 0;
       setError(null);

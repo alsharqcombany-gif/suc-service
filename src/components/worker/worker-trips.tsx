@@ -53,7 +53,7 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
   async function end() {
     if (!(await confirm({ title: copy.end, message: text.endConfirm, confirmLabel: copy.end, cancelLabel: messages.fleet.common.cancel, icon: <StopIcon /> }))) return;
     startTransition(async () => {
-      const result = await endOwnTrip();
+      const result = await endOwnTrip().catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setError(text.errors[result.error]);
       setError(null);
       toast.show(text.ended);

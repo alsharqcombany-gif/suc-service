@@ -1,4 +1,5 @@
 import "server-only";
+import { inChunks } from "@/lib/supabase/in-chunks";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { hasPermission, travelerRolesFor } from "@/features/auth/permissions";
@@ -457,13 +458,10 @@ async function supportItems(actor: SupportActor, now: number): Promise<FeedItem[
 
 /** Which of `keys` this reader has a row for in a per-reader key table (read marks, acknowledgements). */
 async function itemKeys(client: Client, table: "notification_item_reads" | "notification_item_acks", readerId: string, keys: readonly string[]): Promise<Set<string>> {
-  const found = new Set<string>();
-  for (let index = 0; index < keys.length; index += 200) {
-    const { data, error } = await client.from(table).select("item_key").eq("user_id", readerId).in("item_key", keys.slice(index, index + 200));
-    if (error) throw new NotificationStoreError(table === "notification_item_reads" ? "reads" : "acks", error.code);
-    for (const row of (data ?? []) as { item_key: string }[]) found.add(row.item_key);
-  }
-  return found;
+  // 200 keys in one request were too long for its URL: a reader with that many alerts got no feed at all (QA 2026-12-24).
+  const { data, error } = await inChunks<{ item_key: string }>(keys, (chunk) => client.from(table).select("item_key").eq("user_id", readerId).in("item_key", chunk));
+  if (error) throw new NotificationStoreError(table === "notification_item_reads" ? "reads" : "acks", error.code);
+  return new Set(data.map((row) => row.item_key));
 }
 
 /** Trips started this long ago or less raise a trip-start alert. */
@@ -486,16 +484,20 @@ type TripAlertRow = {
 async function tripStartItems(client: Client, scope: readonly TravelerRole[], now: number): Promise<FeedItem[]> {
   // Each department hears only its own travelers' trips (2026-12-22): Drivers → Applications, the rest → Follow-up.
   if (scope.length === 0) return [];
-  const { data, error } = await client.from("trips")
+  const longAfter = TRACKING_CONFIG.staleTripHours * HOUR_MS;
+  const trips = (until: number) => client.from("trips")
     .select("id,driver_id,destination,started_at,ended_at,vehicle:vehicles!vehicle_id(plate_number,status,branch:branches(name)),branch:branches!branch_id(name)")
     .in("traveler_role", [...scope])
-    .gte("started_at", new Date(now - TRIP_ALERT_WINDOW_MS).toISOString()).lte("started_at", new Date(now).toISOString())
+    .gte("started_at", new Date(now - TRIP_ALERT_WINDOW_MS).toISOString()).lte("started_at", new Date(until).toISOString())
     .order("started_at", { ascending: false }).limit(LIMIT);
+  // Trips open for too long are read on their own: on a busy day newer trips filled the limit and their alert was lost.
+  const [recent, open] = await Promise.all([trips(now), trips(now - longAfter).is("ended_at", null)]);
+  const error = recent.error ?? open.error;
   if (error) throw new NotificationStoreError("trips", error.code);
-  const rows = (data ?? []) as unknown as TripAlertRow[];
+  const found = [...(recent.data ?? []), ...(open.data ?? [])] as unknown as TripAlertRow[];
+  const rows = [...new Map(found.map((row) => [row.id, row])).values()];
   if (rows.length === 0) return [];
   const names = await displayNames(client, [...new Set(rows.map((row) => row.driver_id).filter((id): id is string => typeof id === "string"))]);
-  const longAfter = TRACKING_CONFIG.staleTripHours * HOUR_MS;
   const entries = rows.flatMap((row) => [
     { row, long: false, at: Date.parse(row.started_at) },
     ...(row.ended_at === null && Date.parse(row.started_at) + longAfter <= now ? [{ row, long: true, at: Date.parse(row.started_at) + longAfter }] : []),

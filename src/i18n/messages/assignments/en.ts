@@ -130,7 +130,7 @@ export const assignments: AssignmentMessages = {
     acceptFirst: "Accept the task first.",
     shiftNotStarted: "Your shift has not started yet. The task is offered to you when it does.",
     activeTask: "You have an active task. Complete it first.",
-    invalidStartTime: "Choose a later start time (within a year).",
+    invalidStartTime: "Choose a start time at least 5 minutes from now (within a year).",
     invalidLocation: "Paste a valid location link or choose the place on the map.",
     notYet: "The task's start time has not come yet.",
     onHold: "The task is on hold. Resume it first.",

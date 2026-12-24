@@ -6,16 +6,24 @@
  */
 
 export const LIVE_CAMERA = {
-  /** Time between frames while someone is watching. */
-  frameIntervalMs: 3_000,
+  /** Time between frames while someone is watching (user request 2026-12-24: one second, was three). */
+  frameIntervalMs: 1_000,
+  /**
+   * How long one frame may take to be confirmed by the server. No other frame is sent meanwhile, so a slow
+   * network gets fewer frames instead of a growing queue of old ones.
+   */
+  sendTimeoutMs: 5_000,
   /** Longest edge of a sent frame. */
   maxEdgePx: 480,
   /** JPEG qualities to try, best first, until a frame fits `maxFrameChars`. */
   qualities: [0.6, 0.45, 0.3] as const,
   /** Base64 data-URL budget per frame, well under the Realtime payload limit. */
   maxFrameChars: 150_000,
+  /** A frame confirmed slower than this lowers the quality; this many in a row below it raise it again. */
+  slowSendMs: 600,
+  fastSendsToRecover: 10,
   /** The viewer shows the feed as stale after this long without a frame. */
-  staleAfterMs: 10_000,
+  staleAfterMs: 6_000,
   event: "frame",
 } as const;
 
@@ -25,6 +33,17 @@ export function liveCameraTopic(userId: string): string {
 
 export type LiveCameraRole = "publisher" | "viewer";
 export type LiveFrame = Readonly<{ image: string; at: number }>;
+
+/** Quality the publisher sends at (`index` in `LIVE_CAMERA.qualities`), and the fast sends in a row since it last changed. */
+export type FrameQuality = Readonly<{ index: number; fast: number }>;
+export const BEST_QUALITY: FrameQuality = { index: 0, fast: 0 };
+
+/** The quality of the next frame after one was sent: lower when the network was slow or lost it, better after a run of fast sends. */
+export function nextFrameQuality(current: FrameQuality, sent: Readonly<{ ok: boolean; tookMs: number }>): FrameQuality {
+  if (!sent.ok || sent.tookMs > LIVE_CAMERA.slowSendMs) return { index: Math.min(current.index + 1, LIVE_CAMERA.qualities.length - 1), fast: 0 };
+  if (current.index === 0) return BEST_QUALITY;
+  return current.fast + 1 >= LIVE_CAMERA.fastSendsToRecover ? { index: current.index - 1, fast: 0 } : { index: current.index, fast: current.fast + 1 };
+}
 
 /** Counts presences by role in a Realtime presence state (`channel.presenceState()`). */
 export function countPresence(state: Readonly<Record<string, readonly unknown[]>>, role: LiveCameraRole): number {

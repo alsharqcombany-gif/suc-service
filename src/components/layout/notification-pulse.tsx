@@ -147,7 +147,7 @@ export function AlertSoundToggle({ messages }: Readonly<{ messages: Messages }>)
 
 // ── Sound ─────────────────────────────────────────────────────────────────────
 let audio: AudioContext | null = null;
-let pending: Readonly<{ tone: Tone; critical: boolean }> | null = null;
+let pending: Readonly<{ tone: Tone; critical: boolean; ids: readonly string[] }> | null = null;
 /** The notes of the sound playing now (one sound at a time), and whether it is a critical alarm. */
 let playing: { nodes: OscillatorNode[]; critical: boolean; startedAt: number } | null = null;
 
@@ -211,24 +211,63 @@ export function stopAlertSound(options: Readonly<{ critical?: boolean; startedBy
   playing = null;
 }
 
-function playTone(tone: Tone, critical = false) {
+const SOUNDED_KEY = "suc.sounded";
+const SOUNDED_MS = 60_000;
+const SOUND_LOCK_MS = 10_000;
+
+/** The ids no window of this browser has sounded in the last minute; marks them as sounded. */
+function notYetSounded(ids: readonly string[]): readonly string[] {
+  try {
+    const now = Date.now();
+    const stored = JSON.parse(window.localStorage.getItem(SOUNDED_KEY) ?? "{}") as Record<string, number>;
+    const recent = Object.fromEntries(Object.entries(stored).filter(([, at]) => now - at >= 0 && now - at < SOUNDED_MS));
+    const fresh = ids.filter((id) => recent[id] === undefined);
+    window.localStorage.setItem(SOUNDED_KEY, JSON.stringify({ ...recent, ...Object.fromEntries(fresh.map((id) => [id, now])) }));
+    return fresh;
+  } catch {
+    // Storage unavailable: each window sounds for itself.
+    return ids;
+  }
+}
+
+/**
+ * Whether this window is the one to sound these new items. Two open windows learn of the same message in the
+ * same moment, before one sees what the other stored, so the first to take the item's browser-wide lock sounds
+ * it (2026-12-24). A window that catches up later finds the item stored. No ids: always sounds.
+ */
+async function claimSound(ids: readonly string[]): Promise<boolean> {
+  if (ids.length === 0) return true;
+  const fresh = notYetSounded(ids);
+  if (fresh.length === 0) return false;
+  if (!("locks" in navigator)) return true;
+  const taken = await Promise.all(fresh.map((id) => new Promise<boolean>((resolve) => {
+    navigator.locks.request(`suc.sound:${id}`, { ifAvailable: true }, (lock) => {
+      resolve(lock !== null);
+      return lock ? new Promise<void>((release) => { window.setTimeout(release, SOUND_LOCK_MS); }) : undefined;
+    }).catch(() => resolve(true));
+  })));
+  return taken.some(Boolean);
+}
+
+function playTone(tone: Tone, critical = false, ids: readonly string[] = []) {
   if (readMuted()) return;
   const ctx = context();
   if (!ctx) return;
   if (ctx.state !== "running") {
     // Not yet allowed: keep the most important tone for the first interaction.
-    if (!pending || critical || (tone === "urgent" && !pending.critical)) pending = { tone, critical };
+    if (!pending || critical || (tone === "urgent" && !pending.critical)) pending = { tone, critical, ids };
     void ctx.resume().then(() => { if (ctx.state === "running") flush(); }, () => undefined);
     return;
   }
-  render(ctx, tone, critical);
+  void claimSound(ids).then((mine) => { if (mine) render(ctx, tone, critical); });
 }
 
 function flush() {
   if (!pending || !audio || audio.state !== "running") return;
-  const { tone, critical } = pending;
+  const { tone, critical, ids } = pending;
+  const ctx = audio;
   pending = null;
-  if (!readMuted()) render(audio, tone, critical);
+  if (!readMuted()) void claimSound(ids).then((mine) => { if (mine) render(ctx, tone, critical); });
 }
 
 /** Unlocks audio at the first interaction and plays a tone that was due before it. */
@@ -330,7 +369,7 @@ export function useNotificationPulse(enabled: boolean, userId: string, sound: bo
       // A new critical item joins the shared alarm loop (at most one alarm per interval); a new urgent
       // item plays the urgent tone once, a regular one the chime.
       if (fresh.some((item) => item.critical)) ringUrgent(Math.max(1, alarm.current));
-      else if (tone) playTone(tone);
+      else if (tone) playTone(tone, false, fresh.map((item) => `${userId}:${item.id}`));
       if (fresh.length > 0) arrival.current?.(fresh);
     };
     applyRef.current = apply;

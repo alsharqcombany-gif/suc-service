@@ -68,13 +68,14 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
   const focusId = useFocusTarget("work", ownTasks.items);
 
   const metrics: { key: string; label: string; value: ReactNode; note: string }[] = [
-    {
+    // Only for who can be assigned tasks (Car Wash cannot: the cards said "could not load", QA 2026-12-24).
+    ...(assignments === undefined ? [] : [{
       key: "assigned",
       label: copy.metrics.assigned,
       value: assignedCounts ? n(assignedCounts.new + assignedCounts.in_progress) : unavailable,
       note: assignedCounts ? fill(messages.assignments.openNote, { new: n(assignedCounts.new), inProgress: n(assignedCounts.in_progress) }) : copy.notes.noSource,
     },
-    { key: "due", label: copy.metrics.dueToday, value: due ? n(due.dueToday) : unavailable, note: due ? fill(copy.notes.overdue, { count: n(due.overdue) }) : copy.notes.noSource },
+    { key: "due", label: copy.metrics.dueToday, value: due ? n(due.dueToday) : unavailable, note: due ? fill(copy.notes.overdue, { count: n(due.overdue) }) : copy.notes.noSource }]),
     { key: "completed", label: copy.metrics.completedToday, value: data ? n(data.completedToday) : unavailable, note: copy.notes.completedToday },
     { key: "pending", label: copy.metrics.pending, value: data ? n(data.counts.pending) : unavailable, note: copy.notes.pending },
     { key: "approved", label: copy.metrics.approved, value: data ? n(data.counts.approved) : unavailable, note: data ? fill(copy.notes.approved, { rejected: n(data.counts.rejected) }) : "" },

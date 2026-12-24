@@ -38,7 +38,7 @@ export function WorkshopFormDialog({ open, onClose, onSaved, copy, branches, wor
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget).entries());
     startTransition(async () => {
-      const result = await saveWorkshop(workshop?.id ?? null, { ...data, kind, updatedAt: workshop?.updatedAt });
+      const result = await saveWorkshop(workshop?.id ?? null, { ...data, kind, updatedAt: workshop?.updatedAt }).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setError(copy.workshopErrors[result.error]);
       setError(null);
       onSaved(editing ? form.updated : form.created, result.value);

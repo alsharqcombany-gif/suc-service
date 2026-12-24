@@ -31,6 +31,7 @@ import type { Messages } from "@/i18n/types";
 import type { SystemRoleKey } from "@/lib/roles";
 import { useViewOnly } from "@/components/layout/view-only";
 import { Card } from "@/components/layout/card";
+import { SAUDI_TIME_ZONE } from "@/components/fleet/format";
 
 export type SupportState =
   | { kind: "error"; reason: "forbidden" | "notConfigured" | "unavailable" }
@@ -130,7 +131,7 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
   const [detail, setDetail] = useState<Detail | null>(null);
   const requestRef = useRef(0);
   const detailRef = useRef<HTMLElement>(null);
-  const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }), [locale]);
+  const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: SAUDI_TIME_ZONE }), [locale]);
   const numberFormat = useMemo(() => new Intl.NumberFormat(locale), [locale]);
 
   const roleLabel = (role: string | null) => (role && role in messages.navigation.roles ? messages.navigation.roles[role as SystemRoleKey] : null);

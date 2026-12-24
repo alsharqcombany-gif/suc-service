@@ -81,7 +81,7 @@ class LiveConnection {
   private run = 0;
   private closed = false;
 
-  constructor(readonly key: string, private readonly topics: readonly string[], private readonly client: Client) {
+  constructor(readonly key: string, private readonly topics: readonly string[], private readonly client: Client, private renew = false) {
     document.addEventListener("visibilitychange", this.onVisibility);
     window.addEventListener("online", this.onOnline);
     if (document.visibilityState === "visible") this.open();
@@ -137,6 +137,11 @@ class LiveConnection {
     window.clearTimeout(this.joinWait);
     this.joinWait = window.setTimeout(() => { if (run === this.run && state === "waiting") setState("down"); }, JOIN_WAIT_MS);
     void (async () => {
+      if (this.renew) {
+        this.renew = false;
+        await this.client.auth.refreshSession().catch(() => undefined);
+      }
+      if (this.closed || run !== this.run) return;
       await this.client.realtime.setAuth().catch(() => undefined);
       if (this.closed || run !== this.run) return;
       let waiting = this.topics.length;
@@ -201,6 +206,8 @@ export function useLiveConnection(user: Readonly<{ id: string; role: SystemRoleK
   const key = liveTopics(user).join(" ");
   useEffect(() => {
     if (!key) return;
+    // The same person moved to another branch: only a new token may listen to that branch's channel.
+    const moved = connection !== null && connection.key !== key && connection.key.split(" ")[0] === key.split(" ")[0];
     if (connection && connection.key !== key) {
       window.clearTimeout(connection.release);
       connection.close();
@@ -208,7 +215,7 @@ export function useLiveConnection(user: Readonly<{ id: string; role: SystemRoleK
     }
     if (!connection) {
       try {
-        connection = new LiveConnection(key, key.split(" "), createSupabaseBrowserClient());
+        connection = new LiveConnection(key, key.split(" "), createSupabaseBrowserClient(), moved);
       } catch {
         // Missing public config in this build: the timers carry on.
         setState("down");

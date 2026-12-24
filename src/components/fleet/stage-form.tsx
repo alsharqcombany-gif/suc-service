@@ -50,7 +50,7 @@ export function StageForm({ card, copy, onDone, onCancel }: Props) {
         holdNote: data.get("holdNote") ?? "",
         note: data.get("note") ?? "",
         updatedAt: card.updatedAt,
-      });
+      }).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (result.ok) {
         setError(null);
         if (opensTrip) access?.setTripActive(true);

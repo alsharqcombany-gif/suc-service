@@ -12,6 +12,7 @@ import { displayNames, endCardTrips, endTrip, startLinkedTrip, type LinkedTripTa
 import { listCardPhotosForViewer } from "@/features/photos/server";
 import type { UploadedPhoto } from "@/features/photos/model";
 import { readAll } from "@/lib/supabase/read-all";
+import { SCOPE_VEHICLE, scopeConditions, withScope, type Scope } from "./scope";
 import {
   cardErrorFromDb,
   type CardError,
@@ -73,36 +74,21 @@ const num = (value: number | string | null): number | null => (value === null ? 
 
 // ── Scope ───────────────────────────────────────────────────────────────────
 
-export type Scope = Readonly<{ vehicleIds: string[]; branchIds: string[] }> | "all";
-
 /**
  * Cards and vehicles a supervisor may see: the vehicles they supervise and the branch they
  * supervise, both limited to their own server-held branch (strict branch isolation,
  * 2026-12-15; the database function `maintenance_card_in_scope` applies the same rule).
+ *
+ * Kept as conditions, never as a list of vehicle ids: a list travels in the request URL, and about
+ * 430 vehicles overflowed it, so the Supervisor's pages did not open at all (QA 2026-12-24).
  */
 export async function loadScope(client: Client, actor: Actor): Promise<Scope> {
   if (actor.unrestricted) return "all";
   const branchId = await serverBranchOf(client, actor.id);
-  if (branchId === null) return { vehicleIds: [], branchIds: [] };
-  const [vehicles, branches] = await Promise.all([
-    readAll((from, to) => client.from("vehicles").select("id").eq("supervisor_id", actor.id).eq("branch_id", branchId).order("id").range(from, to)),
-    client.from("branches").select("id").eq("supervisor_id", actor.id).eq("id", branchId).limit(1000),
-  ]);
-  if (vehicles.error) throw new MaintenanceStoreError("scopeVehicles", vehicles.error.code);
-  if (branches.error) throw new MaintenanceStoreError("scopeBranches", branches.error.code);
-  return {
-    vehicleIds: ((vehicles.data ?? []) as { id: string }[]).map((row) => row.id),
-    branchIds: ((branches.data ?? []) as { id: string }[]).map((row) => row.id),
-  };
-}
-
-/** PostgREST `or` filter for cards (or trips) in scope; null when nothing is in scope. */
-export function scopeFilter(scope: Scope, columns: { vehicle: string; branch?: string }): string | null | "all" {
-  if (scope === "all") return "all";
-  const parts: string[] = [];
-  if (scope.vehicleIds.length > 0) parts.push(`${columns.vehicle}.in.(${scope.vehicleIds.join(",")})`);
-  if (columns.branch && scope.branchIds.length > 0) parts.push(`${columns.branch}.in.(${scope.branchIds.join(",")})`);
-  return parts.length > 0 ? parts.join(",") : null;
+  if (branchId === null) return "none";
+  const { data, error } = await client.from("branches").select("id").eq("supervisor_id", actor.id).eq("id", branchId).maybeSingle();
+  if (error) throw new MaintenanceStoreError("scopeBranches", error.code);
+  return { supervisorId: actor.id, branchId, headsBranch: data !== null };
 }
 
 // ── Reads ───────────────────────────────────────────────────────────────────
@@ -175,18 +161,25 @@ function toSummary(row: SummaryRow): CardSummary {
   };
 }
 
-/** Cards in the actor's scope, newest activity first. */
-/** `excludeTest`: leave out test/demo cards (`is_test`), for summaries and reports only. */
-export async function listCards(client: Client, actor: Actor, options: { centerId?: string; limit?: number; excludeTest?: boolean } = {}): Promise<CardSummary[]> {
-  const filter = scopeFilter(await loadScope(client, actor), { vehicle: "vehicle_id", branch: "branch_id" });
+/**
+ * Cards in the actor's scope, newest activity first; every one unless `limit` is given.
+ * `excludeTest`: leave out test/demo cards (`is_test`), for summaries and reports only.
+ */
+export async function listCards(client: Client, actor: Actor, options: { centerId?: string; vehicleId?: string; limit?: number; excludeTest?: boolean } = {}): Promise<CardSummary[]> {
+  const filter = scopeConditions(await loadScope(client, actor));
   if (filter === null) return [];
-  let query = client.from("maintenance_cards").select(SUMMARY_COLUMNS).order("updated_at", { ascending: false }).limit(options.limit ?? 1000);
-  if (filter !== "all") query = query.or(filter);
-  if (options.centerId) query = query.eq("maintenance_center_id", options.centerId);
-  if (options.excludeTest) query = query.eq("is_test", false);
-  const { data, error } = await query;
+  const limit = options.limit ?? Infinity;
+  // Page by page: one request returns at most 1000 rows, whatever the limit (2026-12-24).
+  const { data, error } = await readAll((from, to) => {
+    let query = client.from("maintenance_cards").select(`${SUMMARY_COLUMNS},${SCOPE_VEHICLE}`);
+    if (filter !== "all") query = withScope(query, filter);
+    if (options.centerId) query = query.eq("maintenance_center_id", options.centerId);
+    if (options.vehicleId) query = query.eq("vehicle_id", options.vehicleId);
+    if (options.excludeTest) query = query.eq("is_test", false);
+    return query.order("updated_at", { ascending: false }).order("id").range(from, Math.min(to, limit - 1));
+  }, { max: Math.min(limit, 100_000) });
   if (error) throw new MaintenanceStoreError("listCards", error.code);
-  return ((data ?? []) as unknown as SummaryRow[]).map(toSummary);
+  return (data as unknown as SummaryRow[]).map(toSummary);
 }
 
 export type BranchOption = Readonly<{ id: string; name: string }>;

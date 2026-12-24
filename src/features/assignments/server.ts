@@ -1,4 +1,5 @@
 import "server-only";
+import { isBannedUntil } from "@/features/view-as/model";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { serverBranchId } from "@/features/auth/session";
@@ -43,7 +44,7 @@ export function reportAssignmentError(source: string, error: unknown) {
 }
 
 type Client = ReturnType<typeof createSupabaseAdminClient>;
-type AuthUser = { id: string; app_metadata?: Record<string, unknown>; user_metadata?: Record<string, unknown> };
+type AuthUser = { id: string; app_metadata?: Record<string, unknown>; user_metadata?: Record<string, unknown>; banned_until?: string | null };
 
 export type BranchTeamMember = Readonly<{
   id: string;
@@ -56,6 +57,8 @@ export type BranchTeamMember = Readonly<{
   vehicles: number;
   /** Available (no task or trip) and working (their shift is under way); null when it could not be read. */
   availability: Availability | null;
+  /** Suspended or scheduled for deletion: still on the team page, but cannot be given a task (2026-12-24). */
+  closed: boolean;
 }>;
 
 function nameOf(user: AuthUser): string {
@@ -82,6 +85,7 @@ export async function loadBranchTeam(client: Client, branchId: string, superviso
   const ids = new Set<string>([...vehicleCount.keys(), ...(supervisorIds.branch ? [supervisorIds.branch] : [])]);
   for (const user of users) if (assignableRole(user) && serverBranchId(user.app_metadata) === branchId) ids.add(user.id);
   const byId = new Map(users.map((user) => [user.id, user]));
+  const now = Date.now();
   const order: Record<string, number> = { supervisor: 0, worker: 1, driver: 2 };
   const availability = await loadAvailability([...ids]).catch((error: unknown) => { reportAssignmentError("availability", error); return new Map<string, Availability>(); });
   return [...ids].map((id) => {
@@ -94,6 +98,7 @@ export async function loadBranchTeam(client: Client, branchId: string, superviso
       branchSupervisor: id === supervisorIds.branch,
       vehicles: vehicleCount.get(id) ?? 0,
       availability: availability.get(id) ?? null,
+      closed: isBannedUntil(user?.banned_until, now),
     };
   }).sort((a, b) => Number(b.branchSupervisor) - Number(a.branchSupervisor) || (order[a.role ?? ""] ?? 3) - (order[b.role ?? ""] ?? 3) || b.vehicles - a.vehicles || a.name.localeCompare(b.name, "ar"));
 }
@@ -212,10 +217,11 @@ export async function listMyAssignments(userId: string, now: number = Date.now()
   const since = new Date(now - 30 * 86_400_000).toISOString();
   const { data, error } = await client.from("assigned_tasks").select(TASK_COLUMNS)
     .or(`assignee_id.eq.${userId},backup_id.eq.${userId}`)
+    // In the database, so an old open task never drops out behind newer finished ones (2026-12-24).
+    .or(`status.neq.completed,completed_at.gte."${since}"`)
     .order("created_at", { ascending: false }).limit(LIST_LIMIT);
   if (error) throw new AssignmentStoreError("myList", error.code);
-  const rows = ((data ?? []) as unknown as TaskRow[]).filter((row) => row.status !== "completed" || (row.completed_at ?? "") >= since);
-  return toTasks(client, rows);
+  return toTasks(client, (data ?? []) as unknown as TaskRow[]);
 }
 
 /**
@@ -232,7 +238,7 @@ export async function createAssignment(adminId: string, input: AssignmentInput):
   const supervisors = await branchSupervisorIds(client, input.branchId);
   if (!supervisors.exists) return { ok: false, error: "notTeamMember" };
   const team = await loadBranchTeam(client, input.branchId, supervisors);
-  const eligible = new Set(team.filter((member) => member.role !== null).map((member) => member.id));
+  const eligible = new Set(team.filter((member) => member.role !== null && !member.closed).map((member) => member.id));
   if (!eligible.has(input.assigneeId)) return { ok: false, error: "notTeamMember" };
   const needsAcceptance = mustAccept(team.find((member) => member.id === input.assigneeId)?.role);
   if (input.backupId && !eligible.has(input.backupId)) return { ok: false, error: "invalidBackup" };
@@ -299,8 +305,9 @@ export async function listBranchDrivers(branchId: string | null): Promise<Transp
   if (!branchId) return [];
   const client = createSupabaseAdminClient();
   const users = await loadAccounts(client, { branchId, roles: ["driver"] }).catch((error: { code?: string }) => { throw new AssignmentStoreError("users", error.code); });
+  const now = Date.now();
   return (users as AuthUser[])
-    .filter((user) => assignableRole(user) === "driver" && serverBranchId(user.app_metadata) === branchId)
+    .filter((user) => assignableRole(user) === "driver" && !isBannedUntil(user.banned_until, now) && serverBranchId(user.app_metadata) === branchId)
     .map((user) => ({ id: user.id, name: nameOf(user) }))
     .sort((a, b) => a.name.localeCompare(b.name, "ar"));
 }

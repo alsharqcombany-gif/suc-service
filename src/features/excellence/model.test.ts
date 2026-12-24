@@ -111,6 +111,8 @@ test("unevaluated recorded tasks count as completed work without creating a rati
   });
   assert.equal(board.daily[0]?.completed, 1);
   assert.equal(board.daily[0]?.rating, null);
+  assert.equal(board.daily[0]?.state, "completed");
+  assert.equal(board.daily[0]?.level, "unrated");
   assert.deepEqual(board.topMonthly, []);
 });
 

@@ -188,7 +188,7 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
         ) : null}
         {asks.holds.requested ? <p className="notice tone-warning" role="status">{holds.pending} · {fill(holds.reasonLine, { reason: asks.holds.entries.at(-1)?.reason ?? "—" })}</p>
           : asks.holds.rejected ? <p className="notice tone-danger" role="status">{holds.rejected}</p> : null}
-        <TaskDescription label={copy.fields.description} text={report.title} voiceUrl={report.voiceUrl} />
+        <TaskDescription label={copy.fields.description} text={report.title} voiceUrl={report.voiceUrl} voiceGone={report.voiceGone} messages={messages} />
         {report.holds.paused ? (
           <>
             <p className="notice tone-warning" role="status">{holds.locked} · {pausedLabel(report, messages, format)}. {holds.lockedHint}</p>

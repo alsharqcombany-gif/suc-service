@@ -1,5 +1,6 @@
 "use client";
 
+import { VoiceNote } from "@/components/media/voice-note";
 import { Avatar } from "@/components/people/avatar";
 import type { HoldSummary } from "@/features/work/holds";
 import Link from "next/link";
@@ -13,8 +14,8 @@ import { InputWithUnit } from "@/components/fleet/form-layout";
 import { StarRatingInput } from "@/components/fleet/star-rating-input";
 import type { FollowupInputs } from "@/features/excellence/evaluation";
 import { useToast } from "@/components/fleet/toast";
-import { reviewWorkReport } from "@/features/work/actions";
-import { CONDITION_ITEMS, finishedOnTime, participantNames, REVIEW_NOTE_MAX, REVIEW_POINTS_MAX, REVIEW_STARS_MAX, sortForReview, sortWorkers, taskTime, taskTypeName, type WorkDecision, type WorkerSummary, type WorkReport, type WorkStatus } from "@/features/work/model";
+import { loadMoreReviewReports, reviewWorkReport } from "@/features/work/actions";
+import { CONDITION_ITEMS, finishedOnTime, participantNames, REVIEW_NOTE_MAX, REVIEW_POINTS_MAX, REVIEW_STARS_MAX, reviewCursor, sortForReview, sortWorkers, taskTime, taskTypeName, type WorkDecision, type WorkerSummary, type WorkReport, type WorkStatus } from "@/features/work/model";
 import type { WorkerReports } from "@/features/work/server";
 import type { Locale } from "@/i18n/config";
 import { TaskDescription } from "@/components/worker/task-description";
@@ -23,7 +24,7 @@ import { useViewOnly } from "@/components/layout/view-only";
 import { refreshNavBadges } from "@/components/layout/nav-badges";
 import { BackLink } from "@/components/layout/back-link";
 import { Card } from "@/components/layout/card";
-import { LoadMoreButton, REGISTER_PAGE_SIZE, useLoadMore } from "@/components/layout/load-more";
+import { LoadMoreButton, REGISTER_PAGE_SIZE, useLoadMore, usePagedList } from "@/components/layout/load-more";
 
 const STATUS_TONE: Readonly<Record<WorkStatus, string>> = { in_progress: "tone-info", pending: "tone-warning", approved: "tone-success", rejected: "tone-danger", recorded: "tone-success", cancelled: "tone-neutral" };
 
@@ -135,7 +136,19 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
   const toast = useToast();
   const format = formatters(locale);
   const now = Date.parse(generatedAt);
-  const reports = sortForReview(data.reports);
+  // Tasks awaiting review first, then the decided ones, a batch at a time (2026-12-24).
+  const [laterInputs, setLaterInputs] = useState<Readonly<Record<string, FollowupInputs>>>({});
+  const list = usePagedList({
+    initial: data.reports, initialHasMore: data.hasMore, initialTotal: data.worker.total,
+    fetchPage: async (after: WorkReport | null) => {
+      if (!after) return { ok: false };
+      const page = await loadMoreReviewReports(data.worker.id, reviewCursor(after));
+      if (page.ok) setLaterInputs((current) => ({ ...current, ...page.inputs }));
+      return page;
+    },
+  });
+  const inputsOf = (id: string): FollowupInputs | undefined => inputs[id] ?? laterInputs[id];
+  const reports = sortForReview(list.items);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => Object.fromEntries(reports.map((report) => [report.id, report.status !== "pending"])));
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [ratings, setRatings] = useState<Record<string, number | null>>({});
@@ -181,10 +194,10 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
       {reports.length === 0 ? (
         <Card as="article" span><div className="empty-state centered"><strong>{copy.noJobs}</strong></div></Card>
       ) : (
-        <div className="worker-task-stack">
+        <div className="worker-task-stack" id="worker-job-list">
           {reports.map((report) => {
-            const isCollapsed = collapsed[report.id] ?? false;
             const decided = report.status !== "pending";
+            const isCollapsed = collapsed[report.id] ?? decided;
             const bodyId = `worker-job-${report.id}`;
             return (
               <Card as="article" kind="content" className="worker-task-card" key={report.id}><header className="worker-task-card-head">
@@ -228,7 +241,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                         </section>
                       ) : null)}
                     </div>
-                  ) : <div className="empty-state centered">{copy.noPhoto}</div>}
+                  ) : <div className="empty-state centered">{(report.photoCounts?.before ?? 0) + (report.photoCounts?.after ?? 0) > 0 ? messages.communicationsPage.fileExpired : copy.noPhoto}</div>}
                   <div className="worker-task-card-info">
                     <dl className="info-grid">
                       <div><dt>{copy.facts.taskType}</dt><dd>{report.taskType ? taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes) : "—"}</dd></div>
@@ -240,7 +253,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                         {report.holds.entries.map((hold) => (
                           <Fragment key={hold.at}>
                             <small className="hold-entry" dir="auto">{holdLine(hold, messages, format)}</small>
-                            {hold.voiceUrl ? <audio className="work-voice" controls preload="none" src={hold.voiceUrl} aria-label={messages.faults.report.voice} /> : null}
+                            <VoiceNote url={hold.voiceUrl} gone={hold.voiceGone} label={messages.faults.report.voice} messages={messages} />
                           </Fragment>
                         ))}</dd></div> : null}
                       {report.allottedMinutes !== null ? (
@@ -252,13 +265,13 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                           </dd>
                         </div>
                       ) : null}
-                      <div><dt>{copy.facts.beforePhotos}</dt><dd>{format.number(report.beforePhotoUrls.length)}</dd></div>
-                      <div><dt>{copy.facts.afterPhotos}</dt><dd>{format.number(report.afterPhotoUrls.length)}</dd></div>
+                      <div><dt>{copy.facts.beforePhotos}</dt><dd>{format.number(report.photoCounts?.before ?? report.beforePhotoUrls.length)}</dd></div>
+                      <div><dt>{copy.facts.afterPhotos}</dt><dd>{format.number(report.photoCounts?.after ?? report.afterPhotoUrls.length)}</dd></div>
                       <div><dt>{copy.facts.participants}</dt><dd>{participantNames(report, messages.monitor.work.carWashChip).length > 0 ? new Intl.ListFormat(locale).format(participantNames(report, messages.monitor.work.carWashChip)) : "—"}</dd></div>
                       <div><dt>{copy.facts.completedAt}</dt><dd>{format.dateTime(report.completedAt)}</dd></div>
                       <div><dt>{copy.facts.submittedAt}</dt><dd>{format.ago(report.createdAt, now)}</dd></div>
                     </dl>
-                    <TaskDescription label={work.fields.description} text={report.taskType ? report.title : null} voiceUrl={report.voiceUrl} />
+                    <TaskDescription label={work.fields.description} text={report.taskType ? report.title : null} voiceUrl={report.voiceUrl} voiceGone={report.voiceGone} messages={messages} />
                     {report.inspection ? (
                       <div className="fleet-note-box">
                         <b>{work.inspection.title}</b>
@@ -272,7 +285,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                         {report.inspection.damageNotes ? <p><b>{work.inspection.damageNotes}:</b> {report.inspection.damageNotes}</p> : null}
                       </div>
                     ) : null}
-                    <TaskDescription label={copy.workerNotes} text={report.notes} voiceUrl={report.notesVoiceUrl} />
+                    <TaskDescription label={copy.workerNotes} text={report.notes} voiceUrl={report.notesVoiceUrl} voiceGone={report.notesVoiceGone} messages={messages} />
                     {decided ? (
                       <div className="fleet-note-box">
                         <b>{fill(copy.decidedBy, { decision: work.statuses[report.status], name: report.reviewedBy ?? "—", time: format.dateTime(report.reviewedAt) })}</b>
@@ -283,7 +296,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                     ) : viewOnly ? null : (
                       <>
                         {/* Points and/or stars only when an active evaluation covering this task's Workers uses them (user decision 2026-12-19). */}
-                        {inputs[report.id]?.points ? <label className="field">
+                        {inputsOf(report.id)?.points ? <label className="field">
                           <span className="field-label">{copy.reviewRating}</span>
                           <InputWithUnit unit={copy.reviewPointsUnit}>
                             <input className="input" type="number" inputMode="numeric" min={0} max={REVIEW_POINTS_MAX} step={1} required
@@ -292,7 +305,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                           </InputWithUnit>
                           <small className="field-hint" id={`worker-rating-hint-${report.id}`}>{copy.reviewRatingHint}</small>
                         </label> : null}
-                        {inputs[report.id]?.stars ? (
+                        {inputsOf(report.id)?.stars ? (
                           <div className="field">
                             <span className="field-label" id={`worker-stars-${report.id}`}>{copy.reviewStars}</span>
                             <StarRatingInput
@@ -321,11 +334,11 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                         <div className="form-actions">
                           <button type="button" className="btn primary" disabled={pending} onClick={() => {
                             const points = ratings[report.id];
-                            if (inputs[report.id]?.points && (points === undefined || points === null || !Number.isInteger(points) || points < 0 || points > REVIEW_POINTS_MAX)) {
+                            if (inputsOf(report.id)?.points && (points === undefined || points === null || !Number.isInteger(points) || points < 0 || points > REVIEW_POINTS_MAX)) {
                               setErrors((current) => ({ ...current, [report.id]: copy.errors.pointsRequired }));
                               return;
                             }
-                            if (inputs[report.id]?.stars && !stars[report.id]) {
+                            if (inputsOf(report.id)?.stars && !stars[report.id]) {
                               setErrors((current) => ({ ...current, [report.id]: copy.errors.starsRequired }));
                               return;
                             }
@@ -343,6 +356,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
           })}
         </div>
       )}
+      {list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} pending={list.pending} failed={list.failed} shown={format.number(reports.length)} total={format.number(data.worker.total)} controls="worker-job-list" /> : null}
 
       <FleetModal
         open={confirm !== null}

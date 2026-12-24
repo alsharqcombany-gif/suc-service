@@ -87,6 +87,8 @@ const RECORD_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
 const PAGE_GAP_MS = 1_500;
 const PAGE_WIDE_GAP_MS = 10_000;
 
+const OWN_ACCOUNT: readonly LiveArea[] = ["accounts"];
+
 /**
  * Renders the current page again with the server's data when something it shows (`areas`) changed.
  * A page about one record (its id is in the address) ignores changes to other records.
@@ -102,4 +104,7 @@ export function useLivePage(areas: readonly LiveArea[]) {
     freshAt: pageReadAt,
     ready: pageIdle,
   });
+  // The reader's own account was suspended or closed (2026-12-24): rendering again leads to sign-in at once,
+  // even over an open form. The server already refuses everything; this only clears the screen left open.
+  useLiveUpdates(OWN_ACCOUNT, () => refreshPage(() => router.refresh()), { match: (signal) => !signal.wide, minGapMs: 0 });
 }

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   detectVoiceType, durationMinutes, isWashTaskType, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoRuleText, needsVehicle, parseDecision, parseFinishInput, parseTaskEdit, parseReviewNote, parseReviewRating, parseStartInput,
-  isFinished, isSubmitted, sortForReview, sortWorkers, summarizeToday, TASK_TYPES, taskTypeName, type WorkReport,
+  isFinished, isSubmitted, reviewCursor, sortForReview, sortWorkers, summarizeToday, TASK_TYPES, taskTypeName, type WorkReport,
 } from "./model";
 import { NO_HOLDS } from "./holds";
 
@@ -247,4 +247,10 @@ test("a task in progress: description and notes can be corrected within the limi
   assert.deepEqual(parseTaskEdit({ title: "changed", notes: " a\nb " }), { ok: true, value: { notes: "a\nb" } }, "the description is never taken from the form");
   assert.deepEqual(parseTaskEdit({ notes: "" }), { ok: true, value: { notes: null } });
   assert.deepEqual(parseTaskEdit({ notes: "x".repeat(1001) }), { ok: false, error: "invalidNotes" });
+});
+
+test("Follow-up's list goes on after the last task: by submission while awaiting review, by decision after that", () => {
+  const base = { id: "a", createdAt: "2026-12-01T08:00:00Z", reviewedAt: null };
+  assert.deepEqual(reviewCursor({ ...base, status: "pending" }), { phase: "pending", at: base.createdAt, id: "a" });
+  assert.deepEqual(reviewCursor({ ...base, status: "approved", reviewedAt: "2026-12-02T08:00:00Z" }), { phase: "decided", at: "2026-12-02T08:00:00Z", id: "a" });
 });

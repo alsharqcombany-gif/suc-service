@@ -58,13 +58,18 @@ function readBackup(dir) {
   const index = path.join(dir, "storage-index.json");
   const mirror = path.join(path.dirname(dir), "storage");
   const files = fs.existsSync(index) ? JSON.parse(fs.readFileSync(index, "utf8")) : [];
+  let missingFiles = 0;
   for (const file of files) {
     const local = path.join(mirror, file.bucket, file.path);
-    if (!fs.existsSync(local)) stop(`file missing from the mirror: ${file.bucket}/${file.path}`);
+    if (!fs.existsSync(local)) {
+      // An old backup lists photos whose copies have since been removed for good (90 days after the live system deleted them).
+      if (args.includes("--missing-files-ok")) { missingFiles += 1; continue; }
+      stop(`file missing from the mirror: ${file.bucket}/${file.path} (--missing-files-ok restores without it)`);
+    }
     const body = fs.readFileSync(local);
     if (body.length !== file.bytes || (file.sha256 && sha256(body) !== file.sha256)) stop(`file changed in the mirror: ${file.bucket}/${file.path}`);
   }
-  return { manifest, tables, files, mirror };
+  return { manifest, tables, files: missingFiles ? files.filter((file) => fs.existsSync(path.join(mirror, file.bucket, file.path))) : files, mirror, missingFiles };
 }
 
 async function restoreDatabase({ manifest, tables }) {
@@ -174,7 +179,7 @@ async function main() {
   const dir = path.resolve((option("--from") ?? stop("--from <backup folder> is required")).replace(/^~/, os.homedir()));
   const backup = readBackup(dir);
   const missing = backup.manifest.missing ?? [];
-  console.log(`backup verified: ${backup.tables.length} tables, ${backup.tables.reduce((n, table) => n + table.rows.length, 0)} rows, ${backup.files.length} files${missing.length ? `; NOT in it: ${missing.join(", ")}` : ""}`);
+  console.log(`backup verified: ${backup.tables.length} tables, ${backup.tables.reduce((n, table) => n + table.rows.length, 0)} rows, ${backup.files.length} files${backup.missingFiles ? `; ${backup.missingFiles} files no longer kept` : ""}${missing.length ? `; NOT in it: ${missing.join(", ")}` : ""}`);
   if (args.includes("--database")) await restoreDatabase(backup);
   if (args.includes("--files")) await restoreFiles(backup);
 }

@@ -1,7 +1,9 @@
 import { notFound } from "next/navigation";
 import { AccountRequestsPanel } from "@/components/admin/account-requests-panel";
+import { RecoveryRequests } from "@/components/admin/recovery-requests";
 import { NotificationsTabs } from "@/components/admin/notifications-tabs";
 import { AppShell } from "@/components/layout/app-shell";
+import { listRecoveryRequests } from "@/features/auth/recovery-server";
 import { requireUser } from "@/features/auth/session";
 import { loadNotificationsPageFor, reportNotificationError } from "@/features/notifications/server";
 import { listRegistrationRequests } from "@/features/registration/server";
@@ -13,9 +15,10 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
   if (!isLocale(localeParam)) notFound();
 
   const user = await requireUser(localeParam, { permission: "accounts:review", returnTo: "/notifications" });
-  const [messages, pendingRequests, feed] = await Promise.all([
+  const [messages, pendingRequests, recoveryRequests, feed] = await Promise.all([
     getMessages(localeParam),
     listRegistrationRequests(),
+    listRecoveryRequests().catch(() => null),
     loadNotificationsPageFor(user).catch((error: unknown) => {
       reportNotificationError("page", error);
       return null;
@@ -35,7 +38,7 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
         urgentLabel={messages.notificationsCenter.urgentLabel}
         accountRequestsLabel={messages.accountReview.title}
         notificationsMessages={messages}
-        accountRequestsContent={<AccountRequestsPanel locale={localeParam} messages={messages} result={pendingRequests} />}
+        accountRequestsContent={<><RecoveryRequests locale={localeParam} messages={messages} requests={recoveryRequests} /><AccountRequestsPanel locale={localeParam} messages={messages} result={pendingRequests} /></>}
       />
     </AppShell>
   );

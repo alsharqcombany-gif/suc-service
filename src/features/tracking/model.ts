@@ -23,13 +23,24 @@ function optionalNumber(value: unknown, min: number, max: number): number | null
   return value;
 }
 
+/** Like `optionalNumber` from 0, but a value above `max` is kept at `max`: refusing it would lose every point sent with it. */
+function capped(value: unknown, max: number): number | null | undefined {
+  return optionalNumber(finite(value) ? Math.min(value, max) : value, 0, max);
+}
+
+/** Degrees from north in [0, 360) to one decimal: phones round 359.95 and up to 360, which is north again. */
+function parseHeading(value: unknown): number | null | undefined {
+  const heading = optionalNumber(value, 0, 360);
+  return typeof heading === "number" ? (Math.round(heading * 10) / 10) % 360 : heading;
+}
+
 /** Heartbeat: absent (older clients) → null; present but malformed → undefined. */
 function parseHealth(value: unknown): DeviceHealth | null | undefined {
   if (value === null || value === undefined) return null;
   if (typeof value !== "object") return undefined;
   const h = value as Record<string, unknown>;
-  const fixAgeMs = optionalNumber(h.fixAgeMs, 0, TRACKING_CONFIG.maxPointAgeMs);
-  const fixAccuracyM = optionalNumber(h.fixAccuracyM, 0, 100_000);
+  const fixAgeMs = capped(h.fixAgeMs, TRACKING_CONFIG.maxPointAgeMs);
+  const fixAccuracyM = capped(h.fixAccuracyM, 100_000);
   const error = h.error ?? null;
   const failedAttempts = h.failedAttempts;
   if (fixAgeMs === undefined || fixAccuracyM === undefined) return undefined;
@@ -60,9 +71,10 @@ export function parseReportPayload(body: unknown, now: number): ReportPayload | 
     if (!raw || typeof raw !== "object") return null;
     const p = raw as Record<string, unknown>;
     if (!finite(p.lat) || !finite(p.lng) || !finite(p.recordedAt)) return null;
-    const accuracyM = optionalNumber(p.accuracyM, 0, 100_000);
-    const speedMps = optionalNumber(p.speedMps, 0, 120);
-    const headingDeg = optionalNumber(p.headingDeg, 0, 359.9);
+    const accuracyM = capped(p.accuracyM, 100_000);
+    // An impossible speed is a sensor fault: unknown.
+    const speedMps = finite(p.speedMps) && p.speedMps > 120 ? null : optionalNumber(p.speedMps, 0, 120);
+    const headingDeg = parseHeading(p.headingDeg);
     if (accuracyM === undefined || speedMps === undefined || headingDeg === undefined) return null;
     const recordedAt = Math.trunc(p.recordedAt);
     const tooOld = recordedAt < now - TRACKING_CONFIG.maxPointAgeMs;

@@ -97,6 +97,11 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale): { 
       // A fault report (2026-12-22) stores the plate as its title and the Worker's reason as its body.
       if (item.entityType === "vehicle_fault") return { title: messages.faults.feed[item.priority === "urgent" ? "critical" : "normal"].replace("{plate}", item.title), description: item.body ?? "" };
       if (item.entityType === "wallet_entry") return describeWallet(item.title, item.body, messages, locale) ?? { title: item.title, description: "" };
+      // A new password set with the Developer's code (2026-12-24): keys, like the bank account's.
+      if (item.title === "recovery:own") return { title: copy.recovery.own, description: copy.recovery.ownHint };
+      if (item.title === "recovery:asked") return { title: copy.recovery.asked, description: copy.recovery.askedHint };
+      if (item.title === "recovery:confirm") return { title: copy.recovery.confirm.replace("{name}", recoveredName(item.body)), description: copy.recovery.confirmHint };
+      if (item.title === "recovery:done") return { title: copy.recovery.done.replace("{name}", recoveredName(item.body)), description: copy.recovery.doneHint };
       return { title: item.title, description: item.body ?? "" };
     case "trip": {
       const trip = copy.tripStarted;
@@ -133,6 +138,13 @@ function describeWallet(title: string, body: string | null, messages: Messages, 
   const copy = messages.wallet.notifications;
   const text = copy[kind].replace("{amount}", amount).replace("{name}", typeof data.name === "string" ? data.name : "—").replace("{code}", `SA-${Number(data.number ?? 0)}`);
   return { title: text, description: kind === "out" ? copy.outHint : `SA-${Number(data.number ?? 0)}` };
+}
+
+function recoveredName(body: string | null): string {
+  try {
+    const name: unknown = body ? (JSON.parse(body) as { name?: unknown }).name : null;
+    return typeof name === "string" && name ? name : "—";
+  } catch { return "—"; }
 }
 
 /** A deadline: date and time in Saudi time. */

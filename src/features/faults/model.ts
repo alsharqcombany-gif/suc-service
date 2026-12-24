@@ -53,6 +53,8 @@ export type FaultReport = Readonly<{
   level: FaultLevel;
   description: string;
   voiceUrl: string | null;
+  /** There was a recording, but its file was deleted after 90 days (2026-12-24). */
+  voiceGone?: boolean;
   photoUrls: string[];
   photoCount: number;
   transferred: boolean;

@@ -25,8 +25,9 @@ export default async function DeveloperUsersPage({ params, searchParams }: {
   let result: Awaited<ReturnType<typeof loadDeveloperAccounts>> | null = null;
   try {
     result = await loadDeveloperAccounts(requestedPage, { query: search, role });
-  } catch {
+  } catch (error) {
     // Keep the page usable when the server-only Supabase Admin API is unavailable.
+    console.error(JSON.stringify({ level: "error", source: "developer:users", message: error instanceof Error ? error.message.slice(0, 200) : "unknown" }));
   }
   return (
     <AppShell locale={locale} messages={messages} activeRole="developer" activeDeveloperPage="users" user={user}>

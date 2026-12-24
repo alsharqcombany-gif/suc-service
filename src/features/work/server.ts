@@ -2,9 +2,11 @@ import "server-only";
 import { inChunks } from "@/lib/supabase/in-chunks";
 import { randomUUID } from "node:crypto";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { signFiles } from "@/lib/supabase/signed-files";
 import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { isSakakaBranchName, ROLE_BY_KEY, type SystemRoleKey } from "@/lib/roles";
 import { serverBranchId } from "@/features/auth/session";
+import { isBannedUntil } from "@/features/view-as/model";
 import { detectStoredImage, PHOTO_MAX_BYTES } from "@/features/photos/model";
 import { displayNames } from "@/features/tracking/server";
 import { findOrRegisterVehicle } from "@/features/vehicles/register";
@@ -17,6 +19,8 @@ import {
   defaultPhotoMinimums, detectVoiceType, durationMinutes, isWashTaskType, MAX_PHOTOS, parseFinishInput, parseTaskEdit, SUBMITTED_STATUSES, summarizeToday, TASK_TYPES, VOICE_MAX_BYTES, WORK_STATUSES,
   type ConditionItem, type ConditionValue, type FuelLevel, type ReviewError, type StartInput, type TaskType, type PhotoMinimums, type TaskTypeNames, type TaskTypeOption,
   type PhotoPhase, type WorkDecision, type WorkError, type WorkerDashboardData, type WorkerSummary, type WorkReport, type WorkStatus,
+  REVIEW_PAGE,
+  type ReviewCursor,
 } from "./model";
 import { loadAccounts } from "@/features/auth/account-directory";
 import { heldMs, holdErrorOf, summarizeHolds } from "./holds";
@@ -126,15 +130,14 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
   const now = Date.now();
   const cancelled = rows.filter((row) => row.status === "cancelled").map((row) => row.id);
   const [signedPhotos, signedVoices, names, holds, transferred] = await Promise.all([
-    allPhotos.length ? client.storage.from(PHOTO_BUCKET).createSignedUrls(allPhotos, SIGNED_URL_SECONDS) : Promise.resolve({ data: [] }),
-    voices.length ? client.storage.from(VOICE_BUCKET).createSignedUrls(voices, SIGNED_URL_SECONDS) : Promise.resolve({ data: [] }),
+    signFiles(client, PHOTO_BUCKET, allPhotos, SIGNED_URL_SECONDS),
+    signFiles(client, VOICE_BUCKET, voices, SIGNED_URL_SECONDS),
     displayNames(client, [...people]),
     loadHolds(client, rows.map((row) => row.id)),
     // Cancelled tasks that a fault report transferred to maintenance (2026-12-22); before that migration, none.
     transferredTaskIds(cancelled).catch((error: unknown) => { reportWorkError("transferred", error); return new Set<string>(); }),
   ]);
-  const urls = new Map([...(signedPhotos.data ?? []), ...(signedVoices.data ?? [])].map((entry) => [entry.path, entry.signedUrl]));
-  const signed = (paths: readonly string[]) => paths.map((path) => urls.get(path)).filter((url): url is string => Boolean(url));
+  const signed = (paths: readonly string[]) => paths.map((path) => signedPhotos.urls.get(path)).filter((url): url is string => Boolean(url));
   return rows.map((row) => ({
     id: row.id,
     workerId: row.worker_id,
@@ -157,16 +160,19 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
     createdAt: row.created_at,
     beforePhotoUrls: signed(photoPaths.get(row.id)?.before ?? []),
     afterPhotoUrls: signed(photoPaths.get(row.id)?.after ?? []),
+    photoCounts: { before: photoPaths.get(row.id)?.before.length ?? 0, after: photoPaths.get(row.id)?.after.length ?? 0 },
     participants: (row.participant_ids ?? []).map((id) => names.get(id)?.name ?? "—"),
     carWashParticipants: row.car_wash_participants ?? [],
     reopenedCount: row.reopened_count ?? 0,
-    voiceUrl: row.voice_path ? urls.get(row.voice_path) ?? null : null,
-    notesVoiceUrl: row.final_voice_path ? urls.get(row.final_voice_path) ?? null : null,
+    voiceUrl: row.voice_path ? signedVoices.urls.get(row.voice_path) ?? null : null,
+    notesVoiceUrl: row.final_voice_path ? signedVoices.urls.get(row.final_voice_path) ?? null : null,
     inspection: row.odometer_km !== null && row.fuel_level !== null && row.condition_check !== null
       ? { odometerKm: row.odometer_km, fuelLevel: row.fuel_level, condition: row.condition_check, damageNotes: row.damage_notes }
       : null,
     interrupts: row.interrupts,
     holds: summarizeHolds(holds.get(row.id) ?? [], now),
+    ...(row.voice_path && signedVoices.gone.has(row.voice_path) ? { voiceGone: true } : {}),
+    ...(row.final_voice_path && signedVoices.gone.has(row.final_voice_path) ? { notesVoiceGone: true } : {}),
     ...(transferred.has(row.id) ? { transferred: true } : {}),
   }));
 }
@@ -247,16 +253,18 @@ export async function listParticipantChoices(workerId: string, branchIds: readon
   if (branchIds.length === 0) return [];
   const branches = new Set(branchIds);
   const users = await loadAccounts(createSupabaseAdminClient(), { branchId: branchIds.length === 1 ? branchIds[0] : undefined, roles: ["worker"] }).catch((error: { code?: string }) => { throw new WorkStoreError("participants", error.code); });
+  // A suspended or closed account takes part in nothing new.
+  const now = Date.now();
   return (users as AuthUser[])
     .filter((user) => {
       const branch = serverBranchId(user.app_metadata);
-      return user.id !== workerId && resolveRoleFromAppMetadata(user.app_metadata) === "worker" && branch !== null && branches.has(branch);
+      return user.id !== workerId && !isBannedUntil(user.banned_until, now) && resolveRoleFromAppMetadata(user.app_metadata) === "worker" && branch !== null && branches.has(branch);
     })
     .map((user) => ({ id: user.id, name: personOf(user).name }))
     .sort((a, b) => a.name.localeCompare(b.name, "ar"));
 }
 
-/** Most tasks shown on the Worker's "My work" page. */
+/** Most tasks read at once: a link to an older task on the "My work" page. */
 export const OWN_REPORTS_LIMIT = 500;
 
 /** Where a page of own tasks continues: the last task already shown. */
@@ -276,6 +284,13 @@ export async function listOwnReports(workerId: string, limit = OWN_REPORTS_LIMIT
   if (error) throw new WorkStoreError("own", error.code);
   const rows = (data ?? []) as unknown as ReportRow[];
   return { reports: await toReports(client, rows.slice(0, limit)), truncated: rows.length > limit };
+}
+
+/** How many tasks the Worker has in all ("My work" shows them page by page). */
+export async function countOwnReports(workerId: string): Promise<number> {
+  const { count, error } = await createSupabaseAdminClient().from("worker_work_reports").select("id", { count: "exact", head: true }).eq("worker_id", workerId);
+  if (error) throw new WorkStoreError("ownCount", error.code);
+  return count ?? 0;
 }
 
 /** The Worker's own task in progress, for the task card shown during an active task. */
@@ -545,7 +560,7 @@ export async function setNotesVoice(workerId: string, reportId: string, voice: V
 
 // ── Follow-up review ────────────────────────────────────────────────────────
 
-type AuthUser = { id: string; app_metadata?: Record<string, unknown>; user_metadata?: Record<string, unknown> };
+type AuthUser = { id: string; app_metadata?: Record<string, unknown>; user_metadata?: Record<string, unknown>; banned_until?: string | null };
 
 function personOf(user: AuthUser): { name: string; branch: string | null } {
   const profile = user.user_metadata?.profile as { branch?: unknown } | undefined;
@@ -610,29 +625,43 @@ async function reportCounts(client: ReturnType<typeof createSupabaseAdminClient>
   return counts;
 }
 
-export type WorkerReports = Readonly<{ worker: WorkerSummary; reports: WorkReport[] }>;
+export type WorkerReports = Readonly<{ worker: WorkerSummary; /** The first batch, in review order (`listReviewReports`). */ reports: WorkReport[]; hasMore: boolean }>;
 
 /** One worker's finished tasks for review; null when the account is neither a Worker nor has finished tasks. */
 export async function loadWorkerReports(workerId: string): Promise<WorkerReports | null> {
   const client = createSupabaseAdminClient();
-  const [user, rows] = await Promise.all([
-    client.auth.admin.getUserById(workerId),
-    client.from("worker_work_reports").select(REPORT_COLUMNS).eq("worker_id", workerId).in("status", SUBMITTED_STATUSES).order("created_at", { ascending: false }).limit(500),
-  ]);
-  if (rows.error) throw new WorkStoreError("reports", rows.error.code);
+  const count = (statuses: readonly WorkStatus[]) => client.from("worker_work_reports").select("id", { count: "exact", head: true }).eq("worker_id", workerId).in("status", [...statuses]);
+  const [user, page, pending, total] = await Promise.all([client.auth.admin.getUserById(workerId), listReviewReports(workerId), count(["pending"]), count(SUBMITTED_STATUSES)]);
+  const failed = pending.error ?? total.error;
+  if (failed) throw new WorkStoreError("reportCounts", failed.code);
   if (user.error && user.error.status !== 404) throw new WorkStoreError("worker", user.error.code);
-  const reportRows = (rows.data ?? []) as unknown as ReportRow[];
   const account = user.data?.user as AuthUser | undefined;
-  if (!account || (resolveRoleFromAppMetadata(account.app_metadata) !== "worker" && reportRows.length === 0)) return null;
-  const reports = await toReports(client, reportRows);
-  return {
-    worker: {
-      id: workerId, ...personOf(account), avatarUrl: avatarUrlOf(account), pending: reports.filter((report) => report.status === "pending").length, total: reports.length,
-      lastSubmittedAt: reports.reduce<string | null>((latest, report) => later(latest, report.createdAt), null),
-      lastReviewedAt: reports.reduce<string | null>((latest, report) => later(latest, report.reviewedAt ?? null), null),
-    },
-    reports,
-  };
+  if (!account || (resolveRoleFromAppMetadata(account.app_metadata) !== "worker" && page.reports.length === 0)) return null;
+  return { worker: { id: workerId, ...personOf(account), avatarUrl: avatarUrlOf(account), pending: pending.count ?? 0, total: total.count ?? 0 }, ...page };
+}
+
+/**
+ * A Worker's finished tasks in review order: those awaiting review (oldest first), then the decided ones
+ * (newest decision first), from after `cursor`. Keyset paging, so no task is skipped or read twice.
+ */
+export async function listReviewReports(workerId: string, cursor: ReviewCursor | null = null, limit = REVIEW_PAGE): Promise<{ reports: WorkReport[]; hasMore: boolean }> {
+  const client = createSupabaseAdminClient();
+  const rows: ReportRow[] = [];
+  if (cursor?.phase !== "decided") {
+    let query = client.from("worker_work_reports").select(REPORT_COLUMNS).eq("worker_id", workerId).eq("status", "pending");
+    if (cursor) query = query.or(`created_at.gt."${cursor.at}",and(created_at.eq."${cursor.at}",id.gt.${cursor.id})`);
+    const { data, error } = await query.order("created_at").order("id").limit(limit + 1);
+    if (error) throw new WorkStoreError("reports", error.code);
+    rows.push(...(data ?? []) as unknown as ReportRow[]);
+  }
+  if (rows.length <= limit) {
+    let query = client.from("worker_work_reports").select(REPORT_COLUMNS).eq("worker_id", workerId).in("status", ["approved", "rejected"]);
+    if (cursor?.phase === "decided") query = query.or(`reviewed_at.lt."${cursor.at}",and(reviewed_at.eq."${cursor.at}",id.gt.${cursor.id})`);
+    const { data, error } = await query.order("reviewed_at", { ascending: false }).order("id").limit(limit + 1 - rows.length);
+    if (error) throw new WorkStoreError("reports", error.code);
+    rows.push(...(data ?? []) as unknown as ReportRow[]);
+  }
+  return { reports: await toReports(client, rows.slice(0, limit)), hasMore: rows.length > limit };
 }
 
 /** The Workers credited with each report: its creator, plus the participants when a Car wash account created it. */

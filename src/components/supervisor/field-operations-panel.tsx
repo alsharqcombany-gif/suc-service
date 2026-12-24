@@ -13,6 +13,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { useViewOnly } from "@/components/layout/view-only";
 import { Card } from "@/components/layout/card";
+import { SAUDI_TIME_ZONE } from "@/components/fleet/format";
 
 type Props = Readonly<{
   locale: Locale;
@@ -25,7 +26,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
   const copy = messages.fieldPanel;
   const access = useFieldAccess();
   const router = useRouter();
-  const timeFormat = new Intl.DateTimeFormat(locale, { timeStyle: "short" });
+  const timeFormat = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: SAUDI_TIME_ZONE });
 
   // ── Trip ──
   const [destination, setDestination] = useState("");
@@ -52,7 +53,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
     const fix = ready.fix;
     const [type, id] = destination.split(":");
     startTripTransition(async () => {
-      const result = await startFieldTrip({ type, id }, { lat: fix.lat, lng: fix.lng });
+      const result = await startFieldTrip({ type, id }, { lat: fix.lat, lng: fix.lng }).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (result.ok) {
         setTripError(null);
         router.refresh();
@@ -65,7 +66,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
 
   function endTrip() {
     startTripTransition(async () => {
-      const result = await endFieldTrip();
+      const result = await endFieldTrip().catch(() => ({ ok: false as const, error: "failed" as const }));
       if (result.ok) {
         setTripError(null);
         router.refresh();
@@ -88,7 +89,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
     let cancelled = false;
     void fetchCardPhotos(cardId).then((result) => {
       if (!cancelled) setPhotos(result.ok ? result.photos : []);
-    });
+    }).catch(() => { if (!cancelled) setPhotos([]); });
     return () => { cancelled = true; };
   }, [cardId]);
 

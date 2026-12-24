@@ -34,7 +34,7 @@ export function ReportsDailyMonthTable({ locale, copy, summary, today, includeFi
   const lastRunning = lastRunningOutstanding(summary);
 
   return (
-    <Card as="article" kind="page" span className="reports-month-panel" headClassName="reports-table-head" titleId="reports-daily-title" title={copy.dailyTitle} description={copy.dailyDescription} actions={toolbar} aria-labelledby="reports-daily-title"><div className="table-scroll">
+    <Card as="article" kind="page" span className="reports-month-panel" headClassName="reports-table-head" titleId="reports-daily-title" title={copy.dailyTitle} description={copy.dailyDescription} actions={toolbar} aria-labelledby="reports-daily-title"><div className="table-scroll" tabIndex={0} role="group" aria-labelledby="reports-daily-title">
         <table className="reports-table reports-month-table reports-days-table reports-fit-table" style={{ "--table-min-width": "0px", "--table-min-width-mobile": "1100px" } as CSSProperties}>
           <thead>
             <tr className="reports-group-row">

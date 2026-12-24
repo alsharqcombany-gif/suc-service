@@ -190,9 +190,9 @@ export type BranchWorker = Readonly<{ id: string; name: string; /** Address of t
 export type RankingTask = Readonly<{ workerId: string; status: WorkStatus; completedAt: string | null; rating: number | null }>;
 
 /** Daily level from today's average rating; no rating yet or no work are levels of their own. */
-export type DailyLevel = "excellent" | "veryGood" | "good" | "needsImprovement" | "awaitingRating" | "noActivity";
+export type DailyLevel = "excellent" | "veryGood" | "good" | "needsImprovement" | "awaitingRating" | "unrated" | "noActivity";
 /** Where the Worker's work stands today. */
-export type CompletionState = "inProgress" | "awaitingReview" | "reviewed" | "notStarted";
+export type CompletionState = "inProgress" | "awaitingReview" | "reviewed" | "completed" | "notStarted";
 
 export type DailyRow = Readonly<{
   worker: BranchWorker;
@@ -229,9 +229,10 @@ function average(values: readonly number[]): number | null {
   return Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10;
 }
 
-export function dailyLevel(completed: number, rating: number | null): DailyLevel {
+/** `awaiting`: some of the work can still get a rating (false: only tasks of types without evaluation). */
+export function dailyLevel(completed: number, rating: number | null, awaiting = true): DailyLevel {
   if (completed === 0 && rating === null) return "noActivity";
-  if (rating === null) return "awaitingRating";
+  if (rating === null) return awaiting ? "awaitingRating" : "unrated";
   // Out of 10 (user decision 2026-12-22): the former 4.5 / 3.5 / 2.5 out of 5, doubled.
   if (rating >= 9) return "excellent";
   if (rating >= 7) return "veryGood";
@@ -281,8 +282,10 @@ export function buildExcellenceBoard(input: Readonly<{ workers: readonly BranchW
     const state: CompletionState = tasks.some((task) => task.status === "in_progress") ? "inProgress"
       : today.some((task) => task.status === "pending") ? "awaitingReview"
       : today.some((task) => task.status === "approved" || task.status === "rejected") ? "reviewed"
+      // Only tasks of types without evaluation: done, with nothing to review (it said "not started", QA 2026-12-24).
+      : done.length > 0 ? "completed"
       : "notStarted";
-    return { worker, completed: done.length, rating, level: dailyLevel(done.length, rating), state };
+    return { worker, completed: done.length, rating, level: dailyLevel(done.length, rating, done.some((task) => task.status !== "recorded")), state };
   });
   const active = rankBy(dailyRows.filter((row) => row.completed > 0), (row) => row.completed, input.locale);
   const idle = dailyRows.filter((row) => row.completed === 0)

@@ -31,6 +31,8 @@ export function feedItemHref(item: FeedItem, linkSection: FeedLinkSection): stri
       // A fault report (2026-12-22) opens on the Supervisor's maintenance cards page.
       if (item.entityType === "vehicle_fault" && item.entityId) return linkSection === "supervisor" ? `/maintenance-cards?fault=${encodeURIComponent(item.entityId)}` : null;
       if (item.entityType === "inventory_item") return linkSection === "supervisor" ? "/inventory" : null;
+      // A password recovery waiting for an Admin (2026-12-24) opens that request.
+      if (item.title === "recovery:confirm") return linkSection === "admin" ? recoveryHref(item.body) : null;
       if (item.category === "tasks") return "/";
       return item.entityType === "maintenance_card" && item.entityId ? cardHref(item.entityId, linkSection) : null;
     case "support": {
@@ -67,6 +69,13 @@ const tracks = (linkSection: FeedLinkSection) => linkSection === "admin" || link
 export function tripHref(userId: string, tripId: string | null, ended: boolean): string {
   const base = `/trips/${encodeURIComponent(userId)}`;
   return ended && tripId ? `${base}/history?trip=${encodeURIComponent(tripId)}` : base;
+}
+
+/** A password recovery request on the Admin's account requests; the notification holds its id. */
+function recoveryHref(body: string | null): string {
+  let id: unknown = null;
+  try { id = body ? (JSON.parse(body) as { id?: unknown }).id : null; } catch { /* the list, without the request */ }
+  return `/notifications?tab=accounts${typeof id === "string" ? `&recovery=${encodeURIComponent(id)}` : ""}`;
 }
 
 /** A supervisor bank account entry, highlighted where it is listed. */

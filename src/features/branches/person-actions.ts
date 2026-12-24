@@ -63,6 +63,9 @@ async function setHomeBranch(client: Admin, user: AuthUser, branch: { id: string
   // app_metadata keys are merged; the role and other keys are kept. The person's next token carries it.
   const update = await client.auth.admin.updateUserById(user.id, { app_metadata: { branch_id: branch ? branch.id : null } });
   if (update.error) throw new Error(`branch failed (${update.error.code})`);
+  // Their own open pages show the new branch at once (migration 20261224180000); the move itself is already saved.
+  const told = await client.rpc("live_account_changed", { p_user: user.id });
+  if (told.error) console.error(JSON.stringify({ level: "warn", source: "branches:person", message: "live signal not sent", code: told.error.code }));
 }
 
 function revalidate() {

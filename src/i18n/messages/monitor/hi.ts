@@ -330,7 +330,6 @@ export const monitor: MonitorMessages = {
     listDescription: "पूरा होने के दिन के अनुसार, नवीनतम पहले।",
     count: "{count} कार्य",
     days: { today: "आज", yesterday: "कल" },
-    truncated: "केवल नवीनतम 500 कार्य दिखाए गए हैं।",
   },
   workerTrips: {
     description: "हर बार जब आप वाहन से चलते हैं, शुरुआत से पहुँचने तक दर्ज करें।",

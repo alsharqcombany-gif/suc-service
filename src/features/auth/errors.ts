@@ -15,8 +15,12 @@ export const AUTH_ERROR_CODES = [
   "samePassword",
   "sessionExpired",
   "linkInvalid",
+  "recoveryCodeInvalid",
+  "recoveryExpired",
+  "recoveryWaiting",
   "noRole",
   "pendingApproval",
+  "accountSuspended",
   "invalidName",
   "passwordTooLong",
   "invalidRole",
@@ -42,6 +46,9 @@ export function mapAuthError(error: ProviderError): AuthErrorCode {
     case "invalid_credentials":
     case "user_not_found":
       return "invalidCredentials";
+    // A suspended or closed account (2026-12-24): "service unavailable" sent people to try again later.
+    case "user_banned":
+      return "accountSuspended";
     case "email_not_confirmed":
       return "emailNotConfirmed";
     case "over_request_rate_limit":

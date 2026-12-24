@@ -2,6 +2,7 @@ import type { TripPurpose } from "@/features/trips/model";
 import { isActiveTaskRefusal } from "@/features/availability/server";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { inChunks } from "@/lib/supabase/in-chunks";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { monitorsTraveler, resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import type { SystemRoleKey, TravelerRole } from "@/lib/roles";
@@ -627,7 +628,7 @@ export async function loadLiveTracking(scope: TravelerScope, now: number = Date.
   const [states, events, zones, speeds] = await Promise.all([
     visibleIds.length === 0
       ? Promise.resolve({ data: [] as StateRow[], error: null })
-      : client.from("tracking_state").select(STATE_COLUMNS).in("user_id", visibleIds),
+      : inChunks<StateRow>(visibleIds, (chunk) => client.from("tracking_state").select(STATE_COLUMNS).in("user_id", chunk).overrideTypes<StateRow[], { merge: false }>()),
     client.from("tracking_events").select("id,user_id,kind,occurred_at,zone_name,duration_s,distance_m").gte("occurred_at", since).order("occurred_at", { ascending: false }).limit(LIVE_EVENT_READ),
     fetchZoneRecords(client),
     // One row per person: their newest report in the last 10 minutes.

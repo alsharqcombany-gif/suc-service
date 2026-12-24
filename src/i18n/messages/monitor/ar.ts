@@ -331,7 +331,6 @@ export const monitor = {
     listDescription: "مرتبة حسب يوم الإنجاز، الأحدث أولًا.",
     count: "{count} مهمة",
     days: { today: "اليوم", yesterday: "أمس" },
-    truncated: "تُعرض أحدث 500 مهمة فقط.",
   },
   workerTrips: {
     description: "سجّل كل مرة تتحرك فيها بسيارة، من نقطة البداية حتى الوصول.",

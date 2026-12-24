@@ -238,6 +238,22 @@ test("payload: drops out-of-region (not Saudi or the Egypt test region), stale a
   assert.equal(parseReportPayload({ health: { fixAgeMs: null, fixAccuracyM: null, error: null, failedAttempts: 1.5 } }, now), null);
 });
 
+test("one odd sensor value never costs the points sent with it", () => {
+  const now = T0 + 60 * MIN;
+  const point = { lat: 24.7136, lng: 46.6753, accuracyM: 8, speedMps: 5, headingDeg: 90, recordedAt: now - MIN };
+  const parse = (patch: object) => parseReportPayload({ points: [point, { ...point, ...patch }] }, now)?.points[1];
+  // The phone sends one decimal: 359.95 and up arrives as 360, which is north.
+  for (const heading of [360, 359.95, 359.99]) assert.equal(parse({ headingDeg: heading })?.headingDeg, 0, String(heading));
+  assert.equal(parse({ headingDeg: 359.9 })?.headingDeg, 359.9);
+  assert.equal(parse({ headingDeg: 361 }), undefined);
+  assert.equal(parse({ speedMps: 400 })?.speedMps, null);
+  assert.equal(parse({ accuracyM: 5_000_000 })?.accuracyM, 100_000, "never unknown: an unknown accuracy counts as a valid fix");
+  const health = { fixAgeMs: 3 * TRACKING_CONFIG.maxPointAgeMs, fixAccuracyM: null, error: null, failedAttempts: 0 };
+  const parsed = parseReportPayload({ points: [point], health }, now);
+  assert.equal(parsed?.points.length, 1, "a page open for days still delivers its points");
+  assert.equal(parsed?.health?.fixAgeMs, TRACKING_CONFIG.maxPointAgeMs);
+});
+
 test("zone input: in-region coordinates and 50–5000 m radius, or all empty to clear", () => {
   const id = "4f6c1e1a-1c2b-4c3d-8e9f-0a1b2c3d4e5f";
   assert.deepEqual(parseZoneInput({ type: "branch", id, lat: "24.7136", lng: "46.6753", radius: "300" }), { type: "branch", id, geofence: { lat: 24.7136, lng: 46.6753, radiusM: 300 } });

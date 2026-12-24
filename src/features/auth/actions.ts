@@ -1,7 +1,5 @@
 "use server";
 
-import { createHash } from "node:crypto";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { isLocale, type Locale, defaultLocale } from "@/i18n/config";
@@ -13,11 +11,13 @@ import { parseLoginIdentifier } from "../registration/model";
 import bcrypt from "bcryptjs";
 import { lookupLoginEmail, lookupPendingRequestHash } from "../registration/supabase";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { recordLoginFailure, recordLoginSuccess, recordLogout } from "./audit-events";
+import { recordLoginFailure, recordLoginSuccess, recordLogout, recordPasswordReset } from "./audit-events";
 import { rememberChoice } from "./remember-me";
-import { requestOrigin } from "./request-origin";
+import { requestOrigin, trustedAppOrigin } from "./request-origin";
 import { getRoleHomePath, loginPath, safeNextPath } from "./routes";
 import { authorize, effectiveRoleOf, getSignedInUser } from "./session";
+import { attemptAllowed } from "./throttle";
+import { setRecoveredPassword } from "./recovery-server";
 import { VIEW_AS_COOKIE } from "../view-as/model";
 
 /** `email` is echoed back so the form keeps it after a failed attempt; passwords never are. */
@@ -31,33 +31,6 @@ function readLocale(formData: FormData): Locale {
 function readString(formData: FormData, name: string): string {
   const value = formData.get(name);
   return typeof value === "string" ? value : "";
-}
-
-/**
- * Per-account sign-in throttle (production audit v4, 2026-12-16). Every sign-in reaches Supabase Auth
- * from this server's address, so Auth's per-IP limit is shared by all users: one attacker guessing
- * passwords could exhaust it and lock everyone out, and nothing capped guesses against one account.
- * Attempts are counted per identifier (hashed, never stored in clear) before Auth is called.
- * Fails open when the counter is unavailable: Auth still applies its own limits.
- */
-const LOGIN_ATTEMPT_LIMIT = 10;
-const LOGIN_WINDOW_SECONDS = 15 * 60;
-
-/**
- * Login throttle: LOGIN_ATTEMPT_LIMIT tries per LOGIN_WINDOW_SECONDS for each
- * key. Keys are hashed. Fails closed: when the counter cannot be checked the
- * attempt is refused (the caller reports "unavailable"), never let through.
- */
-class LoginThrottleUnavailable extends Error {}
-
-async function loginAttemptAllowed(admin: SupabaseClient, key: string): Promise<boolean> {
-  const bucket = createHash("sha256").update(`login:${key.trim().toLowerCase()}`).digest("hex");
-  const { data, error } = await admin.rpc("registration_rate_limit_hit", { p_bucket: bucket, p_limit: LOGIN_ATTEMPT_LIMIT, p_window_seconds: LOGIN_WINDOW_SECONDS });
-  if (error || typeof data !== "boolean") {
-    console.error("[auth] login throttle unavailable", error?.code ?? "unexpected-result");
-    throw new LoginThrottleUnavailable();
-  }
-  return data;
 }
 
 export async function signIn(_state: AuthFormState, formData: FormData): Promise<AuthFormState> {
@@ -76,13 +49,13 @@ export async function signIn(_state: AuthFormState, formData: FormData): Promise
     // Resolved to the account's Auth email on the server; unknown identifiers get the same error as a wrong password.
     const admin = createSupabaseAdminClient();
     // One counter per typed identifier (a phone in any format counts as its E.164 form) ...
-    if (!(await loginAttemptAllowed(admin, identifier.phone ?? identifier.identifier))) {
+    if (!(await attemptAllowed(admin, "login", identifier.phone ?? identifier.identifier))) {
       await recordLoginFailure(identifier.identifier, "rate_limited");
       return { error: "rateLimited", email };
     }
     const authEmail = await lookupLoginEmail(admin, identifier.identifier, identifier.phone);
     // ... and one per account, so its username, email and phone share a single allowance.
-    if (authEmail && !(await loginAttemptAllowed(admin, `account:${authEmail}`))) {
+    if (authEmail && !(await attemptAllowed(admin, "login", `account:${authEmail}`))) {
       await recordLoginFailure(identifier.identifier, "rate_limited");
       return { error: "rateLimited", email };
     }
@@ -146,7 +119,8 @@ export async function requestPasswordReset(_state: AuthFormState, formData: Form
   const emailError = validateEmail(email);
   if (emailError) return { error: emailError, email };
 
-  const origin = await requestOrigin();
+  // The deployment's own address (APP_ORIGIN) when it is set, never one the browser names; Supabase checks it against its allow list too.
+  const origin = (await trustedAppOrigin()) ?? (await requestOrigin());
   if (!origin) return { error: "unavailable" };
 
   try {
@@ -160,6 +134,7 @@ export async function requestPasswordReset(_state: AuthFormState, formData: Form
   } catch {
     return { error: "unavailable" };
   }
+  await recordPasswordReset({ step: "requested", email });
   return { status: "sent" };
 }
 
@@ -167,6 +142,11 @@ export async function updatePassword(_state: AuthFormState, formData: FormData):
   const locale = readLocale(formData);
   const password = readString(formData, "password");
   const confirmation = readString(formData, "confirmPassword");
+
+  // A right recovery code on this device comes before any session (2026-12-24).
+  const recovered = await setRecoveredPassword(password, confirmation);
+  if (recovered === "done") redirect(loginPath(locale, { status: "passwordUpdated" }));
+  if (recovered) return { error: recovered };
 
   const auth = await authorize();
   if (!auth.ok && auth.reason === "unauthenticated") return { error: "sessionExpired" };
@@ -176,8 +156,9 @@ export async function updatePassword(_state: AuthFormState, formData: FormData):
 
   try {
     const supabase = await createSupabaseServerClient();
-    const { error } = await supabase.auth.updateUser({ password });
+    const { data, error } = await supabase.auth.updateUser({ password });
     if (error) return { error: mapAuthError(error) };
+    await recordPasswordReset({ step: "completed", userId: data.user.id });
     // Require a fresh sign-in with the new password.
     await supabase.auth.signOut({ scope: "local" });
   } catch {

@@ -19,7 +19,7 @@ export function parseHoldReason(value: unknown): string | null {
 }
 
 /** A stored pause; `endsAt` is its planned end (null: until the higher-priority task is done), `endedAt` an earlier end. */
-export type Hold = Readonly<{ reason: string; /** The recording added to the reason (signed, short-lived); null when none. */ voiceUrl: string | null; needsApproval: boolean; /** Who decided a further hold; null while it waits, and for the first one. */ decidedBy: string | null; status: HoldStatus; requestedAt: string; startedAt: string | null; endsAt: string | null; endedAt: string | null; openEnded: boolean; /** Caused by a task the Admin assigned with a time. */ byAdmin: boolean; /** The higher-priority task it made room for; null when none was started. */ priority: "open" | "done" | null }>;
+export type Hold = Readonly<{ reason: string; /** The recording added to the reason (signed, short-lived); null when none. */ voiceUrl: string | null; /** The recording's file was deleted after 90 days. */ voiceGone?: boolean; needsApproval: boolean; /** Who decided a further hold; null while it waits, and for the first one. */ decidedBy: string | null; status: HoldStatus; requestedAt: string; startedAt: string | null; endsAt: string | null; endedAt: string | null; openEnded: boolean; /** Caused by a task the Admin assigned with a time. */ byAdmin: boolean; /** The higher-priority task it made room for; null when none was started. */ priority: "open" | "done" | null }>;
 
 export type HoldSummary = Readonly<{
   /** Holds that took place (the running one included) and their whole minutes so far. */
@@ -38,7 +38,7 @@ export type HoldSummary = Readonly<{
   /** Even 15 minutes need approval now: the free ones were used, or this is more time. */
   needsApproval: boolean;
   /** Every hold and request, oldest first; `minutes` null when it never took place. */
-  entries: readonly Readonly<{ reason: string; voiceUrl: string | null; status: HoldStatus; at: string; minutes: number | null; decidedBy: string | null; openEnded: boolean }>[];
+  entries: readonly Readonly<{ reason: string; voiceUrl: string | null; voiceGone?: boolean; status: HoldStatus; at: string; minutes: number | null; decidedBy: string | null; openEnded: boolean }>[];
 }>;
 
 export const NO_HOLDS: HoldSummary = { count: 0, minutes: 0, paused: false, until: null, requested: false, rejected: false, priorityOpen: false, needsApproval: false, entries: [] };
@@ -68,7 +68,7 @@ export function summarizeHolds(holds: readonly Hold[], now: number): HoldSummary
     priorityOpen,
     needsApproval: priorityOpen || holds.some((hold) => !hold.needsApproval && !hold.byAdmin),
     entries: [...holds].sort((a, b) => Date.parse(a.requestedAt) - Date.parse(b.requestedAt)).map((hold) => ({
-      reason: hold.reason, voiceUrl: hold.voiceUrl, status: hold.status, at: hold.startedAt ?? hold.requestedAt, minutes: hold.status === "granted" ? Math.round(heldMs([hold], now) / 60_000) : null, decidedBy: hold.decidedBy, openEnded: hold.openEnded,
+      reason: hold.reason, voiceUrl: hold.voiceUrl, status: hold.status, at: hold.startedAt ?? hold.requestedAt, minutes: hold.status === "granted" ? Math.round(heldMs([hold], now) / 60_000) : null, decidedBy: hold.decidedBy, openEnded: hold.openEnded, ...(hold.voiceGone ? { voiceGone: true } : {}),
     })),
   };
 }
@@ -82,4 +82,4 @@ export function holdErrorOf(message: string | undefined): HoldError | null {
 }
 
 /** A request awaiting a decision, with what the task already used. */
-export type HoldRequest = Readonly<{ id: string; worker: string; branch: string | null; task: string | null; vehicle: string | null; reason: string; voiceUrl: string | null; openEnded: boolean; requestedAt: string; count: number; minutes: number; /** A hold on an assigned task (2026-12-22), not on a Worker's own task. */ assigned?: boolean }>;
+export type HoldRequest = Readonly<{ id: string; worker: string; branch: string | null; task: string | null; vehicle: string | null; reason: string; voiceUrl: string | null; voiceGone?: boolean; openEnded: boolean; requestedAt: string; count: number; minutes: number; /** A hold on an assigned task (2026-12-22), not on a Worker's own task. */ assigned?: boolean }>;

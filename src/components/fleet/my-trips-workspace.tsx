@@ -95,7 +95,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
         vehicleId,
         cardId,
         expectedArrival: values.expectedArrival ?? "",
-      });
+      }).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) {
         access?.cancelTripStart();
         return setError(text.errors[result.error]);
@@ -111,7 +111,8 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
   async function end() {
     if (!(await confirm({ title: text.end, message: text.endConfirm, confirmLabel: text.end, cancelLabel: messages.fleet.common.cancel, icon: <StopIcon /> }))) return;
     startTransition(async () => {
-      const result = await endOwnTrip();
+      // Without a connection the call itself fails: said here, instead of replacing the page (QA 2026-12-24).
+      const result = await endOwnTrip().catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setError(text.errors[result.error]);
       setError(null);
       toast.show(text.ended);

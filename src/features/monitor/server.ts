@@ -81,7 +81,7 @@ export async function loadVehiclesWorkspace(viewer: Viewer, now: number = Date.n
   const client = createSupabaseAdminClient();
   const [vehicles, cards, savedVehicles, savedCards, branches, centers] = await Promise.all([
     readAll((from, to) => client.from("vehicles").select(VEHICLE_COLUMNS).order("plate_number").order("id").range(from, to)),
-    listCards(client, actorOf(viewer), { limit: 5000 }),
+    listCards(client, actorOf(viewer)),
     savedIds(viewer.id, "vehicle"),
     savedIds(viewer.id, "maintenance_card"),
     listBranchOptions(client),
@@ -120,13 +120,12 @@ export async function loadVehicleDetail(viewer: Viewer, vehicleId: string, now: 
   const vehicle = await client.from("vehicles").select(VEHICLE_COLUMNS).eq("id", vehicleId).maybeSingle();
   if (vehicle.error) throw new MonitorStoreError("vehicle", vehicle.error.code);
   if (!vehicle.data) return null;
-  const [records, cardsResult, savedVehicles, savedCards] = await Promise.all([
+  const [records, cards, savedVehicles, savedCards] = await Promise.all([
     toRecords([vehicle.data as unknown as VehicleDbRow]),
-    listCards(client, actorOf(viewer), { limit: 1000 }),
+    listCards(client, actorOf(viewer), { vehicleId }),
     savedIds(viewer.id, "vehicle"),
     savedIds(viewer.id, "maintenance_card"),
   ]);
-  const cards = cardsResult.filter((card) => card.vehicleId === vehicleId);
   const cardIds = cards.map((card) => card.id);
   const visible = cardIds.length ? visibleEventsFilter(await hiddenTripActors(client, viewer.travelers)) : null;
   const vehicleEvents = () => {
@@ -284,7 +283,7 @@ const ALL_TRAVELERS = [...DRIVER_TRAVELER_ROLES, ...STAFF_TRAVELER_ROLES];
  */
 async function hiddenTripActors(client: ReturnType<typeof createSupabaseAdminClient>, travelers: readonly TravelerRole[]): Promise<string[]> {
   if (ALL_TRAVELERS.every((role) => travelers.includes(role))) return [];
-  const { data, error } = await client.from("maintenance_card_events").select("actor_id").eq("kind", "trip_started").not("actor_id", "is", null).limit(5000);
+  const { data, error } = await readAll((from, to) => client.from("maintenance_card_events").select("actor_id").eq("kind", "trip_started").not("actor_id", "is", null).order("id").range(from, to));
   if (error) throw new MonitorStoreError("trip-actors", error.code);
   const ids = [...new Set(((data ?? []) as { actor_id: string }[]).map((row) => row.actor_id))];
   if (ids.length === 0) return [];
@@ -434,19 +433,20 @@ async function loadVaultFunds(periodStart: number): Promise<VaultFunds> {
 
 /** Card payments (expenses and their reversals) recorded after `periodStart`. Caller authorized `reports:financial`. */
 async function loadCardPaymentsSince(periodStart: number): Promise<CardPaymentEntry[]> {
-  const { data, error, count } = await createSupabaseAdminClient().from("vault_transactions")
-    .select("maintenance_card_id,amount_sar,kind", { count: "exact" })
+  const client = createSupabaseAdminClient();
+  const { data, error } = await readAll((from, to) => client.from("vault_transactions")
+    .select("maintenance_card_id,amount_sar,kind")
     .not("maintenance_card_id", "is", null)
     .or("kind.eq.expense,reversed_kind.eq.expense")
     .gt("created_at", new Date(periodStart).toISOString())
-    .limit(MONEY_ROW_LIMIT);
+    .order("id").range(from, to), { max: MONEY_ROW_LIMIT });
   if (error) throw new MonitorStoreError("card-payments", error.code);
   const rows = (data ?? []) as { maintenance_card_id: string; amount_sar: number | string; kind: string }[];
-  if ((count ?? 0) > rows.length) throw new MonitorStoreError("card-payments", "incomplete");
+  if (rows.length >= MONEY_ROW_LIMIT) throw new MonitorStoreError("card-payments", "incomplete");
   return rows.map((row) => ({ cardId: row.maintenance_card_id, amountSar: Number(row.amount_sar), reversal: row.kind === "reversal" }));
 }
 
-/** Upper bound for the money query; a larger result fails rather than showing partial totals. */
+/** Upper bound for the money queries (read in pages of 1000); a larger result fails rather than showing partial totals. */
 const MONEY_ROW_LIMIT = 10000;
 
 /**
@@ -466,7 +466,7 @@ export async function loadAdminDashboard(request: Readonly<{ branch?: string; pe
   const [data, money, vault, payments] = await Promise.all([
     loadFollowupDashboard({ id: auth.user.id, showMoney: false, travelers: travelerRolesFor(auth.user.role), role: auth.user.role }, now),
     includeFinancial
-      ? createSupabaseAdminClient().from("maintenance_cards").select("id,branch_id,vehicle_id,estimated_cost_sar,paid_sar", { count: "exact" }).eq("is_test", false).limit(MONEY_ROW_LIMIT)
+      ? readAll((from, to) => createSupabaseAdminClient().from("maintenance_cards").select("id,branch_id,vehicle_id,estimated_cost_sar,paid_sar").eq("is_test", false).order("id").range(from, to), { max: MONEY_ROW_LIMIT })
       : Promise.resolve(null),
     // The Vault fails on its own: the card money still shows, the Vault figures show dashes.
     includeVault ? loadVaultFunds(periodStart).catch((error: unknown) => { reportMonitorError("vault", error); return null; }) : Promise.resolve(null),
@@ -480,7 +480,7 @@ export async function loadAdminDashboard(request: Readonly<{ branch?: string; pe
     if (money.error) throw new MonitorStoreError("money", money.error.code);
     type MoneyRow = { id: string; branch_id: string; vehicle_id: string; estimated_cost_sar: number | string | null; paid_sar: number | string | null };
     const rows = (money.data ?? []) as MoneyRow[];
-    if ((money.count ?? 0) > rows.length) throw new MonitorStoreError("money", "incomplete");
+    if (rows.length >= MONEY_ROW_LIMIT) throw new MonitorStoreError("money", "incomplete");
     const inScope = rows.filter((row) => !branchId || row.branch_id === branchId);
     // Only the cards in scope (test cards are not loaded), as the "paid" figure itself.
     const paidInPeriod = payments ? netCardPayments(payments, new Set(inScope.map((row) => row.id))) : null;

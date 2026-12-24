@@ -1,10 +1,13 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { inChunks } from "@/lib/supabase/in-chunks";
+import { signFiles } from "@/lib/supabase/signed-files";
 import { displayNames } from "@/features/tracking/server";
 import { detectStoredImage, PHOTO_MAX_BYTES } from "@/features/photos/model";
 import { detectVoiceType, VOICE_MAX_BYTES } from "@/features/work/model";
-import { loadScope, scopeFilter, type Actor } from "@/features/maintenance/server";
+import { SCOPE_VEHICLE, scopeConditions, withScope } from "@/features/maintenance/scope";
+import { loadScope, type Actor } from "@/features/maintenance/server";
 import type { Locale } from "@/i18n/config";
 import {
   DEFAULT_FAULT_ACTION, FAULT_PHOTOS_MAX, faultErrorOf, isFaultAction, sortFaultCategories, sortFaultReports,
@@ -206,15 +209,10 @@ async function faultPhotoCount(client: Client, faultId: string): Promise<number>
 /** Which of the Worker's tasks ended as transferred to maintenance (shown instead of "cancelled"). */
 export async function transferredTaskIds(reportIds: readonly string[]): Promise<Set<string>> {
   if (reportIds.length === 0) return new Set();
-  const found = new Set<string>();
-  for (let index = 0; index < reportIds.length; index += 200) {
-    const { data, error } = await createSupabaseAdminClient().from("vehicle_fault_reports").select("report_id")
-      .in("report_id", reportIds.slice(index, index + 200)).eq("transferred", true);
-    if (error && missingTable(error.code)) return found;
-    if (error) throw new FaultStoreError("transferred", error.code);
-    for (const row of (data ?? []) as { report_id: string }[]) found.add(row.report_id);
-  }
-  return found;
+  const { data, error } = await inChunks<{ report_id: string }>(reportIds, (chunk) => createSupabaseAdminClient().from("vehicle_fault_reports").select("report_id").in("report_id", chunk).eq("transferred", true));
+  if (error && missingTable(error.code)) return new Set();
+  if (error) throw new FaultStoreError("transferred", error.code);
+  return new Set(data.map((row) => row.report_id));
 }
 
 // ── Supervisor ──────────────────────────────────────────────────────────────
@@ -243,13 +241,12 @@ async function toReports(client: Client, rows: readonly ReportRow[], withMedia: 
   const voicePaths = withMedia ? rows.map((row) => row.voice_path).filter((path): path is string => path !== null) : [];
   const [names, photos, voices, cards] = await Promise.all([
     displayNames(client, [...new Set(rows.map((row) => row.reporter_id))]),
-    photoPaths.length ? client.storage.from(PHOTO_BUCKET).createSignedUrls(photoPaths, SIGNED_URL_SECONDS) : Promise.resolve({ data: [] }),
-    voicePaths.length ? client.storage.from(VOICE_BUCKET).createSignedUrls(voicePaths, SIGNED_URL_SECONDS) : Promise.resolve({ data: [] }),
+    signFiles(client, PHOTO_BUCKET, photoPaths, SIGNED_URL_SECONDS),
+    signFiles(client, VOICE_BUCKET, voicePaths, SIGNED_URL_SECONDS),
     vehicleIds.length ? client.from("maintenance_cards").select("id,card_number,vehicle_id").in("vehicle_id", vehicleIds).neq("stage", "closed").limit(1000) : Promise.resolve({ data: [], error: null }),
   ]);
   if (cards.error) throw new FaultStoreError("openCards", cards.error.code);
   const openCards = new Map(((cards.data ?? []) as { id: string; card_number: number; vehicle_id: string }[]).map((card) => [card.vehicle_id, { id: card.id, number: card.card_number }]));
-  const urls = new Map([...(photos.data ?? []), ...(voices.data ?? [])].map((entry) => [entry.path, entry.signedUrl]));
   return rows.map((row) => ({
     id: row.id,
     vehicleId: row.vehicle_id,
@@ -263,8 +260,9 @@ async function toReports(client: Client, rows: readonly ReportRow[], withMedia: 
     categoryNames: row.category_names,
     level: row.level,
     description: row.description,
-    voiceUrl: row.voice_path ? urls.get(row.voice_path) ?? null : null,
-    photoUrls: [...(row.photos ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at)).map((photo) => urls.get(photo.path)).filter((url): url is string => Boolean(url)),
+    voiceUrl: voices.urls.get(row.voice_path ?? "") ?? null,
+    voiceGone: voices.gone.has(row.voice_path ?? ""),
+    photoUrls: [...(row.photos ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at)).map((photo) => photos.urls.get(photo.path)).filter((url): url is string => Boolean(url)),
     photoCount: (row.photos ?? []).length,
     transferred: row.transferred,
     unassigned: row.supervisor_id === null,
@@ -278,10 +276,10 @@ async function toReports(client: Client, rows: readonly ReportRow[], withMedia: 
 /** Reports without a maintenance card yet, in the Supervisor's scope (critical first, newest first), with their photos and recordings. */
 export async function listOpenFaultReports(actor: Actor): Promise<FaultReport[]> {
   const client = createSupabaseAdminClient();
-  const filter = scopeFilter(await loadScope(client, actor), { vehicle: "vehicle_id", branch: "branch_id" });
+  const filter = scopeConditions(await loadScope(client, actor));
   if (filter === null) return [];
-  let query = client.from("vehicle_fault_reports").select(REPORT_COLUMNS).is("card_id", null);
-  if (filter !== "all") query = query.or(filter);
+  let query = client.from("vehicle_fault_reports").select(`${REPORT_COLUMNS},${SCOPE_VEHICLE}`).is("card_id", null);
+  if (filter !== "all") query = withScope(query, filter);
   const { data, error } = await query.order("created_at", { ascending: false }).limit(OPEN_LIMIT);
   // Before migration 20261223140000 there are no reports.
   if (error && missingTable(error.code)) return [];
@@ -292,10 +290,10 @@ export async function listOpenFaultReports(actor: Actor): Promise<FaultReport[]>
 /** One report in the Supervisor's scope (open or handled), or null. */
 export async function getFaultReport(actor: Actor, faultId: string): Promise<FaultReport | null> {
   const client = createSupabaseAdminClient();
-  const filter = scopeFilter(await loadScope(client, actor), { vehicle: "vehicle_id", branch: "branch_id" });
+  const filter = scopeConditions(await loadScope(client, actor));
   if (filter === null) return null;
-  let query = client.from("vehicle_fault_reports").select(REPORT_COLUMNS).eq("id", faultId);
-  if (filter !== "all") query = query.or(filter);
+  let query = client.from("vehicle_fault_reports").select(`${REPORT_COLUMNS},${SCOPE_VEHICLE}`).eq("id", faultId);
+  if (filter !== "all") query = withScope(query, filter);
   const { data, error } = await query.maybeSingle();
   if (error) throw new FaultStoreError("get", error.code);
   return data ? (await toReports(client, [data as unknown as ReportRow], true))[0] : null;

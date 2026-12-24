@@ -54,7 +54,7 @@ export function ReportsDownloadMenu({ copy, locale, dir, request }: Props) {
     setNotice(null);
     button.current?.focus();
     startTransition(async () => {
-      const result = await downloadCurrentReport({ locale, ...request });
+      const result = await downloadCurrentReport({ locale, ...request }).catch(() => ({ ok: false as const }));
       if (!result.ok) {
         setNotice(copy.exportFailed);
         return;

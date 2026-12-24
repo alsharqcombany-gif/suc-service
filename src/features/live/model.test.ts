@@ -62,4 +62,6 @@ test("pages only follow the areas they show", () => {
   assert.deepEqual(livePageAreas("followup", "vault"), []);
   assert.deepEqual(livePageAreas("worker", null), []);
   assert.ok(!livePageAreas("supervisor", "dashboard").includes("vault"));
+  // Whoever decides requests to pause a task must see them arrive on an open page.
+  for (const role of ["admin", "followup"] as const) assert.ok(livePageAreas(role, "dashboard").includes("holds"), role);
 });

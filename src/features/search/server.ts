@@ -7,11 +7,11 @@ import { hasPermission, resolveEffectiveRole, travelerRolesFor } from "@/feature
 import { serverBranchId, type CurrentUser } from "@/features/auth/session";
 import { ASSIGNABLE_ROLES } from "@/features/assignments/model";
 import { isCommunicationContactRole } from "@/features/communications/model";
-import { loadScope, scopeFilter, type Actor } from "@/features/maintenance/server";
+import { ownOrSupervised, SCOPE_VEHICLE, scopeConditions, withScope } from "@/features/maintenance/scope";
+import { loadScope, type Actor } from "@/features/maintenance/server";
 import { cardCode, type Stage } from "@/features/maintenance/model";
 import { isInternalEmail } from "@/features/registration/model";
 import { supportActorOf } from "@/features/support/server";
-import { supervisedVehicleIds } from "@/features/trips/server";
 import { transactionCode } from "@/features/vault/model";
 import { entryCode } from "@/features/wallet/model";
 import type { TaskType, TaskTypeNames } from "@/features/work/model";
@@ -184,15 +184,15 @@ const findCards: Finder = async ({ user, client, pattern, code, vehicles }) => {
   const everyBranch = hasPermission(user.role, "branches:manage") || hasPermission(user.role, "fleet:view");
   const actor: Actor = { id: user.id, unrestricted: everyBranch };
   const [scope, vehicleIds, centers] = await Promise.all([
-    loadScope(client, actor).then((value) => scopeFilter(value, { vehicle: "vehicle_id", branch: "branch_id" })),
+    loadScope(client, actor).then((value) => scopeConditions(value)),
     vehicles(),
     client.from("maintenance_centers").select("id").ilike("name", pattern).limit(LINKED_MAX),
   ]);
   if (scope === null) return [];
   const centerIds = rowsOf<{ id: string }>("cardCenters", centers).map((row) => row.id);
-  let read = client.from("maintenance_cards").select("id,card_number,title,stage,vehicle:vehicles(plate_number),branch:branches(name)")
+  let read = client.from("maintenance_cards").select(`id,card_number,title,stage,vehicle:vehicles(plate_number),branch:branches(name),${SCOPE_VEHICLE}`)
     .or([like("title", pattern), ...(code ? [`card_number.eq.${code.number}`] : []), ...anyOf("vehicle_id", vehicleIds), ...anyOf("maintenance_center_id", centerIds)].join(","));
-  if (scope !== "all") read = read.or(scope);
+  if (scope !== "all") read = withScope(read, scope);
   type Row = { id: string; card_number: number; title: string; stage: Stage; vehicle: { plate_number: string } | null; branch: { name: string } | null };
   const rows = rowsOf<Row>("card", await read.order("updated_at", { ascending: false }).limit(READ));
   return rows.map((row) => ({
@@ -216,12 +216,13 @@ const findTrips: Finder = async ({ user, client, pattern, code, people, vehicles
   // A Supervisor's page also lists the trips of the vehicles they supervise; Workers and Drivers only their own.
   const supervises = !monitors && hasPermission(user.role, "maintenance:manage");
   const [vehicleIds, peopleIds, supervised] = await Promise.all([
-    vehicles(), monitors || supervises ? people() : [], supervises ? supervisedVehicleIds(client, { id: user.id, unrestricted: false }) : [],
+    vehicles(), monitors || supervises ? people() : [], supervises ? loadScope(client, { id: user.id, unrestricted: false }) : ("none" as const),
   ]);
-  let read = client.from("trips").select("id,trip_number,driver_id,origin,destination,ended_at,vehicle:vehicles!vehicle_id(plate_number)")
+  let read = client.from("trips").select(`id,trip_number,driver_id,origin,destination,ended_at,vehicle:vehicles!vehicle_id(plate_number),${SCOPE_VEHICLE}`)
     .not("started_at", "is", null)
     .or([like("destination", pattern), like("origin", pattern), ...(code ? [`trip_number.eq.${code.number}`] : []), ...anyOf("vehicle_id", vehicleIds), ...anyOf("driver_id", peopleIds)].join(","));
-  read = monitors ? read.in("traveler_role", [...travelers]) : read.or([`driver_id.eq.${user.id}`, ...anyOf("vehicle_id", supervised ?? [])].join(","));
+  if (monitors) read = read.in("traveler_role", [...travelers]);
+  else if (supervised !== "all") read = withScope(read, ownOrSupervised(user.id, supervised));
   type Row = { id: string; trip_number: number | null; driver_id: string; origin: string | null; destination: string | null; ended_at: string | null; vehicle: { plate_number: string } | null };
   const rows = rowsOf<Row>("trip", await read.order("started_at", { ascending: false }).limit(READ));
   const travelerNames = monitors || supervises ? await names(rows.map((row) => row.driver_id)) : new Map<string, string>();

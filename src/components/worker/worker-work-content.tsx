@@ -2,8 +2,8 @@ import "server-only";
 import { dueCounts, type AssignedTask } from "@/features/assignments/model";
 import { MyWork } from "@/components/worker/my-work";
 import { WorkerDashboard } from "@/components/worker/worker-dashboard";
-import { OWN_TASKS_PAGE } from "@/features/work/model";
-import { listOwnBranchChoice, listOwnReports, listParticipantChoices, listTaskTypeOptions, listVehicleChoices, loadWorkerDashboard, reportWorkError, workBranchIds } from "@/features/work/server";
+import { MY_WORK_PAGE, OWN_TASKS_PAGE } from "@/features/work/model";
+import { countOwnReports, listOwnBranchChoice, listOwnReports, listParticipantChoices, listTaskTypeOptions, listVehicleChoices, loadWorkerDashboard, reportWorkError, workBranchIds } from "@/features/work/server";
 import type { SystemRoleKey } from "@/lib/roles";
 import { hasPermission } from "@/features/auth/permissions";
 import { loadWorkerAppeals, reportAppealError } from "@/features/appeals/server";
@@ -17,22 +17,30 @@ function workerAppeals(userId: string, role: SystemRoleKey | null) {
   return loadWorkerAppeals(userId).catch((error: unknown) => { reportAppealError("worker", error); return null; });
 }
 
-/** Loads the "My work" page (Worker, Car Wash): every own task, grouped by day, and the vehicles and Workers a task may involve for the add-task form. */
-export async function WorkerWorkContent({ locale, messages, userId, role, branchId }: Readonly<{ locale: Locale; messages: Messages; userId: string; role: SystemRoleKey | null; branchId: string | null }>) {
+/** The first page of own tasks; when a link names an older one (`?work=`), enough of them to reach it. */
+async function ownWork(userId: string, focusId: string | undefined) {
+  const first = await listOwnReports(userId, MY_WORK_PAGE);
+  if (!focusId || !first.truncated || first.reports.some((report) => report.id === focusId)) return first;
+  return listOwnReports(userId);
+}
+
+/** Loads the "My work" page (Worker, Car Wash): the newest own tasks, grouped by day (more on demand), and the vehicles and Workers a task may involve for the add-task form. */
+export async function WorkerWorkContent({ locale, messages, userId, role, branchId, focusId }: Readonly<{ locale: Locale; messages: Messages; userId: string; role: SystemRoleKey | null; branchId: string | null; focusId?: string }>) {
   const generatedAt = new Date().toISOString();
   const branchIds = await workBranchIds(role, branchId).catch((error: unknown) => { reportWorkError("branches", error); return []; });
-  const [vehicles, participants, branches, taskTypes, own, appeals] = await Promise.all([
+  const [vehicles, participants, branches, taskTypes, own, total, appeals] = await Promise.all([
     listVehicleChoices(branchIds).catch((error: unknown) => { reportWorkError("vehicles", error); return null; }),
     listParticipantChoices(userId, branchIds).catch((error: unknown) => { reportWorkError("participants", error); return null; }),
     listOwnBranchChoice(branchIds).catch((error: unknown) => { reportWorkError("branches", error); return null; }),
     listTaskTypeOptions(branchId, role === "carwash").catch((error: unknown) => { reportWorkError("types", error); return null; }),
-    listOwnReports(userId).catch((error: unknown) => { reportWorkError("own", error); return null; }),
+    ownWork(userId, focusId).catch((error: unknown) => { reportWorkError("own", error); return null; }),
+    countOwnReports(userId).catch((error: unknown) => { reportWorkError("ownCount", error); return null; }),
     workerAppeals(userId, role),
   ]);
 
   return (
     <AppealsProvider value={appeals ? { state: appeals, workerId: userId } : null}>
-      <MyWork locale={locale} messages={messages} vehicles={vehicles} participants={participants} branches={branches} taskTypes={taskTypes} reports={own?.reports ?? null} truncated={own?.truncated ?? false} generatedAt={generatedAt} />
+      <MyWork locale={locale} messages={messages} vehicles={vehicles} participants={participants} branches={branches} taskTypes={taskTypes} reports={own?.reports ?? null} hasMore={own?.truncated ?? false} total={total} generatedAt={generatedAt} />
     </AppealsProvider>
   );
 }
