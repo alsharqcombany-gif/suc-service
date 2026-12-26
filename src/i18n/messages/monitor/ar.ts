@@ -249,6 +249,8 @@ export const monitor = {
     dropFormatsAny: "صيغ مسموحة: JPG أو PNG أو WebP",
     previewPhotos: "معاينة الصور",
     removePhoto: "حذف الصورة {n}",
+    openPhoto: "عرض الصورة",
+    zoomPhoto: "تكبير الصورة",
     startTask: "ابدأ المهمة",
     descriptionPlaceholder: "اكتب وصف المهمة إن احتجت…",
     notesPlaceholder: "اكتب ملاحظاتك أو سجّلها صوتيًا…",

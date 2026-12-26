@@ -9,6 +9,7 @@ import { cardCode, isPastDue, nextFollowUpAt, stageProgress } from "@/features/m
 import type { BranchOption, CardDetail, CenterOption } from "@/features/maintenance/server";
 import { PHOTO_MAX_BYTES } from "@/features/photos/model";
 import { compressImage } from "@/components/media/compress-image";
+import { PhotoPreview } from "@/components/media/photo-preview";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { TaskPhotoField } from "@/components/worker/task-photos";
@@ -115,7 +116,11 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
     const data = Object.fromEntries(new FormData(event.currentTarget).entries());
     startInspection(async () => {
       const result = await saveCardInspection(card.id, { ...data, updatedAt: card.updatedAt }).catch(() => ({ ok: false as const, error: "failed" as const }));
-      if (!result.ok) return setInspectionError(copy.cardErrors[result.error]);
+      if (!result.ok) {
+        // The card changed meanwhile: read it again, so saving once more works; what was typed stays.
+        if (result.error === "stale") router.refresh();
+        return setInspectionError(copy.cardErrors[result.error]);
+      }
       setInspectionError(null);
       done(text.inspectionSaved);
     });
@@ -263,7 +268,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
             {statusInNotice && view.readOnly ? null : <Card kind="content" className="fleet-status-panel" compact title={text.statusTitle}><div className="fleet-panel-body">
                 {view.readOnly
                   ? <CardStatusSummary locale={locale} messages={messages} card={card} generatedAt={generatedAt} action={statusAction} />
-                  : <StageForm key={card.updatedAt} card={card} copy={copy} onDone={done} />}
+                  : <StageForm key={`${card.stage}|${card.holdResumeStage ?? ""}`} card={card} copy={copy} onDone={done} />}
               </div></Card>}
             {notice}
           </div>
@@ -300,7 +305,9 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
             <span className={`status sm ${card.inspectionApproved ? "tone-success" : "tone-neutral"}`}>{card.inspectionApproved ? text.approved : text.notApproved}</span>
           </div>
           {card.inspection ? <p className="fleet-panel-meta">{fill(text.inspectionBy, { name: card.inspection.by, time: format.dateTime(card.inspection.at) })}</p> : null}
-          <form key={card.updatedAt} className="form-stack" onSubmit={saveInspection} aria-busy={inspectionPending || undefined}>
+          {/* Starts again only when the inspection itself changed: any other change to the card (a payment, a new date, the
+              card's own edit) emptied what was being typed (user report 2026-12-26). */}
+          <form key={JSON.stringify(card.inspection)} className="form-stack" onSubmit={saveInspection} aria-busy={inspectionPending || undefined}>
             <fieldset disabled={!editable || inspectionPending} className="fleet-fieldset">
               <label className="field">
                 <span className="field-label">{text.inspectionResult} <span className="required">*</span></span>
@@ -339,7 +346,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
         </ModalTabPanel>
         <ModalTabPanel idPrefix="fleet-work" tab="photos" active={workTab === "photos"}>
           {editable && canUploadPhotos ? (
-            <TaskPhotoField
+            <div data-unsaved={uploading || undefined}><TaskPhotoField
               messages={messages}
               title={text.addPhoto}
               min={null}
@@ -350,18 +357,14 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
               busyLabel={uploading ? text.uploading : null}
               disabled={uploading}
               onFiles={(files) => void uploadPhotos(files)}
-            />
+            /></div>
           ) : null}
           {photoError ? <p className="notice tone-danger" role="alert">{photoError}</p> : null}
           {card.photos.length === 0 ? <p className="empty-state">{text.noPhotos}</p> : (
             <div className="fleet-photo-grid">
-              {card.photos.map((photo) => photo.url ? (
-                <a key={photo.id} href={photo.url} target="_blank" rel="noreferrer">
-                  {/* Signed, short-lived Storage URLs; next/image optimization does not apply. */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={photo.url} alt={fill(text.photoAlt, { time: format.dateTime(photo.createdAt) })} loading="lazy" />
-                </a>
-              ) : null)}
+              {card.photos.flatMap((photo) => photo.url ? [{ id: photo.id, src: photo.url, alt: fill(text.photoAlt, { time: format.dateTime(photo.createdAt) }) }] : []).map((photo, index, shown) => (
+                <PhotoPreview key={photo.id} messages={messages} photos={shown} index={index} lazy />
+              ))}
             </div>
           )}
           {/* The record stays when its file was deleted after 90 days (2026-12-24). */}

@@ -46,7 +46,7 @@ export default async function AccountProfilePage({ params, searchParams }: { par
       shiftManagement={workShifts !== undefined ? <WorkShiftsCard locale={localeParam} messages={messages} shifts={workShifts} /> : undefined} />;
   }
 
-  // `?edit=1` opens the edit form (with the active branch list); `?saved=1` confirms a save.
+  // `?edit=1` opens the edit form (with the active branch list); each detail is saved as it changes; `?saved=1` confirms it afterwards.
   const editing = query.edit === "1";
   // Workers and Drivers see their own status here only, as a dot on their picture (user request 2026-12-22).
   const hasPresence = user.role === "worker" || user.role === "driver";

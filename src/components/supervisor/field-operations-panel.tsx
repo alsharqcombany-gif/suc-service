@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type 
 import { useRouter } from "next/navigation";
 import { CameraCapture, cameraSupported } from "@/components/media/camera-capture";
 import { compressImage } from "@/components/media/compress-image";
+import { PhotoPreview } from "@/components/media/photo-preview";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import { endFieldTrip, fetchCardPhotos, startFieldTrip } from "@/features/tracking/actions";
 import type { PhotoCard, PhotoError, UploadedPhoto } from "@/features/photos/model";
@@ -188,7 +189,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
           ) : (
             <>
               <p>{copy.tripDescription}</p>
-              <label className="field">
+              <label className="field" data-fills>
                 <span className="field-label">{copy.destinationLabel}</span>
                 <select className="select" value={destination} onChange={(event) => setDestination(event.target.value)}>
                   <option value="" disabled>{copy.chooseDestination}</option>
@@ -212,7 +213,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
           ) : (
             <>
               <p>{copy.photosDescription}</p>
-              <label className="field">
+              <label className="field" data-fills>
                 <span className="field-label">{copy.cardLabel}</span>
                 <select className="select" value={cardId} onChange={(event) => { setPhotos(null); setPhotoMessage(null); setCardId(event.target.value); }}>
                   <option value="" disabled>{copy.chooseCard}</option>
@@ -221,7 +222,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
                   ))}
                 </select>
               </label>
-              <div className="field-photo-actions">
+              <div className="field-photo-actions" data-unsaved={uploading || undefined}>
                 <button className="btn primary" type="button" onClick={openCamera} disabled={!cardId || uploading || cameraOpen} aria-busy={cameraOpen || undefined}>{copy.takePhoto}</button>
                 <button className="btn secondary" type="button" onClick={() => fileRef.current?.click()} disabled={!cardId || uploading}>{copy.chooseFile}</button>
                 <input ref={fileRef} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(event) => void onFileChosen(event)} tabIndex={-1} aria-hidden="true" />
@@ -231,10 +232,9 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
               {cardId && photos !== null ? (
                 photos.length === 0 ? <p>{copy.noPhotos}</p> : (
                   <div className="field-photo-grid" aria-label={copy.recentPhotos}>
-                    {photos.map((photo) => photo.url ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL from private storage
-                      <img key={photo.id} src={photo.url} alt={`${copy.recentPhotos} — ${timeFormat.format(new Date(photo.createdAt))}`} loading="lazy" />
-                    ) : null)}
+                    {photos.flatMap((photo) => photo.url ? [{ id: photo.id, src: photo.url, alt: `${copy.recentPhotos} — ${timeFormat.format(new Date(photo.createdAt))}` }] : []).map((photo, index, shown) => (
+                      <PhotoPreview key={photo.id} messages={messages} photos={shown} index={index} lazy />
+                    ))}
                   </div>
                 )
               ) : null}

@@ -11,7 +11,8 @@ export const TOUCHED_MS = 15 * 60_000;
 /** After sending: the save itself, its uploads, and reading a refusal. */
 export const SENT_MS = 60_000;
 
-export type Held = Readonly<{ isConnected: boolean }>;
+/** `value`: the text of a box standing alone. */
+export type Held = Readonly<{ isConnected: boolean; value?: unknown }>;
 
 export class FormsInHand<T extends Held = Held> {
   private readonly until = new Map<T, number>();
@@ -28,9 +29,9 @@ export class FormsInHand<T extends Held = Held> {
     this.until.delete(form);
   }
 
-  /** Whether any form still on the page is in hand; closed and expired ones are forgotten. */
+  /** Whether any form still on the page is in hand; closed, expired and emptied (sent) ones are forgotten. */
   any(now: number): boolean {
-    for (const [form, until] of this.until) if (!form.isConnected || until <= now) this.until.delete(form);
+    for (const [form, until] of this.until) if (!form.isConnected || until <= now || form.value === "") this.until.delete(form);
     return this.until.size > 0;
   }
 }

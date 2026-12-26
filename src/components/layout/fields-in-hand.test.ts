@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import ts from "typescript";
+
+/**
+ * A page never refreshes by itself over something being filled in (`page-idle.ts`, user report 2026-12-26). It knows
+ * a field by its form or dialog, or by `data-fills` / `data-unsaved` around it. A new field outside all of them fails
+ * here: wrap it, or list it below when losing its value costs nothing.
+ */
+const FIELDS = new Set(["input", "textarea", "select", "StarRatingInput", "PlateInput", "TaskPhotoField", "MultiSelect", "InvoiceInput", "ReasonComposer", "DescriptionComposer", "DestinationMap"]);
+const HOLDERS = new Set(["form", "dialog", "FleetModal"]);
+const MARKS = ["data-fills", "data-unsaved"];
+
+/** Searches, filters, and choices saved the moment they are made. */
+const NOTHING_TO_LOSE = [
+  "admin/branch-detail-workspace BranchDetailWorkspace", "admin/branch-directory BranchDirectory", "admin/communications-workspace CommunicationsWorkspace",
+  "admin/gps-tracking-workspace GpsTrackingWorkspace", "admin/reports-month-bar ReportsMonthBar", "admin/vault-workspace VaultWorkspace",
+  "applications/drivers-directory DriversDirectory", "dashboard/admin-dashboard-filters AdminDashboardFilters", "excellence/excellence-board ExcellenceBoard",
+  "fleet/cards-workspace CardsWorkspace", "fleet/my-trips-workspace MyTripsWorkspace", "fleet/workshops-workspace WorkshopsWorkspace",
+  "followup/followup-dashboard FollowupDashboard", "followup/vehicles-workspace VehiclesWorkspace", "followup/worker-review WorkerDirectory",
+  "i18n/header-locale-switcher HeaderLocaleSwitcher", "i18n/locale-switcher LocaleSwitcher", "inventory/inventory-workspace InventoryWorkspace",
+  "layout/dashboard-header DashboardHeader", "layout/global-search SearchField", "people/profile-picture-field ProfilePictureField",
+  "supervisor/supervisor-dashboard SupervisorDashboard", "support/support-workspace SupportWorkspace", "support/support-workspace TicketDetail",
+  "wallet/accounts-review-workspace AccountsReviewWorkspace",
+];
+/** Parts drawn only inside a form or dialog of another component. */
+const INSIDE_A_FORM = [
+  "auth/account-profile-form AccountProfileForm", "auth/id-number-scanner IdNumberScanner", "auth/password-input PasswordInput", "availability/work-shifts-card ShiftForm",
+  "communications/forward-dialog ForwardForm", "communications/group-dialogs PeoplePicker", "communications/group-dialogs CreateGroupForm", "communications/group-dialogs MembersPanel",
+  "communications/group-dialogs EditForm", "communications/location-dialog LocationPicker", "driver/driver-start-trip DestinationPickerBody", "excellence/branch-evaluation-card BranchEvaluationCard",
+  "excellence/task-type-image-field TaskTypeImageField", "fleet/form-layout LocalizedNameFields", "fleet/multi-select MultiSelect", "fleet/plate-input PlateInput",
+  "support/support-workspace ImagePicker", "wallet/invoice-input InvoiceInput", "worker/reason-composer ReasonComposer", "worker/start-task-dialog ParticipantPicker",
+  "worker/task-photos TaskPhotoField", "worker/voice-recorder DescriptionComposer",
+];
+const allowed = new Set([...NOTHING_TO_LOSE, ...INSIDE_A_FORM]);
+
+function outside(name: string, source: string): string[] {
+  const file = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found = new Set<string>();
+  const marked = (element: ts.JsxOpeningLikeElement) => element.attributes.properties.some((item) => item.name !== undefined && MARKS.includes(item.name.getText()));
+  const visit = (node: ts.Node, held: boolean, owner: string) => {
+    if (ts.isFunctionDeclaration(node) && node.name) owner = node.name.text;
+    if (ts.isJsxElement(node) && (HOLDERS.has(node.openingElement.tagName.getText()) || marked(node.openingElement))) held = true;
+    // A text box standing alone is followed by itself.
+    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && FIELDS.has(node.tagName.getText()) && !held && !marked(node)
+      && !(node.tagName.getText() === "textarea" && !allowed.has(`${name} ${owner}`)) && !/type="hidden"/.test(node.getText())) found.add(`${name} ${owner}`);
+    ts.forEachChild(node, (child) => visit(child, held, owner));
+  };
+  visit(file, false, "?");
+  return [...found];
+}
+
+const root = path.join("src", "components");
+const all = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".tsx"))
+  .flatMap((file) => outside(file.split(path.sep).join("/").replace(/\.tsx$/, ""), readFileSync(path.join(root, file), "utf8")));
+
+test("a field outside a form is recognised", () => {
+  assert.deepEqual(outside("a", "function A() { return <div><input /></div>; }"), ["a A"]);
+  assert.deepEqual(outside("a", "function A() { return <form><input /></form>; }"), []);
+  assert.deepEqual(outside("a", "function A() { return <li data-unsaved={x}><input /></li>; }"), []);
+});
+
+test("every field of the app is known to the check that holds refreshes back", () => {
+  assert.deepEqual(all.filter((field) => !allowed.has(field)), []);
+});
+
+test("the lists name only fields that exist", () => {
+  assert.deepEqual([...allowed].filter((field) => !all.includes(field)), []);
+});

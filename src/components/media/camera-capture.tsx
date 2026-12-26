@@ -282,8 +282,9 @@ export function CameraCapture({ open, title, messages, onChooseFile, captureLabe
       ref={dialogRef}
       className="modal-card fleet-modal field-camera-dialog"
       aria-labelledby="camera-capture-title"
-      onCancel={(event) => { event.preventDefault(); cancel(); }}
-      onClose={() => { if (streamRef.current) cancel(); }}
+      // Only its own: React also passes on those of a dialog opened over it (a photo just taken, shown large).
+      onCancel={(event) => { if (event.target !== event.currentTarget) return; event.preventDefault(); cancel(); }}
+      onClose={(event) => { if (event.target === event.currentTarget && streamRef.current) cancel(); }}
     >
       <ModalHeader titleId="camera-capture-title" title={title} icon={<CameraIcon />} />
       <div className="modal-body">

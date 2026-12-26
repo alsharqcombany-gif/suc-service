@@ -19,6 +19,7 @@ import { VoiceProblem } from "@/components/media/voice-problem";
 import { MicIcon, StopIcon, TrashIcon } from "@/components/media/voice-icons";
 import { CameraCapture, cameraSupported } from "@/components/media/camera-capture";
 import { compressImage } from "@/components/media/compress-image";
+import { PhotoPreview } from "@/components/media/photo-preview";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
@@ -970,8 +971,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
               ) : null}
               {image ? (
                 <div className="communications-attachment-preview">
-                  {/* eslint-disable-next-line @next/next/no-img-element -- local preview of the chosen file (blob: URL) */}
-                  <img src={image.url} alt={copy.imageLabel} />
+                  <PhotoPreview messages={messages} photos={[{ src: image.url, alt: copy.imageLabel }]} index={0} />
                   <span>{image.file.name}</span>
                   <button type="button" className="communications-icon-button is-quiet" onClick={() => setImage(null)} disabled={sending} aria-label={copy.removeImage} title={copy.removeImage}><TrashIcon /></button>
                 </div>

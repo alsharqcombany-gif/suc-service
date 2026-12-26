@@ -463,6 +463,7 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .account-profile-edit-button { flex: none; margin-inline-start: auto; }
 /* Profile edit form (profile page `?edit=1`) */
 /* The controls sit in the cells of the details they replace; slimmer padding keeps the rows about as tall. */
+.account-profile-edit-form { display: grid; gap: var(--suc-layout-stack-gap); }
 .account-profile-edit-form dl > div { padding-block: 5px; }
 .account-profile-edit-form dd { display: grid; gap: 4px; }
 .suc-ds .account-profile-edit-form dd .input { width: 100%; min-width: 0; height: var(--suc-control-height-compact); padding-block: 0; }
@@ -472,6 +473,23 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .account-profile-edit-foot .notice { margin: 0; }
 .account-profile-edit-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
 .account-profile-edit-actions .btn { min-width: 140px; }
+/* Beside the label, so a save never moves the fields. */
+.account-profile-edit-form dt { display: flex; align-items: center; }
+.account-profile-edit-form dt > [role="status"] { display: flex; align-items: center; gap: 3px; margin-inline-start: 8px; color: var(--suc-tone-success-text); line-height: 1; }
+.account-profile-edit-form dt svg { width: 1em; height: 1em; flex: none; }
+.account-profile-edit-form dd .hint.is-refused { color: var(--suc-tone-danger-text); }
+.account-profile-edit-form .hint.is-refused button { margin-inline-start: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: var(--suc-weight-extrabold); text-decoration: underline; cursor: pointer; }
+/* Phones (user request 2026-12-26): Done takes the place of Edit at the top of the page, not under the fields. */
+.account-profile-edit-top { display: none; }
+@media (max-width: 600px) {
+  .account-profile-edit-foot { display: none; }
+  .account-profile-edit-top { display: contents; }
+  .account-profile-edit-form .account-profile-hero { gap: 14px 12px; }
+  .account-profile-edit-top .account-profile-edit-actions { order: 1; flex-wrap: nowrap; gap: 8px; margin: 0; margin-inline-start: auto; }
+  .account-profile-edit-top .account-profile-edit-actions .btn { min-width: 84px; }
+  .account-profile-edit-top .notice { order: 2; flex-basis: 100%; }
+  .account-profile-edit-form .account-profile-identity { order: 3; flex-basis: 100%; }
+}
 .suc-ds .account-profile-page > .notice { margin: 0; }
 .account-profile-identity h2 { margin: 0 0 6px; color: var(--suc-color-brand); font: var(--suc-weight-black) var(--suc-text-panel-title)/1.3 var(--suc-font-display); overflow-wrap: anywhere; }
 .account-profile-identity p { margin: 0 0 10px; color: var(--suc-color-text-secondary); }
@@ -1319,6 +1337,19 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .task-drop-hill { position: absolute; right: -10px; bottom: -22px; left: -10px; height: 52px; background: #3a72c6; clip-path: polygon(0 100%, 32% 25%, 52% 60%, 72% 10%, 100% 100%); }
 .suc-ds .task-drop-plus { position: absolute; inset-inline-end: 4px; bottom: 0; display: grid; place-items: center; width: 40px; height: 40px; border: 3px solid #fff; border-radius: 50%; background: var(--suc-color-brand); color: #fff; }
 .suc-ds .work-photo-thumb { position: relative; margin: 0; }
+/* A photo that opens large (`PhotoPreview`): the button takes the thumbnail's place, the picture keeps the size its grid gives it. */
+.photo-open { display: block; width: 100%; min-width: 0; padding: 0; border: 0; border-radius: var(--suc-radius-sm); background: none; cursor: zoom-in; }
+.photo-open:focus-visible { outline: 2px solid var(--suc-color-focus-border); outline-offset: 2px; }
+.communications-attachment-preview .photo-open { flex: none; width: 56px; }
+.support-drafts .photo-open { height: 100%; }
+.photo-viewer-host { display: contents; }
+/* The frame keeps its height, so the buttons stay in place from photo to photo. */
+.suc-ds .photo-viewer-frame { display: grid; height: min(62dvh, 620px); overflow: auto; border-radius: var(--suc-radius-tile); background: #17243a; overscroll-behavior: contain; }
+.suc-ds .photo-viewer-frame p { place-self: center; margin: 0; padding: 20px; color: #fff; }
+.suc-ds .photo-viewer-image { display: block; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.suc-ds .photo-viewer-image.is-zoomed { width: 250%; height: 250%; cursor: zoom-out; }
+/* Stronger than the size any thumbnail grid around the dialog gives its pictures. */
+.suc-ds .fleet-modal.photo-viewer .photo-viewer-image img { display: block; width: 100%; height: 100%; max-width: none; max-height: none; aspect-ratio: auto; border: 0; border-radius: 0; background: none; object-fit: contain; }
 /* Photos taken in a row, under the camera preview: one line that scrolls sideways; its height is kept, so the buttons never move. */
 .suc-ds .camera-shots { display: grid; gap: 8px; margin-block: 10px; }
 .suc-ds .camera-shots p { margin: 0; color: var(--suc-color-text-secondary); font-size: var(--suc-text-row-meta); }

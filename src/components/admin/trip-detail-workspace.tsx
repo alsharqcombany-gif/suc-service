@@ -15,6 +15,7 @@ import type { Messages } from "@/i18n/types";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { fill, SAUDI_TIME_ZONE } from "@/components/fleet/format";
 import { Card } from "@/components/layout/card";
+import { PhotoPreview } from "@/components/media/photo-preview";
 import { CloseTripButton } from "@/components/admin/close-trip-button";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
 
@@ -204,10 +205,7 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
                 {photos.map((photo) => (
                   <li key={photo.id}>
                     {photo.url ? (
-                      <a href={photo.url} target="_blank" rel="noopener noreferrer">
-                        {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed Storage URL */}
-                        <img src={photo.url} alt={copy.photoAlt.replace("{time}", dateTimeFormat.format(new Date(photo.createdAt)))} loading="lazy" />
-                      </a>
+                      <PhotoPreview messages={messages} photos={[{ src: photo.url, alt: copy.photoAlt.replace("{time}", dateTimeFormat.format(new Date(photo.createdAt))) }]} index={0} lazy />
                     ) : null}
                     <time dateTime={photo.createdAt}>{dateTimeFormat.format(new Date(photo.createdAt))}</time>
                   </li>

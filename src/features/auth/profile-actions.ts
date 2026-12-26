@@ -2,12 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { defaultLocale, getLocalizedPath, isLocale } from "@/i18n/config";
+import { defaultLocale, isLocale } from "@/i18n/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getRoleHomePath } from "./routes";
 import { authorize, effectiveRoleOf, serverBranchId } from "./session";
-import { parseAccountProfile, readAccountProfile, type ProfileError } from "./profile";
+import { parseAccountProfile, PROFILE_FIELDS, profileFieldError, readAccountProfile, withProfileField, type AccountProfile, type ProfileError, type ProfileField } from "./profile";
 import { listWorkShifts, pickShift, reportAvailabilityError } from "@/features/availability/server";
 import { loadBranchOptions } from "@/features/branches/server";
 import { isInternalEmail } from "@/features/registration/model";
@@ -29,6 +29,12 @@ function read(formData: FormData, name: string): string {
 function lockedBranchIdOf(user: Pick<User, "email" | "app_metadata" | "user_metadata">): string | null {
   if (effectiveRoleOf(user) === "admin") return null;
   return serverBranchId(user.app_metadata) ?? serverBranchId({ branch_id: readAccountProfile(user.user_metadata)?.branchId });
+}
+
+/** The account was registered with a mobile number and signs in with it: its profile keeps that number. */
+function hasRegisteredPhone(user: Pick<User, "email" | "app_metadata">): boolean {
+  const phone = user.app_metadata?.contact_phone;
+  return isInternalEmail(user.email) && typeof phone === "string" && phone.trim() !== "";
 }
 
 /**
@@ -79,10 +85,7 @@ async function persistProfile(formData: FormData): Promise<ProfileFormState> {
   } catch {
     return { error: "failed" };
   }
-  const contactPhone = user.app_metadata?.contact_phone;
-  if (isInternalEmail(user.email) && typeof contactPhone === "string" && contactPhone.trim()) {
-    registeredPhone = contactPhone.trim();
-  }
+  if (hasRegisteredPhone(user)) registeredPhone = String(user.app_metadata.contact_phone).trim();
 
   const role = effectiveRoleOf(user);
   if (!role) return { error: "forbidden" };
@@ -166,7 +169,7 @@ export async function saveAccountProfile(_state: ProfileFormState, formData: For
   const localeValue = read(formData, "locale");
   const locale = isLocale(localeValue) ? localeValue : defaultLocale;
 
-  // First-time completion only; later changes go through updateAccountProfile.
+  // First-time completion only; later changes go through saveProfileField.
   if (auth.user.profile) redirect(getRoleHomePath(locale, auth.user.role));
 
   const result = await persistProfile(formData);
@@ -175,18 +178,68 @@ export async function saveAccountProfile(_state: ProfileFormState, formData: For
 }
 
 /**
- * Profile page "Edit": updates a completed profile with the same validation as
- * first-time completion. The values live in the user's own Auth metadata and
- * are not used for authorization; the shift also sets when the person is Working.
+ * Profile page "Edit": saves one detail as soon as it is changed (user decision 2026-12-26: no Save button). Only that
+ * detail is checked and replaced, so a save never touches the others. The values live in the user's own Auth metadata
+ * and are not used for authorization; the shift also sets when the person is Working. Returns why it was refused.
  */
-export async function updateAccountProfile(_state: ProfileFormState, formData: FormData): Promise<ProfileFormState> {
+export async function saveProfileField(field: ProfileField, value: string): Promise<ProfileError | null> {
   const auth = await authorize();
-  if (!auth.ok) return { error: "forbidden" };
-  // A profile that was never completed goes through the first-sign-in form instead.
-  if (!auth.user.profile) redirect(getLocalizedPath(defaultLocale, "account-profile"));
+  if (!auth.ok) return "forbidden";
+  // The arguments come from the browser.
+  if (!PROFILE_FIELDS.includes(field) || typeof value !== "string") return "failed";
+  const role = auth.user.role;
+  const refused = profileFieldError(field, value, role);
+  if (refused) return refused;
 
-  const result = await persistProfile(formData);
-  if (result?.error) return result;
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data.user) return "forbidden";
+    const user = data.user;
+    const saved = readAccountProfile(user.user_metadata);
+    // A profile that was never completed goes through the first-sign-in form instead.
+    if (!saved || user.id !== auth.user.id) return "forbidden";
+
+    let profile: AccountProfile;
+    /** undefined: the server-held branch stays as it is. */
+    let branchId: string | null | undefined;
+    if (field === "branch") {
+      if (lockedBranchIdOf(user)) return "invalidBranch";
+      const withoutBranch = { ...saved };
+      delete withoutBranch.branch;
+      delete withoutBranch.branchId;
+      profile = withoutBranch;
+      branchId = null;
+      if (value.trim()) {
+        const branches = await loadBranchOptions();
+        if (!branches.ok) return "failed";
+        const branch = branches.options.find((option) => option.id === value.trim());
+        if (!branch) return "invalidBranch";
+        profile = { ...withoutBranch, branch: branch.name, branchId: branch.id };
+        branchId = branch.id;
+      }
+    } else if (field === "shift") {
+      const shift = await resolveShift(user.id, value.trim(), saved.shift);
+      if ("error" in shift) return shift.error;
+      profile = { ...saved, shift: shift.name };
+    } else {
+      // The number the account registered and signs in with is not changed here.
+      if (field === "phone" && hasRegisteredPhone(user)) return "invalidPhone";
+      profile = withProfileField(saved, field, value);
+    }
+
+    const stored = await supabase.auth.updateUser({ data: { ...user.user_metadata, profile } });
+    if (stored.error) return "failed";
+    if (branchId !== undefined && serverBranchId(user.app_metadata) !== branchId) {
+      // app_metadata keys are merged; the role and other keys are kept.
+      const admin = await createSupabaseAdminClient().auth.admin.updateUserById(user.id, { app_metadata: { branch_id: branchId } });
+      if (admin.error) return "failed";
+      // New tokens carry the branch (Realtime authorization reads it from the JWT).
+      await supabase.auth.refreshSession();
+    }
+  } catch {
+    return "failed";
+  }
   revalidatePath("/[locale]/account/profile", "page");
-  redirect(`${getLocalizedPath(defaultLocale, "account-profile")}?saved=1`);
+  return null;
 }

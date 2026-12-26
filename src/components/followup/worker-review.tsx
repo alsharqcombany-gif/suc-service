@@ -18,6 +18,7 @@ import { loadMoreReviewReports, reviewWorkReport } from "@/features/work/actions
 import { CONDITION_ITEMS, finishedOnTime, participantNames, REVIEW_NOTE_MAX, REVIEW_POINTS_MAX, REVIEW_STARS_MAX, reviewCursor, sortForReview, sortWorkers, taskTime, taskTypeName, type WorkDecision, type WorkerSummary, type WorkReport, type WorkStatus } from "@/features/work/model";
 import type { WorkerReports } from "@/features/work/server";
 import type { Locale } from "@/i18n/config";
+import { PhotoPreview } from "@/components/media/photo-preview";
 import { TaskDescription } from "@/components/worker/task-description";
 import type { Messages } from "@/i18n/types";
 import { useViewOnly } from "@/components/layout/view-only";
@@ -231,11 +232,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                           <small className="worker-task-photo-side">{label} · {format.number(urls.length)}</small>
                           <div className="worker-task-photos">
                             {urls.map((url, index) => (
-                              <a key={url} href={url} target="_blank" rel="noreferrer">
-                                {/* Signed, short-lived Storage URL; next/image optimization does not apply. */}
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={url} alt={`${label} ${index + 1}`} loading="lazy" />
-                              </a>
+                              <PhotoPreview key={url} messages={messages} photos={urls.map((each, at) => ({ src: each, alt: `${label} ${at + 1}` }))} index={index} lazy />
                             ))}
                           </div>
                         </section>
@@ -294,7 +291,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                         {report.reviewNote ? <p>{report.reviewNote}</p> : null}
                       </div>
                     ) : viewOnly ? null : (
-                      <>
+                      <div data-fills style={{ display: "contents" }}>
                         {/* Points and/or stars only when an active evaluation covering this task's Workers uses them (user decision 2026-12-19). */}
                         {inputsOf(report.id)?.points ? <label className="field">
                           <span className="field-label">{copy.reviewRating}</span>
@@ -347,7 +344,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                           }}>{copy.approve}</button>
                           <button type="button" className="btn danger" disabled={pending} onClick={() => setConfirm({ report, decision: "rejected" })}>{copy.reject}</button>
                         </div>
-                      </>
+                      </div>
                     )}
                     {errors[report.id] ? <p className="notice tone-danger" role="alert">{errors[report.id]}</p> : null}
                   </div>

@@ -248,6 +248,8 @@ export const monitor: MonitorMessages = {
     dropFormatsAny: "Allowed: JPG, PNG or WebP",
     previewPhotos: "Preview photos",
     removePhoto: "Remove photo {n}",
+    openPhoto: "View photo",
+    zoomPhoto: "Enlarge photo",
     startTask: "Start task",
     descriptionPlaceholder: "Describe the task if needed…",
     notesPlaceholder: "Write your notes, or record them…",

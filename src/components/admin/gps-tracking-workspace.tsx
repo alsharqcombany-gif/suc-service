@@ -274,6 +274,9 @@ function ZoneRow({ messages, zone, onSaved }: Readonly<{ messages: Messages; zon
   const [pending, startTransition] = useTransition();
   const idBase = `zone-${zone.type}-${zone.id}`;
 
+  const saved = (value: number | null) => value?.toString() ?? "";
+  const changed = lat !== saved(zone.lat) || lng !== saved(zone.lng) || radius !== saved(zone.radiusM);
+
   function save() {
     startTransition(async () => {
       const result = await saveGeofence({ type: zone.type, id: zone.id, lat, lng, radius }).catch(() => ({ ok: false as const, error: "failed" as const }));
@@ -288,7 +291,7 @@ function ZoneRow({ messages, zone, onSaved }: Readonly<{ messages: Messages; zon
   }
 
   return (
-    <li className="gps-zone">
+    <li className="gps-zone" data-unsaved={changed || undefined}>
       <div className="gps-person-head">
         <strong>{zone.name}</strong>
         <span className="status tone-neutral">{live[zone.type]}</span>

@@ -33,3 +33,12 @@ test("a sent form is held briefly, and again when it is corrected", () => {
   forms.sent(sent, 3_000);
   assert.equal(forms.any(3_000 + SENT_MS), false);
 });
+
+test("a text box standing alone is in hand only while it holds text", () => {
+  const forms = new FormsInHand();
+  const box = { isConnected: true, value: "note" };
+  forms.touched(box, 0);
+  assert.equal(forms.any(1), true);
+  box.value = "";
+  assert.equal(forms.any(2), false);
+});

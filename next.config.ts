@@ -20,6 +20,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // The deployed version, built into the page and answered by /api/ping: see `page-refresh.ts`. Empty on a local machine.
+  env: { APP_VERSION: process.env.VERCEL_DEPLOYMENT_ID ?? process.env.VERCEL_GIT_COMMIT_SHA ?? "" },
   turbopack: {
     root: path.resolve(process.cwd()),
   },

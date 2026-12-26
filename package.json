@@ -16,7 +16,7 @@
     "vercel-build": "npm run verify && npm run build",
     "start": "next start",
     "lint": "eslint",
-    "test": "rm -rf .test-build && tsc -p tsconfig.test.json && node --test \".test-build/**/*.test.js\" scripts/provisioning.test.mjs scripts/backup/offsite.test.mjs",
+    "test": "d=.test-build/$$; trap 'rm -rf \"$d\"' EXIT; tsc -p tsconfig.test.json --outDir \"$d\" && node --test \"$d/**/*.test.js\" scripts/provisioning.test.mjs scripts/backup/offsite.test.mjs",
     "create-admin": "node scripts/create-admin.mjs",
     "create-developer": "node scripts/create-developer.mjs"
   },

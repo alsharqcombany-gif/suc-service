@@ -6,6 +6,7 @@ import { PHOTO_MAX_BYTES } from "@/features/photos/model";
 import { MAX_PHOTOS, type PhotoPhase, type WorkError, type WorkReport } from "@/features/work/model";
 import { CameraCapture, cameraSupported } from "@/components/media/camera-capture";
 import { compressImage } from "@/components/media/compress-image";
+import { PhotoPreview } from "@/components/media/photo-preview";
 import type { Messages } from "@/i18n/types";
 import { CameraIcon, CloseIcon, PlusIcon } from "./task-icons";
 
@@ -227,8 +228,7 @@ export function TaskPhotoField({ messages, title, min, count, previews, hint, ma
           <div className="camera-shots-strip">
             {shots.map((shot, index) => (
               <figure key={shot.url} className="work-photo-thumb">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={shot.url} alt={`${title} ${count + index + 1}`} />
+                <PhotoPreview messages={messages} photos={shots.map((each, at) => ({ src: each.url, alt: `${title} ${count + at + 1}` }))} index={index} />
                 <button type="button" className="work-photo-remove" onClick={() => removeShot(shot.url)} aria-label={fill(copy.removePhoto, { n: count + index + 1 })}><CloseIcon size={14} /></button>
               </figure>
             ))}
@@ -239,9 +239,7 @@ export function TaskPhotoField({ messages, title, min, count, previews, hint, ma
         <div className="work-photo-grid" role="group" aria-label={`${title}: ${copy.previewPhotos}`}>
           {previews.map((src, index) => (
             <figure key={src} className="work-photo-thumb">
-              {/* Signed Storage URLs and local previews; next/image optimization does not apply. */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={src} alt={`${title} ${index + 1}`} />
+              <PhotoPreview messages={messages} photos={previews.map((each, at) => ({ src: each, alt: `${title} ${at + 1}` }))} index={index} />
               {onRemove ? (
                 <button type="button" className="work-photo-remove" onClick={() => onRemove(index)} disabled={disabled} aria-label={fill(copy.removePhoto, { n: index + 1 })}><CloseIcon size={14} /></button>
               ) : null}

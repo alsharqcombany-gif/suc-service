@@ -117,39 +117,44 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
   ];
 
   const avatar = <Avatar className="account-profile-avatar" url={avatarUrl} fallback={(messages.navigation.roles[role] ?? "?").slice(0, 2)} />;
+  const hero = (
+    <>
+      {presence ? (
+        <PresenceAvatar locale={locale} messages={messages} status={presence}>{avatar}</PresenceAvatar>
+      ) : avatar}
+      <div className="account-profile-identity">
+        <h2>{name ?? email ?? messages.navigation.roles[role]}</h2>
+        <p>{messages.navigation.roles[role]}</p>
+        <span className="status tone-brand">{messages.navigation.roles[role]}</span>
+        {presence ? <PresenceLine locale={locale} messages={messages} status={presence} /> : null}
+        {/* Only while editing (user request 2026-12-21). */}
+        {editing ? <ProfilePictureField messages={messages} hasPicture={Boolean(avatarUrl)} /> : null}
+      </div>
+    </>
+  );
 
   return (
     <section className="account-profile-page">
       <header className="account-profile-heading">
         <div><h1>{copy.profileViewTitle}</h1><p>{copy.profileViewDescription}</p></div>
       </header>
-      <Card kind="content" className="account-profile-hero" aria-label={messages.navigation.roles[role]}>
-        {presence ? (
-          <PresenceAvatar locale={locale} messages={messages} status={presence}>{avatar}</PresenceAvatar>
-        ) : avatar}
-        <div className="account-profile-identity">
-          <h2>{name ?? email ?? messages.navigation.roles[role]}</h2>
-          <p>{messages.navigation.roles[role]}</p>
-          <span className="status tone-brand">{messages.navigation.roles[role]}</span>
-          {presence ? <PresenceLine locale={locale} messages={messages} status={presence} /> : null}
-          {/* Only while editing (user request 2026-12-21). */}
-          {editing ? <ProfilePictureField messages={messages} hasPicture={Boolean(avatarUrl)} /> : null}
-        </div>
-        {editing ? null : <Link className="btn secondary account-profile-edit-button" href={`${profilePath}?edit=1`} scroll={false}>{copy.profileEdit}</Link>}
-      </Card>
-      {saved && !editing ? <AuthNotice tone="success">{copy.profileSaved}</AuthNotice> : null}
-      <div className="account-profile-grid account-profile-grid--single">
-        {editing ? (
-          <Card kind="content" className="account-profile-info account-profile-edit" aria-labelledby="profile-edit-title"><header className="panel-head">
-              <span className="panel-title-group"><h2 className="panel-title" id="profile-edit-title">{copy.profileEditTitle}</h2><span className="panel-subtitle">{copy.profileEditDescription}</span></span>
-            </header><AccountProfileForm locale={locale} messages={messages} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} edit={{ profile, cancelHref: profilePath, lockedBranch: branchLocked, fixed }} role={role} /></Card>
-        ) : (
-        <details className="panel account-profile-info" open>
-          <summary className="panel-head"><span><span className="panel-title">{copy.personalInformation}</span><span className="panel-subtitle">{copy.profileViewDescription}</span></span><span className="account-profile-disclosure" aria-hidden="true">⌄</span></summary>
-          <dl>{fields.filter((field) => field !== null).map((field) => <ProfileCell key={field.label} icon={field.icon} label={field.label}>{field.value}</ProfileCell>)}</dl>
-        </details>
-        )}
-      </div>
+      {editing ? (
+        <AccountProfileForm locale={locale} messages={messages} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} edit={{ profile, viewHref: profilePath, hero, lockedBranch: branchLocked, phoneLocked: email === null && phone !== null, fixed }} role={role} />
+      ) : (
+        <>
+          <Card kind="content" className="account-profile-hero" aria-label={messages.navigation.roles[role]}>
+            {hero}
+            <Link className="btn secondary account-profile-edit-button" href={`${profilePath}?edit=1`} scroll={false}>{copy.profileEdit}</Link>
+          </Card>
+          {saved ? <AuthNotice tone="success">{copy.profileSaved}</AuthNotice> : null}
+          <div className="account-profile-grid account-profile-grid--single">
+            <details className="panel account-profile-info" open>
+              <summary className="panel-head"><span><span className="panel-title">{copy.personalInformation}</span><span className="panel-subtitle">{copy.profileViewDescription}</span></span><span className="account-profile-disclosure" aria-hidden="true">⌄</span></summary>
+              <dl>{fields.filter((field) => field !== null).map((field) => <ProfileCell key={field.label} icon={field.icon} label={field.label}>{field.value}</ProfileCell>)}</dl>
+            </details>
+          </div>
+        </>
+      )}
     </section>
   );
 }

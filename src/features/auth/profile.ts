@@ -1,4 +1,4 @@
-import { formatPhone } from "../../lib/phone";
+import { formatPhone, isCompleteSaudiPhone } from "../../lib/phone";
 import { profileBranchRule, profileRequiresIdNumber, type SystemRoleKey } from "../../lib/roles";
 
 export type AccountProfile = Readonly<{
@@ -65,6 +65,43 @@ function isValidPhone(value: string): boolean {
 /** A Saudi national ID (starts with 1) or an iqama (starts with 2): exactly 10 Western digits. */
 export function isValidIdNumber(value: string): boolean {
   return /^[12][0-9]{9}$/.test(value);
+}
+
+/** The details a person edits on the profile page, each saved by itself as it changes (user decision 2026-12-26). */
+export const PROFILE_FIELDS = ["age", "phone", "nationality", "address", "city", "branch", "shift", "idNumber"] as const;
+export type ProfileField = (typeof PROFILE_FIELDS)[number];
+
+/**
+ * Why this value of one detail cannot be saved; null when it can. The other details are not looked at, so one that an
+ * older profile lacks does not stop the rest from being saved. `branch` and `shift` are looked up on the server as well.
+ */
+export function profileFieldError(field: ProfileField, value: string, role: SystemRoleKey): ProfileError | null {
+  const text = value.trim();
+  switch (field) {
+    case "age": return /^[0-9]{1,3}$/.test(text) && isAcceptedAge(Number(text)) ? null : "invalidAge";
+    case "phone": return isValidPhone(formatPhone(text)) && isCompleteSaudiPhone(text) ? null : "invalidPhone";
+    case "nationality": return !text ? "missingFields" : text.length > 80 ? "failed" : null;
+    case "address": return text.length > 200 ? "failed" : null;
+    case "city": return text.length > 120 ? "failed" : null;
+    case "idNumber": return profileRequiresIdNumber(role) && isValidIdNumber(text.replace(/\s/g, "")) ? null : "invalidIdNumber";
+    case "shift": return text && text.length <= 120 ? null : "invalidShift";
+    case "branch": {
+      const rule = profileBranchRule(role);
+      return text.length <= 120 && (rule === "optional" || (rule === "required" && text)) ? null : "invalidBranch";
+    }
+  }
+}
+
+/** `profile` with one accepted detail (`profileFieldError`) replaced; an emptied address or city is removed. */
+export function withProfileField(profile: AccountProfile, field: Exclude<ProfileField, "branch" | "shift">, value: string): AccountProfile {
+  const text = value.trim();
+  if (field === "age") return { ...profile, age: Number(text) };
+  if (field === "phone") return { ...profile, phone: formatPhone(text) };
+  if (field === "idNumber") return { ...profile, idNumber: text.replace(/\s/g, "") };
+  if (field === "nationality" || text) return { ...profile, [field]: text };
+  const next = { ...profile };
+  delete next[field];
+  return next;
 }
 
 type ProfileInput = { age: string; phone: string; nationality: string; address: string; city: string; branch: string; shift: string; idNumber: string };

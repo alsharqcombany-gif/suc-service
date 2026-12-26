@@ -398,8 +398,10 @@ export type Messages = {
     profileBranchLocked: string;
     profileBranchAllSakaka: string;
     profileBranchReselect: string;
-    profileSave: string;
-    profileCancel: string;
+    profileDone: string;
+    /** Beside a detail just saved. */
+    profileFieldSaved: string;
+    profileFieldRequired: string;
     profileSaved: string;
     picture: Readonly<{ upload: string; change: string; remove: string; saving: string; errors: Readonly<Record<"invalidImage" | "imageTooLarge" | "forbidden" | "failed", string>> }>;
     personalInformation: string;

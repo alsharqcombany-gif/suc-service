@@ -248,6 +248,8 @@ export const monitor: MonitorMessages = {
     dropFormatsAny: "अनुमत: JPG, PNG या WebP",
     previewPhotos: "फ़ोटो देखें",
     removePhoto: "फ़ोटो {n} हटाएँ",
+    openPhoto: "फ़ोटो देखें",
+    zoomPhoto: "फ़ोटो बड़ा करें",
     startTask: "काम शुरू करें",
     descriptionPlaceholder: "ज़रूरत हो तो काम का विवरण लिखें…",
     notesPlaceholder: "टिप्पणियाँ लिखें या रिकॉर्ड करें…",

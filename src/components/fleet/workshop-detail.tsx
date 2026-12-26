@@ -155,7 +155,7 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
             <Card compact title={text.ratingTitle}><div className="fleet-panel-body fleet-rating">
                 <div className="fleet-rating-total"><span>{text.average}</span><strong>{workshop.ratingAverage !== null ? `${format.number(workshop.ratingAverage)} / ${format.number(WORKSHOP_RATING_MAX)} · ${fill(copy.workshops.ratingCount, { count: format.number(workshop.ratingCount) })}` : copy.workshops.noRating}</strong></div>
               </div></Card>
-          ) : <Card compact title={text.ratingTitle} description={text.ratingDescription}><div className="fleet-panel-body fleet-rating">
+          ) : <Card compact title={text.ratingTitle} description={text.ratingDescription}><div className="fleet-panel-body fleet-rating" data-unsaved={RATING_CRITERIA.some((criterion) => (rating[criterion] ?? null) !== (workshop.myRating?.[criterion] ?? null)) || undefined}>
               {RATING_CRITERIA.map((criterion) => (
                 <div className="fleet-rating-row" key={criterion}>
                   <b id={`fleet-rate-${criterion}`}>{text.criteria[criterion]}</b>

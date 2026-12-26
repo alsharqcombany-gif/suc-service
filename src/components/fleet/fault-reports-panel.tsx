@@ -15,6 +15,7 @@ import { Card } from "@/components/layout/card";
 import { RecordGrid, RecordTile } from "@/components/layout/record-tile";
 import { MetaIcons } from "@/components/excellence/task-type-icons";
 import { useViewOnly } from "@/components/layout/view-only";
+import { PhotoPreview } from "@/components/media/photo-preview";
 import { CardFormDialog } from "./card-form-dialog";
 import { fill, formatters } from "./format";
 import { FleetModal, ModalActions } from "./modal";
@@ -157,11 +158,7 @@ export function FaultReportsPanel({ locale, messages, reports, focused, branches
               {shown.photoUrls.length > 0 ? (
                 <div className="work-photo-grid" role="group" aria-label={text.photos}>
                   {shown.photoUrls.map((src, index) => (
-                    <a key={src} className="work-photo-thumb" href={src} target="_blank" rel="noreferrer">
-                      {/* Signed Storage URLs; next/image optimization does not apply. */}
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={src} alt={`${text.photos} ${index + 1}`} />
-                    </a>
+                    <PhotoPreview key={src} messages={messages} photos={shown.photoUrls.map((each, at) => ({ src: each, alt: `${text.photos} ${at + 1}` }))} index={index} />
                   ))}
                 </div>
               ) : <p className="field-hint">{shown.photoCount > 0 ? messages.communicationsPage.fileExpired : text.noPhotos}</p>}

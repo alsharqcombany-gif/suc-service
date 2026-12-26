@@ -14,9 +14,28 @@ const PROBE_TIMEOUT_MS = 8_000;
  * Any HTTP answer counts as reachable; only a network failure or timeout does not.
  */
 export async function serverReachable(): Promise<boolean> {
-  if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+  return (await serverVersion()) !== null;
+}
+
+/** The version the server runs ("" when it names none); null when it cannot be reached. */
+async function serverVersion(): Promise<string | null> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return null;
   try {
-    await fetch(PROBE_URL, { method: "HEAD", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    const answer = await fetch(PROBE_URL, { method: "HEAD", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    return answer.headers.get("X-App-Version") ?? "";
+  } catch {
+    return null;
+  }
+}
+
+const RELOADED_KEY = "suc:reloaded-for";
+
+/** A newer version was deployed since this page was opened; true once per version, so a page is never reloaded in a loop. */
+function newerVersion(server: string): boolean {
+  if (!process.env.APP_VERSION || !server || server === process.env.APP_VERSION) return false;
+  try {
+    if (window.sessionStorage.getItem(RELOADED_KEY) === server) return false;
+    window.sessionStorage.setItem(RELOADED_KEY, server);
     return true;
   } catch {
     return false;
@@ -36,9 +55,12 @@ export const pageReadAt = () => refreshedAt;
 export async function refreshPage(refresh: () => void, { overForms = false } = {}): Promise<typeof NOT_NOW | void> {
   const busy = () => !overForms && !pageIdle();
   if (busy()) return NOT_NOW;
-  if (!(await serverReachable())) return;
+  const version = await serverVersion();
+  if (version === null) return;
   // A form may have been opened while the server was asked.
   if (busy()) return NOT_NOW;
   refreshedAt = Date.now();
+  // Next would reload the page when the answer arrives, over a form opened meanwhile. Now nothing is open.
+  if (newerVersion(version)) return window.location.reload();
   refresh();
 }

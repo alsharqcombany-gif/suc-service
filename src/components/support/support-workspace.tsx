@@ -2,6 +2,7 @@
 
 import { useLiveUpdates } from "@/components/layout/live-updates";
 import { compressImage } from "@/components/media/compress-image";
+import { PhotoPreview } from "@/components/media/photo-preview";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { changeSupportTicket, fetchSupportTicket, fetchSupportTickets, markSupportTicketsSeen } from "@/features/support/actions";
@@ -410,8 +411,7 @@ function ImagePicker({ messages, drafts, onAdd, onRemove, disabled, inputId }: R
         <ul className="support-drafts" aria-label={copy.attachmentsLabel}>
           {drafts.map((draft, index) => (
             <li key={draft.url}>
-              {/* eslint-disable-next-line @next/next/no-img-element -- local preview (blob: URL) */}
-              <img src={draft.url} alt={draft.file.name} />
+              <PhotoPreview messages={messages} photos={drafts.map((each) => ({ src: each.url, alt: each.file.name }))} index={index} />
               <button type="button" className="icon-btn sm" onClick={() => onRemove(index)} aria-label={copy.removeAttachment.replace("{name}", draft.file.name)} disabled={disabled}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
               </button>
