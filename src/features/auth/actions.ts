@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { isLocale, type Locale, defaultLocale } from "@/i18n/config";
 import { REMEMBER_ME_COOKIE } from "@/lib/supabase/cookie-policy";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { mapAuthError, validateEmail, validateNewPassword, type AuthErrorCode } from "./errors";
+import { mapAuthError, resetRequestAnswer, validateEmail, validateNewPassword, type AuthErrorCode } from "./errors";
 import { resolveAccountStatus } from "./accounts";
 import { parseLoginIdentifier } from "../registration/model";
 import bcrypt from "bcryptjs";
@@ -121,21 +121,24 @@ export async function requestPasswordReset(_state: AuthFormState, formData: Form
 
   // The deployment's own address (APP_ORIGIN) when it is set, never one the browser names; Supabase checks it against its allow list too.
   const origin = (await trustedAppOrigin()) ?? (await requestOrigin());
-  if (!origin) return { error: "unavailable" };
+  if (!origin) return { error: "unavailable", email };
 
   try {
+    if (!(await attemptAllowed(createSupabaseAdminClient(), "reset-email", email))) return { error: "rateLimited", email };
     const supabase = await createSupabaseServerClient();
     // Supabase only honors redirect URLs on the project's allow list.
     // The locale in `next` is saved by /auth/confirm, which then opens the clean `/reset-password`.
     const redirectTo = `${origin}/auth/confirm?next=${encodeURIComponent(`/${locale}/reset-password`)}`;
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
-    // Do not reveal whether the address has an account.
-    if (error && mapAuthError(error) === "rateLimited") return { error: "rateLimited" };
+    // The reason, never the address: a delivery that keeps failing must show up somewhere.
+    if (error) console.error("[auth] reset email not sent", error.code ?? error.name, error.status);
+    const answer = resetRequestAnswer(error);
+    if (answer !== "sent") return { error: answer, email };
   } catch {
-    return { error: "unavailable" };
+    return { error: "unavailable", email };
   }
   await recordPasswordReset({ step: "requested", email });
-  return { status: "sent" };
+  return { status: "sent", email };
 }
 
 export async function updatePassword(_state: AuthFormState, formData: FormData): Promise<AuthFormState> {

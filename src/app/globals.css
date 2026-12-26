@@ -238,23 +238,14 @@ body:has(.auth-page) { background: var(--suc-color-canvas); }
 .suc-ds .profile-menu-signout { margin: 4px 0 0; padding-top: 4px; border-top: 1px solid var(--suc-color-border-subtle); }
 .suc-ds .profile-menu-item.danger,
 .suc-ds .profile-menu-item.danger > svg { color: var(--suc-color-danger); stroke: var(--suc-color-danger); }
-.start-page { position: relative; }
-.start-toolbar { position: relative; z-index: 1; justify-content: flex-end; direction: ltr; }
-.start-content { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: calc(var(--suc-layout-stack-gap) * 2); padding: 24px; transform: translateY(calc(-1 * var(--suc-control-height-sm))); }
-.suc-service-logo { display: grid; justify-items: center; gap: var(--suc-layout-section-gap); width: min(100%, calc(var(--suc-layout-sidebar) + var(--suc-layout-sidebar-compact) + var(--suc-layout-stack-gap) + var(--suc-layout-stack-gap))); }
-.suc-service-logo__lockup { display: flex; align-items: center; justify-content: center; gap: var(--suc-layout-stack-gap); direction: ltr; }
-.suc-service-logo__mark { width: min(50vw, calc(var(--suc-layout-sidebar-compact) * 3)); height: auto; object-fit: contain; }
-.suc-service-logo__divider { width: 1px; height: calc(var(--suc-layout-stack-gap) * 3); flex: none; background: var(--suc-color-brand); }
-.suc-service-logo__service { color: var(--suc-color-brand); font: var(--suc-weight-bold) var(--suc-text-display) / var(--suc-leading-tight) var(--font-cairo), sans-serif; white-space: nowrap; }
-.suc-service-logo__tagline { width: 100%; height: auto; object-fit: contain; }
-.suc-service-logo--compact { width: calc(var(--suc-layout-sidebar-compact) * 2); gap: var(--suc-layout-section-gap); }
-.suc-service-logo--compact .suc-service-logo__lockup { gap: calc(var(--suc-layout-section-gap) / 2); }
-.suc-service-logo--compact .suc-service-logo__mark { width: var(--suc-layout-sidebar-compact); }
-.suc-service-logo--compact .suc-service-logo__divider { height: calc(var(--suc-layout-stack-gap) + var(--suc-layout-section-gap)); }
-.suc-service-logo--compact .suc-service-logo__service { font-size: var(--suc-text-control-lg); }
-.start-button { min-width: 160px; text-decoration: none; }
+/* The one splash screen (components/layout/splash.tsx): the look Android gives the installed app while it opens. */
+.app-splash { display: none; }
+html[data-splash] .app-splash { position: fixed; inset: 0; z-index: 2147483647; display: grid; place-items: center; background: #253d93; animation: app-splash-end .3s ease-out 8s forwards; }
+html[data-splash="leaving"] .app-splash { opacity: 0; pointer-events: none; transition: opacity .25s ease-out; }
+.app-splash img { width: min(61vw, 252px); height: auto; aspect-ratio: 1; border-radius: 38%; background: #ff9a00; }
+@keyframes app-splash-end { to { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { html[data-splash="leaving"] .app-splash { transition: none; } }
 .auth-toolbar { width: min(100% - 32px, 1120px); display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; margin: 0 auto; padding: 20px 0; direction: ltr; }
-.auth-toolbar.start-toolbar { justify-content: flex-end; }
 .auth-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--suc-color-brand); font-weight: var(--suc-weight-bold); }
 .auth-brand img { width: auto; height: 42px; max-width: 100%; object-fit: contain; }
 .auth-toolbar .locale-picker { direction: ltr; }
@@ -391,10 +382,8 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 }
 .recovery-code-input { font-size: 20px; letter-spacing: .12em; text-align: center; }
 .recovery-code-input + .field-hint { font-weight: var(--suc-weight-regular, 400); }
-.auth-more { margin-top: 18px; border-top: 1px solid var(--suc-color-border-subtle); padding-top: 14px; }
-.auth-more > summary { cursor: pointer; color: var(--suc-color-accent); font-weight: var(--suc-weight-semibold); }
-.auth-more > p { margin: 10px 0 14px; color: var(--suc-color-text-secondary); }
 .auth-switch { margin: 16px 0 12px; color: var(--suc-color-text-secondary); font-size: var(--suc-text-body); }
+.auth-other-way { border-top: 1px solid var(--suc-color-border-subtle); padding-top: 14px; }
 .auth-switch a { color: var(--suc-color-accent); font-weight: var(--suc-weight-semibold); }
 
 /* The reference shell is RTL. Mirror its physical shell edges for LTR locales. */
@@ -1431,7 +1420,11 @@ form.developer-toolbar { justify-content: flex-start; }
 /* ID card scan: the preview is cropped to 4:3 (video and frame alike) so the card frame is large on a phone. */
 .camera-framed { position: relative; overflow: hidden; aspect-ratio: 4 / 3; border-radius: 10px; background: #000; }
 .camera-framed .field-camera-video { height: 100%; max-height: none; object-fit: cover; }
-.camera-access-steps { display: grid; gap: 8px; list-style: decimal; margin: 12px 0; padding-inline-start: 22px; }
+.permission-help { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.permission-help ol { display: grid; gap: 6px; list-style: decimal; margin: 0; padding-inline-start: 22px; }
+.permission-help p { margin: 0; }
+.permission-details > summary { cursor: pointer; color: var(--suc-color-accent); font-weight: var(--suc-weight-semibold); }
+.permission-details > .permission-help { margin-top: 8px; }
 .id-scan-frame { position: absolute; inset: 0; width: 100%; height: 100%; }
 .id-scan-frame path { fill: rgb(0 0 0 / 45%); }
 .id-scan-frame rect { fill: none; stroke: #fff; stroke-width: 3px; vector-effect: non-scaling-stroke; }

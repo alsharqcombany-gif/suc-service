@@ -71,7 +71,10 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
     : status === "" ? scopeTotal : status === "completed" ? data.ended : data.open.filter((trip) => trip.status === status).length;
   const activeTrip = data.open.find((trip) => trip.id === data.activeTripId) ?? null;
   const setTripActive = access?.setTripActive;
-  const cards = data.start.cards.filter((card) => !vehicleId || card.vehicleId === vehicleId);
+  // The chosen vehicle's cards first, the others below them. Leaving the others out emptied the list for a vehicle
+  // without an open card, without saying why (user report 2026-12-26). A card brings its own vehicle.
+  const vehicleCards = data.start.cards.filter((card) => card.vehicleId === vehicleId);
+  const otherCards = data.start.cards.filter((card) => card.vehicleId !== vehicleId);
 
   // Keeps the field camera/tracking provider in step with the trip state shown here.
   useEffect(() => { setTripActive?.(data.activeTripId !== null); }, [data.activeTripId, setTripActive]);
@@ -136,6 +139,11 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
     { label: text.stats.completed, value: stats.completed, icon: "M5 12l4 4L19 6", tone: "tone-success" },
   ];
 
+  const cardOption = (card: (typeof data.start.cards)[number]) => {
+    const plate = data.start.vehicles.find((vehicle) => vehicle.id === card.vehicleId)?.plate;
+    return <option key={card.id} value={card.id}>MC-{card.number}{plate ? ` · ${plate}` : ""}</option>;
+  };
+
   const startForm = (
     <form className="fleet-filters" onSubmit={(event) => void start(event)} aria-busy={pending || undefined}>
       <label className="field compact">
@@ -166,11 +174,10 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
           if (card) setVehicleId(card.vehicleId);
         }}>
           <option value="">{text.noCard}</option>
-          {cards.map((card) => {
-            const plate = data.start.vehicles.find((vehicle) => vehicle.id === card.vehicleId)?.plate;
-            return <option key={card.id} value={card.id}>MC-{card.number}{plate ? ` · ${plate}` : ""}</option>;
-          })}
+          {vehicleCards.length > 0 ? <optgroup label={text.cardsOfVehicle}>{vehicleCards.map(cardOption)}</optgroup> : null}
+          {vehicleId && otherCards.length > 0 ? <optgroup label={text.cardsOfOthers}>{otherCards.map(cardOption)}</optgroup> : otherCards.map(cardOption)}
         </select>
+        {vehicleId && vehicleCards.length === 0 ? <small className="field-hint" role="status">{text.vehicleHasNoCard}</small> : null}
       </label>
       <label className="field compact">
         {text.expectedArrival}

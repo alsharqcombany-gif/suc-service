@@ -34,7 +34,7 @@ export function LiveCameraViewer({ userId, name, roleName, locale, messages }: P
   const [subscribed, setSubscribed] = useState(false);
   const [failed, setFailed] = useState(false);
   const [publishers, setPublishers] = useState(0);
-  const [frame, setFrame] = useState<{ image: string; receivedAt: number } | null>(null);
+  const [frame, setFrame] = useState<{ image: string; at: number; receivedAt: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const timeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { timeStyle: "medium", timeZone: SAUDI_TIME_ZONE }), [locale]);
 
@@ -64,7 +64,10 @@ export function LiveCameraViewer({ userId, name, roleName, locale, messages }: P
       channel
         .on("broadcast", { event: LIVE_CAMERA.event }, ({ payload }) => {
           const parsed = parseLiveFrame(payload);
-          if (parsed && !cancelled) setFrame({ image: parsed.image, receivedAt: Date.now() });
+          if (!parsed || cancelled) return;
+          const next = { ...parsed, receivedAt: Date.now() };
+          // Two frames may be on their way at once: an older one never replaces a newer one that just arrived.
+          setFrame((shown) => (shown && next.at < shown.at && next.receivedAt - shown.receivedAt < LIVE_CAMERA.sendTimeoutMs ? shown : next));
         })
         .on("presence", { event: "sync" }, () => {
           if (channel && !cancelled) setPublishers(countPresence(channel.presenceState(), "publisher"));

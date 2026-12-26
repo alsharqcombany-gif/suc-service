@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BEST_QUALITY, cameraErrorState, countPresence, feedStatus, LIVE_CAMERA, liveCameraTopic, nextFrameQuality, parseLiveFrame } from "./model";
+import { BEST_QUALITY, cameraErrorState, countPresence, feedStatus, isSendingPage, LIVE_CAMERA, liveCameraTopic, nextFrameDue, nextFrameQuality, parseLiveFrame } from "./model";
 
 test("topic is per user", () => {
   assert.equal(liveCameraTopic("8a1f0c2e-0000-4000-8000-000000000001"), "live-camera:8a1f0c2e-0000-4000-8000-000000000001");
@@ -11,6 +11,16 @@ test("counts presences by role", () => {
   assert.equal(countPresence(state, "viewer"), 2);
   assert.equal(countPresence(state, "publisher"), 1);
   assert.equal(countPresence({}, "viewer"), 0);
+});
+
+test("of two pages on the same trip only the one opened last sends", () => {
+  const state = { old: [{ role: "publisher", since: 100 }], new: [{ role: "publisher", since: 200 }], admin: [{ role: "viewer" }], before: [{ role: "publisher" }] };
+  assert.equal(isSendingPage(state, "new", 200), true);
+  assert.equal(isSendingPage(state, "old", 100), false);
+  assert.equal(isSendingPage({ old: state.old, admin: state.admin }, "old", 100), true, "goes on when the other leaves");
+  assert.equal(isSendingPage({ a: [{ role: "publisher", since: 5 }], b: [{ role: "publisher", since: 5 }] }, "a", 5), false);
+  assert.equal(isSendingPage({ a: [{ role: "publisher", since: 5 }], b: [{ role: "publisher", since: 5 }] }, "b", 5), true, "a tie has one winner");
+  assert.equal(isSendingPage({}, "new", 200), true);
 });
 
 test("accepts only bounded JPEG data URLs", () => {
@@ -56,11 +66,19 @@ test("quality drops on a slow or lost frame and returns after a run of fast ones
   assert.deepEqual(nextFrameQuality(BEST_QUALITY, fast), BEST_QUALITY);
   let quality = nextFrameQuality(BEST_QUALITY, slow);
   assert.deepEqual(quality, { index: 1, fast: 0 });
+  const lowest = LIVE_CAMERA.levels.length - 1;
   quality = nextFrameQuality(quality, { ok: false, tookMs: 0 });
-  quality = nextFrameQuality(quality, slow);
-  assert.deepEqual(quality, { index: LIVE_CAMERA.qualities.length - 1, fast: 0 }, "never past the lowest");
+  for (let sent = 0; sent < lowest; sent += 1) quality = nextFrameQuality(quality, slow);
+  assert.deepEqual(quality, { index: lowest, fast: 0 }, "never past the lowest");
   for (let sent = 1; sent < LIVE_CAMERA.fastSendsToRecover; sent += 1) quality = nextFrameQuality(quality, fast);
-  assert.equal(quality.index, 2, "not yet");
+  assert.equal(quality.index, lowest, "not yet");
   quality = nextFrameQuality(quality, fast);
-  assert.deepEqual(quality, { index: 1, fast: 0 });
+  assert.deepEqual(quality, { index: lowest - 1, fast: 0 });
+});
+
+test("frames keep a one-second beat: small delays never add up, a long one makes no burst", () => {
+  let due = 0;
+  for (let n = 0; n < 600; n += 1) due = nextFrameDue(due, due + 20);
+  assert.equal(due, 600_000, "ten minutes of slightly late timers is still 600 frames");
+  assert.equal(nextFrameDue(1_000, 4_300), 5_300);
 });

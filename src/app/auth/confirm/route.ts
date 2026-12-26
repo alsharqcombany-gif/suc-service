@@ -2,6 +2,7 @@ import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, localeInPath, resolveLocale } from "@/features/auth/clean-routes";
 import { loginPath, safeNextPath } from "@/features/auth/routes";
+import { getLocalizedPath } from "@/i18n/config";
 import { requestOrigin } from "@/features/auth/request-origin";
 import { RECOVERY_COOKIE } from "@/features/auth/recovery";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -37,7 +38,9 @@ export async function GET(request: NextRequest) {
     ok = !(await supabase.auth.exchangeCodeForSession(code)).error;
   }
 
-  const destination = ok ? (next ?? "/") : loginPath(locale, { error: "linkInvalid" });
+  // An expired or used recovery link leads to where a new one is asked for.
+  const recovery = type === "recovery" || next?.split("?")[0] === getLocalizedPath(locale, "reset-password");
+  const destination = ok ? (next ?? "/") : recovery ? `${getLocalizedPath(locale, "forgot-password")}?error=linkInvalid` : loginPath(locale, { error: "linkInvalid" });
   // The address the person opened (the session cookie belongs to it); behind some hosts nextUrl names the server itself.
   const response = NextResponse.redirect(new URL(destination, (await requestOrigin()) ?? request.nextUrl.origin));
   if (linkLocale) response.cookies.set(LOCALE_COOKIE, linkLocale, { sameSite: "lax", secure: request.nextUrl.protocol === "https:", path: "/", maxAge: LOCALE_COOKIE_MAX_AGE });

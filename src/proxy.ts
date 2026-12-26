@@ -18,8 +18,6 @@ import { REGISTRATION_DEVICE_COOKIE } from "@/features/registration/device";
 import { decodeViewAs, isViewReferer, stripViewPrefix, viewAsActive, VIEW_AS_COOKIE, VIEW_AS_HEADER, withViewPrefix } from "@/features/view-as/model";
 import { updateSupabaseSession, withSessionCookies } from "@/lib/supabase/proxy";
 
-const startSeenCookie = "suc-start-seen";
-
 /**
  * Clean URLs: the browser sees `/`, `/login`, `/trips`, … and this proxy
  * rewrites them to the internal `[locale]/…` route tree (see
@@ -78,7 +76,7 @@ export async function proxy(request: NextRequest) {
   if (session.unavailable && !isPublicPath(pathname)) return finish(unavailableResponse(locale));
 
   if (!session.userId) {
-    if (pathname === "/") return redirectTo(getLocalizedPath(locale, request.cookies.has(startSeenCookie) ? "login" : "start"));
+    if (pathname === "/") return redirectTo(getLocalizedPath(locale, "login"));
     if (!isPublicPath(pathname)) {
       return redirectTo(loginPath(locale, {
         // Resumed after sign-in (validated there by `safeNextPath`).
@@ -108,15 +106,6 @@ export async function proxy(request: NextRequest) {
   if (inView) headers.set(VIEW_AS_HEADER, "1");
   const response = finish(NextResponse.rewrite(internal, { request: { headers } }));
 
-  if (pathname === "/start" && !request.cookies.has(startSeenCookie)) {
-    response.cookies.set(startSeenCookie, "1", {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: request.nextUrl.protocol === "https:",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 365,
-    });
-  }
   // Signed in (approval completed, or another account): the device link is obsolete.
   if (waitingDevice && session.userId) response.cookies.delete(REGISTRATION_DEVICE_COOKIE);
 

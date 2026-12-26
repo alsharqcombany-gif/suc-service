@@ -4,14 +4,16 @@ import { LOCALE_COOKIE, resolveLocale } from "@/features/auth/clean-routes";
 import { getDirection } from "@/i18n/config";
 import { Cairo, IBM_Plex_Sans_Arabic, Noto_Nastaliq_Urdu, Noto_Sans_Devanagari } from "next/font/google";
 import { KeyboardViewport } from "@/components/layout/keyboard-viewport";
+import { Splash } from "@/components/layout/splash";
 import "./globals.css";
 // Phone and tablet layer; must load after globals.css.
 import "./responsive.css";
 
 const cairo = Cairo({ subsets: ["arabic", "latin"], weight: ["400", "500", "600", "700", "800", "900"], variable: "--font-cairo", display: "swap" });
 const plexArabic = IBM_Plex_Sans_Arabic({ subsets: ["arabic", "latin"], weight: ["400", "500", "600", "700"], variable: "--font-ibm-plex-sans-arabic", display: "swap" });
-const devanagari = Noto_Sans_Devanagari({ subsets: ["devanagari", "latin"], weight: ["400", "500", "600", "700"], variable: "--font-devanagari", display: "swap" });
-const nastaliq = Noto_Nastaliq_Urdu({ subsets: ["arabic", "latin"], weight: ["400"], variable: "--font-nastaliq-urdu", display: "swap" });
+// Hindi and Urdu letters (280 KB) load only for pages that use them: preloaded, they held back every first page on a slow network.
+const devanagari = Noto_Sans_Devanagari({ preload: false, subsets: ["devanagari", "latin"], weight: ["400", "500", "600", "700"], variable: "--font-devanagari", display: "swap" });
+const nastaliq = Noto_Nastaliq_Urdu({ preload: false, subsets: ["arabic", "latin"], weight: ["400"], variable: "--font-nastaliq-urdu", display: "swap" });
 
 export const metadata: Metadata = {
   title: "SUC Services",
@@ -33,8 +35,9 @@ export const viewport: Viewport = { themeColor: "#253d93", interactiveWidget: "r
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const locale = resolveLocale((await cookies()).get(LOCALE_COOKIE)?.value, (await headers()).get("accept-language"));
   return (
-    <html lang={locale} dir={getDirection(locale)} className={`${cairo.variable} ${plexArabic.variable} ${devanagari.variable} ${nastaliq.variable}`}>
-      <body><KeyboardViewport />{children}</body>
+    <html lang={locale} dir={getDirection(locale)} className={`${cairo.variable} ${plexArabic.variable} ${devanagari.variable} ${nastaliq.variable}`} suppressHydrationWarning>
+      {/* suppressHydrationWarning: the splash script marks <html> before React starts. */}
+      <body><Splash /><KeyboardViewport />{children}</body>
     </html>
   );
 }

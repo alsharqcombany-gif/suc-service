@@ -33,6 +33,8 @@
     "src/features/id-scan/arabic-digits.ts",
     "src/features/id-scan/id-scan.test.ts",
     "src/features/auth/permissions.ts",
+    "src/features/device-access/model.ts",
+    "src/features/device-access/model.test.ts",
     "src/features/live/model.ts",
     "src/features/live/model.test.ts",
     "src/features/live/task.ts",

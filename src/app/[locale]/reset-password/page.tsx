@@ -42,7 +42,7 @@ export default async function ResetPasswordPage({ params }: { params: Promise<{ 
         <>
           <AuthNotice tone="danger">{recoveryOver ? auth.errors.recoveryExpired : auth.errors.linkInvalid}</AuthNotice>
           <p className="auth-switch">
-            <Link href={getLocalizedPath(localeParam, "forgot-password")}>{recoveryOver ? auth.recovery.again : auth.requestNewLink}</Link>
+            <Link href={`${getLocalizedPath(localeParam, "forgot-password")}${recoveryOver ? "?by=code" : ""}`}>{recoveryOver ? auth.recovery.again : auth.requestNewLink}</Link>
           </p>
         </>
       )}

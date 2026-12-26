@@ -256,7 +256,6 @@ export const monitor: MonitorMessages = {
       recording: "Recording… {time}",
       recorded: "Voice recording · {time}",
       unsupported: "Voice recording is not supported in this browser; write a description instead.",
-      denied: "Microphone permission was denied. Allow it in your browser settings or write a description.",
     },
     start: "Start",
     starting: "Starting…",

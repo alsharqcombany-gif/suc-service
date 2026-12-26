@@ -4,6 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import { DestinationMap } from "@/components/driver/destination-map";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, LocationIcon, SendIcon } from "@/components/fleet/modal-icons";
+import { PermissionHelp } from "@/components/media/permission-help";
+import { refusalFor } from "@/features/device-access/browser";
+import type { Refusal } from "@/features/device-access/model";
 import type { MapPoint } from "@/features/communications/text";
 import type { Messages } from "@/i18n/types";
 
@@ -33,13 +36,16 @@ export function LocationDialog({ open, messages, onClose, onSend, labels, initia
   );
 }
 
-type Position = { status: "idle" } | { status: "locating" } | { status: "denied" } | { status: "unavailable" } | { status: "found"; point: MapPoint; accuracy: number };
+type Position = { status: "idle" } | { status: "locating" } | { status: "denied"; refusal: Refusal } | { status: "unavailable" } | { status: "found"; point: MapPoint; accuracy: number };
 
 /** Reads the device's position once. */
 function readPosition(done: (position: Position) => void) {
   navigator.geolocation.getCurrentPosition(
     ({ coords }) => done({ status: "found", point: { lat: coords.latitude, lng: coords.longitude }, accuracy: coords.accuracy }),
-    (error) => done(error.code === error.PERMISSION_DENIED ? { status: "denied" } : { status: "unavailable" }),
+    (error) => {
+      if (error.code !== error.PERMISSION_DENIED) return done({ status: "unavailable" });
+      void refusalFor("location").then((refusal) => done({ status: "denied", refusal }));
+    },
     { enableHighAccuracy: true, timeout: 20_000, maximumAge: 10_000 },
   );
 }
@@ -80,8 +86,15 @@ function LocationPicker({ messages, onClose, onSend, labels, initial = null, pos
               : position.status === "denied" ? copy.locationDenied
                 : position.status === "unavailable" ? copy.locationUnavailable
                   : copy.locationAccuracy.replace("{meters}", String(Math.max(1, Math.round(position.accuracy))))}
-        {(picked && current) || (positionOnRequest && !current) ? <button type="button" className="btn secondary compact" disabled={position.status === "locating"} onClick={takeMyPosition}>{copy.locationMine}</button> : null}
+        {/* After a refusal the same button asks the browser again. */}
+        {(picked && current) || (!current && (positionOnRequest || position.status === "denied" || position.status === "unavailable")) ? <button type="button" className="btn secondary compact" disabled={position.status === "locating"} onClick={takeMyPosition}>{copy.locationMine}</button> : null}
       </p>
+      {position.status === "denied" ? (
+        <details className="permission-details">
+          <summary>{messages.permissionHelp.how}</summary>
+          <PermissionHelp messages={messages} permission="location" refusal={position.refusal} />
+        </details>
+      ) : null}
       <ModalActions>
         <button type="button" className="btn primary" disabled={!chosen} onClick={() => { if (chosen) onSend(chosen); }}>{labels ? <LocationIcon /> : <SendIcon />}{labels?.submit ?? copy.locationSend}</button>
         <button type="button" className="btn secondary" onClick={onClose}><CancelIcon />{copy.cancelCamera}</button>

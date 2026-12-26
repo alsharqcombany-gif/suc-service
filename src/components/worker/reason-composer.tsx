@@ -3,6 +3,7 @@
 import { fill } from "@/components/fleet/format";
 import { voiceClock, type useVoiceRecorder } from "@/components/media/use-voice-recorder";
 import { MicIcon, StopIcon, TrashIcon } from "@/components/media/voice-icons";
+import { VoiceProblem } from "@/components/media/voice-problem";
 import type { Messages } from "@/i18n/types";
 
 /**
@@ -50,7 +51,7 @@ export function ReasonComposer({ messages, labelId, name, minLength, maxLength, 
           </div>
         ) : null}
       </div>
-      {problem ? <small className="field-hint tone-warning-text" role="status">{voice[problem]}</small> : null}
+      {problem ? <VoiceProblem messages={messages} problem={problem} unsupported={voice.unsupported} className="field-hint tone-warning-text" /> : null}
     </div>
   );
 }

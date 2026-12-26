@@ -1,4 +1,5 @@
 import type { CameraProblem } from "@/components/media/camera-capture";
+import type { AccessPlatform, DevicePermission } from "@/features/device-access/model";
 import type { PhotoProblem } from "@/features/id-scan/quality";
 import type { DashboardMetricKey } from "@/data/dashboard-metrics";
 import type { RegistrationReviewError } from "@/features/registration/model";
@@ -713,14 +714,24 @@ export type Messages = {
     /** Admin trip detail: stored points of this path and how many the filter hid. */
     stored: { title: string; note: string; stored: string; drawn: string; lowAccuracy: string; jumps: string; outOfOrder: string; confirmed: string; maxGap: string };
   };
+  /** After the browser refused Location, the Camera or the Microphone (components/media/permission-help.tsx). */
+  permissionHelp: {
+    names: Record<DevicePermission, string>;
+    /** Its question was closed: it can be asked again. */
+    ask: string;
+    /** It will not ask again: the steps for each kind of device follow. */
+    blocked: string;
+    steps: Record<AccessPlatform, string[]>;
+    stillBlocked: string;
+    /** The site is allowed, but the device refuses the browser. */
+    device: string;
+    noMicrophone: string;
+    how: string;
+  };
   /** Asking for the camera again after it was refused (shared by every photo camera). */
   cameraAccess: {
     title: string;
     description: string;
-    ask: string;
-    blocked: string;
-    steps: string[];
-    phoneSettings: string;
     stillBlocked: string;
     allow: string;
     retry: string;
@@ -769,7 +780,7 @@ export type Messages = {
     enableCamera: string;
     showDetails: string;
     hideDetails: string;
-    retryCamera: string;
+    retry: string;
     cameraWorks: string;
     cameraPreviewLabel: string;
     done: string;
@@ -925,6 +936,7 @@ export type Messages = {
     previewLabel: string;
     cameraUnavailable: string;
     cameraDenied: string;
+    switchCamera: string;
     cameraInUse: string;
     cameraUnsupported: string;
     connectionError: string;
@@ -1077,7 +1089,6 @@ export type Messages = {
     attachmentTooLarge: string;
     attachmentInvalid: string;
     voiceUnsupported: string;
-    voiceDenied: string;
     you: string;
     collapseList: string;
     expandList: string;
@@ -1202,15 +1213,16 @@ export type Messages = {
     confirmPassword: string;
     newPassword: string;
     emailPlaceholder: string;
-    start: string;
     forgotPassword: string;
     rememberMe: string;
     passwordHelpTitle: string;
     passwordHelpDescription: string;
     sendResetLink: string;
     resetLinkSent: string;
+    resetNotArrived: string;
+    resetSendAgain: string;
     /** Recovery with a one-time code from the Developer (2026-12-24), next to the email link. */
-    recovery: Record<"code" | "codePlaceholder" | "codeHint" | "submit" | "byEmail" | "byEmailHint" | "again"
+    recovery: Record<"code" | "codePlaceholder" | "codeHint" | "submit" | "link" | "title" | "description" | "backToEmail" | "again"
       /** After the code: the number for the Admin who calls. waitingLeft: {time}. */
       | "waitTitle" | "waitDescription" | "number" | "numberWarning" | "waiting" | "waitingLeft", string>;
     backToLogin: string;

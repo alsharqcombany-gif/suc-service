@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { DASHBOARD_KEYS, ROLE_KEYS, SYSTEM_ROLES } from "../../lib/roles";
 import { applySessionCookiePolicy, shouldPersistSession } from "../../lib/supabase/cookie-policy";
 import { isPrivilegedSupabaseKey, SupabaseConfigError, validateSupabasePublicEnv } from "../../lib/supabase/env";
-import { mapAuthError, validateEmail, validateNewPassword } from "./errors";
+import { mapAuthError, resetRequestAnswer, validateEmail, validateNewPassword } from "./errors";
 import {
   accessibleDashboards,
   dashboardPermission,
@@ -475,5 +475,18 @@ describe("account profile rules per role (2026-12-22)", () => {
     const read = readAccountProfile({ profile: { age: 30, phone: "+966 50 123 4567", nationality: "سعودي", shift: "صباحي" } });
     assert.ok(read);
     assert.equal(read.branch, undefined);
+  });
+});
+
+describe("asking for a reset email", () => {
+  it("never answers differently for an address that has an account", () => {
+    // Supabase returns these only for registered addresses.
+    assert.equal(resetRequestAnswer({ code: "over_email_send_rate_limit", status: 429 }), "sent");
+    assert.equal(resetRequestAnswer({ code: "unexpected_failure", status: 500 }), "sent");
+    assert.equal(resetRequestAnswer(null), "sent");
+  });
+  it("says so when the limit or the outage is the same for everyone", () => {
+    assert.equal(resetRequestAnswer({ code: "over_request_rate_limit", status: 429 }), "rateLimited");
+    assert.equal(resetRequestAnswer({ name: "AuthRetryableFetchError", status: 0 }), "unavailable");
   });
 });

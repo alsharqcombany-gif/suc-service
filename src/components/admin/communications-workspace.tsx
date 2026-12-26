@@ -15,6 +15,7 @@ import { deleteChatMessage, joinChatGroup, setChatArchived, setChatPinned } from
 import { CreateGroupDialog, EditMessageDialog, MembersDialog } from "@/components/communications/group-dialogs";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { useVoiceRecorder, voiceClock } from "@/components/media/use-voice-recorder";
+import { VoiceProblem } from "@/components/media/voice-problem";
 import { MicIcon, StopIcon, TrashIcon } from "@/components/media/voice-icons";
 import { CameraCapture, cameraSupported } from "@/components/media/camera-capture";
 import { compressImage } from "@/components/media/compress-image";
@@ -983,7 +984,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
               ) : null}
               {photoNotice ? <p className="communications-send-error" role="status">{photoNotice}</p> : null}
               {recorder.problem ? (
-                <p className="communications-send-error" role="status">{recorder.problem === "denied" ? copy.voiceDenied : copy.voiceUnsupported}</p>
+                <VoiceProblem messages={messages} problem={recorder.problem} unsupported={copy.voiceUnsupported} className="communications-send-error" />
               ) : null}
               <form className="communications-composer" role="group" aria-label={copy.composerLabel} onSubmit={send}>
                 {/* WhatsApp style: a rounded field (text, attach) and one round button: mic while empty, send once there is something to send. */}
@@ -1078,7 +1079,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
               <CameraCapture
                 open={cameraOpen}
                 title={copy.cameraPreview}
-                accessCopy={messages.cameraAccess}
+                messages={messages}
                 onChooseFile={chooseFromDevice}
                 captureLabel={copy.capture}
                 cancelLabel={copy.cancelCamera}

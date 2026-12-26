@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { acquireCamera, stopStream } from "@/features/live-camera/camera";
-import { BEST_QUALITY, countPresence, LIVE_CAMERA, liveCameraTopic, nextFrameQuality } from "@/features/live-camera/model";
+import { BEST_QUALITY, countPresence, isSendingPage, LIVE_CAMERA, liveCameraTopic, nextFrameDue, nextFrameQuality } from "@/features/live-camera/model";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { Messages } from "@/i18n/types";
 
@@ -15,10 +15,11 @@ import type { Messages } from "@/i18n/types";
  * a private Realtime channel and are never stored. The server-side Realtime
  * policies decide who may send and watch; this component only follows them.
  *
- * One frame a second (user request 2026-12-24), one at a time: a frame is
- * encoded off the main thread, sent, and confirmed by the server before the
- * next. A tick that finds the previous frame still on its way is skipped, and
- * a slow network also lowers the quality, so frames never pile up.
+ * One frame a second (user request 2026-12-24), whatever the distance to the
+ * server (2026-12-26): the next frame does not wait for the confirmation of
+ * the one before, up to `maxUnconfirmed` on their way. A slow network lowers
+ * the size and quality, so frames never pile up. A frame lives in memory only
+ * until it is sent.
  */
 
 /** `allowed`: the browser's camera permission right now, as the page already knows it. */
@@ -35,19 +36,19 @@ function toDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-/** Encodes the current video frame as a JPEG data URL within the size budget, from the given quality down. */
+/** Encodes the current video frame as a JPEG data URL within the size budget, from the given level down. */
 async function encodeFrame(video: HTMLVideoElement, canvas: HTMLCanvasElement, from: number): Promise<string | null> {
   if (!video.videoWidth || !video.videoHeight) return null;
-  const scale = Math.min(1, LIVE_CAMERA.maxEdgePx / Math.max(video.videoWidth, video.videoHeight));
-  const width = Math.max(1, Math.round(video.videoWidth * scale));
-  const height = Math.max(1, Math.round(video.videoHeight * scale));
-  // Setting a canvas's size clears and reallocates it: only when it changes.
-  if (canvas.width !== width) canvas.width = width;
-  if (canvas.height !== height) canvas.height = height;
   const context = canvas.getContext("2d");
   if (!context) return null;
-  context.drawImage(video, 0, 0, width, height);
-  for (const quality of LIVE_CAMERA.qualities.slice(from)) {
+  for (const { edgePx, quality } of LIVE_CAMERA.levels.slice(from)) {
+    const scale = Math.min(1, edgePx / Math.max(video.videoWidth, video.videoHeight));
+    const width = Math.max(1, Math.round(video.videoWidth * scale));
+    const height = Math.max(1, Math.round(video.videoHeight * scale));
+    // Setting a canvas's size clears and reallocates it: only when it changes.
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    context.drawImage(video, 0, 0, width, height);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
     if (!blob || blob.type !== "image/jpeg") return null;
     // Base64 is 4 characters for every 3 bytes, after the "data:image/jpeg;base64," prefix.
@@ -76,12 +77,14 @@ export function LiveCameraPublisher({ userId, active, allowed, messages }: Props
   // Camera: on only while running; every track is stopped otherwise. A camera
   // that is missing or held by another app is retried every few seconds.
   const [attempt, setAttempt] = useState(0);
+  const [facing, setFacing] = useState<"environment" | "user">("environment");
+  const [canSwitch, setCanSwitch] = useState(false);
   useEffect(() => {
     if (!running) return;
     let cancelled = false;
     let own: MediaStream | null = null;
     let retry: number | undefined;
-    void acquireCamera({ facingMode: { ideal: "environment" }, width: { ideal: 640 }, height: { ideal: 480 } }).then((result) => {
+    void acquireCamera({ facingMode: { ideal: facing }, width: { ideal: 640 }, height: { ideal: 480 } }).then((result) => {
       if (cancelled) {
         stopStream(result.stream);
         return;
@@ -100,6 +103,10 @@ export function LiveCameraPublisher({ userId, active, allowed, messages }: Props
       }));
       setProblem(null);
       setStream(result.stream);
+      // Known only once the camera is allowed: a device with one camera gets no switch.
+      void navigator.mediaDevices.enumerateDevices().then((devices) => {
+        if (!cancelled) setCanSwitch(devices.filter((device) => device.kind === "videoinput").length > 1);
+      }).catch(() => undefined);
     });
     return () => {
       cancelled = true;
@@ -107,7 +114,7 @@ export function LiveCameraPublisher({ userId, active, allowed, messages }: Props
       stopStream(own);
       setStream(null);
     };
-  }, [running, attempt]);
+  }, [running, attempt, facing]);
 
   // A refused camera is not retried by itself (nothing would change), but it returns as soon as the
   // person allows it again: it used to stay off for the rest of the trip (QA 2026-12-24).
@@ -133,16 +140,21 @@ export function LiveCameraPublisher({ userId, active, allowed, messages }: Props
     const canvas = document.createElement("canvas");
     let channel: RealtimeChannel | null = null;
     let watching = 0;
+    /** Another page with this trip open may be the one that sends. */
+    let sender = true;
+    const key = `publisher-${crypto.randomUUID()}`;
+    const since = Date.now();
     let cancelled = false;
     let joined = false;
 
     void (async () => {
       await supabase.realtime.setAuth().catch(() => undefined);
       if (cancelled) return;
-      channel = supabase.channel(liveCameraTopic(userId), { config: { private: true, broadcast: { ack: true }, presence: { key: `publisher-${crypto.randomUUID()}` } } });
+      channel = supabase.channel(liveCameraTopic(userId), { config: { private: true, broadcast: { ack: true }, presence: { key } } });
       channel
         .on("presence", { event: "sync" }, () => {
           watching = channel ? countPresence(channel.presenceState(), "viewer") : 0;
+          sender = !channel || isSendingPage(channel.presenceState(), key, since);
           setViewers(watching);
         })
         .subscribe((status) => {
@@ -150,38 +162,54 @@ export function LiveCameraPublisher({ userId, active, allowed, messages }: Props
           if (cancelled) return;
           if (status === "SUBSCRIBED") {
             setProblem(null);
-            void channel?.track({ role: "publisher" });
+            void channel?.track({ role: "publisher", since });
           } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
             setProblem("connection");
           }
         });
     })();
 
-    let sending = false;
+    let unconfirmed = 0;
+    /** A beat came while too many frames were on their way. */
+    let waiting = false;
     let quality = BEST_QUALITY;
     async function sendFrame() {
       const video = videoRef.current;
       // Only on the open channel: `send` on a closed one falls back to an HTTP request per frame.
-      if (sending || !channel || !joined || watching === 0 || !video) return;
-      sending = true;
+      // Muted: the phone paused the camera (a call, another app), and the picture is an old one.
+      if (!channel || !joined || watching === 0 || !sender || !video || stream?.getVideoTracks()[0]?.muted) return;
+      unconfirmed += 1;
       try {
+        const at = Date.now();
         const image = await encodeFrame(video, canvas, quality.index);
         if (!image || cancelled || !joined) return;
         const startedAt = performance.now();
-        const result = await channel.send({ type: "broadcast", event: LIVE_CAMERA.event, payload: { image, at: Date.now() } }, { timeout: LIVE_CAMERA.sendTimeoutMs });
+        const result = await channel.send({ type: "broadcast", event: LIVE_CAMERA.event, payload: { image, at } }, { timeout: LIVE_CAMERA.sendTimeoutMs });
         quality = nextFrameQuality(quality, { ok: result === "ok", tookMs: performance.now() - startedAt });
       } catch {
         // A lost frame is replaced by the next one.
         quality = nextFrameQuality(quality, { ok: false, tookMs: 0 });
       } finally {
-        sending = false;
+        unconfirmed -= 1;
+        // The beat was waiting for this confirmation: go on at once.
+        if (waiting && !cancelled) beat();
       }
     }
-    const timer = window.setInterval(() => void sendFrame(), LIVE_CAMERA.frameIntervalMs);
+    // One timer, set again by each beat: never two at once.
+    let due = performance.now() + LIVE_CAMERA.frameIntervalMs;
+    let timer = window.setTimeout(beat, LIVE_CAMERA.frameIntervalMs);
+    function beat() {
+      waiting = unconfirmed >= LIVE_CAMERA.maxUnconfirmed;
+      if (waiting) return;
+      const now = performance.now();
+      due = nextFrameDue(due, now);
+      timer = window.setTimeout(beat, due - now);
+      void sendFrame();
+    }
 
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       setViewers(0);
       if (channel) void supabase.removeChannel(channel);
     };
@@ -208,6 +236,7 @@ export function LiveCameraPublisher({ userId, active, allowed, messages }: Props
         </strong>
         <span>{copy.sharingDescription}</span>
         {notice ? <span className="live-camera-sharing-problem" role="alert">{notice}</span> : null}
+        {canSwitch && stream ? <button className="btn secondary sm" type="button" onClick={() => setFacing((now) => (now === "user" ? "environment" : "user"))}>{copy.switchCamera}</button> : null}
       </div>
     </aside>
   );

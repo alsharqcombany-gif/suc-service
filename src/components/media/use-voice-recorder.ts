@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { refusalFor } from "@/features/device-access/browser";
+import type { Refusal } from "@/features/device-access/model";
 
 /** Containers the server accepts, in order of preference (Chrome/Firefox: WebM/Ogg Opus; Safari: MP4/AAC). */
 const MIME_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
 
 export type VoiceRecorderState = "idle" | "recording" | "done";
-export type VoiceRecorderProblem = "unsupported" | "denied";
+export type VoiceRecorderProblem = Refusal | "unsupported" | "unavailable";
 
 /** "m:ss" for a recording length. */
 export function voiceClock(seconds: number): string {
@@ -52,8 +54,9 @@ export function useVoiceRecorder({ maxSeconds, onChange }: Readonly<{ maxSeconds
     if (!mimeType) return setProblem("unsupported");
     try {
       stream.current = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch {
-      return setProblem("denied");
+    } catch (error) {
+      const refused = error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "SecurityError");
+      return setProblem(refused ? await refusalFor("microphone") : "unavailable");
     }
     setProblem(null);
     discard.current = false;

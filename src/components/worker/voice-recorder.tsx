@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { TITLE_MAX, VOICE_MAX_SECONDS } from "@/features/work/model";
 import { fill } from "@/components/fleet/format";
 import { MicIcon, StopIcon, TrashIcon } from "@/components/media/voice-icons";
+import { VoiceProblem } from "@/components/media/voice-problem";
 import { useVoiceRecorder, voiceClock as clock } from "@/components/media/use-voice-recorder";
 import type { Messages } from "@/i18n/types";
 
@@ -81,7 +82,7 @@ export function DescriptionComposer({ messages, labelId, disabled, onVoiceChange
           </>
         )}
       </div>
-      {problem ? <small className="field-hint tone-warning-text" role="status">{copy.voice[problem]}</small> : null}
+      {problem ? <VoiceProblem messages={messages} problem={problem} unsupported={copy.voice.unsupported} className="field-hint tone-warning-text" /> : null}
     </div>
   );
 }

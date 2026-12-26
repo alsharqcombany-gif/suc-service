@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { requestPasswordReset, updatePassword } from "@/features/auth/actions";
 import { submitRecoveryCode } from "@/features/auth/recovery-actions";
 import type { Locale } from "@/i18n/config";
@@ -39,9 +39,19 @@ export function RecoveryCodeForm({ locale, messages }: FormProps) {
 
 export function PasswordResetRequestForm({ locale, messages }: FormProps) {
   const [state, action, pending] = useActionState(requestPasswordReset, undefined);
+  /** The answer after which the person asked for the form again. */
+  const [reopened, setReopened] = useState<typeof state>(undefined);
   const error = state?.error;
 
-  if (state?.status === "sent") return <AuthNotice tone="success">{messages.resetLinkSent}</AuthNotice>;
+  if (state?.status === "sent" && reopened !== state) {
+    return (
+      <div className="form-stack">
+        <AuthNotice tone="success">{messages.resetLinkSent}</AuthNotice>
+        <p className="field-hint">{messages.resetNotArrived}</p>
+        <button className="btn secondary block" type="button" onClick={() => setReopened(state)}>{messages.resetSendAgain}</button>
+      </div>
+    );
+  }
 
   return (
     <form className="form-stack" action={action} noValidate>

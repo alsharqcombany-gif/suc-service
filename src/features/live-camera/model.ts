@@ -9,18 +9,19 @@ export const LIVE_CAMERA = {
   /** Time between frames while someone is watching (user request 2026-12-24: one second, was three). */
   frameIntervalMs: 1_000,
   /**
-   * How long one frame may take to be confirmed by the server. No other frame is sent meanwhile, so a slow
-   * network gets fewer frames instead of a growing queue of old ones.
+   * Frames sent but not yet confirmed by the server. Waiting for each confirmation made the round trip part of
+   * the interval: a phone 1.1 s away from the server sent a frame every 2 s. Two at once keep the second, and a
+   * network that cannot carry them gets fewer, smaller frames instead of a growing queue of old ones.
    */
+  maxUnconfirmed: 2,
+  /** How long one frame may take to be confirmed before it counts as lost. */
   sendTimeoutMs: 5_000,
-  /** Longest edge of a sent frame. */
-  maxEdgePx: 480,
-  /** JPEG qualities to try, best first, until a frame fits `maxFrameChars`. */
-  qualities: [0.6, 0.45, 0.3] as const,
+  /** Longest edge and JPEG quality to send at, best first, until a frame fits `maxFrameChars`. */
+  levels: [{ edgePx: 480, quality: 0.6 }, { edgePx: 480, quality: 0.45 }, { edgePx: 480, quality: 0.3 }, { edgePx: 360, quality: 0.3 }, { edgePx: 240, quality: 0.35 }] as const,
   /** Base64 data-URL budget per frame, well under the Realtime payload limit. */
   maxFrameChars: 150_000,
-  /** A frame confirmed slower than this lowers the quality; this many in a row below it raise it again. */
-  slowSendMs: 600,
+  /** A frame confirmed slower than this lowers the level; this many in a row below it raise it again. */
+  slowSendMs: 1_500,
   fastSendsToRecover: 10,
   /** The viewer shows the feed as stale after this long without a frame. */
   staleAfterMs: 6_000,
@@ -34,15 +35,23 @@ export function liveCameraTopic(userId: string): string {
 export type LiveCameraRole = "publisher" | "viewer";
 export type LiveFrame = Readonly<{ image: string; at: number }>;
 
-/** Quality the publisher sends at (`index` in `LIVE_CAMERA.qualities`), and the fast sends in a row since it last changed. */
+/** Level the publisher sends at (`index` in `LIVE_CAMERA.levels`), and the fast sends in a row since it last changed. */
 export type FrameQuality = Readonly<{ index: number; fast: number }>;
 export const BEST_QUALITY: FrameQuality = { index: 0, fast: 0 };
 
 /** The quality of the next frame after one was sent: lower when the network was slow or lost it, better after a run of fast sends. */
 export function nextFrameQuality(current: FrameQuality, sent: Readonly<{ ok: boolean; tookMs: number }>): FrameQuality {
-  if (!sent.ok || sent.tookMs > LIVE_CAMERA.slowSendMs) return { index: Math.min(current.index + 1, LIVE_CAMERA.qualities.length - 1), fast: 0 };
+  if (!sent.ok || sent.tookMs > LIVE_CAMERA.slowSendMs) return { index: Math.min(current.index + 1, LIVE_CAMERA.levels.length - 1), fast: 0 };
   if (current.index === 0) return BEST_QUALITY;
   return current.fast + 1 >= LIVE_CAMERA.fastSendsToRecover ? { index: current.index - 1, fast: 0 } : { index: current.index, fast: current.fast + 1 };
+}
+
+/**
+ * When the next frame is due after the one that was due at `due` and is taken `now`. On time, the beat is kept, so
+ * small timer delays never add up; late (a slow network, a paused page), it restarts from now without a burst.
+ */
+export function nextFrameDue(due: number, now: number): number {
+  return (now - due < LIVE_CAMERA.frameIntervalMs / 4 ? due : now) + LIVE_CAMERA.frameIntervalMs;
 }
 
 /** Counts presences by role in a Realtime presence state (`channel.presenceState()`). */
@@ -54,6 +63,23 @@ export function countPresence(state: Readonly<Record<string, readonly unknown[]>
     }
   }
   return count;
+}
+
+/**
+ * Whether this page is the one that sends (user report 2026-12-26). With the trip open in two windows, or on a phone
+ * and a computer, both sent, and the viewer flipped between two cameras. The page whose camera opened last sends;
+ * when it closes or is hidden it leaves the channel and the other goes on.
+ */
+export function isSendingPage(state: Readonly<Record<string, readonly unknown[]>>, ownKey: string, ownSince: number): boolean {
+  for (const [key, entries] of Object.entries(state)) {
+    if (key === ownKey) continue;
+    for (const entry of entries) {
+      const { role, since } = (entry ?? {}) as { role?: unknown; since?: unknown };
+      if (role !== "publisher" || typeof since !== "number") continue;
+      if (since > ownSince || (since === ownSince && key > ownKey)) return false;
+    }
+  }
+  return true;
 }
 
 /** Accepts only a JPEG data URL within the size budget and a sane timestamp. */

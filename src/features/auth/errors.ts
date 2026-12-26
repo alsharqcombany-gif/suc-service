@@ -76,6 +76,19 @@ export function mapAuthError(error: ProviderError): AuthErrorCode {
   return "unavailable";
 }
 
+/**
+ * What the person who asked for a reset email is told. Supabase refuses to email the same account twice within a
+ * minute, and fails when the email cannot be delivered, but only for addresses that have an account: saying so
+ * would tell anyone which addresses do. Those are answered like a sent email (and logged by the caller).
+ */
+export function resetRequestAnswer(error: ProviderError): "sent" | "rateLimited" | "unavailable" {
+  if (!error) return "sent";
+  if (error.code === "over_request_rate_limit") return "rateLimited";
+  // The Auth server did not answer at all: the same for every address.
+  if (error.name === "AuthRetryableFetchError") return "unavailable";
+  return "sent";
+}
+
 export const MIN_PASSWORD_LENGTH = 8;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

@@ -170,7 +170,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
               : copy.noFix}
           </p>
           {/* Only during a trip: access is never asked for outside one. */}
-          {trip && access && access.status !== "active" && access.status !== "starting" && access.status !== "unsupported" && access.status !== "denied" ? (
+          {trip && access && access.status !== "active" && access.status !== "starting" && access.status !== "unsupported" ? (
             <button className="btn secondary sm" type="button" onClick={access.requestAccess}>{messages.fieldAccess.enable}</button>
           ) : null}
         </section>
@@ -244,7 +244,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
       </div><CameraCapture
         open={cameraOpen}
         title={copy.cameraPreview}
-        accessCopy={messages.cameraAccess}
+        messages={messages}
         onChooseFile={() => fileRef.current?.click()}
         captureLabel={copy.capture}
         cancelLabel={copy.cancel}
