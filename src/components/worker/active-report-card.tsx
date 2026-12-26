@@ -210,7 +210,7 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
                 <small className="field-hint work-save-status" role="status">{saveState === "saving" ? holds.editSaving : saveState === "saved" ? holds.editSaved : null}</small>
                 {saveError ? <p className="notice tone-danger" role="alert">{saveError}</p> : null}
                 <TaskPhotoField messages={messages} title={copy.dropTitleAfter} min={report.minPhotos.after} count={photos.counts.after} previews={photos.previews.after} hint={photoRuleText(report.minPhotos, copy, fill)}
-                  busyLabel={photos.uploading ? fill(copy.uploading, photos.uploading) : null} disabled={busy} onFiles={(files) => void addPhotos(files)} />
+                  busyLabel={photos.uploading ? fill(copy.uploading, photos.uploading) : null} disabled={finishing || savingVoice || actions.pending} onFiles={(files) => void addPhotos(files)} />
                 {error ?? actionError ? <p className="notice tone-danger" role="alert">{error ?? actionError}</p> : null}
               </fieldset>
             </form>

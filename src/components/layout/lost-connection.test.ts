@@ -38,3 +38,15 @@ test("every date is written in a named time zone", () => {
     .map((rest) => rest.slice(0, 300).split(";")[0]).filter((rest) => !rest.includes("timeZone")).map((rest) => `${file}: ${rest.slice(0, 90)}`));
   assert.deepEqual(found, []);
 });
+
+/** A refresh nobody asked for must wait for the form being filled in (user report 2026-12-26): `refreshPage` does. */
+test("live and timed updates never refresh the page directly", () => {
+  // Signed out, with nothing to fill in.
+  const allowed = new Set(["src/components/auth/recovery-waiting.tsx"]);
+  const found = files.filter((file) => !allowed.has(file)).filter((file) => {
+    const source = readFileSync(file, "utf8");
+    return /use(?:LiveUpdates|SafeRefresh)\([^;]*=> router\.refresh\(\)/.test(source.replace(/refreshPage\(\(\) => router\.refresh\(\)/g, ""))
+      || /set(?:Timeout|Interval)\(\(\) => router\.refresh\(\)/.test(source);
+  });
+  assert.deepEqual(found, []);
+});

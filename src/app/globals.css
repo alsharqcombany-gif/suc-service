@@ -1319,6 +1319,12 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .task-drop-hill { position: absolute; right: -10px; bottom: -22px; left: -10px; height: 52px; background: #3a72c6; clip-path: polygon(0 100%, 32% 25%, 52% 60%, 72% 10%, 100% 100%); }
 .suc-ds .task-drop-plus { position: absolute; inset-inline-end: 4px; bottom: 0; display: grid; place-items: center; width: 40px; height: 40px; border: 3px solid #fff; border-radius: 50%; background: var(--suc-color-brand); color: #fff; }
 .suc-ds .work-photo-thumb { position: relative; margin: 0; }
+/* Photos taken in a row, under the camera preview: one line that scrolls sideways; its height is kept, so the buttons never move. */
+.suc-ds .camera-shots { display: grid; gap: 8px; margin-block: 10px; }
+.suc-ds .camera-shots p { margin: 0; color: var(--suc-color-text-secondary); font-size: var(--suc-text-row-meta); }
+.suc-ds .camera-shots-strip { display: flex; gap: 8px; min-height: 60px; overflow-x: auto; }
+.suc-ds .camera-shots-strip .work-photo-thumb { flex: none; width: 80px; }
+.suc-ds .camera-shots-strip img { display: block; width: 100%; height: 60px; object-fit: cover; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-sm); }
 .suc-ds .work-photo-remove { position: absolute; top: 4px; inset-inline-end: 4px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: rgb(24 34 53 / .7); color: #fff; cursor: pointer; }
 .suc-ds .task-form .composer, .suc-ds .composer.has-note { min-height: 88px; border-radius: 12px; padding-inline: 16px 12px; }
 .suc-ds .composer textarea.composer-input { height: 50px; padding: 4px 0; border: 0; border-radius: 0; outline: 0; box-shadow: none; background: transparent; }

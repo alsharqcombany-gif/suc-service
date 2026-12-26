@@ -86,7 +86,7 @@ function FinishTaskForm({ messages, report, onBusyChange, onFinished, onCancel }
             previews={previews[phase]}
             hint={photoRuleText(min, copy, fill)}
             busyLabel={uploading?.phase === phase ? fill(copy.uploading, uploading) : null}
-            disabled={busy}
+            disabled={saving}
             onFiles={(files) => void addPhotos(phase, files)}
           />
         ))}

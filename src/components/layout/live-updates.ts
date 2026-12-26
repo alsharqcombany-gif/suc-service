@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { concerns, type LiveArea, type LiveSignal } from "@/features/live/model";
 import { LiveTask, type LiveEnv, type LiveState } from "@/features/live/task";
 import { liveState, onLive } from "./live-connection";
+import { pageIdle } from "./page-idle";
 import { pageReadAt, refreshPage } from "./page-refresh";
 
 /** React side of the live updates: `LiveTask` (when to read) on the tab's connection (`live-connection.ts`). */
@@ -25,6 +26,8 @@ type Options = Readonly<{
   enabled?: boolean;
   /** Which changes in `areas` concern the reader. Default: all. */
   match?: (signal: LiveSignal) => boolean;
+  /** Also when changes may have been missed (reconnected), not only for a named one. Default on. */
+  missed?: boolean;
   minGapMs?: number;
   wideGapMs?: number;
   /** Timer while the live connection is down, and while it is up. null: none. */
@@ -42,7 +45,7 @@ export function useLiveUpdates(
   run: (signals: readonly LiveSignal[] | null) => void | Promise<unknown>,
   options: Options = {},
 ) {
-  const { enabled = true, minGapMs = 500, wideGapMs, baseMs = null, liveMs = null, immediate = false } = options;
+  const { enabled = true, missed = true, minGapMs = 500, wideGapMs, baseMs = null, liveMs = null, immediate = false } = options;
   const latest = useRef({ run, options });
   useEffect(() => { latest.current = { run, options }; });
   const key = areas.join(" ");
@@ -61,7 +64,7 @@ export function useLiveUpdates(
       freshAt: () => latest.current.options.freshAt?.() ?? 0,
     }, immediate ? null : Date.now());
     const update = () => task.update();
-    const stop = onLive({ signal: (signal) => { if (signal || key) task.signal(signal); }, update });
+    const stop = onLive({ signal: (signal) => { if (signal || (key && missed)) task.signal(signal); }, update });
     document.addEventListener("visibilitychange", update);
     task.update();
     return () => {
@@ -69,17 +72,7 @@ export function useLiveUpdates(
       document.removeEventListener("visibilitychange", update);
       task.stop();
     };
-  }, [enabled, key, minGapMs, wideGapMs, baseMs, liveMs, immediate]);
-}
-
-/** Nothing is being filled in: a refresh could restart a form that follows its record's version. */
-function pageIdle(): boolean {
-  if (document.querySelector('dialog[open], [aria-modal="true"]')) return false;
-  const field = document.activeElement;
-  if (!(field instanceof HTMLElement)) return true;
-  if (field.isContentEditable) return false;
-  if (field.closest("form") && field.matches("input, textarea, select")) return false;
-  return !field.matches("textarea");
+  }, [enabled, key, missed, minGapMs, wideGapMs, baseMs, liveMs, immediate]);
 }
 
 const RECORD_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
@@ -106,5 +99,8 @@ export function useLivePage(areas: readonly LiveArea[]) {
   });
   // The reader's own account was suspended or closed (2026-12-24): rendering again leads to sign-in at once,
   // even over an open form. The server already refuses everything; this only clears the screen left open.
-  useLiveUpdates(OWN_ACCOUNT, () => refreshPage(() => router.refresh()), { match: (signal) => !signal.wide, minGapMs: 0 });
+  useLiveUpdates(OWN_ACCOUNT, () => refreshPage(() => router.refresh(), { overForms: true }), { match: (signal) => !signal.wide, missed: false, minGapMs: 0 });
+  // Reconnected without knowing what was missed says nothing about the account, so an open form is left alone
+  // (user report 2026-12-26). The page's own updates above cover this where it has any.
+  useLiveUpdates(OWN_ACCOUNT, () => refreshPage(() => router.refresh()), { enabled: areas.length === 0, match: () => false });
 }

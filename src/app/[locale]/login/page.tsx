@@ -3,6 +3,7 @@ import { AuthNotice } from "@/components/auth/auth-notice";
 import { AuthScreen } from "@/components/auth/auth-screen";
 import { LoginForm } from "@/components/auth/login-form";
 import { isAuthErrorCode } from "@/features/auth/errors";
+import { rememberedLogin } from "@/features/auth/remember-me";
 import { getRoleHomePath, safeNextPath } from "@/features/auth/routes";
 import { getCurrentUser } from "@/features/auth/session";
 import { getMessages } from "@/i18n/dictionaries";
@@ -30,7 +31,7 @@ export default async function LoginPage({ params, searchParams }: PageProps<"/[l
   return (
     <AuthScreen locale={localeParam} messages={messages} title={auth.login.title} description={auth.login.description}>
       {notice && !initialError && <AuthNotice tone="success">{auth.notices[notice]}</AuthNotice>}
-      <LoginForm locale={localeParam} messages={auth} next={next} initialError={initialError} />
+      <LoginForm locale={localeParam} messages={auth} next={next} initialError={initialError} rememberedLogin={await rememberedLogin()} />
       <p className="auth-switch">
         {auth.login.accountNote} <Link href={getLocalizedPath(localeParam, "register")}>{auth.login.createAccount}</Link>
       </p>

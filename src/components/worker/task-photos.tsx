@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type DragEvent, type MouseEvent } from "react";
 import { fill } from "@/components/fleet/format";
 import { PHOTO_MAX_BYTES } from "@/features/photos/model";
 import { MAX_PHOTOS, type PhotoPhase, type WorkError, type WorkReport } from "@/features/work/model";
+import { CameraCapture, cameraSupported } from "@/components/media/camera-capture";
 import { compressImage } from "@/components/media/compress-image";
 import type { Messages } from "@/i18n/types";
 import { CameraIcon, CloseIcon, PlusIcon } from "./task-icons";
@@ -26,7 +27,7 @@ export async function uploadTaskPhoto(reportId: string, phase: PhotoPhase, photo
 
 /**
  * Photos of a task in progress, uploaded one by one as soon as they are chosen (the finish dialog and
- * the active task card). `setError` receives the message to show, or null.
+ * the active task card). More can be added while earlier ones are still uploading: they wait their turn. `setError` receives the message to show, or null.
  */
 export function useTaskPhotos(report: WorkReport, messages: Messages, setError: (message: string | null) => void) {
   const copy = messages.monitor.work;
@@ -36,29 +37,49 @@ export function useTaskPhotos(report: WorkReport, messages: Messages, setError: 
   const localUrls = useRef<string[]>([]);
   useEffect(() => () => localUrls.current.forEach((url) => URL.revokeObjectURL(url)), []);
 
-  async function addPhotos(phase: PhotoPhase, files: File[]) {
-    setError(null);
-    setUploading({ phase, done: 0, total: files.length });
-    for (const [index, file] of files.entries()) {
-      const blob = await compressImage(file).catch(() => null);
-      if (!blob) {
-        setError(copy.errors.invalidFile);
-        setUploading({ phase, done: index + 1, total: files.length });
-        continue;
-      }
-      const result = await uploadTaskPhoto(report.id, phase, blob);
-      if (!result.ok) {
-        setError(copy.errors[result.error]);
-        if (result.error === "notActive" || result.error === "tooManyPhotos") break;
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const progress = useRef({ done: 0, total: 0 });
+  /** Photos stored or waiting per side, so photos added during an upload keep to the limit. */
+  const taken = useRef<Record<PhotoPhase, number>>({ before: report.beforePhotoUrls.length, after: report.afterPhotoUrls.length });
+
+  /** Resolves when these photos are done. */
+  function addPhotos(phase: PhotoPhase, files: File[]): Promise<void> {
+    const accepted = files.slice(0, Math.max(0, MAX_PHOTOS - taken.current[phase]));
+    if (accepted.length === 0) return queue.current;
+    if (progress.current.total === 0) setError(null);
+    taken.current[phase] += accepted.length;
+    progress.current.total += accepted.length;
+    setUploading({ phase, ...progress.current });
+    queue.current = queue.current.then(() => upload(phase, accepted));
+    return queue.current;
+  }
+
+  async function upload(phase: PhotoPhase, files: File[]) {
+    let stopped = false;
+    for (const file of files) {
+      if (!stopped) {
+        const blob = await compressImage(file).catch(() => null);
+        const result = blob ? await uploadTaskPhoto(report.id, phase, blob) : { ok: false as const, error: "invalidFile" as const };
+        if (blob && result.ok) {
+          const url = URL.createObjectURL(blob);
+          localUrls.current.push(url);
+          setCounts((current) => ({ ...current, [phase]: result.count }));
+          setPreviews((current) => ({ ...current, [phase]: [...current[phase], url] }));
+        } else if (!result.ok) {
+          taken.current[phase] -= 1;
+          setError(copy.errors[result.error]);
+          stopped = result.error === "notActive" || result.error === "tooManyPhotos";
+        }
       } else {
-        const url = URL.createObjectURL(blob);
-        localUrls.current.push(url);
-        setCounts((current) => ({ ...current, [phase]: result.count }));
-        setPreviews((current) => ({ ...current, [phase]: [...current[phase], url] }));
+        taken.current[phase] -= 1;
       }
-      setUploading({ phase, done: index + 1, total: files.length });
+      progress.current.done += 1;
+      setUploading({ phase, ...progress.current });
     }
-    setUploading(null);
+    if (progress.current.done >= progress.current.total) {
+      progress.current = { done: 0, total: 0 };
+      setUploading(null);
+    }
   }
 
   return { counts, previews, uploading, addPhotos };
@@ -85,16 +106,34 @@ type FieldProps = Readonly<{
 
 const ACCEPTED = ["image/jpeg", "image/png", "image/webp"];
 
+const COARSE_POINTER = "(pointer: coarse)";
+function watchPointer(onChange: () => void) {
+  const query = window.matchMedia(COARSE_POINTER);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
 /**
  * The app's one photo picker (user decision 2026-12-13: the Worker's design,
- * used by every photo upload): a dropzone where photos are dropped, or a tap
- * opens the camera or gallery. The requirement and count lines always keep
- * their space; the chosen photos show below by themselves (user request 2026-12-21).
+ * used by every photo upload). On a phone or tablet a tap opens the app's
+ * camera, which stays open to take photos one after another until "Done"
+ * (user request 2026-12-26: the phone's own camera asked to confirm each photo
+ * and went back to the page). Elsewhere, and where the camera cannot open,
+ * photos are dropped here or chosen, several at once. The requirement and
+ * count lines always keep their space; the chosen photos show below by themselves (user request 2026-12-21).
  */
 export function TaskPhotoField({ messages, title, min, count, previews, hint, max = MAX_PHOTOS, busyLabel, disabled, onFiles, onRemove }: FieldProps) {
   const copy = messages.monitor.work;
   const inputId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const touch = useSyncExternalStore(watchPointer, () => window.matchMedia(COARSE_POINTER).matches, () => false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  /** The camera could not open on this device: the phone's own picker is used from then on. */
+  const [cameraFailed, setCameraFailed] = useState(false);
+  const [shots, setShots] = useState<{ file: File; url: string }[]>([]);
+  const shotsRef = useRef<{ file: File; url: string }[]>([]);
+  useEffect(() => () => shotsRef.current.forEach((shot) => URL.revokeObjectURL(shot.url)), []);
   const required = min !== null && min > 0;
   const blocked = disabled || (max !== null && count >= max);
   const status = required ? fill(copy.photosProgress, { count, min: min ?? 0 }) : min === 0 ? `${fill(copy.photosCount, { count })} · ${copy.optional}` : fill(copy.photosCount, { count });
@@ -108,6 +147,35 @@ export function TaskPhotoField({ messages, title, min, count, previews, hint, ma
     take(event.currentTarget.files);
     event.currentTarget.value = "";
   }
+
+  function openCamera(event: MouseEvent<HTMLLabelElement>) {
+    if (blocked || !touch || cameraFailed || !cameraSupported()) return;
+    // Instead of the phone's own camera, which the label would open.
+    event.preventDefault();
+    setCameraOpen(true);
+  }
+
+  function keepShots(next: { file: File; url: string }[]) {
+    shotsRef.current = next;
+    setShots(next);
+  }
+
+  function removeShot(url: string) {
+    URL.revokeObjectURL(url);
+    keepShots(shotsRef.current.filter((shot) => shot.url !== url));
+  }
+
+  /** "Done", or the camera closed for any other reason (page hidden, camera taken away): the photos taken are kept. */
+  function closeCamera() {
+    setCameraOpen(false);
+    const taken = shotsRef.current;
+    keepShots([]);
+    taken.forEach((shot) => URL.revokeObjectURL(shot.url));
+    if (taken.length > 0) onFiles(taken.map((shot) => shot.file));
+  }
+
+  const total = count + shots.length;
+  const full = max !== null && total >= max;
 
   function drop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
@@ -123,24 +191,50 @@ export function TaskPhotoField({ messages, title, min, count, previews, hint, ma
         onDragLeave={() => setDragging(false)}
         onDrop={drop}
       >
-        <label htmlFor={inputId} className="task-drop-main">
+        <label htmlFor={inputId} className="task-drop-main" onClick={openCamera}>
           <span className="task-drop-camera"><CameraIcon size={28} /></span>
           <strong>
             {title}{required ? <> <span className="required">*</span></> : null}
           </strong>
-          <span>{busyLabel ?? copy.dropHint}</span>
+          <span>{busyLabel ?? (touch && !cameraFailed ? copy.captureHint : copy.dropHint)}</span>
           <small className={`task-drop-meta${required && count < (min ?? 0) ? " is-short" : ""}`}>
             {hint ? `${status} · ${hint}` : status}
           </small>
           <small className="task-drop-meta">{max === null ? copy.dropFormatsAny : fill(copy.dropFormats, { max })}</small>
         </label>
-        <input id={inputId} className="sr-only" type="file" accept={ACCEPTED.join(",")} capture="environment" multiple onChange={choose} disabled={blocked} />
-        <label htmlFor={inputId} className="task-drop-art" aria-hidden="true">
+        <input ref={inputRef} id={inputId} className="sr-only" type="file" accept={ACCEPTED.join(",")} capture="environment" multiple onChange={choose} disabled={blocked} />
+        <label htmlFor={inputId} className="task-drop-art" aria-hidden="true" onClick={openCamera}>
           <span className="task-drop-art-back" />
           <span className="task-drop-art-front"><span className="task-drop-sun" /><span className="task-drop-hill" /></span>
           <span className="task-drop-plus"><PlusIcon size={22} /></span>
         </label>
       </div>
+      <CameraCapture
+        open={cameraOpen}
+        continuous
+        highResolution
+        title={title}
+        messages={messages}
+        captureLabel={copy.capture}
+        cancelLabel={fill(copy.captureDone, { count: shots.length })}
+        captureDisabled={full}
+        onCapture={(file) => { if (max === null || count + shotsRef.current.length < max) keepShots([...shotsRef.current, { file, url: URL.createObjectURL(file) }]); }}
+        onChooseFile={() => inputRef.current?.click()}
+        onClose={closeCamera}
+        onProblem={() => { setCameraFailed(true); inputRef.current?.click(); }}
+        guidance={<div className="camera-shots">
+          <p role="status">{full ? copy.captureLimit : shots.length === 0 ? copy.captureEmpty : required ? fill(copy.photosProgress, { count: total, min: min ?? 0 }) : fill(copy.photosCount, { count: total })}</p>
+          <div className="camera-shots-strip">
+            {shots.map((shot, index) => (
+              <figure key={shot.url} className="work-photo-thumb">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={shot.url} alt={`${title} ${count + index + 1}`} />
+                <button type="button" className="work-photo-remove" onClick={() => removeShot(shot.url)} aria-label={fill(copy.removePhoto, { n: count + index + 1 })}><CloseIcon size={14} /></button>
+              </figure>
+            ))}
+          </div>
+        </div>}
+      />
       {previews.length > 0 ? (
         <div className="work-photo-grid" role="group" aria-label={`${title}: ${copy.previewPhotos}`}>
           {previews.map((src, index) => (

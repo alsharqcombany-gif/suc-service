@@ -26,6 +26,9 @@ export interface LiveEnv {
   state(): LiveState;
 }
 
+/** Answer of a `run` that did not read, because something is being filled in: asked again shortly. */
+export const NOT_NOW = Symbol("not now");
+
 export type LiveTaskOptions = Readonly<{
   /** Whether this change concerns the reader. */
   wants: (signal: LiveSignal) => boolean;
@@ -128,9 +131,16 @@ export class LiveTask {
     this.pending = [];
     this.pendingAt = null;
     this.running = true;
+    const lastRunAt = this.lastRunAt;
     this.lastRunAt = now;
-    void Promise.resolve().then(() => this.options.run(signals)).catch(() => undefined).then(() => {
+    void Promise.resolve().then(() => this.options.run(signals)).catch(() => undefined).then((answer) => {
       this.running = false;
+      if (answer === NOT_NOW) {
+        this.lastRunAt = lastRunAt;
+        this.pending = signals === null || this.pending === null ? null : [...signals, ...this.pending];
+        this.pendingAt = now;
+        this.retryAt = this.env.now() + RETRY_MS;
+      }
       this.plan();
     });
   }

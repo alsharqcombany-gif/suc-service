@@ -54,7 +54,13 @@ export function FleetModal({ open, onClose, titleId, title, description, wide, b
       ref={ref}
       className={`modal-card fleet-modal${wide ? " fleet-modal-wide" : ""}${className ? ` ${className}` : ""}`}
       aria-labelledby={titleId}
-      onCancel={(event) => { event.preventDefault(); requestClose(); }}
+      onCancel={(event) => {
+        // Only this dialog's own Escape or Back: React also passes on the cancel of a dialog opened over it (the camera)
+        // and of a file picker inside it, which must not close the form.
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        requestClose();
+      }}
       onClick={(event) => { if (event.target === event.currentTarget) requestClose(); }}
     >
       <ModalHeader titleId={titleId} title={title} description={description} icon={icon} tone={tone} />

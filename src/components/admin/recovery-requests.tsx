@@ -8,6 +8,7 @@ import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { BanIcon, CancelIcon, CheckIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
 import { useLiveUpdates } from "@/components/layout/live-updates";
+import { refreshPage } from "@/components/layout/page-refresh";
 import { confirmRecoveryAction } from "@/features/auth/recovery-actions";
 import type { RecoveryRequest } from "@/features/auth/recovery-server";
 import type { Locale } from "@/i18n/config";
@@ -40,7 +41,7 @@ export function RecoveryRequests({ locale, messages, requests, pollMs }: Props) 
     window.history.replaceState(null, "", url);
   };
   // A recovery arrives as a notification; its time can also run out.
-  useLiveUpdates(["notifications", "accounts"], () => router.refresh(), { minGapMs: 1_000, liveMs: pollMs ?? 60_000, baseMs: pollMs ?? 30_000 });
+  useLiveUpdates(["notifications", "accounts"], () => refreshPage(() => router.refresh()), { minGapMs: 1_000, liveMs: pollMs ?? 60_000, baseMs: pollMs ?? 30_000 });
   const time = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: SAUDI_TIME_ZONE });
 
   if (requests === null) return <p className="notice tone-danger" role="alert">{copy.unavailable}</p>;

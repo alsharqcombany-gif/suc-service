@@ -10,7 +10,7 @@ import { IconSelect } from "@/components/fleet/icon-select";
 import { MultiSelect } from "@/components/fleet/multi-select";
 import { PlateInput } from "@/components/fleet/plate-input";
 import { TaskTypeIcon } from "@/components/excellence/task-type-icon";
-import { isHandover, MAX_PARTICIPANTS, MAX_PHOTOS, needsVehicle, NEW_VEHICLE, photoRuleText, taskTypeName, VOICE_MAX_BYTES, type TaskType, type TaskTypeOption, type WorkError } from "@/features/work/model";
+import { isHandover, MAX_PARTICIPANTS, MAX_PHOTOS, NEW_VEHICLE, photoRuleText, taskTypeName, VOICE_MAX_BYTES, type TaskType, type TaskTypeOption, type WorkError } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { BranchChoice, ParticipantChoice, VehicleChoice } from "@/features/work/server";
 import type { Messages } from "@/i18n/types";
@@ -24,8 +24,8 @@ import { useViewOnly } from "@/components/layout/view-only";
 export type StartTaskChoices = Readonly<{ vehicles: VehicleChoice[] | null; participants: ParticipantChoice[] | null; branches: BranchChoice[] | null; taskTypes: TaskTypeOption[] | null }>;
 
 /**
- * "+ Add new task": describe the work (typed or a voice note), choose the
- * type and vehicle (or add a new one, offered first), the other Workers taking part, add the
+ * "+ Add new task": choose the type and the vehicle (or add a new one, offered
+ * first), describe the work if useful (typed or a voice note), the other Workers taking part, add the
  * "before" photos, then "Start". The server records the start time; the task
  * is finished later from its row with the "after" photos. Returns the
  * trigger button and the dialog and toast to render.
@@ -98,7 +98,6 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusyState] = useState(false);
   const localUrls = useRef<string[]>([]);
-  const vehicleRequired = taskType !== "" && needsVehicle(taskType);
   // Photos needed by the chosen type, set per type by the Admin (built-in types: fixed).
   const chosenType = (taskTypes ?? []).find((option) => option.key === taskType) ?? null;
   const minimums = chosenType?.minPhotos ?? null;
@@ -198,7 +197,7 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
               disabled={busy}
             />
           </TaskCard>
-          <TaskCard icon={<CarIcon />} label={copy.fields.vehicle} required={vehicleRequired} htmlFor={vehicle === NEW_VEHICLE ? "task-new-plate" : "task-vehicle"}>
+          <TaskCard icon={<CarIcon />} label={copy.fields.vehicle} required htmlFor={vehicle === NEW_VEHICLE ? "task-new-plate" : "task-vehicle"}>
             {vehicle === NEW_VEHICLE ? (
               <div className="task-new-vehicle">
                 <input type="hidden" name="vehicleId" value={NEW_VEHICLE} />
@@ -213,8 +212,8 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
                 )}
               </div>
             ) : (
-              <select id="task-vehicle" className="select" name="vehicleId" required={vehicleRequired} value={vehicle} onChange={(event) => setVehicle(event.currentTarget.value)}>
-                <option value="" disabled={vehicleRequired}>{vehicleRequired ? copy.fields.chooseVehicle : copy.fields.noVehicle}</option>
+              <select id="task-vehicle" className="select" name="vehicleId" required value={vehicle} onChange={(event) => setVehicle(event.currentTarget.value)}>
+                <option value="" disabled>{copy.fields.chooseVehicle}</option>
                 {/* "Add a vehicle" is the first choice, before the registered vehicles (user request 2026-12-19). */}
                 {branches && branches.length > 0 ? <option value={NEW_VEHICLE}>＋ {copy.newVehicle.add}</option> : null}
                 {(vehicles ?? []).map((choice) => <option key={choice.id} value={choice.id}>{choice.plate}{choice.branch ? ` · ${choice.branch}` : ""}</option>)}
@@ -239,8 +238,8 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
         />
 
         <div className="field">
-          <span className="field-label task-label" id="work-performed-label">{copy.fields.description} <span className="required">*</span></span>
-          <DescriptionComposer messages={messages} labelId="work-performed-label" disabled={busy} onVoiceChange={setVoice} />
+          <span className="field-label task-label" id="work-performed-label">{copy.fields.description}</span>
+          <DescriptionComposer messages={messages} labelId="work-performed-label" required={false} disabled={busy} onVoiceChange={setVoice} />
         </div>
 
         {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}

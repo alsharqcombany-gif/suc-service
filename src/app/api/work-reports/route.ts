@@ -9,7 +9,7 @@ const noStore = { "Cache-Control": "private, no-store" };
 /**
  * Multipart "Start": a Worker starts a task (`work:submit`): type, vehicle
  * (or a new one: `vehicleId=new` with `newPlate` and `newBranchId`),
- * participants (Workers of the task's branches; typed car-wash names were removed 2026-12-19), and a written description or a voice recording
+ * participants (Workers of the task's branches; typed car-wash names were removed 2026-12-19), and an optional description, written or recorded
  * (`voice` file). "Before" photos are uploaded right after, one by one.
  * The start time is the server's. Allowed during an active task only to start the one task of higher
  * priority a paused task makes room for (`startTask`, and the database again).
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     newBranchId: form.get("newBranchId"),
     title: form.get("title"),
     participantIds: form.getAll("participantIds"),
-  }, hasVoice);
+  });
   if (!input.ok) return NextResponse.json({ error: input.error }, { status: 400, headers: noStore });
 
   try {

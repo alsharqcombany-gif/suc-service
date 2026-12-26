@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  detectVoiceType, durationMinutes, isWashTaskType, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoRuleText, needsVehicle, parseDecision, parseFinishInput, parseTaskEdit, parseReviewNote, parseReviewRating, parseStartInput,
+  detectVoiceType, durationMinutes, isWashTaskType, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoRuleText, parseDecision, parseFinishInput, parseTaskEdit, parseReviewNote, parseReviewRating, parseStartInput,
   isFinished, isSubmitted, reviewCursor, sortForReview, sortWorkers, summarizeToday, TASK_TYPES, taskTypeName, type WorkReport,
 } from "./model";
 import { NO_HOLDS } from "./holds";
@@ -20,34 +20,37 @@ function report(patch: Partial<WorkReport> & Pick<WorkReport, "id">): WorkReport
 }
 
 test("start: valid written description is normalized", () => {
-  const result = parseStartInput(start, false);
+  const result = parseStartInput(start);
   assert.deepEqual(result, { ok: true, value: { taskType: "standard_wash", vehicleId: VEHICLE, newVehicle: null, title: "غسيل السيارة", participantIds: [], carWashNames: [] } });
 });
 
-test("start: a voice recording replaces the written description", () => {
-  assert.deepEqual(parseStartInput({ ...start, title: "" }, false), { ok: false, error: "descriptionRequired" });
-  const voice = parseStartInput({ ...start, title: "" }, true);
-  assert.ok(voice.ok && voice.value.title === null);
+test("start: the description is optional", () => {
+  for (const title of ["", "   ", undefined]) {
+    const result = parseStartInput({ ...start, title });
+    assert.ok(result.ok && result.value.title === null);
+  }
+});
+
+test("start: every task type needs a vehicle", () => {
+  for (const taskType of [...TASK_TYPES, CUSTOM]) assert.deepEqual(parseStartInput({ ...start, taskType, vehicleId: "" }), { ok: false, error: "vehicleRequired" }, taskType);
 });
 
 test("start: each invalid field has its own error", () => {
-  const bad = (patch: Record<string, unknown>) => { const result = parseStartInput({ ...start, ...patch }, false); return result.ok ? null : result.error; };
+  const bad = (patch: Record<string, unknown>) => { const result = parseStartInput({ ...start, ...patch }); return result.ok ? null : result.error; };
   assert.equal(bad({ taskType: "inspection" }), "invalidTaskType", "inspection is part of the tasks, not a type");
   assert.equal(bad({ taskType: "photography" }), "invalidTaskType");
   assert.equal(bad({ vehicleId: "" }), "vehicleRequired");
   assert.equal(bad({ vehicleId: "not-a-uuid" }), "invalidVehicle");
   assert.equal(bad({ title: "x" }), "invalidTitle");
-  assert.ok(parseStartInput({ ...start, taskType: "other", vehicleId: "" }, false).ok, "other needs no vehicle");
   assert.equal(bad({ taskType: "custom_XYZ" }), "invalidTaskType");
   assert.equal(bad({ taskType: "custom_0123" }), "invalidTaskType");
 });
 
 const CUSTOM = "custom_0123456789abcdef0123456789abcdef";
 
-test("types added by the Admin: well-formed key, no vehicle, no photos, no inspection", () => {
-  const result = parseStartInput({ ...start, taskType: CUSTOM, vehicleId: "" }, false);
-  assert.ok(result.ok && result.value.taskType === CUSTOM && result.value.vehicleId === null);
-  assert.equal(needsVehicle(CUSTOM), false);
+test("types added by the Admin: well-formed key, no photos, no inspection", () => {
+  const result = parseStartInput({ ...start, taskType: CUSTOM });
+  assert.ok(result.ok && result.value.taskType === CUSTOM);
   assert.equal(minPhotos(CUSTOM), 0);
   assert.equal(minPhotos(null), 0);
   assert.equal(minPhotos("deep_wash"), 10);
@@ -74,36 +77,36 @@ test("task type names: app translation for built-in types, the Admin's name per 
 
 test("start: participants are other Workers' ids, deduplicated and capped", () => {
   const other = "1b4e28ba-2fa1-4d3b-a3f5-ef19b5a7633b";
-  const result = parseStartInput({ ...start, participantIds: [other, other.toUpperCase(), ""] }, false);
+  const result = parseStartInput({ ...start, participantIds: [other, other.toUpperCase(), ""] });
   assert.ok(result.ok);
   assert.deepEqual(result.value.participantIds, [other]);
-  assert.deepEqual(parseStartInput({ ...start, participantIds: ["not-a-uuid"] }, false), { ok: false, error: "invalidParticipants" });
+  assert.deepEqual(parseStartInput({ ...start, participantIds: ["not-a-uuid"] }), { ok: false, error: "invalidParticipants" });
   const many = Array.from({ length: MAX_PARTICIPANTS + 1 }, (_, index) => `1b4e28ba-2fa1-4d3b-a3f5-${String(index).padStart(12, "0")}`);
-  assert.deepEqual(parseStartInput({ ...start, participantIds: many }, false), { ok: false, error: "invalidParticipants" });
+  assert.deepEqual(parseStartInput({ ...start, participantIds: many }), { ok: false, error: "invalidParticipants" });
 });
 
 test("start: car-wash staff are names, trimmed, single-spaced, deduplicated, and capped", () => {
-  const result = parseStartInput({ ...start, carWashNames: ["  محمد   علي ", "محمد علي", "", "سالم"] }, false);
+  const result = parseStartInput({ ...start, carWashNames: ["  محمد   علي ", "محمد علي", "", "سالم"] });
   assert.ok(result.ok);
   assert.deepEqual(result.value.carWashNames, ["محمد علي", "سالم"]);
-  assert.deepEqual(parseStartInput({ ...start, carWashNames: ["م"] }, false), { ok: false, error: "invalidCarWash" });
-  assert.deepEqual(parseStartInput({ ...start, carWashNames: ["x".repeat(CAR_WASH_NAME_MAX + 1)] }, false), { ok: false, error: "invalidCarWash" });
+  assert.deepEqual(parseStartInput({ ...start, carWashNames: ["م"] }), { ok: false, error: "invalidCarWash" });
+  assert.deepEqual(parseStartInput({ ...start, carWashNames: ["x".repeat(CAR_WASH_NAME_MAX + 1)] }), { ok: false, error: "invalidCarWash" });
   const many = Array.from({ length: MAX_CAR_WASH_NAMES + 1 }, (_, index) => `عامل ${index}`);
-  assert.deepEqual(parseStartInput({ ...start, carWashNames: many }, false), { ok: false, error: "invalidCarWash" });
+  assert.deepEqual(parseStartInput({ ...start, carWashNames: many }), { ok: false, error: "invalidCarWash" });
 });
 
 test("start: a new vehicle is a normalized plate and a branch", () => {
   const branch = "6ec0bd7f-11c0-43da-975e-2a8ad9ebae0b";
-  const result = parseStartInput({ ...start, vehicleId: "new", newPlate: "  abc   1234 ", newBranchId: branch.toUpperCase() }, false);
+  const result = parseStartInput({ ...start, vehicleId: "new", newPlate: "  abc   1234 ", newBranchId: branch.toUpperCase() });
   assert.ok(result.ok);
   assert.equal(result.value.vehicleId, null);
   assert.deepEqual(result.value.newVehicle, { plate: "ABC 1234", branchId: branch });
-  const bad = (patch: Record<string, unknown>) => { const r = parseStartInput({ ...start, vehicleId: "new", newPlate: "ABC 1", newBranchId: branch, ...patch }, false); return r.ok ? null : r.error; };
+  const bad = (patch: Record<string, unknown>) => { const r = parseStartInput({ ...start, vehicleId: "new", newPlate: "ABC 1", newBranchId: branch, ...patch }); return r.ok ? null : r.error; };
   assert.equal(bad({ newPlate: "A" }), "invalidPlate");
   assert.equal(bad({ newPlate: "A".repeat(21) }), "invalidPlate");
   assert.equal(bad({ newBranchId: "" }), "invalidBranch");
   assert.equal(bad({ newBranchId: "x" }), "invalidBranch");
-  const ignored = parseStartInput({ ...start, newPlate: "ZZZ 9", newBranchId: branch }, false);
+  const ignored = parseStartInput({ ...start, newPlate: "ZZZ 9", newBranchId: branch });
   assert.ok(ignored.ok && ignored.value.newVehicle === null, "plate fields count only with vehicleId=new");
 });
 

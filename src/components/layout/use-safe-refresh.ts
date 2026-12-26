@@ -24,7 +24,7 @@ const slower = (intervalMs: number) => Math.min(Math.max(intervalMs * 4, 120_000
 
 /**
  * Quiet periodic `router.refresh()` while the page is visible, skipped while
- * the server cannot be reached, plus one refresh as soon as the connection
+ * the server cannot be reached or a form is being filled in, plus one refresh as soon as the connection
  * comes back. Use it for every timed refresh instead of a bare interval.
  */
 export function useSafeRefresh(intervalMs: number, { enabled = true, live = true, run }: Options = {}) {

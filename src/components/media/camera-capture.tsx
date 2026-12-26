@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { PhotoIcon } from "@/components/communications/chat-icons";
 import { FleetModal, ModalActions, ModalHeader } from "@/components/fleet/modal";
-import { CameraIcon, CancelIcon } from "@/components/fleet/modal-icons";
+import { CameraIcon, CancelIcon, CheckIcon } from "@/components/fleet/modal-icons";
 import { queryPermission, refusalFor } from "@/features/device-access/browser";
 import type { Refusal } from "@/features/device-access/model";
 import type { Messages } from "@/i18n/types";
@@ -42,6 +42,11 @@ type Props = Readonly<{
   /** Shown between the preview and the buttons. */
   guidance?: ReactNode;
   captureDisabled?: boolean;
+  /**
+   * Take several photos in a row (user request 2026-12-26): each capture calls `onCapture` and the camera stays open
+   * until the person is done. The second button then means "done", so `cancelLabel` should say so.
+   */
+  continuous?: boolean;
   /** Ask for a detailed picture (reading small print). */
   highResolution?: boolean;
   /** Called whenever the camera closes: capture, cancel, Escape, a problem, or the page hidden. A refused permission keeps it open and asks again in a dialog. */
@@ -54,12 +59,13 @@ type Props = Readonly<{
 
 /**
  * Take a photo with the device camera in a preview dialog (shared by the
- * Supervisor field panel and Communications). The camera is on only while the
- * dialog is open: every track is stopped and detached on capture, cancel,
+ * Supervisor field panel, Communications and, for several photos in a row,
+ * the photo picker). The camera is on only while the dialog is open: every
+ * track is stopped and detached on capture (unless `continuous`), cancel,
  * Escape, a hidden or closed page, and unmount, so the camera (and its
  * indicator) turns off.
  */
-export function CameraCapture({ open, title, messages, onChooseFile, captureLabel, cancelLabel, onCapture, onRawCapture, onPreviewFrame, overlay, guidance, captureDisabled, highResolution, onClose, onProblem, onActiveChange }: Props) {
+export function CameraCapture({ open, title, messages, onChooseFile, captureLabel, cancelLabel, onCapture, onRawCapture, onPreviewFrame, overlay, guidance, captureDisabled, continuous = false, highResolution, onClose, onProblem, onActiveChange }: Props) {
   const accessId = useId();
   const accessCopy = messages.cameraAccess;
   const [showing, setShowing] = useState(false);
@@ -75,6 +81,8 @@ export function CameraCapture({ open, title, messages, onChooseFile, captureLabe
   const session = useRef(0);
   const callbacks = useRef({ onCapture, onRawCapture, onPreviewFrame, onClose, onProblem, onActiveChange });
   const openRef = useRef(open);
+  /** Photos taken in a row that are still being encoded: closing waits for them, so none is lost. */
+  const encodings = useRef(new Set<Promise<unknown>>());
   useEffect(() => {
     callbacks.current = { onCapture, onRawCapture, onPreviewFrame, onClose, onProblem, onActiveChange };
     openRef.current = open;
@@ -86,6 +94,12 @@ export function CameraCapture({ open, title, messages, onChooseFile, captureLabe
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
+  }
+
+  /** Tells the parent the camera closed, after the last photos reached it. */
+  function reportClosed() {
+    if (encodings.current.size === 0) callbacks.current.onClose();
+    else void Promise.allSettled([...encodings.current]).then(() => callbacks.current.onClose());
   }
 
   // Start when requested, stop when the parent closes it.
@@ -113,7 +127,7 @@ export function CameraCapture({ open, title, messages, onChooseFile, captureLabe
           if (streamRef.current !== stream) return;
           release();
           setShowing(false);
-          callbacks.current.onClose();
+          reportClosed();
         }));
         setAsking(false);
         setRefusal(null);
@@ -200,7 +214,7 @@ export function CameraCapture({ open, title, messages, onChooseFile, captureLabe
       if (document.visibilityState === "hidden" && openRef.current && !refusedRef.current) {
         release();
         setShowing(false);
-        callbacks.current.onClose();
+        reportClosed();
       }
     };
     document.addEventListener("visibilitychange", onHidden);
@@ -230,15 +244,19 @@ export function CameraCapture({ open, title, messages, onChooseFile, captureLabe
     }
     // The frame is drawn synchronously; the camera is off before encoding finishes.
     const encoding = encodeCompressedJpeg(video, video.videoWidth, video.videoHeight);
+    const delivery = encoding.then(
+      (blob) => callbacks.current.onCapture?.(new File([blob], "photo.jpg", { type: "image/jpeg" })),
+      () => callbacks.current.onProblem("unavailable"),
+    );
+    if (continuous) {
+      encodings.current.add(delivery);
+      void delivery.finally(() => encodings.current.delete(delivery));
+      return;
+    }
     release();
     setShowing(false);
     callbacks.current.onClose();
-    try {
-      const blob = await encoding;
-      callbacks.current.onCapture?.(new File([blob], "photo.jpg", { type: "image/jpeg" }));
-    } catch {
-      callbacks.current.onProblem("unavailable");
-    }
+    await delivery;
   }
 
   function cancel() {
@@ -246,7 +264,7 @@ export function CameraCapture({ open, title, messages, onChooseFile, captureLabe
     setShowing(false);
     setAsking(false);
     setRefusal(null);
-    callbacks.current.onClose();
+    reportClosed();
   }
 
   return (
@@ -275,7 +293,7 @@ export function CameraCapture({ open, title, messages, onChooseFile, captureLabe
         {guidance}
         <ModalActions>
           <button className="btn primary" type="button" disabled={captureDisabled} onClick={() => void capture()}><CameraIcon />{captureLabel}</button>
-          <button className="btn secondary" type="button" onClick={cancel}><CancelIcon />{cancelLabel}</button>
+          <button className="btn secondary" type="button" onClick={cancel}>{continuous ? <CheckIcon /> : <CancelIcon />}{cancelLabel}</button>
         </ModalActions>
       </div>
     </dialog>

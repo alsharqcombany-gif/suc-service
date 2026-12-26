@@ -12,7 +12,7 @@ import bcrypt from "bcryptjs";
 import { lookupLoginEmail, lookupPendingRequestHash } from "../registration/supabase";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { recordLoginFailure, recordLoginSuccess, recordLogout, recordPasswordReset } from "./audit-events";
-import { rememberChoice } from "./remember-me";
+import { rememberChoice, rememberLogin, renewRememberedLogin } from "./remember-me";
 import { getRoleHomePath, loginPath, safeNextPath } from "./routes";
 import { authorize, effectiveRoleOf, getSignedInUser } from "./session";
 import { attemptAllowed } from "./throttle";
@@ -87,6 +87,7 @@ export async function signIn(_state: AuthFormState, formData: FormData): Promise
       return { error: "unavailable", email };
     }
     await rememberChoice(persist);
+    await rememberLogin(email, persist);
     destination = safeNextPath(formData.get("next")) ?? getRoleHomePath(locale, role);
   } catch {
     return { error: "unavailable", email };
@@ -109,6 +110,8 @@ export async function signOut(formData: FormData): Promise<void> {
     // Fall through: the user is still sent to login.
   }
   (await cookies()).delete(REMEMBER_ME_COOKIE);
+  // "Remember me" outlives the session: the sign-in page still shows the name.
+  await renewRememberedLogin();
   redirect(loginPath(locale, { status: "signedOut" }));
 }
 

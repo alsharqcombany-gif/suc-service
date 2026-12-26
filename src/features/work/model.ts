@@ -120,11 +120,6 @@ export const HANDOVER_TYPES: readonly BuiltinTaskType[] = ["vehicle_pickup", "ve
 export function isHandover(type: TaskType | null): boolean {
   return type !== null && (HANDOVER_TYPES as readonly string[]).includes(type);
 }
-/** Built-in types other than "other" are done on a vehicle; for types added by the Admin it is optional. */
-export function needsVehicle(type: TaskType): boolean {
-  return isBuiltinTaskType(type) && type !== "other";
-}
-
 export const FUEL_LEVELS = ["empty", "quarter", "half", "three_quarters", "full"] as const;
 export type FuelLevel = (typeof FUEL_LEVELS)[number];
 export const CONDITION_ITEMS = ["exterior", "interior", "tires", "lights", "glass"] as const;
@@ -150,7 +145,7 @@ export const VOICE_MAX_BYTES = 5 * 1024 * 1024;
 export const VOICE_MAX_SECONDS = 180;
 
 export type WorkError =
-  | "invalidTaskType" | "invalidVehicle" | "vehicleRequired" | "invalidTitle" | "descriptionRequired"
+  | "invalidTaskType" | "invalidVehicle" | "vehicleRequired" | "invalidTitle"
   | "invalidVoice" | "voiceTooLarge" | "alreadyActive" | "activeTask" | "onHold" | "invalidParticipants" | "invalidCarWash" | "duplicateTask" | "invalidPlate" | "invalidBranch" | "plateOtherBranch"
   | "invalidFile" | "tooLarge" | "tooManyPhotos" | "beforePhotosRequired" | "photosRequired"
   | "invalidOdometer" | "invalidFuel" | "invalidCondition" | "invalidDamageNotes" | "invalidNotes"
@@ -182,10 +177,10 @@ export function normalizeVehiclePlate(value: unknown): string {
 }
 
 /**
- * Validates the "Start" form. Work performed is a written description or a
- * voice recording (`hasVoice`; the recording itself is checked separately).
+ * Validates the "Start" form. Every task is done on a vehicle, whatever its type, and the description
+ * (written or recorded) is optional (user request 2026-12-26). A recording is checked separately.
  */
-export function parseStartInput(raw: Readonly<Record<string, unknown>>, hasVoice: boolean): { ok: true; value: StartInput } | { ok: false; error: WorkError } {
+export function parseStartInput(raw: Readonly<Record<string, unknown>>): { ok: true; value: StartInput } | { ok: false; error: WorkError } {
   const type = text(raw.taskType);
   if (!isTaskTypeKey(type)) return { ok: false, error: "invalidTaskType" };
 
@@ -200,11 +195,10 @@ export function parseStartInput(raw: Readonly<Record<string, unknown>>, hasVoice
   }
   const vehicleId = newVehicle ? "" : rawVehicle;
   if (vehicleId && !UUID.test(vehicleId)) return { ok: false, error: "invalidVehicle" };
-  if (!vehicleId && !newVehicle && needsVehicle(type)) return { ok: false, error: "vehicleRequired" };
+  if (!vehicleId && !newVehicle) return { ok: false, error: "vehicleRequired" };
 
   const title = text(raw.title).replace(/\s+/g, " ");
   if (title && (title.length < 2 || title.length > TITLE_MAX)) return { ok: false, error: "invalidTitle" };
-  if (!title && !hasVoice) return { ok: false, error: "descriptionRequired" };
 
   const rawParticipants = Array.isArray(raw.participantIds) ? raw.participantIds : [];
   const participantIds = [...new Set(rawParticipants.map((value) => text(value).toLowerCase()).filter(Boolean))];
@@ -305,7 +299,7 @@ export function parseReviewNote(value: unknown): { ok: true; value: string | nul
 export type WorkReport = Readonly<{
   id: string;
   workerId: string;
-  /** Description, written at the start and never changed; null when it was recorded (`voiceUrl`). */
+  /** Description, written at the start and never changed; null when it was recorded (`voiceUrl`) or not given. */
   title: string | null;
   /** null for reports recorded before task types existed. */
   taskType: TaskType | null;

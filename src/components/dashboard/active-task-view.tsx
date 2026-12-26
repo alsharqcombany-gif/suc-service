@@ -12,7 +12,9 @@ import { useToast } from "@/components/fleet/toast";
 import { TRIP_TONE } from "@/components/fleet/tones";
 import { Card } from "@/components/layout/card";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
+import { refreshPage } from "@/components/layout/page-refresh";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
+import { NOT_NOW } from "@/features/live/task";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import { ActiveReportCard } from "@/components/worker/active-report-card";
 import { useStartTaskDialog, type StartTaskChoices } from "@/components/worker/start-task-dialog";
@@ -27,6 +29,8 @@ import type { Messages } from "@/i18n/types";
 
 /** The task may be finished elsewhere (the backup person, Follow-up closing a trip, a hold decided): checked this often. */
 const REFRESH_MS = 30_000;
+/** A refresh put off because something is being filled in. */
+const RETRY_MS = 1_500;
 
 /**
  * What a Worker or Driver sees while a task is active (user request 2026-12-20): the task, its actions
@@ -67,8 +71,13 @@ export function ActiveTaskView({ locale, messages, role, userId, reports, assign
   const resumesAt = first?.holds.until ?? null;
   useEffect(() => {
     if (!resumesAt) return;
-    const timer = window.setTimeout(() => router.refresh(), Math.max(1_000, Date.parse(resumesAt) - Date.now() + 1_000));
-    return () => window.clearTimeout(timer);
+    let timer: number | undefined;
+    let stopped = false;
+    const refresh = async () => {
+      if (await refreshPage(() => { if (!stopped) router.refresh(); }) === NOT_NOW && !stopped) timer = window.setTimeout(refresh, RETRY_MS);
+    };
+    timer = window.setTimeout(refresh, Math.max(1_000, Date.parse(resumesAt) - Date.now() + 1_000));
+    return () => { stopped = true; window.clearTimeout(timer); };
   }, [resumesAt, router]);
 
   const unknown = reports === null || assignments === null || trips === null || (!reports?.length && !assignments?.length && !trip);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { LiveSignal } from "./model";
-import { LiveTask, type LiveEnv, type LiveState, type LiveTaskOptions } from "./task";
+import { LiveTask, NOT_NOW, type LiveEnv, type LiveState, type LiveTaskOptions } from "./task";
 
 /** A clock moved by hand. */
 function world() {
@@ -135,6 +135,25 @@ test("missed changes and very many changes read everything; unwanted ones nothin
   other.task.signal(signal("a"));
   await other.go(2_000);
   assert.equal(other.runs.length, 0);
+});
+
+test("a read put off while a form is filled in runs with its changes once the form is done", async () => {
+  let busy = true;
+  const done: (readonly (string | null)[] | null)[] = [];
+  const { task, go } = start({ run: (signals) => {
+    if (busy) return Promise.resolve(NOT_NOW);
+    done.push(signals && signals.map((item) => item.id));
+  } });
+  task.signal(signal("a"));
+  await go(5_000);
+  task.signal(signal("b"));
+  await go(10_000);
+  assert.deepEqual(done, []);
+  busy = false;
+  await go(12_000);
+  assert.deepEqual(done, [["a", "b"]]);
+  await go(60_000);
+  assert.equal(done.length, 1);
 });
 
 test("a failed read does not stop the next one; nothing runs after stop", async () => {
