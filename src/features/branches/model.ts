@@ -1,4 +1,4 @@
-import { BRANCH_REGIONS, BRANCH_STATUSES, type BranchRegion, type BranchStatus } from "../../data/branch-directory";
+import { BRANCH_STATUSES, type BranchStatus } from "../../data/branch-directory";
 
 /**
  * Branch input validation shared by the server actions. The database enforces
@@ -11,7 +11,6 @@ export type BranchFormError = "invalid" | "duplicate" | "invalidSupervisor" | "s
 export type BranchInput = Readonly<{
   id: string | null;
   name: string;
-  region: BranchRegion;
   status: BranchStatus;
   supervisorId: string | null;
   /** Free text: an existing center is reused by name (case-insensitive), otherwise one is created. */
@@ -24,10 +23,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function isUuid(value: string): boolean {
   return UUID.test(value);
-}
-
-export function isBranchRegion(value: string): value is BranchRegion {
-  return BRANCH_REGIONS.some((region) => region === value);
 }
 
 export function isBranchStatus(value: string): value is BranchStatus {
@@ -44,7 +39,7 @@ export function sameName(a: string, b: string): boolean {
 }
 
 export function parseBranchInput(input: {
-  id: string; name: string; region: string; status: string; supervisorId: string; maintenanceCenterName: string; expectedUpdatedAt: string;
+  id: string; name: string; status: string; supervisorId: string; maintenanceCenterName: string; expectedUpdatedAt: string;
 }): { branch: BranchInput } | { error: BranchFormError } {
   const id = input.id.trim() || null;
   const name = normalizeName(input.name);
@@ -55,11 +50,11 @@ export function parseBranchInput(input: {
   if (id !== null && !isUuid(id)) return { error: "invalid" };
   if (id !== null && (expectedUpdatedAt === null || Number.isNaN(Date.parse(expectedUpdatedAt)))) return { error: "invalid" };
   if (name.length < 2 || name.length > 100) return { error: "invalid" };
-  if (!isBranchRegion(input.region) || !isBranchStatus(input.status)) return { error: "invalid" };
+  if (!isBranchStatus(input.status)) return { error: "invalid" };
   if (supervisorId !== null && !isUuid(supervisorId)) return { error: "invalidSupervisor" };
   if (maintenanceCenterName !== null && (maintenanceCenterName.length < 2 || maintenanceCenterName.length > 150)) return { error: "invalid" };
 
-  return { branch: { id, name, region: input.region, status: input.status, supervisorId, maintenanceCenterName, expectedUpdatedAt } };
+  return { branch: { id, name, status: input.status, supervisorId, maintenanceCenterName, expectedUpdatedAt } };
 }
 
 /** Status a branch gets when it is (re)activated or deactivated from the row action. */

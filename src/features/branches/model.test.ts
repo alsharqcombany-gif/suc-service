@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { normalizeName, parseBranchInput, sameName, supervisorTakenBy, toggledStatus } from "./model";
 
 const id = "4f6c1e1a-1c2b-4c3d-8e9f-0a1b2c3d4e5f";
-const base = { id: "", name: "عرعر الخمسين", region: "north", status: "active", supervisorId: "", maintenanceCenterName: "", expectedUpdatedAt: "" };
+const base = { id: "", name: "عرعر الخمسين", status: "active", supervisorId: "", maintenanceCenterName: "", expectedUpdatedAt: "" };
 
 test("accepts a new branch and normalizes text", () => {
   const result = parseBranchInput({ ...base, name: "  عرعر   الخمسين ", maintenanceCenterName: "  مركز  عرعر " });
@@ -14,8 +14,7 @@ test("accepts a new branch and normalizes text", () => {
   assert.equal(result.branch.supervisorId, null);
 });
 
-test("rejects unknown regions and statuses", () => {
-  assert.deepEqual(parseBranchInput({ ...base, region: "mars" }), { error: "invalid" });
+test("rejects unknown statuses", () => {
   assert.deepEqual(parseBranchInput({ ...base, status: "deleted" }), { error: "invalid" });
 });
 

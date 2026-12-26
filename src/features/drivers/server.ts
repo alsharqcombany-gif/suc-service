@@ -5,6 +5,7 @@ import { accountLabel } from "@/features/auth/display-name";
 import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { isInternalEmail } from "@/features/registration/model";
 import { todayWindow } from "@/features/tracking/model";
+import { formatPhone } from "@/lib/phone";
 import { readAll } from "@/lib/supabase/read-all";
 import { driverActivity, driverTotals, summarizeDrivers, type DriverAccount, type DriverActivity, type DriverSummary, type DriverTotals, type DriverTrip } from "./model";
 
@@ -57,7 +58,8 @@ function toTrip(row: TripRow): DriverTrip {
 function toDriver(user: DirectoryAccount, phones: ReadonlyMap<string, string>, now: number): DriverAccount {
   const profile = user.user_metadata?.profile as { branch?: unknown } | undefined;
   const branch = typeof profile?.branch === "string" ? profile.branch.trim() : "";
-  return { id: user.id, name: accountLabel(user), branch: branch || null, phone: phones.get(user.id) ?? null, suspended: user.banned_until !== null && Date.parse(user.banned_until) > now };
+  const phone = phones.get(user.id);
+  return { id: user.id, name: accountLabel(user), branch: branch || null, phone: phone ? formatPhone(phone) : null, suspended: user.banned_until !== null && Date.parse(user.banned_until) > now };
 }
 
 async function driverAccounts(ids?: readonly string[]): Promise<DirectoryAccount[]> {

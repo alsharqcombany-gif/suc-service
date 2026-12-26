@@ -2,6 +2,9 @@ import { createHash } from "node:crypto";
 import { isLocale, type Locale } from "../../i18n/config";
 import { isAssignableRole, isRequestableRole, type AssignableRole, type RequestableRole } from "../auth/accounts";
 import { validateEmail, validateNewPassword, type AuthErrorCode } from "../auth/errors";
+import { normalizePhone } from "../../lib/phone";
+
+export { normalizePhone };
 
 /**
  * Approval-based registration (pure rules, no I/O). Admin approval is the only
@@ -47,29 +50,6 @@ export type RegistrationFieldError = Extract<
 >;
 
 const CONTROL_OR_MARKUP = /[\u0000-\u001f\u007f<>]/;
-
-const E164 = /^\+[1-9][0-9]{7,14}$/;
-
-/**
- * Normalizes a mobile number to E.164. Saudi local forms are accepted:
- * `05XXXXXXXX` and `5XXXXXXXX` become `+9665XXXXXXXX`; `00…` becomes `+…`.
- * Egyptian mobiles (Egypt is the temporary test region, see
- * `features/tracking/config.ts`) are accepted the same way: `01[0125]XXXXXXXX`
- * and `201[0125]XXXXXXXX` become `+201[0125]XXXXXXXX`, so a number registered
- * as `+20…` also signs in when typed in its local form.
- * Returns null when the result is not a valid E.164 number.
- */
-export function normalizePhone(value: string): string | null {
-  if (value.length > 32) return null;
-  let phone = value.trim().replace(/[\s\-().]/g, "");
-  if (phone.startsWith("00")) phone = `+${phone.slice(2)}`;
-  else if (/^05[0-9]{8}$/.test(phone)) phone = `+966${phone.slice(1)}`;
-  else if (/^5[0-9]{8}$/.test(phone)) phone = `+966${phone}`;
-  else if (/^9665[0-9]{8}$/.test(phone)) phone = `+${phone}`;
-  else if (/^01[0125][0-9]{8}$/.test(phone)) phone = `+20${phone.slice(1)}`;
-  else if (/^201[0125][0-9]{8}$/.test(phone)) phone = `+${phone}`;
-  return E164.test(phone) ? phone : null;
-}
 
 /**
  * Usernames (system-assigned employee IDs such as `emp1001`): 3–32 lowercase

@@ -7,6 +7,7 @@ import { isInternalEmail, MAX_PASSWORD_BYTES, normalizePhone, parseLoginIdentifi
 import { lookupLoginEmail } from "@/features/registration/supabase";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { formatPhone } from "@/lib/phone";
 import { ROLE_BY_KEY, type SystemRoleKey } from "@/lib/roles";
 import { loadAccounts } from "./account-directory";
 import { accountDisplayName, accountLabel } from "./display-name";
@@ -169,9 +170,10 @@ export async function listRecoveryRequests(): Promise<readonly RecoveryRequest[]
     const user = (await admin.auth.admin.getUserById(row.user_id)).data.user;
     if (!user) return null;
     const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
+    const phone = text(user.app_metadata.contact_phone) ?? (user.phone ? `+${user.phone.replace(/^\+/, "")}` : null);
     return {
       id: row.id, name: accountLabel(user), username: text(user.app_metadata.username), role: effectiveRoleOf(user), askedAt: row.asked_at,
-      phone: text(user.app_metadata.contact_phone) ?? (user.phone ? `+${user.phone.replace(/^\+/, "")}` : null),
+      phone: phone ? formatPhone(phone) : null,
     };
   }));
   return people.filter((person) => person !== null);

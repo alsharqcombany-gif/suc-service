@@ -1,3 +1,5 @@
+import { formatPhone } from "../../lib/phone";
+
 /**
  * An account's display name, as other people see it.
  *
@@ -30,6 +32,6 @@ export function accountLabel(user: MetadataHolder, fallback = "—"): string {
 /** The phone colleagues may call: from the profile, else the contact phone, else the sign-in phone. An empty value never hides the next one. */
 export function accountPhone(user: MetadataHolder & Readonly<{ phone?: string | null }>): string | null {
   const values = [field(field(user.user_metadata, "profile"), "phone"), field(user.app_metadata, "contact_phone"), user.phone];
-  for (const value of values) if (typeof value === "string" && value.trim()) return value.trim();
+  for (const value of values) if (typeof value === "string" && value.trim()) return formatPhone(value);
   return null;
 }

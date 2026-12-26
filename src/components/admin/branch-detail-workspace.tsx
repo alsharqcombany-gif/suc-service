@@ -88,7 +88,7 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
     .replace("{delayed}", formatCount(branch.delayedVehicles));
   const description = copy.detailDescription
     .replace("{supervisor}", branch.supervisor)
-    .replace("{region}", copy.regions[branch.region]);
+    .replace("{region}", copy.allRegions);
 
   const summary = [
     { group: 1, label: copy.columns.workers, value: formatCount(branch.workers), note: copy.workersNote },
@@ -119,7 +119,7 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
         messages={messages}
         showControls={false}
         showHeaderImage={false}
-        action={<span className="status tone-brand">{copy.regions[branch.region]}</span>}
+        action={<span className="status tone-brand">{copy.allRegions}</span>}
       />
       {/* Eight figures: grouped into General / Fleet / Finance tabs on phones and tablets (all shown on desktop). */}
       {summaryTabs.control}

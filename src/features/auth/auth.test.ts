@@ -475,4 +475,11 @@ describe("account profile rules per role (2026-12-22)", () => {
     assert.ok(read);
     assert.equal(read.branch, undefined);
   });
+  it("reads and saves a local phone number with +966", () => {
+    const read = readAccountProfile({ profile: { age: 30, phone: "0556998547", nationality: "سعودي", shift: "صباحي" } });
+    assert.equal(read?.phone, "+966556998547");
+    const parsed = parseAccountProfile({ ...base, phone: "0556998547" }, "followup");
+    assert.ok("profile" in parsed);
+    assert.equal(parsed.profile.phone, "+966556998547");
+  });
 });

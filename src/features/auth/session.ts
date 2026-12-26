@@ -7,6 +7,7 @@ import { isAuthRetryableFetchError, type User } from "@supabase/supabase-js";
 import { getLocalizedPath, type Locale } from "@/i18n/config";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { formatPhone } from "@/lib/phone";
 import type { SystemRoleKey } from "@/lib/roles";
 import { recordDeveloperActivity } from "./developer-activity";
 import { hasPermission, mayWrite, permissionsForRole, resolveEffectiveRole, type Permission } from "./permissions";
@@ -111,12 +112,12 @@ function toCurrentUser(user: User): CurrentUser {
   const name = accountDisplayName(user);
   // The Auth phone, else the mobile number the account registered with (set by the server at approval).
   const contactPhone = user.app_metadata?.contact_phone;
-  const phone = [user.phone, contactPhone].find((value): value is string => typeof value === "string" && value.trim() !== "")?.trim() ?? null;
+  const heldPhone = [user.phone, contactPhone].find((value): value is string => typeof value === "string" && value.trim() !== "");
   return {
     id: user.id,
     // Internal sign-in addresses (accounts registered without an email) are never shown.
     email: isInternalEmail(user.email) ? null : (user.email ?? null),
-    phone,
+    phone: heldPhone ? formatPhone(heldPhone) : null,
     name,
     avatarUrl: avatarUrlOf(user),
     role,

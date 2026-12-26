@@ -36,7 +36,7 @@ function href(path: string, params: Record<string, string | number | null | unde
   return text ? `${path}?${text}` : path;
 }
 
-/** Developer console home: live health first, then configuration, recent activity and the role/permission map. */
+/** Developer console home: live health first, then recent activity and configuration. */
 export function DeveloperOverview({ locale, messages, summary, health }: CommonProps & { summary: DeveloperSystemSummary; health: SystemHealth }) {
   const copy = messages.developerPage;
   const ui = copy.console;
@@ -65,40 +65,11 @@ export function DeveloperOverview({ locale, messages, summary, health }: CommonP
           <ConfigRow label={copy.versionLabel}><code>{summary.version}</code></ConfigRow>
           <ConfigRow label={copy.runtimeLabel}><code>{summary.runtime}</code></ConfigRow>
           <ConfigRow label={copy.localesLabel}>{summary.locales.join(" · ")}</ConfigRow>
-          <ConfigRow label={copy.rolesLabel}>{numberFormat.format(summary.roles.length)}</ConfigRow>
-          <ConfigRow label={copy.permissionsLabel}>{numberFormat.format(summary.roles.find((role) => role.key === "developer")?.permissionCount ?? 0)}</ConfigRow>
+          <ConfigRow label={copy.rolesLabel}>{numberFormat.format(summary.roleCount)}</ConfigRow>
+          <ConfigRow label={copy.permissionsLabel}>{numberFormat.format(summary.developerPermissionCount)}</ConfigRow>
         </dl></Card>
     </section>
-
-    <Card className="developer-role-panel" titleId="developer-roles-title" title={copy.accessTitle} description={<>{copy.accessDescription}{ui.permissionsHint}</>} aria-labelledby="developer-roles-title"><div className="developer-role-list">
-        {summary.roles.map((role) => (
-          <details key={role.key} className="developer-role">
-            <summary>
-              <strong>{role.label}</strong>
-              <span className="status sm tone-neutral">{fill(ui.permissionsCount, { count: numberFormat.format(role.permissionCount) })}</span>
-            </summary>
-            <dl className="developer-permission-groups">
-              {groupPermissions(role.permissions).map(([area, permissions]) => (
-                <div key={area}>
-                  <dt><code>{area}</code></dt>
-                  <dd className="developer-permission-list">{permissions.map((permission) => <code key={permission}>{permission}</code>)}</dd>
-                </div>
-              ))}
-            </dl>
-          </details>
-        ))}
-      </div></Card>
   </>;
-}
-
-/** Permissions grouped by their area (the part before ":"), areas in alphabetical order. */
-function groupPermissions(permissions: readonly string[]): [string, string[]][] {
-  const groups = new Map<string, string[]>();
-  for (const permission of permissions) {
-    const area = permission.split(":")[0] ?? permission;
-    groups.set(area, [...(groups.get(area) ?? []), permission]);
-  }
-  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
 }
 
 function ConfigRow({ label, children }: Readonly<{ label: string; children: ReactNode }>) {

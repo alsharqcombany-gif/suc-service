@@ -13,7 +13,7 @@ import type {
   BranchSupervisorOption,
   MaintenanceCenterOption,
 } from "@/data/branch-directory";
-import { isBranchRegion, isBranchStatus } from "./model";
+import { isBranchStatus } from "./model";
 import { branchPerformance, countWorkersByBranch, performanceFromCounts, shownSupervisors, COMPLETION_LOOKBACK_DAYS, COMPLETION_TREND_DAYS, COMPLETION_WINDOW_DAYS, type BranchPerformance, type PerformanceCard } from "./performance";
 import { loadAccounts } from "@/features/auth/account-directory";
 import { readAll } from "@/lib/supabase/read-all";
@@ -65,7 +65,6 @@ export function reportBranchError(source: string, error: unknown) {
 type BranchRow = {
   id: string;
   name: string;
-  region: string;
   status: string;
   supervisor_id: string | null;
   maintenance_center_id: string | null;
@@ -201,7 +200,7 @@ async function fetchDirectory(client: SupabaseClient, now: number = Date.now()):
   const [branches, summary, supervisors, centers, stats] = await Promise.all([
     client
       .from("branches")
-      .select("id,name,region,status,supervisor_id,maintenance_center_id,updated_at,maintenance_center:maintenance_centers!branches_maintenance_center_id_fkey(name)")
+      .select("id,name,status,supervisor_id,maintenance_center_id,updated_at,maintenance_center:maintenance_centers!branches_maintenance_center_id_fkey(name)")
       .order("created_at", { ascending: true })
       .order("name", { ascending: true })
       .limit(1000),
@@ -241,7 +240,7 @@ async function fetchDirectory(client: SupabaseClient, now: number = Date.now()):
   ].filter((id) => !assignedSupervisors.has(id));
 
   const rows = branchRows.flatMap((row): BranchDirectoryRow[] => {
-    if (!isBranchRegion(row.region) || !isBranchStatus(row.status)) return [];
+    if (!isBranchStatus(row.status)) return [];
     const totals = summaryById.get(row.id);
     const result = performance?.get(row.id);
     const totalCost = toNumber(totals?.estimated_cost_sar ?? null);
@@ -249,7 +248,6 @@ async function fetchDirectory(client: SupabaseClient, now: number = Date.now()):
     return [{
       id: row.id,
       name: row.name,
-      region: row.region,
       status: row.status,
       supervisorId: row.supervisor_id,
       supervisor: shownSupervisors(row.supervisor_id, fallbackSupervisors(row.id), supervisorById).map((id) => supervisorById.get(id)).join(" · ") || "—",

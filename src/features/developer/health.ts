@@ -143,6 +143,29 @@ export function evaluateHealth(metrics: SystemMetrics | null, input: { latencyMs
   return { status: overallStatus(checks.map((check) => check.status)), checkedAt, latencyMs: input.latencyMs, checks, metrics, limits, error: null };
 }
 
+/**
+ * An unknown check whose job has simply never run (a new system, or a job that is not switched on yet), as opposed to
+ * one that could not be verified. Display only: the status stays "unknown", so the system is never called healthy.
+ */
+export function notStarted(check: HealthCheck): boolean {
+  if (check.status !== "unknown") return false;
+  switch (check.key) {
+    case "cronJobs": return Boolean(check.values.notRunYet);
+    case "gpsRetention":
+    case "fileRetention":
+    case "accountErasure":
+    case "backups": return check.values.hoursSinceSuccess === null;
+    default: return false;
+  }
+}
+
+/** The two schedules our jobs use, for showing in words: every minute, or once a day at a UTC time. Null: any other. */
+export function readSchedule(schedule: string): "everyMinute" | { hour: number; minute: number } | null {
+  if (schedule.trim() === "* * * * *") return "everyMinute";
+  const daily = /^(\d{1,2}) (\d{1,2}) \* \* \*$/.exec(schedule.trim());
+  return daily ? { minute: Number(daily[1]), hour: Number(daily[2]) } : null;
+}
+
 /** Bytes as a short human value (B, KB, MB, GB; 1024-based). */
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes)) return "—";

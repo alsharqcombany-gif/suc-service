@@ -4,6 +4,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { serverBranchOf } from "@/features/auth/server-branch";
 import { AT_WORKSHOP_STAGES, isPastDue, type CardSummary } from "@/features/maintenance/model";
 import { listBranchOptions, listCards, type Actor, type BranchOption } from "@/features/maintenance/server";
+import { formatPhone } from "@/lib/phone";
 import { readAll } from "@/lib/supabase/read-all";
 import {
   averageScore,
@@ -85,7 +86,7 @@ function toSummary(row: CenterRow, actor: Actor, cards: readonly CardSummary[], 
     branchName: row.branch?.name ?? null,
     address: row.address,
     contactName: row.contact_name,
-    contactPhone: row.contact_phone,
+    contactPhone: row.contact_phone ? formatPhone(row.contact_phone) : null,
     technicians: row.technicians ?? [],
     notes: row.notes,
     createdAt: row.created_at,

@@ -102,7 +102,6 @@ export async function saveBranch(_state: BranchFormState, formData: FormData): P
   const parsed = parseBranchInput({
     id: read(formData, "id"),
     name: read(formData, "name"),
-    region: read(formData, "region"),
     status: read(formData, "status"),
     supervisorId: read(formData, "supervisorId"),
     maintenanceCenterName: read(formData, "workshop"),
@@ -116,9 +115,9 @@ export async function saveBranch(_state: BranchFormState, formData: FormData): P
     const supervisor = await validateSupervisor(client, branch);
     if (supervisor !== "ok") return { error: supervisor === "taken" ? "supervisorTaken" : "invalidSupervisor", nonce: Date.now() };
     const maintenanceCenterId = await resolveMaintenanceCenter(client, branch.maintenanceCenterName, branch.id, branch.expectedUpdatedAt);
+    // No region: a branch belongs to all regions of the Kingdom (user decision 2026-12-26), the column's default.
     const values = {
       name: branch.name,
-      region: branch.region,
       status: branch.status,
       supervisor_id: branch.supervisorId,
       maintenance_center_id: maintenanceCenterId,

@@ -5,6 +5,7 @@ import type { AuditPage } from "@/features/audit/store";
 import { headers } from "next/headers";
 import { isInternalEmail } from "@/features/registration/model";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { formatPhone } from "@/lib/phone";
 import { ROLE_BY_KEY, SYSTEM_ROLES, type SystemRoleKey } from "@/lib/roles";
 import { ROLE_PERMISSIONS } from "@/features/auth/permissions";
 import { resolveAccountStatus } from "@/features/auth/accounts";
@@ -35,7 +36,8 @@ export type DeveloperSystemSummary = Readonly<{
   version: string;
   runtime: string;
   locales: readonly string[];
-  roles: readonly { key: SystemRoleKey; label: string; permissions: readonly string[]; permissionCount: number }[];
+  roleCount: number;
+  developerPermissionCount: number;
   authConnected: boolean;
   auditConnected: boolean;
   auditMode: AuditStorageMode;
@@ -47,7 +49,7 @@ function developerActor(user: { id: string }): AuditActor {
   return { type: "user", userId: user.id, role: "Developer" };
 }
 
-export async function loadDeveloperSystemSummary(developer: { id: string }, roleLabels: Record<SystemRoleKey, string>): Promise<DeveloperSystemSummary> {
+export async function loadDeveloperSystemSummary(developer: { id: string }): Promise<DeveloperSystemSummary> {
   let authConnected = false;
   try {
     const result = await createSupabaseAdminClient().auth.admin.listUsers({ page: 1, perPage: 1 });
@@ -72,10 +74,8 @@ export async function loadDeveloperSystemSummary(developer: { id: string }, role
     version: packageJson.version,
     runtime: process.version,
     locales: ["ar", "en", "hi", "ur"],
-    roles: SYSTEM_ROLES.map((label) => {
-      const key = (Object.keys(ROLE_BY_KEY) as SystemRoleKey[]).find((role) => ROLE_BY_KEY[role] === label)!;
-      return { key, label: roleLabels[key], permissions: ROLE_PERMISSIONS[key], permissionCount: ROLE_PERMISSIONS[key].length };
-    }),
+    roleCount: SYSTEM_ROLES.length,
+    developerPermissionCount: ROLE_PERMISSIONS.developer.length,
     authConnected,
     auditConnected,
     auditMode: auditStorageMode(),
@@ -101,7 +101,7 @@ function toDeveloperAccount(user: AuthUserLike): DeveloperAccount {
     ? "banned"
     : resolveAccountStatus(user.app_metadata);
   const internalEmail = isInternalEmail(user.email);
-  const phone = typeof user.phone === "string" && user.phone.trim() ? user.phone.trim() : null;
+  const phone = typeof user.phone === "string" && user.phone.trim() ? formatPhone(user.phone) : null;
   const email = !internalEmail && typeof user.email === "string" ? user.email : null;
   const username = typeof user.app_metadata?.username === "string" ? user.app_metadata.username : null;
   return {

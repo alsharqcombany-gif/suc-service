@@ -2,6 +2,7 @@ import type { CameraProblem } from "@/components/media/camera-capture";
 import type { AccessPlatform, DevicePermission } from "@/features/device-access/model";
 import type { PhotoProblem } from "@/features/id-scan/quality";
 import type { DashboardMetricKey } from "@/data/dashboard-metrics";
+import type { HealthCheckKey } from "@/features/developer/health";
 import type { RegistrationReviewError } from "@/features/registration/model";
 import type { RecoveryConfirmResult, RecoveryCreateError } from "@/features/auth/recovery";
 import type { AuthErrorCode } from "@/features/auth/errors";
@@ -231,7 +232,32 @@ export type Messages = {
       apiLatencyUnavailable: string;
       notMeasured: string;
       statuses: Record<"healthy" | "warning" | "critical" | "disconnected" | "unknown", string>;
-      checks: Record<"database" | "databaseSize" | "storageSize" | "connections" | "cronJobs" | "delayMonitor" | "gpsRetention" | "fileRetention" | "accountErasure" | "backups" | "staleTrips", string>;
+      checks: Record<HealthCheckKey, string>;
+      plans: Record<"free" | "pro", string>;
+      connectionsIdle: string;
+      monitorNever: string;
+      monitorOk: string;
+      monitorFailures: string;
+      jobFailed: string;
+      staleNone: string;
+      notStarted: string;
+      followUp: string;
+      groupFollowUp: string;
+      groupHealthy: string;
+      groupIdle: string;
+      incomplete: string;
+      nextStep: string;
+      /** What to do about a check: `start` when its job has never run, `fix` when it has a problem. */
+      start: Partial<Record<HealthCheckKey, string>>;
+      fix: Record<HealthCheckKey, string>;
+      everyMinute: string;
+      daily: string;
+      runsOk: string;
+      runsNone: string;
+      /** Plain names by technical name; one that is missing here is shown as its technical name. */
+      jobs: Readonly<Record<string, string>>;
+      buckets: Readonly<Record<string, string>>;
+      tables: Readonly<Record<string, string>>;
     };
     overviewTitle: string;
     overviewDescription: string;
@@ -248,10 +274,6 @@ export type Messages = {
     memoryOnly: string;
     retentionLabel: string;
     retentionDays: string;
-    accessTitle: string;
-    accessDescription: string;
-    roleColumn: string;
-    permissionCount: string;
     usersTitle: string;
     usersDescription: string;
     userCount: string;
@@ -305,7 +327,7 @@ export type Messages = {
     recovery: Readonly<Record<"column" | "button" | "title" | "description" | "confirm" | "create" | "creating" | "code" | "copy" | "copied" | "expiresIn" | "expired" | "warning" | "close" | "cancel", string>
       & { steps: readonly string[]; errors: Record<RecoveryCreateError, string> }>;
     /** Developer console layout (2026-12-16). */
-    console: Record<"glanceLabel" | "glanceStatus" | "glanceStatusNote" | "glanceAttention" | "glanceAttentionNote" | "glanceAllClear" | "glanceDatabase" | "glanceStorage" | "glanceUsage" | "glanceAudit" | "glanceAuditNote" | "checksTitle" | "checksDescription" | "detailsTitle" | "detailsDescription" | "otherTitle" | "configTitle" | "activityRecentTitle" | "viewAll" | "permissionsCount" | "permissionsHint" | "searchLabel" | "searchPlaceholder" | "roleFilter" | "allRoles" | "noRole" | "apply" | "clear" | "totalAccounts" | "matchingAccounts" | "byRole" | "pageOf" | "filtersLabel" | "sourceColumn" | "filteredHint", string>;
+    console: Record<"glanceLabel" | "glanceStatus" | "glanceStatusNote" | "glanceAttention" | "glanceAttentionNote" | "glanceAllClear" | "glanceDatabase" | "glanceStorage" | "glanceUsage" | "glanceAudit" | "glanceAuditNote" | "checksTitle" | "checksDescription" | "detailsTitle" | "detailsDescription" | "otherTitle" | "configTitle" | "activityRecentTitle" | "viewAll" | "searchLabel" | "searchPlaceholder" | "roleFilter" | "allRoles" | "noRole" | "apply" | "clear" | "totalAccounts" | "matchingAccounts" | "byRole" | "pageOf" | "filtersLabel" | "sourceColumn" | "filteredHint", string>;
   };
   headerControls: {
     searchButton: string;
@@ -440,8 +462,6 @@ export type Messages = {
     addBranchDescription: string;
     branchName: string;
     branchNamePlaceholder: string;
-    regionLabel: string;
-    chooseRegion: string;
     supervisorLabel: string;
     supervisorPlaceholder: string;
     workshopLabel: string;
@@ -531,7 +551,8 @@ export type Messages = {
     /** Tabs of a branch card on phones and tablets (the desktop table shows every column). */
     cardTabs: { label: string; overview: string; fleet: string; finance: string };
     columns: { name: string; region: string; supervisor: string; workers: string; vehicles: string; operationalVehicles: string; inMaintenanceVehicles: string; delayedVehicles: string; openCards: string; workshop: string; completion: string; totalCost: string; paid: string; remaining: string; status: string; actions: string };
-    regions: Record<"north" | "riyadh" | "jawf" | "east" | "makkah", string>;
+    /** What every branch shows as its region (user decision 2026-12-26). */
+    allRegions: string;
     states: Record<BranchStatus, string>;
   };
   gpsTracking: {

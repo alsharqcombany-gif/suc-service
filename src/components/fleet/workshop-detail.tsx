@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { cardCode } from "@/features/maintenance/model";
 import { changeWorkshopActive, saveWorkshopRating } from "@/features/workshops/actions";
@@ -83,12 +83,12 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
     });
   }
 
-  const info: [string, string][] = [
+  const info: [string, ReactNode][] = [
     [text.info.kind, copy.workshopKinds[workshop.kind]],
     [text.info.branch, workshop.branchName ?? "—"],
     [text.info.address, workshop.address ?? "—"],
     [text.info.contactName, workshop.contactName ?? "—"],
-    [text.info.contactPhone, workshop.contactPhone ?? "—"],
+    [text.info.contactPhone, workshop.contactPhone ? <bdi dir="ltr" key="phone">{workshop.contactPhone}</bdi> : "—"],
     [text.info.since, format.date(workshop.createdAt)],
     [text.info.vehiclesServed, format.number(performance.vehiclesServed)],
     ...(view.showMoney ? [[text.info.averageCost, format.money(performance.averageCost)] as [string, string]] : []),

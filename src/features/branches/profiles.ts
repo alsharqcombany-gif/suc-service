@@ -8,6 +8,7 @@ import { listWorkShifts, loadPersonShift, reportAvailabilityError } from "@/feat
 import { loadVehicleDetail, type VehicleDetail } from "@/features/monitor/server";
 import { isInternalEmail } from "@/features/registration/model";
 import type { TaskType, TaskTypeNames, WorkStatus } from "@/features/work/model";
+import { formatPhone } from "@/lib/phone";
 import type { SystemRoleKey } from "@/lib/roles";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/read-all";
@@ -149,7 +150,7 @@ export async function loadBranchPerson(branchParam: string, userParam: string): 
     const systemRole = user ? resolveRoleFromAppMetadata(user.app_metadata) : null;
     const profile = user ? readAccountProfile(user.user_metadata) : null;
     const contactPhone = user?.app_metadata?.contact_phone;
-    const phone = [user?.phone, contactPhone, profile?.phone].find((value): value is string => typeof value === "string" && value.trim() !== "")?.trim() ?? null;
+    const heldPhone = [user?.phone, contactPhone, profile?.phone].find((value): value is string => typeof value === "string" && value.trim() !== "");
     const isWorker = systemRole === "worker";
     const taskRows = (tasks.data ?? []) as unknown as { id: string; title: string | null; task_type: TaskType | null; task_type_names: TaskTypeNames | null; status: WorkStatus; rating: number | null; completed_at: string | null; created_at: string; vehicle: { plate_number: string } | null }[];
     const rating = isWorker ? (await loadRatings(client, [userId])).get(userId) ?? null : null;
@@ -163,7 +164,7 @@ export async function loadBranchPerson(branchParam: string, userParam: string): 
         systemRole,
         homeBranchId: user ? serverBranchId(user.app_metadata) : null,
         age: profile?.age ?? null,
-        phone,
+        phone: heldPhone ? formatPhone(heldPhone) : null,
         email: user?.email && !isInternalEmail(user.email) ? user.email : null,
         shiftId: picked?.id ?? null,
         shiftNames: picked?.names ?? null,

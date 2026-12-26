@@ -3,6 +3,7 @@
  * 2026-12-22). Pure: no I/O. The server module reads Driver accounts and their trips (only trips
  * whose `traveler_role` is `driver`) and summarizes them here.
  */
+import { matchesPhone } from "../../lib/phone";
 
 export type DriverTrip = Readonly<{
   id: string;
@@ -97,17 +98,10 @@ export function driverActivity(trips: readonly DriverTrip[], limit: number): Dri
   return events.sort((a, b) => time(b.at) - time(a.at) || a.key.localeCompare(b.key)).slice(0, limit);
 }
 
-/** Digits of a phone number without the leading zeros, so 050… finds +96650…; Arabic-Indic digits count. */
-function phoneDigits(value: string): string {
-  return value.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x660)).replace(/\D/g, "").replace(/^0+/, "");
-}
-
 /** Matches a directory search (name, branch, phone) and status filter. */
 export function filterDrivers(drivers: readonly DriverSummary[], query: string, status: DriverStatus | ""): DriverSummary[] {
   const needle = query.trim().toLowerCase();
-  // Only a query that looks like a phone number is compared by its digits.
-  const digits = /^[+\d٠-٩ ()-]+$/.test(needle) ? phoneDigits(needle) : "";
   return drivers.filter((driver) => (!status || driver.status === status)
     && (!needle || [driver.name, driver.branch, driver.phone].some((value) => value?.toLowerCase().includes(needle))
-      || (digits !== "" && driver.phone !== null && phoneDigits(driver.phone).includes(digits))));
+      || matchesPhone(needle, driver.phone)));
 }

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { fetchSystemHealth } from "@/features/developer/actions";
-import { formatBytes, type HealthCheck, type HealthStatus, type SystemHealth } from "@/features/developer/health";
+import { formatBytes, notStarted, readSchedule, type HealthCheck, type HealthStatus, type SystemHealth } from "@/features/developer/health";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
@@ -30,12 +30,27 @@ function readCache(): SystemHealth | null {
   }
 }
 
+/** Sizes and other Latin values keep their order inside Arabic and Urdu sentences ("51.5 MB", not "MB 51.5"). */
+const ltr = (text: string) => `\u2066${text}\u2069`;
+const bytes = (value: number) => ltr(formatBytes(value));
+
+/** A plain name with the technical name under it; the technical name alone when it has no plain name. */
+function NamedCell({ name, label }: Readonly<{ name: string; label: string | undefined }>) {
+  return label ? <span className="cell-primary"><strong>{label}</strong><small><code>{name}</code></small></span> : <code>{name}</code>;
+}
+
 /**
  * Developer system health: an "at a glance" row (overall status, checks
- * needing attention, database and Storage use against the plan), the live
- * checks as compact tiles with problems first (unknown when a check cannot be
- * verified), and the details (largest tables, buckets, scheduled jobs,
- * growth) in tabs, with what is not measured here.
+ * needing follow-up, database and file space against the plan), the live
+ * checks in groups (needs follow-up, not started, healthy), and the details
+ * (largest tables, files, automatic jobs, growth) in tabs, with what is not
+ * measured here.
+ *
+ * Written to be understood without technical knowledge (user request
+ * 2026-12-26): every check says its result in a sentence, and one that is not
+ * healthy also says what to do. "Not started yet" (its job never ran) is shown
+ * apart from "unknown" (could not be verified). Technical names stay as the
+ * small second line in the detail tables.
  */
 export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ locale: Locale; messages: Messages; initial: SystemHealth }>) {
   const copy = messages.developerPage.health;
@@ -45,6 +60,8 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
   const [cached, setCached] = useState<SystemHealth | null>(null);
   const [pending, startTransition] = useTransition();
   const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Riyadh" });
+  const dayOnly = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
+  const timeOnly = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: "Asia/Riyadh" });
   const number = new Intl.NumberFormat(locale);
 
   const accept = useCallback((health: SystemHealth) => {
@@ -84,31 +101,64 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
   const metrics = shown?.metrics ?? null;
   const percent = (used: number, limit: number) => Math.round((used / limit) * 100);
 
+  const relative = new Intl.RelativeTimeFormat(locale, { numeric: "always" });
+  const ago = (hours: number) => hours < 1 ? relative.format(-Math.round(hours * 60), "minute") : hours < 48 ? relative.format(-Math.round(hours), "hour") : relative.format(-Math.round(hours / 24), "day");
+  const separator = locale === "ar" || locale === "ur" ? "، " : ", ";
+  const jobNames = (names: unknown) => String(names).split(", ").map((name) => copy.jobs[name] ?? ltr(name)).join(separator);
+
+  /** The result of a check, as sentences. */
   function detail(check: HealthCheck): string {
     const v = check.values;
+    const hours = typeof v.hoursSinceSuccess === "number" ? v.hoursSinceSuccess : null;
+    const due = (on: unknown, waiting: unknown, deleted: unknown) => fill(on ? copy.jobDeleted : copy.jobPreview, { count: number.format(Number((on ? deleted : waiting) ?? 0)) });
+    // No successful run: either it never ran, or it ran and failed.
+    const noSuccess = check.status === "unknown" ? copy.jobNever : copy.jobFailed;
     switch (check.key) {
-      case "database": return check.status === "disconnected" ? fill(copy.checkDisconnected, { error: v.error }) : fill(copy.latency, { ms: v.latencyMs });
+      case "database": return check.status === "disconnected" ? fill(copy.checkDisconnected, { error: v.error === null ? null : ltr(String(v.error)) }) : fill(copy.latency, { ms: v.latencyMs === null ? null : number.format(Number(v.latencyMs)) });
       case "databaseSize":
-      case "storageSize": return fill(copy.usedOf, { used: formatBytes(Number(v.used)), limit: formatBytes(Number(v.limit)), percent: percent(Number(v.used), Number(v.limit)) });
-      case "connections": return fill(copy.connectionsValue, { used: v.used, limit: v.limit, idle: v.idleInTransaction });
-      case "cronJobs": return [v.failing ? fill(copy.cronFailing, { jobs: v.failing }) : null, v.notRunYet ? fill(copy.cronNotRun, { jobs: v.notRunYet }) : null].filter(Boolean).join(" · ") || fill(copy.cronOk, { count: v.jobs });
-      case "delayMonitor": return fill(copy.monitorValue, { minutes: v.minutesSinceRun, failures: v.failures24h, runs: v.runs24h });
-      case "gpsRetention": return v.hoursSinceSuccess === null ? fill(copy.gpsNever, { days: v.retentionDays }) : fill(copy.gpsValue, { hours: v.hoursSinceSuccess, days: v.retentionDays });
-      case "fileRetention": {
-        const files = (on: unknown, due: unknown, deleted: unknown) => fill(on ? copy.jobDeleted : copy.jobPreview, { count: number.format(Number((on ? deleted : due) ?? 0)) });
-        return v.hoursSinceSuccess === null ? copy.jobNever : fill(copy.filesValue, { hours: v.hoursSinceSuccess, photos: files(v.photosOn, v.photosDue, v.photosDeleted), voice: files(v.voiceOn, v.voiceDue, v.voiceDeleted) });
-      }
-      case "accountErasure": return v.hoursSinceSuccess === null ? copy.jobNever : fill(copy.erasureValue, { hours: v.hoursSinceSuccess, accounts: fill(v.on ? copy.jobDeleted : copy.jobPreview, { count: number.format(Number((v.on ? v.erased : v.due) ?? 0)) }) });
-      case "backups": return v.hoursSinceSuccess === null ? copy.backupNone : fill(copy.backupValue, { hours: v.hoursSinceSuccess, time: v.lastSuccess ? dateTime.format(new Date(String(v.lastSuccess))) : "—" });
-      case "staleTrips": return fill(copy.staleValue, { count: v.count });
+      case "storageSize": return fill(copy.usedOf, { used: bytes(Number(v.used)), limit: bytes(Number(v.limit)), percent: percent(Number(v.used), Number(v.limit)) });
+      case "connections": return [fill(copy.connectionsValue, { used: v.used, limit: v.limit }), v.idleInTransaction ? fill(copy.connectionsIdle, { idle: v.idleInTransaction }) : null].filter(Boolean).join(separator);
+      case "cronJobs": return [
+        v.failing ? fill(copy.cronFailing, { jobs: jobNames(v.failing) }) : null,
+        v.notRunYet ? fill(copy.cronNotRun, { count: number.format(String(v.notRunYet).split(", ").length), total: v.jobs }) : null,
+      ].filter(Boolean).join(" · ") || (v.jobs ? fill(copy.cronOk, { count: v.jobs }) : copy.statuses.unknown);
+      case "delayMonitor": return v.minutesSinceRun === null ? copy.monitorNever : [
+        fill(copy.monitorValue, { ago: ago(Number(v.minutesSinceRun) / 60) }),
+        v.failures24h ? fill(copy.monitorFailures, { failures: number.format(Number(v.failures24h)), runs: number.format(Number(v.runs24h)) }) : copy.monitorOk,
+      ].join(separator);
+      case "gpsRetention": return hours !== null ? fill(copy.gpsValue, { ago: ago(hours), days: v.retentionDays }) : fill(copy.gpsNever, { days: v.retentionDays });
+      case "fileRetention": return hours === null ? noSuccess : fill(copy.filesValue, { ago: ago(hours), photos: due(v.photosOn, v.photosDue, v.photosDeleted), voice: due(v.voiceOn, v.voiceDue, v.voiceDeleted) });
+      case "accountErasure": return hours === null ? noSuccess : fill(copy.erasureValue, { ago: ago(hours), accounts: due(v.on, v.due, v.erased) });
+      case "backups": return hours === null ? copy.backupNone : fill(copy.backupValue, { ago: ago(hours), time: v.lastSuccess ? dateTime.format(new Date(String(v.lastSuccess))) : "—" });
+      case "staleTrips": return v.count ? fill(copy.staleValue, { count: number.format(Number(v.count)) }) : copy.staleNone;
     }
+  }
+
+  /** When a job runs, in words and in Saudi time (the schedule itself is UTC). */
+  function runsAt(schedule: string) {
+    const when = readSchedule(schedule);
+    if (when === "everyMinute") return copy.everyMinute;
+    if (!when) return <code dir="ltr">{schedule} UTC</code>;
+    const at = new Date(live.checkedAt);
+    at.setUTCHours(when.hour, when.minute, 0, 0);
+    return fill(copy.daily, { time: timeOnly.format(at) });
   }
 
   const checks = shown ? [...shown.checks].sort((a, b) => SEVERITY[live.metrics ? a.status : "unknown"] - SEVERITY[live.metrics ? b.status : "unknown"]) : [];
   const statusOf = (check: HealthCheck): HealthStatus => (live.metrics ? check.status : "unknown");
-  const attention = checks.filter((check) => statusOf(check) !== "healthy").length;
+  const waiting = (check: HealthCheck) => Boolean(live.metrics) && notStarted(check);
+  const label = (check: HealthCheck) => (waiting(check) ? copy.notStarted : copy.statuses[statusOf(check)]);
+  /** What to do; nothing while old data is shown, since the check itself could not be made. */
+  const nextStep = (check: HealthCheck) => !live.metrics || check.status === "healthy" ? null : waiting(check) ? copy.start[check.key] ?? null : check.status === "unknown" ? null : copy.fix[check.key];
+  // A job that never ran needs nothing now, so it is not in "needs follow-up"; a missing backup does need action.
+  const idle = checks.filter((check) => waiting(check) && check.key !== "backups");
+  const healthy = checks.filter((check) => statusOf(check) === "healthy");
+  const followUp = checks.filter((check) => statusOf(check) !== "healthy" && !idle.includes(check));
+  const problems = followUp.filter((check) => statusOf(check) !== "unknown").length;
+  // Never "healthy" while something has not run or could not be verified; say which instead of a bare "unknown".
+  const overall = live.status !== "unknown" || !live.metrics ? copy.statuses[live.status] : followUp.length > 0 ? copy.followUp : copy.incomplete;
   const storageBytes = metrics ? metrics.storage.reduce((sum, bucket) => sum + bucket.bytes, 0) : null;
-  const usage = (used: number | null, limit: number) => used === null ? null : { percent: percent(used, limit), text: fill(ui.glanceUsage, { percent: percent(used, limit), limit: formatBytes(limit) }), used: formatBytes(used) };
+  const usage = (used: number | null, limit: number) => used === null ? null : { percent: percent(used, limit), text: fill(ui.glanceUsage, { percent: percent(used, limit), limit: bytes(limit) }), used: bytes(used) };
   const database = usage(metrics?.database_bytes ?? null, live.limits.databaseBytes);
   const storage = usage(storageBytes, live.limits.storageBytes);
   const usageTone = (value: number) => (value >= 90 ? "tone-danger" : value >= 70 ? "tone-warning" : "tone-success");
@@ -126,15 +176,15 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
         <article className="metric">
           <div className="metric-head"><span>{ui.glanceStatus}</span></div>
           <div className="metric-bottom">
-            <span className="metric-note">{fill(ui.glanceStatusNote, { count: number.format(checks.length) })}</span>
-            <strong className="metric-value"><span className={`status ${TONE[live.status]}`}>{copy.statuses[live.status]}</span></strong>
+            <span className="metric-note">{checks.length > 0 ? fill(ui.glanceStatusNote, { healthy: number.format(healthy.length), total: number.format(checks.length) }) : null}</span>
+            <strong className="metric-value"><span className={`status ${TONE[live.status]}`}>{overall}</span></strong>
           </div>
         </article>
-        <article className={`metric${attention > 0 ? " metric-danger" : ""}`}>
+        <article className={`metric${problems > 0 ? " metric-danger" : ""}`}>
           <div className="metric-head"><span>{ui.glanceAttention}</span></div>
           <div className="metric-bottom">
-            <span className="metric-note">{attention > 0 ? fill(ui.glanceAttentionNote, { count: number.format(attention), total: number.format(checks.length) }) : ui.glanceAllClear}</span>
-            <strong className="metric-value">{number.format(attention)}</strong>
+            <span className="metric-note">{checks.length === 0 ? copy.statuses.unknown : idle.length > 0 ? fill(ui.glanceAttentionNote, { waiting: number.format(idle.length) }) : followUp.length === 0 ? ui.glanceAllClear : null}</span>
+            <strong className="metric-value">{checks.length > 0 ? number.format(followUp.length) : "—"}</strong>
           </div>
         </article>
         {([[ui.glanceDatabase, database], [ui.glanceStorage, storage]] as const).map(([label, value]) => (
@@ -149,23 +199,30 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
         ))}
       </section>
 
-      <Card className="developer-health" titleId="developer-health-title" title={<>{ui.checksTitle}<span className={`status sm ${TONE[live.status]}`}>{copy.statuses[live.status]}</span></>} description={<>{fill(copy.checkedAt, { time: dateTime.format(new Date(live.checkedAt)) })}· {fill(copy.plan, { plan: live.limits.plan })}</>} actions={<button type="button" className="btn secondary sm" onClick={refresh} disabled={pending} aria-busy={pending || undefined}>{pending ? copy.refreshing : copy.refresh}</button>} aria-labelledby="developer-health-title">{!live.metrics ? (
+      <Card kind="content" className="developer-health" titleId="developer-health-title" title={ui.checksTitle} description={<>{fill(copy.checkedAt, { time: dateTime.format(new Date(live.checkedAt)) })} · {fill(copy.plan, { plan: copy.plans[live.limits.plan] })}</>} actions={<button type="button" className="btn secondary sm" onClick={refresh} disabled={pending} aria-busy={pending || undefined}>{pending ? copy.refreshing : copy.refresh}</button>} aria-labelledby="developer-health-title">{!live.metrics ? (
           <p className="notice tone-danger" role="alert">
             {cached?.metrics ? fill(copy.offline, { time: dateTime.format(new Date(cached.checkedAt)) }) : copy.offlineNone}
           </p>
-        ) : null}{checks.length > 0 ? (
-          <ul className="developer-check-grid" aria-describedby="developer-checks-hint">
-            {checks.map((check) => (
-              <li key={check.key} className={`developer-check ${TONE[statusOf(check)]}`}>
-                <div className="developer-check-head">
-                  <strong>{copy.checks[check.key]}</strong>
-                  <span className={`status xs ${TONE[statusOf(check)]}`}>{copy.statuses[statusOf(check)]}</span>
-                </div>
-                <small>{detail(check)}</small>
-              </li>
-            ))}
-          </ul>
-        ) : null}<p className="field-hint developer-checks-hint" id="developer-checks-hint">{ui.checksDescription}</p></Card>
+        ) : null}{([["follow-up", copy.groupFollowUp, followUp], ["idle", copy.groupIdle, idle], ["healthy", copy.groupHealthy, healthy]] as const).map(([key, title, group]) => group.length > 0 ? (
+          <section key={key} className="developer-check-group" aria-labelledby={`developer-checks-${key}`}>
+            <h3 id={`developer-checks-${key}`}>{title} <span>({number.format(group.length)})</span></h3>
+            <ul className="developer-check-grid" aria-describedby="developer-checks-hint">
+              {group.map((check) => {
+                const next = nextStep(check);
+                return (
+                  <li key={check.key} className={`developer-check ${TONE[statusOf(check)]}`}>
+                    <div className="developer-check-head">
+                      <strong>{copy.checks[check.key]}</strong>
+                      <span className={`status sm ${TONE[statusOf(check)]}`}>{label(check)}</span>
+                    </div>
+                    <p>{detail(check)}</p>
+                    {next ? <p className="developer-check-next"><b>{copy.nextStep}</b> {next}</p> : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : null)}{checks.length > 0 ? <p className="field-hint developer-checks-hint" id="developer-checks-hint">{ui.checksDescription}</p> : null}</Card>
 
       {metrics ? (
         <TabbedCard id="developer-details" className="developer-details" titleId="developer-details-title" title={ui.detailsTitle} description={ui.detailsDescription} aria-labelledby="developer-details-title"
@@ -175,7 +232,7 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
             <div className="table-scroll developer-table-wrap developer-detail-table" tabIndex={0}>
               <table className="developer-table">
                 <thead><tr><th scope="col">{copy.table}</th><th scope="col" className="num">{copy.size}</th><th scope="col" className="num">{copy.rows}</th></tr></thead>
-                <tbody>{metrics.tables.map((table) => <tr key={table.name}><th scope="row"><code>{table.name}</code></th><td className="num">{formatBytes(table.total_bytes)}</td><td className="num">{number.format(table.estimated_rows)}</td></tr>)}</tbody>
+                <tbody>{metrics.tables.map((table) => <tr key={table.name}><th scope="row"><NamedCell name={table.name} label={copy.tables[table.name]} /></th><td className="num">{bytes(table.total_bytes)}</td><td className="num">{number.format(table.estimated_rows)}</td></tr>)}</tbody>
               </table>
             </div>
             ) },
@@ -183,7 +240,7 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
             <div className="table-scroll developer-table-wrap developer-detail-table" tabIndex={0}>
               <table className="developer-table">
                 <thead><tr><th scope="col">{copy.bucket}</th><th scope="col" className="num">{copy.objects}</th><th scope="col" className="num">{copy.size}</th></tr></thead>
-                <tbody>{metrics.storage.map((bucket) => <tr key={bucket.bucket}><th scope="row"><code>{bucket.bucket}</code></th><td className="num">{number.format(bucket.objects)}</td><td className="num">{formatBytes(bucket.bytes)}</td></tr>)}</tbody>
+                <tbody>{metrics.storage.map((bucket) => <tr key={bucket.bucket}><th scope="row"><NamedCell name={bucket.bucket} label={copy.buckets[bucket.bucket]} /></th><td className="num">{number.format(bucket.objects)}</td><td className="num">{bytes(bucket.bytes)}</td></tr>)}</tbody>
               </table>
             </div>
             ) },
@@ -193,10 +250,10 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
                 <thead><tr><th scope="col">{copy.job}</th><th scope="col">{copy.schedule}</th><th scope="col">{copy.lastRun}</th><th scope="col">{copy.failures}</th></tr></thead>
                 <tbody>{metrics.cron_jobs.map((job) => (
                   <tr key={job.jobname}>
-                    <th scope="row"><code>{job.jobname}</code></th>
-                    <td><code dir="ltr">{job.schedule}</code></td>
-                    <td>{job.last_start ? <span className="cell-primary"><span>{dateTime.format(new Date(job.last_start))}</span><small>{job.last_status ?? "—"}</small></span> : <span className="cell-muted">{copy.notRun}</span>}</td>
-                    <td><span className={`status sm ${job.failures_24h > 0 ? "tone-danger" : "tone-success"}`}>{fill(copy.failuresValue, { failures: job.failures_24h, runs: job.runs_24h })}</span></td>
+                    <th scope="row"><NamedCell name={job.jobname} label={copy.jobs[job.jobname]} /></th>
+                    <td>{runsAt(job.schedule)}</td>
+                    <td>{job.last_start ? <span className="cell-primary"><span>{dateTime.format(new Date(job.last_start))}</span><small>{job.last_status === "succeeded" ? messages.developerPage.success : job.last_status === "failed" ? messages.developerPage.failure : job.last_status ?? "—"}</small></span> : <span className="cell-muted">{copy.notRun}</span>}</td>
+                    <td><span className={`status sm ${job.failures_24h > 0 ? "tone-danger" : job.runs_24h > 0 ? "tone-success" : "tone-neutral"}`}>{job.failures_24h > 0 ? fill(copy.failuresValue, { failures: number.format(job.failures_24h), runs: number.format(job.runs_24h) }) : job.runs_24h > 0 ? fill(copy.runsOk, { runs: number.format(job.runs_24h) }) : copy.runsNone}</span></td>
                   </tr>
                 ))}</tbody>
               </table>
@@ -207,7 +264,7 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
               <>
                 <table className="developer-table">
                   <thead><tr><th scope="col">{copy.day}</th><th scope="col" className="num">{copy.database}</th><th scope="col" className="num">{copy.storage}</th></tr></thead>
-                  <tbody>{metrics.growth.map((day) => <tr key={day.taken_on}><th scope="row">{day.taken_on}</th><td className="num">{formatBytes(day.database_bytes)}</td><td className="num">{formatBytes(day.storage_bytes)}</td></tr>)}</tbody>
+                  <tbody>{metrics.growth.map((day) => <tr key={day.taken_on}><th scope="row">{dayOnly.format(new Date(`${day.taken_on}T00:00:00Z`))}</th><td className="num">{bytes(day.database_bytes)}</td><td className="num">{bytes(day.storage_bytes)}</td></tr>)}</tbody>
                 </table>
                 {metrics.growth.length < 2 ? <p className="field-hint developer-checks-hint">{copy.growthNone}</p> : null}
               </>

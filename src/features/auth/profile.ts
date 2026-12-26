@@ -1,3 +1,4 @@
+import { formatPhone } from "../../lib/phone";
 import { profileBranchRule, profileRequiresIdNumber, type SystemRoleKey } from "../../lib/roles";
 
 export type AccountProfile = Readonly<{
@@ -45,7 +46,7 @@ export function readAccountProfile(userMetadata: unknown): AccountProfile | null
   const optional = (key: string) => (typeof value[key] === "string" && value[key].trim() ? { [key]: value[key].trim() } : {});
   return {
     age: value.age,
-    phone: value.phone.trim(),
+    phone: formatPhone(value.phone),
     nationality: value.nationality.trim(),
     ...optional("address"),
     ...optional("city"),
@@ -76,7 +77,7 @@ export function parseAccountProfile(input: ProfileInput, role: SystemRoleKey):
   | { profile: AccountProfile }
   | { error: ProfileError } {
   const ageText = input.age.trim();
-  const phone = input.phone.trim();
+  const phone = formatPhone(input.phone);
   const nationality = input.nationality.trim();
   const address = input.address.trim();
   const city = input.city.trim();

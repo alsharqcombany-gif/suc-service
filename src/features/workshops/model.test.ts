@@ -13,6 +13,7 @@ test("workshop form: name, phone, and technicians for internal workshops", () =>
     assert.equal(ok.value.name, "ورشة الرياض");
     assert.deepEqual(ok.value.technicians, ["أحمد", "خالد"]);
     assert.equal(ok.value.branchId, null);
+    assert.equal(ok.value.contactPhone, "+966501234567");
   }
 });
 

@@ -2,7 +2,7 @@
 
 import { createContext, startTransition, useActionState, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Locale } from "@/i18n/config";
-import { BRANCH_REGIONS, BRANCH_STATUSES, type BranchDirectoryRow, type BranchSupervisorOption, type MaintenanceCenterOption } from "@/data/branch-directory";
+import { BRANCH_STATUSES, type BranchDirectoryRow, type BranchSupervisorOption, type MaintenanceCenterOption } from "@/data/branch-directory";
 import { deleteBranch, saveBranch, setBranchActive, type BranchFormState } from "@/features/branches/actions";
 import { supervisorTakenBy, type BranchFormError } from "@/features/branches/model";
 import type { Messages } from "@/i18n/types";
@@ -199,13 +199,6 @@ export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, 
             <label className="field">
               <span className="field-label">{copy.branchName}</span>
               <input ref={nameInputRef} className="input" name="name" placeholder={copy.branchNamePlaceholder} defaultValue={editingBranch?.name ?? ""} minLength={2} maxLength={100} required />
-            </label>
-            <label className="field">
-              <span className="field-label">{copy.regionLabel}</span>
-              <select className="select" name="region" defaultValue={editingBranch?.region ?? ""} required>
-                <option value="" disabled>{copy.chooseRegion}</option>
-                {BRANCH_REGIONS.map((region) => <option key={region} value={region}>{copy.regions[region]}</option>)}
-              </select>
             </label>
             <label className="field">
               <span className="field-label">{copy.supervisorLabel}</span>

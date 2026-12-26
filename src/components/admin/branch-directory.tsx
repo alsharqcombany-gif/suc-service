@@ -37,13 +37,12 @@ export function BranchDirectory({ locale, messages }: Props) {
         branch.name,
         branch.supervisor,
         branch.workshop,
-        copy.regions[branch.region],
         copy.states[branch.status],
       ].join(" ").toLocaleLowerCase(locale);
 
       return searchable.includes(normalizedQuery);
     });
-  }, [branchRows, copy.regions, copy.states, locale, query]);
+  }, [branchRows, copy.states, locale, query]);
 
   function handleSearch(event: ChangeEvent<HTMLInputElement>) {
     setQuery(event.currentTarget.value);
@@ -139,7 +138,7 @@ function BranchRow({ branch, locale, messages, formats, onOpen }: Readonly<{ bra
         {branch.status === "inactive" ? <span className="sr-only">{copy.states.inactive}</span> : null}
       </td>
       {tabs.cell}
-      <td data-card-group="1" data-label={copy.columns.region}>{copy.regions[branch.region]}</td>
+      <td data-card-group="1" data-label={copy.columns.region}>{copy.allRegions}</td>
       <td data-card-group="1" data-label={copy.columns.supervisor}>{branch.supervisor}</td>
       <td className="num" data-card-group="2" data-label={copy.columns.workers}>{count(branch.workers)}</td>
       <td className="num" data-card-group="2" data-label={copy.columns.vehicles}>{formats.number.format(branch.vehicles)}</td>

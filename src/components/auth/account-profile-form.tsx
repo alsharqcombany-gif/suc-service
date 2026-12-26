@@ -9,6 +9,7 @@ import type { ShiftOption } from "@/features/availability/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { BranchOption } from "@/data/branch-directory";
+import { formatPhone, isCompleteSaudiPhone, SAUDI_DIAL_CODE } from "@/lib/phone";
 import { profileBranchRule, profileRequiresIdNumber, SAKAKA_ALL_BRANCHES_LABEL, type SystemRoleKey } from "@/lib/roles";
 import { AuthNotice } from "./auth-notice";
 import { IdNumberScanner } from "./id-number-scanner";
@@ -50,7 +51,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
   const saved = edit?.profile;
   const [state, action, pending] = useActionState(edit ? updateAccountProfile : saveAccountProfile, undefined);
   const [age, setAge] = useState(saved ? String(saved.age) : "");
-  const [phone, setPhone] = useState(saved?.phone ?? initialPhone ?? "");
+  const [phone, setPhone] = useState(saved?.phone ?? initialPhone ?? SAUDI_DIAL_CODE);
   const [nationality, setNationality] = useState(saved?.nationality ?? "");
   const [address, setAddress] = useState(saved?.address ?? "");
   const [city, setCity] = useState(saved?.city ?? "");
@@ -75,7 +76,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
   const parsedAge = Number(age);
   const phoneDigits = phone.replace(/\D/g, "").length;
   const validPhoneFormat = /^\+?[0-9\s().-]+$/.test(phone);
-  const canContinue = /^[0-9]{1,3}$/.test(age.trim()) && isAcceptedAge(parsedAge) && validPhoneFormat && phoneDigits >= 7 && phoneDigits <= 15 &&
+  const canContinue = /^[0-9]{1,3}$/.test(age.trim()) && isAcceptedAge(parsedAge) && validPhoneFormat && phoneDigits >= 7 && phoneDigits <= 15 && (Boolean(initialPhone) || phone === saved?.phone || isCompleteSaudiPhone(phone)) &&
     Boolean(nationality.trim()) && (branchRule !== "required" || Boolean(branch.trim())) && Boolean(shift.trim()) &&
     (!needsIdNumber || isValidIdNumber(idNumber.replace(/\s/g, "")));
   const optionalLabel = (label: string) => `${label} (${copy.optional})`;
@@ -87,7 +88,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
         <input id={`${id}-age`} className="input" type="number" name="age" min={MIN_ACCOUNT_AGE} max={MAX_ACCOUNT_AGE} step="1" inputMode="numeric" autoComplete="off" placeholder={copy.agePlaceholder} value={age} onChange={(event) => setAge(event.currentTarget.value)} required />
     ) },
     { key: "phone", icon: "phone", label: copy.phone, control: (
-        <input id={`${id}-phone`} className={initialPhone ? "input account-profile-phone-locked" : "input"} type="tel" name="phone" autoComplete={initialPhone ? "off" : "tel"} inputMode="tel" maxLength={24} placeholder={copy.phonePlaceholder} value={phone} onChange={(event) => setPhone(event.currentTarget.value)} readOnly={Boolean(initialPhone)} required />
+        <input id={`${id}-phone`} className={initialPhone ? "input account-profile-phone-locked" : "input"} type="tel" dir="ltr" name="phone" autoComplete={initialPhone ? "off" : "tel"} inputMode="tel" maxLength={24} placeholder={copy.phonePlaceholder} value={phone} onChange={(event) => setPhone(event.currentTarget.value)} onBlur={() => setPhone((value) => formatPhone(value) || SAUDI_DIAL_CODE)} readOnly={Boolean(initialPhone)} required />
     ) },
     { key: "nationality", icon: "globe", label: copy.nationality, control: (
         <input id={`${id}-nationality`} className="input" type="text" name="nationality" autoComplete="country-name" maxLength={80} placeholder={copy.nationalityPlaceholder} value={nationality} onChange={(event) => setNationality(event.currentTarget.value)} required />

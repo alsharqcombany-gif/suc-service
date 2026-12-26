@@ -24,7 +24,7 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
   if (user.role === "developer") {
     const developer = await requireDeveloper(locale, "/");
     const messages = await getMessages(locale);
-    const [summary, health] = await Promise.all([loadDeveloperSystemSummary(developer, messages.navigation.roles), loadSystemHealth()]);
+    const [summary, health] = await Promise.all([loadDeveloperSystemSummary(developer), loadSystemHealth()]);
     return (
       <AppShell locale={locale} messages={messages} activeRole="developer" activeDeveloperPage="overview" user={developer}>
         <DeveloperOverview locale={locale} messages={messages} summary={summary} health={health} />

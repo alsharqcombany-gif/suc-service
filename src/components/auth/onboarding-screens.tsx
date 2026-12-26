@@ -102,11 +102,11 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
     role: { label: locale === "ar" ? "الدور الوظيفي" : "Role", value: messages.navigation.roles[role] },
   };
   // Branch and ID number only for the roles asked for them (user decision 2026-12-22); empty optional details show "Not added".
-  const fields: readonly ({ label: string; value: string; icon: ProfileCellIcon } | null)[] = [
+  const fields: readonly ({ label: string; value: ReactNode; icon: ProfileCellIcon } | null)[] = [
     { ...fixed.name, icon: "person" },
     { label: copy.age, value: String(profile.age), icon: "calendar" },
     { ...fixed.email, icon: "mail" },
-    { label: copy.phone, value: profile.phone, icon: "phone" },
+    { label: copy.phone, value: <bdi dir="ltr">{profile.phone}</bdi>, icon: "phone" },
     profileRequiresIdNumber(role) ? { label: copy.idNumber, value: profile.idNumber ?? placeholder, icon: "id" } : null,
     { label: copy.nationality, value: profile.nationality, icon: "globe" },
     { label: copy.address, value: profile.address ?? placeholder, icon: "pin" },

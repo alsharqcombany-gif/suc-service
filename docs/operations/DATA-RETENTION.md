@@ -1,6 +1,6 @@
 # Data retention
 
-Written 2026-12-16. Audience: the operator and whoever decides business rules. Each job runs in the database (`pg_cron`), except the file cleanup and the account erasure (Vercel Cron, see the table), and appears in Developer dashboard → System health → Scheduled jobs.
+Written 2026-12-16. Audience: the operator and whoever decides business rules. Each job runs in the database (`pg_cron`), except the file cleanup and the account erasure (Vercel Cron, see the table), and appears in Developer dashboard → Data and job details → Automatic jobs.
 
 ## In force
 
@@ -35,7 +35,7 @@ Migration `20261224220000_file_retention.sql`, code `src/features/retention/file
 - **After deletion** the task, card, message or pause request stays complete: photo counts as recorded, and a line saying the file is no longer available.
 - **Switches** (Vercel environment variables): `CRON_SECRET` lets the jobs run and count; each `…_ENABLED=true` turns one kind of deletion on. Anything else keeps every file. After changing a variable, redeploy.
 - **See what would go**: `curl -H "Authorization: Bearer $CRON_SECRET" "https://<app>/api/cron/file-retention?preview=1"`, or in SQL `select * from file_retention_list('photo')` (or `'voice'`; a later date as second argument shows what is due by then). Both only read.
-- **Monitoring**: Developer dashboard → System health → "Photo and voice retention" and "Closed account erasure": warning after a failed run or 48 h without a good one. A failed run also answers 500 in the Vercel log.
+- **Monitoring**: Developer dashboard → Health checks → "Photo and recording deletion after 90 days" and "Closed account erasure after 30 days": "Not started yet" before the first run, warning after a failed run or 48 h without a good one. A failed run also answers 500 in the Vercel log.
 - **Old versions are harmless**: the migration makes `image_retention_candidates()` return nothing, so the version deployed before it (`da9f086`) cannot delete photos even with `CRON_SECRET` set. Until the migration is applied, **do not set `CRON_SECRET`**.
 
 **State on live, 2026-12-24:** the migration is not applied and `CRON_SECRET` is not set; nothing has ever been deleted. First due dates: 2027-03-06 (one maintenance photo), 2027-03-15 (12,118 task photos, 196.5 MB), 2027-03-21 (two recordings).

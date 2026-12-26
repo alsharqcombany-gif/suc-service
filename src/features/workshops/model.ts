@@ -2,6 +2,7 @@
  * Workshops (maintenance centers): form parsing and derived values (pure).
  * Fields follow the Maintenance Officer prototype (user request, 2026-12-06).
  */
+import { formatPhone, matchesPhone } from "../../lib/phone";
 
 export const WORKSHOP_KINDS = ["internal", "external"] as const;
 export type WorkshopKind = (typeof WORKSHOP_KINDS)[number];
@@ -39,7 +40,7 @@ export function parseWorkshopForm(source: Readonly<Record<string, unknown>>): { 
   if (branchId && !UUID.test(branchId)) return { ok: false, error: "branch" };
   const address = text(source.address).replace(/\s+/g, " ");
   const contactName = text(source.contactName).replace(/\s+/g, " ");
-  const contactPhone = text(source.contactPhone).replace(/\s+/g, " ");
+  const contactPhone = formatPhone(text(source.contactPhone).replace(/\s+/g, " "));
   const notes = text(source.notes);
   if (address.length > 200 || contactName.length > 100 || notes.length > 2000) return { ok: false, error: "invalid" };
   if (contactPhone && !/^\+?[0-9 ()-]{6,20}$/.test(contactPhone)) return { ok: false, error: "phone" };
@@ -116,7 +117,7 @@ export type WorkshopSummary = Readonly<{
 export function searchWorkshops(workshops: readonly WorkshopSummary[], query: string, kind: string, state: string): WorkshopSummary[] {
   const needle = query.trim().toLowerCase();
   return workshops.filter((workshop) =>
-    (!needle || [workshop.name, workshop.branchName, workshop.address, workshop.contactName, workshop.contactPhone].filter(Boolean).join(" ").toLowerCase().includes(needle))
+    (!needle || [workshop.name, workshop.branchName, workshop.address, workshop.contactName, workshop.contactPhone].filter(Boolean).join(" ").toLowerCase().includes(needle) || matchesPhone(needle, workshop.contactPhone))
     && (!kind || workshop.kind === kind)
     && (!state || workshop.state === state));
 }

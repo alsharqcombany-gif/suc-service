@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { evaluateHealth, formatBytes, overallStatus, PLAN_LIMITS, type SystemMetrics } from "./health";
+import { evaluateHealth, formatBytes, notStarted, overallStatus, PLAN_LIMITS, readSchedule, type SystemMetrics } from "./health";
 
 const now = Date.parse("2026-12-16T12:00:00Z");
 const ago = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
@@ -82,4 +82,22 @@ test("overall status precedence and byte formatting", () => {
   assert.equal(overallStatus([]), "unknown");
   assert.equal(formatBytes(1536), "1.5 KB");
   assert.equal(formatBytes(211083165), "201 MB");
+});
+
+test("not started: only jobs that never ran, never a healthy, failed or unverifiable check", () => {
+  const never = (metrics: SystemMetrics) => run(metrics).checks.filter(notStarted).map((entry) => entry.key);
+  assert.deepEqual(never(base()), []);
+  const job = base().cron_jobs[0];
+  const fresh = { ...base(), maintenance_runs: [], cron_jobs: [job, { ...job, jobname: "suc-audit-retention", last_start: null, last_status: null, runs_24h: 0 }] };
+  assert.deepEqual(never(fresh), ["cronJobs", "gpsRetention", "fileRetention", "accountErasure", "backups"]);
+  assert.equal(run(fresh).status, "unknown");
+  assert.deepEqual(never({ ...base(), cron_jobs: [] }), []);
+  const failed = { ...base().maintenance_runs[2], status: "failed", last_success: null };
+  assert.deepEqual(never({ ...base(), maintenance_runs: [base().maintenance_runs[0], base().maintenance_runs[1], failed, base().maintenance_runs[3]] }), []);
+});
+
+test("schedules in words: every minute, daily, anything else as written", () => {
+  assert.equal(readSchedule("* * * * *"), "everyMinute");
+  assert.deepEqual(readSchedule("45 2 * * *"), { hour: 2, minute: 45 });
+  assert.equal(readSchedule("*/5 * * * 1"), null);
 });

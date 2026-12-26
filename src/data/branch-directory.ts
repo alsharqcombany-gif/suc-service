@@ -1,7 +1,5 @@
-export const BRANCH_REGIONS = ["north", "riyadh", "jawf", "east", "makkah"] as const;
 export const BRANCH_STATUSES = ["active", "attention", "inactive"] as const;
 
-export type BranchRegion = (typeof BRANCH_REGIONS)[number];
 export type BranchStatus = (typeof BRANCH_STATUSES)[number];
 
 /**
@@ -12,7 +10,6 @@ export type BranchStatus = (typeof BRANCH_STATUSES)[number];
 export type BranchDirectoryRow = Readonly<{
   id: string;
   name: string;
-  region: BranchRegion;
   supervisorId: string | null;
   /** Display name of the supervisor, or "—". */
   supervisor: string;
