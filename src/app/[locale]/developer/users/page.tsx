@@ -1,8 +1,13 @@
 import { notFound } from "next/navigation";
+import { AccountRequestsPanel } from "@/components/admin/account-requests-panel";
+import { RecoveryRequests } from "@/components/admin/recovery-requests";
 import { AppShell } from "@/components/layout/app-shell";
+import { Card } from "@/components/layout/card";
 import { DeveloperUsers } from "@/components/developer/developer-workspace";
+import { listRecoveryRequests } from "@/features/auth/recovery-server";
 import { requireDeveloper } from "@/features/developer/access";
 import { isDeveloperAccountRoleFilter, loadDeveloperAccounts } from "@/features/developer/server";
+import { listRegistrationRequests } from "@/features/registration/server";
 import { getMessages } from "@/i18n/dictionaries";
 import { isLocale } from "@/i18n/config";
 
@@ -22,16 +27,24 @@ export default async function DeveloperUsersPage({ params, searchParams }: {
   const search = (first(query.q) ?? "").trim().slice(0, 100);
   const roleValue = first(query.role);
   const role = isDeveloperAccountRoleFilter(roleValue) ? roleValue : undefined;
-  let result: Awaited<ReturnType<typeof loadDeveloperAccounts>> | null = null;
-  try {
-    result = await loadDeveloperAccounts(requestedPage, { query: search, role });
-  } catch (error) {
-    // Keep the page usable when the server-only Supabase Admin API is unavailable.
-    console.error(JSON.stringify({ level: "error", source: "developer:users", message: error instanceof Error ? error.message.slice(0, 200) : "unknown" }));
-  }
+  const [result, recoveryRequests, registrations] = await Promise.all([
+    loadDeveloperAccounts(requestedPage, { query: search, role }).catch((error: unknown) => {
+      // Keep the page usable when the server-only Supabase Admin API is unavailable.
+      console.error(JSON.stringify({ level: "error", source: "developer:users", message: error instanceof Error ? error.message.slice(0, 200) : "unknown" }));
+      return null;
+    }),
+    listRecoveryRequests().catch(() => null),
+    listRegistrationRequests(),
+  ]);
   return (
     <AppShell locale={locale} messages={messages} activeRole="developer" activeDeveloperPage="users" user={user}>
-      <DeveloperUsers locale={locale} messages={messages} page={result?.page ?? 1} pages={result?.pages ?? null} accounts={result?.accounts ?? []} hasNext={result?.hasNext ?? false} totals={result?.totals ?? null} search={search} role={role ?? null} unavailable={!result} />
+      {/* The account requests: the Developer has no Notifications page (user decision 2026-12-26). Nothing shows while nobody waits. */}
+      <DeveloperUsers requests={<>
+        <RecoveryRequests locale={locale} messages={messages} requests={recoveryRequests} pollMs={20_000} />
+        {registrations.ok && registrations.requests.length === 0 ? null : (
+          <Card titleId="developer-requests-title" title={messages.accountReview.title} aria-labelledby="developer-requests-title"><AccountRequestsPanel locale={locale} messages={messages} result={registrations} /></Card>
+        )}
+      </>} locale={locale} messages={messages} page={result?.page ?? 1} pages={result?.pages ?? null} accounts={result?.accounts ?? []} hasNext={result?.hasNext ?? false} totals={result?.totals ?? null} search={search} role={role ?? null} unavailable={!result} />
     </AppShell>
   );
 }

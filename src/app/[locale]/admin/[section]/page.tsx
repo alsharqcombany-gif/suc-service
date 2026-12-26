@@ -1,9 +1,22 @@
 import { notFound } from "next/navigation";
 import { AdminSectionPage } from "@/components/admin/admin-section-page";
 import { AppShell } from "@/components/layout/app-shell";
+import type { Permission } from "@/features/auth/permissions";
 import { requireUser } from "@/features/auth/session";
 import { getMessages } from "@/i18n/dictionaries";
-import { isAdminSectionKey, isLocale } from "@/i18n/config";
+import { isAdminSectionKey, isLocale, type AdminSectionKey } from "@/i18n/config";
+
+/** The Admin holds all of them. The Developer opens some of these pages, never those about vehicles (2026-12-26). */
+const SECTION_PERMISSION: Readonly<Record<AdminSectionKey, Permission>> = {
+  branches: "branches:manage",
+  reports: "reports:view",
+  excellence: "excellence:view-all",
+  trips: "tracking:manage",
+  saved: "saved:use",
+  communications: "communications:manage",
+  vault: "vault:manage",
+  support: "support:use",
+};
 
 export default async function AdminSectionRoute({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { locale: localeParam, section } = await params;
@@ -11,7 +24,7 @@ export default async function AdminSectionRoute({ params, searchParams }: { para
   const one = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
   if (!isLocale(localeParam) || !isAdminSectionKey(section)) notFound();
 
-  const user = await requireUser(localeParam, { permission: section === "excellence" ? "excellence:view-all" : "dashboard:admin", returnTo: `/${section}` });
+  const user = await requireUser(localeParam, { permission: SECTION_PERMISSION[section], returnTo: `/${section}` });
   const messages = await getMessages(localeParam);
 
   return (

@@ -101,7 +101,8 @@ export type ExtensionRequest = Readonly<{
 /**
  * The lowest level at which a role hears about any delay, or null (a database
  * pre-filter; `delayAudienceLevel` decides each delay): the monitoring
- * departments (Follow-up, Applications) from L2, Admin and Developer at L3.
+ * departments (Follow-up, Applications) from L2, Admin at L3. The Developer hears
+ * of none (user decision 2026-12-26).
  */
 export function delayFloor(role: SystemRoleKey | null): 2 | 3 | null {
   switch (role) {
@@ -109,7 +110,6 @@ export function delayFloor(role: SystemRoleKey | null): 2 | 3 | null {
     case "applications":
       return 2;
     case "admin":
-    case "developer":
       return 3;
     default:
       return null;
@@ -118,7 +118,7 @@ export function delayFloor(role: SystemRoleKey | null): 2 | 3 | null {
 
 /**
  * The level from which a role hears about this delay by its role, or null:
- * Admin and Developer at L3 (every delay); Follow-up from L2 for maintenance
+ * Admin at L3 (every delay); Follow-up from L2 for maintenance
  * delays and for road incidents of the travelers it monitors (Supervisors,
  * Workers); the Applications Department from L2 for road incidents of Drivers
  * only (2026-12-22). A road incident whose traveler is unknown reaches Admin
@@ -126,7 +126,7 @@ export function delayFloor(role: SystemRoleKey | null): 2 | 3 | null {
  * their role (`hearsDelay`).
  */
 export function delayAudienceLevel(role: SystemRoleKey | null, delay: Pick<Delay, "kind" | "travelerRole">): 2 | 3 | null {
-  if (role === "admin" || role === "developer") return 3;
+  if (role === "admin") return 3;
   if (delay.kind === "maintenance") return role === "followup" ? 2 : null;
   return delayFloor(role) === 2 && monitorsTraveler(travelerRolesFor(role), delay.travelerRole) ? 2 : null;
 }

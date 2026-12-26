@@ -1216,20 +1216,14 @@ export type Messages = {
     forgotPassword: string;
     rememberMe: string;
     passwordHelpTitle: string;
-    passwordHelpDescription: string;
-    sendResetLink: string;
-    resetLinkSent: string;
-    resetNotArrived: string;
-    resetSendAgain: string;
-    /** Recovery with a one-time code from the Developer (2026-12-24), next to the email link. */
-    recovery: Record<"code" | "codePlaceholder" | "codeHint" | "submit" | "link" | "title" | "description" | "backToEmail" | "again"
-      /** After the code: the number for the Admin who calls. waitingLeft: {time}. */
+    /** Recovery with a one-time code from technical support: an Admin or the Developer. */
+    recovery: Record<"code" | "codePlaceholder" | "codeHint" | "submit" | "description" | "again"
+      /** After the code: the number for whoever calls from technical support. waitingLeft: {time}. */
       | "waitTitle" | "waitDescription" | "number" | "numberWarning" | "waiting" | "waitingLeft", string>;
     backToLogin: string;
     resetTitle: string;
     resetDescription: string;
     savePassword: string;
-    requestNewLink: string;
     pending: string;
     signOut: string;
     registration: {
@@ -1255,8 +1249,8 @@ export type Messages = {
     errors: Record<AuthErrorCode, string>;
   };
   accountReview: {
-    /** People waiting for an Admin to confirm their password recovery (2026-12-24). askedAt: {time}. */
-    recovery: Readonly<Record<"title" | "hint" | "askedAt" | "noPhone" | "unavailable" | "open" | "dialogTitle" | "stepCall" | "stepMeet" | "stepAsk" | "warning" | "number" | "spoke" | "confirm" | "confirming" | "deny" | "denyMessage", string>
+    /** Finding an account to make a code for (findMore: {count}), and people waiting for a confirmation (askedAt: {time}). */
+    recovery: Readonly<Record<"findTitle" | "findHint" | "findLabel" | "find" | "findNone" | "findMore" | "findFailed" | "title" | "hint" | "askedAt" | "noPhone" | "unavailable" | "open" | "dialogTitle" | "stepCall" | "stepMeet" | "stepAsk" | "warning" | "number" | "spoke" | "confirm" | "confirming" | "deny" | "denyMessage", string>
       & { results: Record<RecoveryConfirmResult, string> }>;
     title: string;
     description: string;

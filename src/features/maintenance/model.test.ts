@@ -125,7 +125,7 @@ test("past due, filters, sorting, pagination, and stats", () => {
 test("Maintenance Supervisor holds the module permissions; other business roles do not", () => {
   for (const permission of ["maintenance:manage", "workshops:manage", "trips:own"] as const) {
     assert.equal(hasPermission("supervisor", permission), true);
-    assert.equal(hasPermission("developer", permission), true);
+    assert.equal(hasPermission("developer", permission), permission === "trips:own", `developer ${permission} (2026-12-26)`);
     // Workers (2026-12-09) and Drivers (2026-12-10) hold trips:own for their own trips.
     const others = permission === "trips:own" ? (["admin", "followup"] as const) : (["admin", "followup", "worker", "driver"] as const);
     for (const role of others) assert.equal(ROLE_PERMISSIONS[role].includes(permission), false, `${role} ${permission}`);

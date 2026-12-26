@@ -6,7 +6,7 @@ import { distanceM, isInServiceRegion, TrackFilter } from "@/features/tracking/g
 import { signalEvidence, type DeviceHealth, type DeviceStatus, type LocationError } from "@/features/tracking/engine";
 import { acquireCamera, stopStream } from "@/features/live-camera/camera";
 import type { CameraState } from "@/features/live-camera/model";
-import { queryPermission, refusalFor } from "@/features/device-access/browser";
+import { queryPermission, questionAnswered, refusalFor } from "@/features/device-access/browser";
 import { fetchOwnTripActive } from "@/features/tracking/actions";
 import { DiagnosticLog, readDiagnosticsEnabled, type DiagnosticOutcome, type DiagnosticSource } from "@/features/tracking/diagnostics";
 import type { Messages } from "@/i18n/types";
@@ -427,13 +427,9 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
     } catch {
       // ignore
     }
-    // Both requests start here, inside the click (a user gesture), and are
-    // handled independently: a refused camera never blocks Location or the reverse.
+    // Location first, then the camera: a phone shows one permission question at a time. They are still handled
+    // independently: a refused Location never keeps the camera from being asked for, or the reverse.
     // The camera result (and its live preview) is shown as soon as it is known; Location may take longer.
-    const cameraRequest = requestCamera().then((stream) => {
-      setCameraPreview(stream);
-      setChecked(true);
-    });
     const locationRequest = "geolocation" in navigator
       ? new Promise<LocationProblem | null>((resolve) => {
         navigator.geolocation.getCurrentPosition(
@@ -446,6 +442,10 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
         if (location === "ask") setStatus("prompt");
       })
       : Promise.resolve();
+    const cameraRequest = questionAnswered("location", locationRequest).then(requestCamera).then((stream) => {
+      setCameraPreview(stream);
+      setChecked(true);
+    });
     await Promise.all([cameraRequest, locationRequest]);
     if (watchId.current === null && "geolocation" in navigator) {
       const geo = await queryPermission("location");
@@ -615,9 +615,11 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
       return result;
     };
     for (;;) {
-      // Both requests start inside the click (Start trip, or Try again) and run side by side; the trip needs both.
+      // The click (Start trip, or Try again) asks for Location, then the camera: a phone shows one question at a time.
+      // The camera does not wait for the first position, only for the Location question. The trip needs both.
       setLocating(true);
-      const [location, cameraProblem] = await Promise.all([obtainFix(), verifyCamera()]);
+      const fix = obtainFix();
+      const [location, cameraProblem] = await Promise.all([fix, questionAnswered("location", fix).then(verifyCamera)]);
       const locationProblem: LocationProblem | null = typeof location !== "string" ? null : location === "denied" ? await refusalFor("location") : location;
       setLocating(false);
       if (typeof location !== "string" && cameraProblem === null) return finish({ ok: true, fix: location });

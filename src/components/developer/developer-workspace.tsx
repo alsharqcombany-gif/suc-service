@@ -120,7 +120,9 @@ function Pagination({ label, page, pages, previous, next, locale, messages }: Re
   );
 }
 
-export function DeveloperUsers({ locale, messages, page, pages, accounts, hasNext, totals, search, role, unavailable }: CommonProps & {
+export function DeveloperUsers({ requests, locale, messages, page, pages, accounts, hasNext, totals, search, role, unavailable }: CommonProps & {
+  /** People waiting: password recoveries to confirm and registration requests. */
+  requests: ReactNode;
   page: number;
   pages: number | null;
   accounts: DeveloperAccount[];
@@ -144,6 +146,7 @@ export function DeveloperUsers({ locale, messages, page, pages, accounts, hasNex
 
   return <>
     <DashboardHeader title={copy.usersTitle} description={copy.usersDescription} messages={messages} showControls={false} showHeaderImage={false} />
+    <div className="developer-requests">{requests}</div>
 
     {totals ? (
       <nav className="developer-role-chips" aria-label={ui.byRole}>

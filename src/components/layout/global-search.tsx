@@ -34,7 +34,7 @@ function pagesOf({ messages, role }: SearchContext): { title: string; href: stri
       case "followup": return [page("dashboard", names.adminPages.dashboard), ...FOLLOWUP_PAGE_KEYS.map((key) => page(key, names.followupPages[key]))];
       case "applications": return [page("dashboard", names.adminPages.dashboard), ...APPLICATIONS_PAGE_KEYS.map((key) => page(key, names.applicationsPages[key]))];
       case "supervisor": return (["dashboard", ...SUPERVISOR_PAGE_KEYS] as const).map((key) => page(key, names.supervisorPages[key]));
-      case "developer": return [...DEVELOPER_PAGE_KEYS.map((key) => page(key, names.developerPages[key])), page("notifications", names.adminPages.notifications), page("support", names.adminPages.support)];
+      case "developer": return [...DEVELOPER_PAGE_KEYS.map((key) => page(key, names.developerPages[key])), page("communications", names.adminPages.communications), page("support", names.adminPages.support)];
       default: return isFieldRole(role) ? fieldNavigation(role, role).map((key) => page(key, fieldPageTitle(messages, key, role))) : [];
     }
   })();

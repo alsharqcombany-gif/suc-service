@@ -8,8 +8,8 @@ import type { Messages } from "@/i18n/types";
 const CHECK_MS = 4_000;
 
 /**
- * Shown on the device where the Developer's code was accepted (2026-12-24): the number the person reads out to the
- * Admin who calls them. The page checks by itself and becomes the new password form once the Admin has confirmed.
+ * Shown on the device where the recovery code was accepted (2026-12-24): the number the person reads out to the Admin or
+ * Developer who calls them. The page checks by itself and becomes the new password form once they have confirmed.
  */
 export function RecoveryWaiting({ locale, messages, number, seconds }: Readonly<{ locale: Locale; messages: Messages["auth"]; number: string; seconds: number }>) {
   const copy = messages.recovery;

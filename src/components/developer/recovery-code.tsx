@@ -12,8 +12,8 @@ import type { Messages } from "@/i18n/types";
 type Props = Readonly<{ locale: Locale; messages: Messages; account: Readonly<{ id: string; name: string; identifier: string }> }>;
 
 /**
- * Users page (Developer, 2026-12-24): makes a one-time password recovery code for one account and shows it once,
- * with the time left and what the person does with it. The Developer never sees or sets the password.
+ * Admin (account requests) or Developer (Users page): makes a one-time password recovery code for one
+ * account and shows it once, with the time left and what the person does with it. Nobody else sees or sets the password.
  */
 export function RecoveryCodeButton({ locale, messages, account }: Props) {
   const copy = messages.developerPage.recovery;

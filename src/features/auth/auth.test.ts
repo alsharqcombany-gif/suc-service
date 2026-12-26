@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { DASHBOARD_KEYS, ROLE_KEYS, SYSTEM_ROLES } from "../../lib/roles";
 import { applySessionCookiePolicy, shouldPersistSession } from "../../lib/supabase/cookie-policy";
 import { isPrivilegedSupabaseKey, SupabaseConfigError, validateSupabasePublicEnv } from "../../lib/supabase/env";
-import { mapAuthError, resetRequestAnswer, validateEmail, validateNewPassword } from "./errors";
+import { mapAuthError, validateEmail, validateNewPassword } from "./errors";
 import {
   accessibleDashboards,
   dashboardPermission,
@@ -56,9 +56,9 @@ describe("roles and permissions", () => {
     }
   });
 
-  it("limits driver transport assignment to Maintenance Supervisor (and Developer) (2026-12-10)", () => {
+  it("limits driver transport assignment to Maintenance Supervisor (2026-12-10; not the Developer since 2026-12-26)", () => {
     for (const role of ROLE_KEYS) {
-      assert.equal(hasPermission(role, "tasks:assign-transport"), role === "supervisor" || role === "developer", role);
+      assert.equal(hasPermission(role, "tasks:assign-transport"), role === "supervisor", role);
     }
   });
 
@@ -73,7 +73,7 @@ describe("roles and permissions", () => {
       const allowed = role === "supervisor" || role === "developer";
       // Workers (2026-12-09) and Drivers (2026-12-10) report their location for their own trips.
       assert.equal(hasPermission(role, "tracking:report"), allowed || role === "worker" || role === "driver", role);
-      assert.equal(hasPermission(role, "maintenance-photos:upload"), allowed, role);
+      assert.equal(hasPermission(role, "maintenance-photos:upload"), role === "supervisor", role);
       // The Trips area: Admin, Follow-up and, since 2026-12-22, the Applications Department (Drivers only).
       assert.equal(hasPermission(role, "tracking:manage"), ["admin", "followup", "applications", "developer"].includes(role), role);
       assert.equal(hasPermission(role, "tracking:geofences"), ["admin", "followup", "developer"].includes(role), role);
@@ -102,16 +102,16 @@ describe("roles and permissions", () => {
   it("gives Follow-up read-only fleet monitoring, bookmarks, and work review (2026-12-07)", () => {
     for (const role of ROLE_KEYS) {
       const followup = role === "followup" || role === "developer";
-      assert.equal(hasPermission(role, "fleet:view"), followup, role);
+      assert.equal(hasPermission(role, "fleet:view"), role === "followup", role);
       // Admin bookmarks vehicles from the branch page (user decision 2026-12-13).
-      assert.equal(hasPermission(role, "saved:use"), followup || role === "admin", role);
+      assert.equal(hasPermission(role, "saved:use"), role === "followup" || role === "admin", role);
       assert.equal(hasPermission(role, "work:review"), followup, role);
-      // Trip-start alerts (2026-12-17): the monitoring department (and the Developer, whose explicit list includes it).
+      // Trip-start alerts (2026-12-17): the monitoring department.
       // Applications (2026-12-22) hears its Drivers' trip starts; each department its own travelers (`travelerRolesFor`).
-      assert.equal(hasPermission(role, "trips:start-alerts"), followup || role === "applications", role);
+      assert.equal(hasPermission(role, "trips:start-alerts"), role === "followup" || role === "applications", role);
       assert.equal(hasPermission(role, "work:submit"), role === "worker" || role === "carwash" || role === "developer", role);
-      assert.equal(hasPermission(role, "notifications:operational"), ["admin", "followup", "applications", "developer"].includes(role), role);
-      assert.equal(hasPermission(role, "notifications:own"), ["supervisor", "worker", "driver", "carwash", "developer"].includes(role), role);
+      assert.equal(hasPermission(role, "notifications:operational"), ["admin", "followup", "applications"].includes(role), role);
+      assert.equal(hasPermission(role, "notifications:own"), ["supervisor", "worker", "driver", "carwash"].includes(role), role);
       // Follow-up never edits cards or workshops and never sees money.
       if (role === "followup") {
         for (const permission of ["maintenance:manage", "workshops:manage", "reports:financial", "accounts:review"] as const) assert.equal(hasPermission(role, permission), false, permission);
@@ -127,24 +127,23 @@ describe("roles and permissions", () => {
     assert.equal(hasPermission(null, "support:use"), false);
   });
 
-  it("gives Developer an explicit list: the 49 permissions it held, and every department's dashboard (2026-12-22)", () => {
-    // Step 1 of the Admin/Developer separation: same permissions as before, nothing removed.
+  it("gives Developer an explicit list without notifications or vehicles (2026-12-22, 2026-12-26)", () => {
     assert.deepEqual([...permissionsForRole("developer")], [
-      "dashboard:admin", "dashboard:followup", "dashboard:supervisor", "dashboard:worker", "dashboard:driver", "dashboard:carwash", "dashboard:applications",
-      "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:report", "tracking:manage", "tracking:geofences",
-      "trips:monitor-drivers", "trips:monitor-staff", "drivers:view", "maintenance-photos:upload", "support:use", "support:manage", "reports:view",
-      "reports:financial", "maintenance:manage", "workshops:manage", "trips:own", "fleet:view", "maintenance:request-update",
-      "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "saved:use", "notifications:operational",
-      "notifications:own", "work:submit", "work:review", "evaluations:manage", "fault-types:manage", "excellence:view", "tasks:assign",
-      "tasks:assigned", "tasks:assign-transport", "vault:manage", "trips:start-alerts", "work:hold-decide", "trips:close", "wallet:own",
-      "wallet:review", "inventory:manage",
+      "dashboard:worker", "dashboard:driver", "dashboard:carwash", "dashboard:applications",
+      "accounts:review", "accounts:view-as", "communications:manage", "tracking:report", "tracking:manage", "tracking:geofences",
+      "trips:monitor-drivers", "trips:monitor-staff", "drivers:view", "support:use", "support:manage", "trips:own", "work:submit",
+      "work:review", "evaluations:manage", "excellence:view", "tasks:assign", "tasks:assigned", "vault:manage", "work:hold-decide",
+      "trips:close", "wallet:own", "wallet:review", "inventory:manage",
     ]);
+    // User decision 2026-12-26: no notifications; nothing about vehicles in maintenance, delayed vehicles or their status.
+    for (const permission of ["notifications:operational", "notifications:own", "trips:start-alerts", "maintenance:manage", "workshops:manage",
+      "maintenance-photos:upload", "fleet:view", "maintenance:request-update", "maintenance:extension-decide", "maintenance:extension-override",
+      "delays:settings", "fault-types:manage", "tasks:assign-transport", "saved:use", "branches:manage", "reports:view", "reports:financial",
+      "dashboard:admin", "dashboard:followup", "dashboard:supervisor"] as const) assert.equal(hasPermission("developer", permission), false, permission);
     // No duplicates, nothing unknown; a permission added later is not granted automatically.
     assert.equal(new Set(DEVELOPER_PERMISSIONS).size, DEVELOPER_PERMISSIONS.length);
     for (const permission of DEVELOPER_PERMISSIONS) assert.ok(PERMISSIONS.includes(permission), permission);
-    assert.deepEqual(accessibleDashboards("developer"), [...DASHBOARD_KEYS]);
-    for (const dashboard of DASHBOARD_KEYS) assert.equal(hasPermission("developer", dashboardPermission(dashboard)), true, dashboard);
-    assert.equal(hasPermission("developer", "accounts:review"), true);
+    assert.deepEqual(accessibleDashboards("developer"), ["worker", "driver", "carwash", "applications"]);
   });
 
   it("keeps the Developer's field permissions read-only: it holds them but may not write (R2, 2026-12-22)", () => {
@@ -157,7 +156,7 @@ describe("roles and permissions", () => {
     assert.equal(mayWrite("worker", "work:submit"), true);
     assert.equal(mayWrite("driver", "trips:own"), true);
     // Everything else the Developer holds stays writable (monitoring, support, Admin-level, money, reviews).
-    for (const permission of ["tracking:manage", "tracking:geofences", "trips:close", "support:manage", "branches:manage", "vault:manage", "wallet:review", "work:review", "evaluations:manage", "work:hold-decide", "tasks:assign"] as const) {
+    for (const permission of ["tracking:manage", "tracking:geofences", "trips:close", "support:manage", "vault:manage", "wallet:review", "work:review", "evaluations:manage", "work:hold-decide", "tasks:assign"] as const) {
       assert.equal(mayWrite("developer", permission), true, permission);
     }
     assert.equal(mayWrite("admin", "maintenance:manage"), false, "no permission, no write");
@@ -313,7 +312,7 @@ describe("clean routes", () => {
     assert.equal(toInternalPath("/trips", "ar", "developer"), "/ar/admin/trips");
     assert.equal(toInternalPath("/support", "ar", "developer"), "/ar/admin/support");
     assert.equal(toInternalPath("/notifications", "ar", "developer"), "/ar/notifications");
-    assert.equal(toInternalPath("/vehicles", "ar", "developer"), "/ar/followup/vehicles");
+    assert.equal(toInternalPath("/vehicles", "ar", "developer"), "/ar/followup/vehicles", "its owner's page, which refuses the Developer");
     assert.equal(toInternalPath("/workshops/x", "ar", "developer"), "/ar/supervisor/workshops/x");
     assert.equal(toInternalPath("/dashboards/followup", "ar", "developer"), "/ar/roles/followup");
   });
@@ -475,18 +474,5 @@ describe("account profile rules per role (2026-12-22)", () => {
     const read = readAccountProfile({ profile: { age: 30, phone: "+966 50 123 4567", nationality: "سعودي", shift: "صباحي" } });
     assert.ok(read);
     assert.equal(read.branch, undefined);
-  });
-});
-
-describe("asking for a reset email", () => {
-  it("never answers differently for an address that has an account", () => {
-    // Supabase returns these only for registered addresses.
-    assert.equal(resetRequestAnswer({ code: "over_email_send_rate_limit", status: 429 }), "sent");
-    assert.equal(resetRequestAnswer({ code: "unexpected_failure", status: 500 }), "sent");
-    assert.equal(resetRequestAnswer(null), "sent");
-  });
-  it("says so when the limit or the outage is the same for everyone", () => {
-    assert.equal(resetRequestAnswer({ code: "over_request_rate_limit", status: 429 }), "rateLimited");
-    assert.equal(resetRequestAnswer({ name: "AuthRetryableFetchError", status: 0 }), "unavailable");
   });
 });

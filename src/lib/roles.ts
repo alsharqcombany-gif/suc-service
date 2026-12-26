@@ -48,8 +48,8 @@ export function isFieldRole(value: string | null | undefined): value is FieldRol
 
 /**
  * `developer` is the protected system-level role for the system developer and
- * technical support. It has a dedicated system console and can open every
- * business dashboard. Exactly one account may hold it (see `npm run create-developer`).
+ * technical support. It has a dedicated system console and can open the field and
+ * Applications dashboards (none that is about vehicles, user decision 2026-12-26). Exactly one account may hold it (see `npm run create-developer`).
  */
 export const ROLE_KEYS = [...DASHBOARD_KEYS, "developer"] as const;
 

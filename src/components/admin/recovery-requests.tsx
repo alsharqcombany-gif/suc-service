@@ -13,14 +13,14 @@ import type { RecoveryRequest } from "@/features/auth/recovery-server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
-type Props = Readonly<{ locale: Locale; messages: Messages; /** null: could not be read. */ requests: readonly RecoveryRequest[] | null }>;
+type Props = Readonly<{ locale: Locale; messages: Messages; /** null: could not be read. */ requests: readonly RecoveryRequest[] | null; /** How often to look again; a reader without notifications gets no signal. */ pollMs?: number }>;
 
 /**
- * Admin, above the registration requests (2026-12-24): people who typed the Developer's recovery code and wait for a
- * confirmation. The Admin calls the registered phone and types the number the person reads out; the number itself is
+ * Admin (Notifications, account requests) and Developer (Users page), above the registration requests: people who typed their recovery code and wait for a
+ * confirmation. The manager calls the registered phone and types the number the person reads out; the number itself is
  * never shown here. Nothing shows while nobody waits.
  */
-export function RecoveryRequests({ locale, messages, requests }: Props) {
+export function RecoveryRequests({ locale, messages, requests, pollMs }: Props) {
   const copy = messages.accountReview.recovery;
   const router = useRouter();
   const wanted = useSearchParams().get("recovery");
@@ -39,8 +39,8 @@ export function RecoveryRequests({ locale, messages, requests }: Props) {
     url.searchParams.delete("recovery");
     window.history.replaceState(null, "", url);
   };
-  // A recovery reaches the Admin as a notification; its time can also run out.
-  useLiveUpdates(["notifications", "accounts"], () => router.refresh(), { minGapMs: 1_000, liveMs: 60_000, baseMs: 30_000 });
+  // A recovery arrives as a notification; its time can also run out.
+  useLiveUpdates(["notifications", "accounts"], () => router.refresh(), { minGapMs: 1_000, liveMs: pollMs ?? 60_000, baseMs: pollMs ?? 30_000 });
   const time = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: SAUDI_TIME_ZONE });
 
   if (requests === null) return <p className="notice tone-danger" role="alert">{copy.unavailable}</p>;

@@ -11,7 +11,8 @@ import type { LiveArea, LiveSignal } from "../live/model";
  * Counting rules (each item is counted once, in one badge):
  * - `support`: tickets with activity the reader has not seen (unchanged rule).
  * - `accountRequests`: registration requests still open (pending or being
- *   approved) for a requestable role — the Accounts tab of Notifications.
+ *   approved) for a requestable role — the Accounts tab of Notifications (the
+ *   Developer's Users page).
  * - `delayedVehicles`: vehicles with an unresolved delay, per branch — the
  *   sum of the Branches page's "delayed vehicles" column.
  * - `onTheRoad`: accounts with an open trip (one open trip per account) — the
@@ -62,8 +63,8 @@ const BADGE_PERMISSION: Readonly<Record<NavBadgeKey, Permission | readonly Permi
 
 /**
  * The badges each role's sidebar shows. Only these are counted, so a role
- * never pays for a badge it has no navigation item for (the Developer holds
- * the 49 permissions of its explicit list but its sidebar has only Notifications and Support).
+ * never pays for a badge it has no navigation item for (the Developer's
+ * sidebar counts only Users and Support).
  */
 const ROLE_BADGES: Readonly<Record<SystemRoleKey, readonly NavBadgeKey[]>> = {
   // Branches has no count (user request 2026-12-17): `delayedVehicles` is not shown, so it is not counted.

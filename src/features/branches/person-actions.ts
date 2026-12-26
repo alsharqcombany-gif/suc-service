@@ -10,6 +10,7 @@ import { loadBranchOptions } from "@/features/branches/server";
 import { isUuid } from "@/features/maintenance/model";
 import { defaultLocale } from "@/i18n/config";
 import { profileBranchRule } from "@/lib/roles";
+import { inChunks } from "@/lib/supabase/in-chunks";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -154,12 +155,13 @@ export async function updatePersonWork(branchId: unknown, userId: unknown, input
       if (!(await pickShift(person, shift.id, auth.user.id))) return { ok: false, error: "invalidShift" };
       await syncProfileShift(client, person, shift.names[defaultLocale]);
     }
+    // In chunks: hundreds of vehicles do not fit in one request. A failure part way is safe to save again.
     if (vehicles && vehicles.release.length > 0) {
-      const { error } = await client.from("vehicles").update({ supervisor_id: null }).in("id", vehicles.release).eq("supervisor_id", person);
+      const { error } = await inChunks(vehicles.release, (chunk) => client.from("vehicles").update({ supervisor_id: null }).in("id", chunk).eq("supervisor_id", person));
       if (error) throw new Error(`release vehicles failed (${error.code})`);
     }
     if (vehicles && vehicles.take.length > 0) {
-      const { error } = await client.from("vehicles").update({ supervisor_id: person }).in("id", vehicles.take).eq("branch_id", pageBranch);
+      const { error } = await inChunks(vehicles.take, (chunk) => client.from("vehicles").update({ supervisor_id: person }).in("id", chunk).eq("branch_id", pageBranch));
       if (error) throw new Error(`take vehicles failed (${error.code})`);
     }
     if (move !== undefined) await setHomeBranch(client, (await readUser(client, person)) ?? user, move);

@@ -34,7 +34,7 @@ export type LiveSignal = Readonly<{
 }>;
 
 /**
- * The channels a tab listens to; must match `public.live_topics`, which refuses any other. In the
+ * The channels a tab listens to; must match `public.live_topics`, which may allow more but refuses any other. In the
  * "view as" tab the signed-in account is an Admin or the Developer: it hears the Admin role (every
  * branch), never the viewed person's own channel.
  */
@@ -47,7 +47,8 @@ export function liveTopics(user: Readonly<{ id: string; role: SystemRoleKey | nu
     case "followup": return [own, "live:role:followup"];
     // Applications Department (2026-12-22): Drivers' trips and road incidents, every branch.
     case "applications": return [own, "live:role:applications"];
-    case "developer": return [own, "live:role:developer", "live:role:admin", "live:role:followup", "live:role:applications"];
+    // No Follow-up channel since 2026-12-26: its pages (vehicles, workshops) are closed to the Developer.
+    case "developer": return [own, "live:role:developer", "live:role:admin", "live:role:applications"];
     case "supervisor": return user.branchId ? [own, `live:branch:${user.branchId.toLowerCase()}`] : [own];
     default: return [own];
   }

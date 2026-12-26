@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { isLocale, type Locale, defaultLocale } from "@/i18n/config";
 import { REMEMBER_ME_COOKIE } from "@/lib/supabase/cookie-policy";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { mapAuthError, resetRequestAnswer, validateEmail, validateNewPassword, type AuthErrorCode } from "./errors";
+import { mapAuthError, validateNewPassword, type AuthErrorCode } from "./errors";
 import { resolveAccountStatus } from "./accounts";
 import { parseLoginIdentifier } from "../registration/model";
 import bcrypt from "bcryptjs";
@@ -13,7 +13,6 @@ import { lookupLoginEmail, lookupPendingRequestHash } from "../registration/supa
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { recordLoginFailure, recordLoginSuccess, recordLogout, recordPasswordReset } from "./audit-events";
 import { rememberChoice } from "./remember-me";
-import { requestOrigin, trustedAppOrigin } from "./request-origin";
 import { getRoleHomePath, loginPath, safeNextPath } from "./routes";
 import { authorize, effectiveRoleOf, getSignedInUser } from "./session";
 import { attemptAllowed } from "./throttle";
@@ -21,7 +20,7 @@ import { setRecoveredPassword } from "./recovery-server";
 import { VIEW_AS_COOKIE } from "../view-as/model";
 
 /** `email` is echoed back so the form keeps it after a failed attempt; passwords never are. */
-export type AuthFormState = Readonly<{ error?: AuthErrorCode; status?: "sent"; email?: string }> | undefined;
+export type AuthFormState = Readonly<{ error?: AuthErrorCode; email?: string }> | undefined;
 
 function readLocale(formData: FormData): Locale {
   const value = formData.get("locale");
@@ -113,34 +112,6 @@ export async function signOut(formData: FormData): Promise<void> {
   redirect(loginPath(locale, { status: "signedOut" }));
 }
 
-export async function requestPasswordReset(_state: AuthFormState, formData: FormData): Promise<AuthFormState> {
-  const locale = readLocale(formData);
-  const email = readString(formData, "email").trim();
-  const emailError = validateEmail(email);
-  if (emailError) return { error: emailError, email };
-
-  // The deployment's own address (APP_ORIGIN) when it is set, never one the browser names; Supabase checks it against its allow list too.
-  const origin = (await trustedAppOrigin()) ?? (await requestOrigin());
-  if (!origin) return { error: "unavailable", email };
-
-  try {
-    if (!(await attemptAllowed(createSupabaseAdminClient(), "reset-email", email))) return { error: "rateLimited", email };
-    const supabase = await createSupabaseServerClient();
-    // Supabase only honors redirect URLs on the project's allow list.
-    // The locale in `next` is saved by /auth/confirm, which then opens the clean `/reset-password`.
-    const redirectTo = `${origin}/auth/confirm?next=${encodeURIComponent(`/${locale}/reset-password`)}`;
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
-    // The reason, never the address: a delivery that keeps failing must show up somewhere.
-    if (error) console.error("[auth] reset email not sent", error.code ?? error.name, error.status);
-    const answer = resetRequestAnswer(error);
-    if (answer !== "sent") return { error: answer, email };
-  } catch {
-    return { error: "unavailable", email };
-  }
-  await recordPasswordReset({ step: "requested", email });
-  return { status: "sent", email };
-}
-
 export async function updatePassword(_state: AuthFormState, formData: FormData): Promise<AuthFormState> {
   const locale = readLocale(formData);
   const password = readString(formData, "password");
@@ -161,7 +132,7 @@ export async function updatePassword(_state: AuthFormState, formData: FormData):
     const supabase = await createSupabaseServerClient();
     const { data, error } = await supabase.auth.updateUser({ password });
     if (error) return { error: mapAuthError(error) };
-    await recordPasswordReset({ step: "completed", userId: data.user.id });
+    await recordPasswordReset(data.user.id);
     // Require a fresh sign-in with the new password.
     await supabase.auth.signOut({ scope: "local" });
   } catch {

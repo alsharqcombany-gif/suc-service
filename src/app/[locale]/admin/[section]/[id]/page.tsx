@@ -3,7 +3,6 @@ import { Suspense } from "react";
 import { TripDetailContent } from "@/components/admin/trip-pages";
 import { FollowupLoading, MonitorCardPage } from "@/components/followup/pages";
 import { AppShell } from "@/components/layout/app-shell";
-import { hasPermission } from "@/features/auth/permissions";
 import { requireUser } from "@/features/auth/session";
 import { isUuid } from "@/features/tracking/model";
 import { getMessages } from "@/i18n/dictionaries";
@@ -18,8 +17,7 @@ export default async function AdminRecordRoute({ params }: { params: Promise<{ l
   const { locale: localeParam, section, id } = await params;
   if (!isLocale(localeParam) || (section !== "trips" && section !== "cards") || !isUuid(id)) notFound();
 
-  const user = await requireUser(localeParam, { permission: "dashboard:admin", returnTo: `/${section}/${id}` });
-  if (!hasPermission(user.role, section === "trips" ? "tracking:manage" : "branches:manage")) notFound();
+  const user = await requireUser(localeParam, { permission: section === "trips" ? "tracking:manage" : "branches:manage", returnTo: `/${section}/${id}` });
   const messages = await getMessages(localeParam);
 
   return (

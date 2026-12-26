@@ -1,10 +1,11 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { AccountRequestsPanel } from "@/components/admin/account-requests-panel";
+import { RecoveryAccounts } from "@/components/admin/recovery-accounts";
 import { RecoveryRequests } from "@/components/admin/recovery-requests";
 import { NotificationsTabs } from "@/components/admin/notifications-tabs";
 import { AppShell } from "@/components/layout/app-shell";
 import { listRecoveryRequests } from "@/features/auth/recovery-server";
-import { requireUser } from "@/features/auth/session";
+import { isViewTabRequest, requireUser } from "@/features/auth/session";
 import { loadNotificationsPageFor, reportNotificationError } from "@/features/notifications/server";
 import { listRegistrationRequests } from "@/features/registration/server";
 import { getMessages } from "@/i18n/dictionaries";
@@ -15,8 +16,11 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
   if (!isLocale(localeParam)) notFound();
 
   const user = await requireUser(localeParam, { permission: "accounts:review", returnTo: "/notifications" });
-  const [messages, pendingRequests, recoveryRequests, feed] = await Promise.all([
+  // The Developer has no notifications (user decision 2026-12-26); the account requests are on their Users page.
+  if (user.role === "developer") redirect("/users");
+  const [messages, viewing, pendingRequests, recoveryRequests, feed] = await Promise.all([
     getMessages(localeParam),
+    isViewTabRequest(),
     listRegistrationRequests(),
     listRecoveryRequests().catch(() => null),
     loadNotificationsPageFor(user).catch((error: unknown) => {
@@ -38,7 +42,7 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
         urgentLabel={messages.notificationsCenter.urgentLabel}
         accountRequestsLabel={messages.accountReview.title}
         notificationsMessages={messages}
-        accountRequestsContent={<><RecoveryRequests locale={localeParam} messages={messages} requests={recoveryRequests} /><AccountRequestsPanel locale={localeParam} messages={messages} result={pendingRequests} /></>}
+        accountRequestsContent={<>{viewing ? null : <RecoveryAccounts locale={localeParam} messages={messages} />}<RecoveryRequests locale={localeParam} messages={messages} requests={recoveryRequests} /><AccountRequestsPanel locale={localeParam} messages={messages} result={pendingRequests} /></>}
       />
     </AppShell>
   );

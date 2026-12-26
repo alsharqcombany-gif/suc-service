@@ -37,7 +37,7 @@ GitHub Actions runs `npm ci`, `npm audit --omit=dev --audit-level=high`, lint, t
 
 **Vercel cannot deploy unverified code:** `vercel.json` sets the build command to `npm run vercel-build` (`verify`, then `next build`), so a commit that fails lint, types or tests produces no deployment, whether it arrives through the Git integration or the deploy hook. Make sure the Vercel project settings do not override the build command.
 
-After those checks pass on `main`, the workflow sends a `POST` to the repository secret `DEPLOY_HOOK_URL`. Add the deployment provider's production deploy hook URL as that secret to enable automatic deployment. Until it is configured, CI still runs and the deployment job reports that deployment was skipped. Configure the app's production environment variables (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and `APP_ORIGIN`, plus any server-only values the deployment needs) in the hosting provider. The hosting provider and production environment are not selected by this repository, so provider setup, Supabase production configuration, and deploy-hook behavior must be confirmed there.
+After those checks pass on `main`, the workflow sends a `POST` to the repository secret `DEPLOY_HOOK_URL`. Add the deployment provider's production deploy hook URL as that secret to enable automatic deployment. Until it is configured, CI still runs and the deployment job reports that deployment was skipped. Configure the app's production environment variables (`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, plus any server-only values the deployment needs) in the hosting provider. The hosting provider and production environment are not selected by this repository, so provider setup, Supabase production configuration, and deploy-hook behavior must be confirmed there.
 
 ## Environment variables
 
@@ -46,7 +46,6 @@ After those checks pass on `main`, the workflow sends a `POST` to the repository
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase dashboard → Project Settings → Data API (`https://<ref>.supabase.co`) | Public |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Project Settings → API Keys → publishable key (`sb_publishable_…`), or the legacy `anon` key | Public (protected by RLS) |
 | `SUPABASE_SECRET_KEY` | Project Settings → API Keys → Secret keys (`sb_secret_…`) | **Server-only.** Used only by registration requests, their review and account setup, and the provisioning scripts |
-| `APP_ORIGIN` | The app's public origin, e.g. `https://app.example.com` | **Server-only.** Base for links the app builds itself. Required in production |
 | `ADMIN_EMAIL` | Email of the single Admin account ("Ali") | Server-only, used by `npm run create-admin` |
 | `DEVELOPER_EMAIL` | Email of the single Developer account | **Server-only.** Used by `npm run create-developer`, and by the server to decide which account may hold the Developer role. Leave it empty to disable the role. |
 | `AUDIT_INTEGRITY_KEY` | Random secret key for HMAC-SHA-256 audit record hashes | **Server-only.** Optional but recommended; keep stable and outside the database |
@@ -62,9 +61,7 @@ The secret key is read only in `src/lib/supabase/admin.ts` (marked `server-only`
 1. Create a project (or reuse one) and copy the URL and publishable key into `.env.local`.
 2. **Authentication → Sign In / Providers**: keep Email enabled. Leave **"Allow new users to sign up" turned off**; accounts are created by the server only when the Admin approves a request, so the public signup endpoint is not needed.
 3. **Authentication → URL Configuration**: set *Site URL* to the deployed origin (`http://localhost:3000` for local work), and add `http://localhost:3000/auth/confirm` (and each deployed origin's `/auth/confirm`) to *Redirect URLs*.
-4. **Authentication → Emails → Reset Password** (recommended): change the link so it works on any device:
-   `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next={{ .RedirectTo }}`
-   Leave it as the default, and the PKCE `?code=` flow also works, but only in the browser that requested the reset.
+4. **Password reset emails are not used.** The only way to a new password is a one-time code from an Admin or the Developer (Notifications › account requests), so no SMTP or email template is needed for it.
 5. **Create the single Admin** ("Ali") with `npm run create-admin`. It needs `SUPABASE_SECRET_KEY` and `ADMIN_EMAIL` in `.env.local`. It refuses if an Admin already exists or the email is taken. It generates a strong random password and writes it **only** to `.admin-credentials.local` (owner-only, git-ignored, never printed). Move the password to a password manager and delete the file.
 6. **Create the single Developer** (system developer and technical support) with `npm run create-developer`. See [Developer provisioning](#developer-provisioning).
 7. **Other users** register through the approval-based flow described in [Registration](#registration-approval-based). No account exists until the Admin approves a request.
@@ -125,7 +122,7 @@ URLs are clean: no locale and no role segment. `http://localhost:3000/` is the s
 | `/maintenance-cards`, `/workshops` (and `/{id}`) | Maintenance Supervisor (Developer can open) |
 | `/users`, `/activity` | Developer console only. The Developer `/` includes **System health** (see [Operations](#operations)) |
 | `/dashboards/{admin\|followup\|supervisor\|worker\|driver}` | Developer only: open a business role's dashboard. Everyone else is sent to `/` |
-| `/auth/confirm` | Completes email links (`token_hash` or `code`); a localized `next` saves its language |
+| `/auth/confirm` | Completes invitation links (`token_hash`); a password recovery link opens nothing and leads to `/forgot-password` |
 | `GET /api/auth/session` | Current user `{ id, email, role, permissions }`; 401 signed out, 403 no role |
 
 ## Authentication architecture

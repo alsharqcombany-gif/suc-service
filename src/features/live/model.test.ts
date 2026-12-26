@@ -11,7 +11,7 @@ test("each role hears itself, its role when it sees every branch, or its own bra
   assert.deepEqual(topics("admin"), [own, "live:role:admin"]);
   assert.deepEqual(topics("followup"), [own, "live:role:followup"]);
   assert.deepEqual(topics("applications"), [own, "live:role:applications"]);
-  assert.deepEqual(topics("developer"), [own, "live:role:developer", "live:role:admin", "live:role:followup", "live:role:applications"]);
+  assert.deepEqual(topics("developer"), [own, "live:role:developer", "live:role:admin", "live:role:applications"]);
   assert.deepEqual(topics("supervisor", branch), [own, `live:branch:${branch.toLowerCase()}`]);
   assert.deepEqual(topics("supervisor"), [own], "no branch: nothing about any branch");
   for (const role of ["worker", "driver", "carwash"] as const) assert.deepEqual(topics(role, branch), [own]);

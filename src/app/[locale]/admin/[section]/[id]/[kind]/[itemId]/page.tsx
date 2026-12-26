@@ -18,8 +18,7 @@ export default async function AdminBranchProfileRoute({ params }: { params: Prom
   const { locale: localeParam, section, id, kind, itemId } = await params;
   if (!isLocale(localeParam) || section !== "branches" || (kind !== "team" && kind !== "vehicles") || !isUuid(id) || !isUuid(itemId)) notFound();
 
-  const user = await requireUser(localeParam, { permission: "dashboard:admin", returnTo: `/branches/${id}/${kind}/${itemId}` });
-  if (!hasPermission(user.role, "branches:manage")) notFound();
+  const user = await requireUser(localeParam, { permission: "branches:manage", returnTo: `/branches/${id}/${kind}/${itemId}` });
   const messages = await getMessages(localeParam);
   const base = { locale: localeParam, messages, branchId: id };
   const loading = (

@@ -12,9 +12,9 @@ import { getLocalizedPath, isLocale } from "@/i18n/config";
 import { getMessages } from "@/i18n/dictionaries";
 
 /**
- * Reached with the Developer's recovery code (a ticket cookie on this device,
- * 2026-12-24): first the number for the Admin who confirms, then the form; or from the recovery email via /auth/confirm, which establishes a
- * short-lived session. Without either, the code or link is invalid or expired.
+ * Reached with a recovery code (a ticket cookie on this device): first the number for the Admin or Developer who
+ * calls, then the form; or from an invitation link via /auth/confirm, which establishes a session. Without either
+ * there is nothing to set, and the person needs a code.
  */
 export default async function ResetPasswordPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale: localeParam } = await params;
@@ -40,9 +40,9 @@ export default async function ResetPasswordPage({ params }: { params: Promise<{ 
         <NewPasswordForm locale={localeParam} messages={auth} />
       ) : (
         <>
-          <AuthNotice tone="danger">{recoveryOver ? auth.errors.recoveryExpired : auth.errors.linkInvalid}</AuthNotice>
+          <AuthNotice tone="danger">{auth.errors.recoveryExpired}</AuthNotice>
           <p className="auth-switch">
-            <Link href={`${getLocalizedPath(localeParam, "forgot-password")}${recoveryOver ? "?by=code" : ""}`}>{recoveryOver ? auth.recovery.again : auth.requestNewLink}</Link>
+            <Link href={getLocalizedPath(localeParam, "forgot-password")}>{auth.recovery.again}</Link>
           </p>
         </>
       )}

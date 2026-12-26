@@ -24,6 +24,7 @@
 # misc
 .DS_Store
 *.pem
+*.key
 
 # debug
 npm-debug.log*
@@ -36,8 +37,8 @@ yarn-error.log*
 !.env.example
 
 # one-time credentials written by `npm run create-admin` / `npm run create-developer`
-.admin-credentials.local
-.developer-credentials.local
+.admin-credentials.local*
+.developer-credentials.local*
 
 # vercel
 .vercel
@@ -69,6 +70,21 @@ Thumbs.db
 
 # database snapshots contain operational/personal data: keep them outside the repository (see docs/operations/BACKUP-AND-RECOVERY.md)
 /db/backups/
+*.dump
+*.sql.gz
+*.age
+
+# company documents and saved web pages in the project root: keep them on this computer only
+/*.pdf
+/*.html
+/*.doc
+/*.docx
+/*.xls
+/*.xlsx
+
+# internal audit reports describe open weaknesses: remove this rule only once the repository is private
+/docs/production/
 
 # test accounts used for UI checks
-/accounts.txt
+/accounts*.txt
+/accounts*.json

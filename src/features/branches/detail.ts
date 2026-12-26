@@ -6,6 +6,7 @@ import { listBranchAssignments, loadBranchTeam, reportAssignmentError, type Bran
 import type { AssignedTask } from "@/features/assignments/model";
 import { listTaskTypeOptions, reportWorkError } from "@/features/work/server";
 import type { TaskTypeOption } from "@/features/work/model";
+import { inChunks } from "@/lib/supabase/in-chunks";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { loadRatings, type PersonRating } from "./profiles";
 
@@ -60,13 +61,14 @@ export async function loadBranchDetail(branchId: string): Promise<{ ok: true; de
     ]);
     if (branch.error || vehicles.error) throw new Error(`branch detail failed (${branch.error?.code ?? vehicles.error?.code})`);
     const vehicleRows = (vehicles.data ?? []) as VehicleRow[];
-    const cards = vehicleRows.length === 0 ? { data: [], error: null } : await client
+    // In chunks: a branch with hundreds of vehicles does not fit in one request.
+    const cards = await inChunks(vehicleRows.map((row) => row.id), (chunk) => client
       .from("maintenance_cards")
       .select("vehicle_id,card_number,stage,priority,due_at,center:maintenance_centers(name)")
-      .in("vehicle_id", vehicleRows.map((row) => row.id))
-      .eq("status", "open");
+      .in("vehicle_id", chunk)
+      .eq("status", "open"));
     if (cards.error) throw new Error(`branch cards failed (${cards.error.code})`);
-    const cardByVehicle = new Map(((cards.data ?? []) as unknown as CardRow[]).map((row) => [row.vehicle_id, row]));
+    const cardByVehicle = new Map((cards.data as unknown as CardRow[]).map((row) => [row.vehicle_id, row]));
 
     const branchSupervisor = (branch.data as { supervisor_id: string | null } | null)?.supervisor_id ?? null;
     const supervisorIds = [...new Set(vehicleRows.map((row) => row.supervisor_id).filter((id): id is string => id !== null))];

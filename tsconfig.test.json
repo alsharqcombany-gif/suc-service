@@ -35,6 +35,8 @@
     "src/features/auth/permissions.ts",
     "src/features/device-access/model.ts",
     "src/features/device-access/model.test.ts",
+    "src/features/device-access/browser.ts",
+    "src/features/device-access/browser.test.ts",
     "src/features/live/model.ts",
     "src/features/live/model.test.ts",
     "src/features/live/task.ts",

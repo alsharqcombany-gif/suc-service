@@ -3,18 +3,19 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { getAuditLogger, getAuditRequestContext } from "@/features/audit/server";
 import type { AuditEventInput } from "@/features/audit/types";
-import { MAX_PASSWORD_BYTES, normalizePhone, parseLoginIdentifier } from "@/features/registration/model";
+import { isInternalEmail, MAX_PASSWORD_BYTES, normalizePhone, parseLoginIdentifier } from "@/features/registration/model";
 import { lookupLoginEmail } from "@/features/registration/supabase";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { ROLE_BY_KEY, type SystemRoleKey } from "@/lib/roles";
+import { loadAccounts } from "./account-directory";
 import { accountDisplayName, accountLabel } from "./display-name";
 import { mapAuthError, validateNewPassword, type AuthErrorCode } from "./errors";
-import { newRecoveryCode, newRecoveryTicket, parseRecoveryCode, RECOVERY_COOKIE, RECOVERY_NUMBER_DIGITS, recoveryCodeHash, recoveryCookieOptions, recoveryNumber, recoveryNumberHash, recoveryTicketHash, type RecoveryConfirmResult, type RecoveryCreateResult, type RecoveryState } from "./recovery";
+import { newRecoveryCode, newRecoveryTicket, parseRecoveryCode, RECOVERY_COOKIE, RECOVERY_NUMBER_DIGITS, recoveryCodeHash, recoveryCookieOptions, recoveryNumber, recoveryNumberHash, recoveryTicketHash, type RecoveryConfirmResult, type RecoveryCreateResult, type RecoverySearch, type RecoveryState } from "./recovery";
 import { effectiveRoleOf, getSignedInUser, isViewTabRequest } from "./session";
 import { attemptAllowed, throttleBucket } from "./throttle";
 
-/** Database calls of password recovery (migration 20261224210000). No code or password is ever logged. */
+/** Database calls of password recovery (migrations 20261224210000 and 20261226120000). No code or password is ever logged. */
 
 const secret = () => process.env.SUPABASE_SECRET_KEY ?? "";
 
@@ -31,12 +32,44 @@ async function audit(event: Omit<AuditEventInput, "request">): Promise<boolean> 
   return false;
 }
 
-/** Makes a code for an account. Only the real Developer, never while viewing as someone; refused unless it is recorded. */
+/** Who manages recoveries: the real, signed-in Admin or Developer; never while viewing as someone. */
+async function recoveryManager() {
+  const user = await getSignedInUser().catch(() => null);
+  if (!user || (user.role !== "admin" && user.role !== "developer") || (await isViewTabRequest())) return null;
+  return { id: user.id, actor: { type: "user", userId: user.id, role: ROLE_BY_KEY[user.role] } as const };
+}
+
+/** At most this many accounts are shown for a search. */
+const SEARCH_LIMIT = 8;
+
+/** Accounts a manager can make a code for: active, with a role, not their own and not the Developer's (checked again by the database). */
+export async function searchRecoveryAccounts(typed: string): Promise<RecoverySearch> {
+  const manager = await recoveryManager();
+  const query = typed.trim().toLowerCase().slice(0, 100);
+  if (!manager || !query) return { accounts: [], more: false };
+  const admin = createSupabaseAdminClient();
+  // The directory holds no phone numbers: a whole number is looked up as at sign-in.
+  const phone = normalizePhone(query);
+  const [rows, phoneEmail] = await Promise.all([loadAccounts(admin), phone ? lookupLoginEmail(admin, phone, phone) : null]);
+  const found = rows.flatMap((row) => {
+    const role = effectiveRoleOf(row);
+    if (!role || role === "developer" || row.id === manager.id || (row.banned_until && Date.parse(row.banned_until) > Date.now())) return [];
+    const text = (value: unknown) => (typeof value === "string" ? value : "");
+    const email = isInternalEmail(row.email) ? "" : row.email ?? "";
+    const username = text(row.app_metadata.username);
+    const name = accountLabel(row, email || "—");
+    const matches = [name, username, email].some((value) => value.toLowerCase().includes(query)) || (phoneEmail && row.email === phoneEmail);
+    return matches ? [{ id: row.id, name, identifier: username || email || "—", role }] : [];
+  }).sort((a, b) => a.name.localeCompare(b.name, "ar"));
+  return { accounts: found.slice(0, SEARCH_LIMIT), more: found.length > SEARCH_LIMIT };
+}
+
+/** Makes a code for an account; refused unless it is recorded. */
 export async function createRecoveryCode(userId: string): Promise<RecoveryCreateResult> {
-  const developer = await getSignedInUser().catch(() => null);
-  if (!developer || developer.role !== "developer" || (await isViewTabRequest())) return { ok: false, error: "forbidden" };
-  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(userId)) return { ok: false, error: "account" };
-  const actor = { type: "user", userId: developer.id, role: ROLE_BY_KEY.developer } as const;
+  const manager = await recoveryManager();
+  if (!manager) return { ok: false, error: "forbidden" };
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(userId) || userId === manager.id) return { ok: false, error: "account" };
+  const { actor } = manager;
   const entity = { type: "user", id: userId } as const;
   try {
     const admin = createSupabaseAdminClient();
@@ -44,9 +77,9 @@ export async function createRecoveryCode(userId: string): Promise<RecoveryCreate
     const email = data.user?.email;
     if (!email) return { ok: false, error: "account" };
     const code = newRecoveryCode();
-    const created = await admin.rpc("password_recovery_create", { p_user: userId, p_actor: developer.id, p_code_hash: recoveryCodeHash(secret(), email, code) });
+    const created = await admin.rpc("password_recovery_create", { p_user: userId, p_actor: manager.id, p_code_hash: recoveryCodeHash(secret(), email, code) });
     if (created.error || typeof created.data !== "string") {
-      const refusal = /suc:recovery_(forbidden|account|admin|limit)/.exec(created.error?.message ?? "")?.[1] as "forbidden" | "account" | "admin" | "limit" | undefined;
+      const refusal = /suc:recovery_(forbidden|account|limit)/.exec(created.error?.message ?? "")?.[1] as "forbidden" | "account" | "limit" | undefined;
       if (!refusal) report("create", created.error?.code);
       await audit({ action: "auth.password.recovery_code_created", actor, entity, outcome: "failure", failureReason: refusal === "limit" ? "rate_limited" : refusal ? "forbidden" : "internal_error" });
       return { ok: false, error: refusal ?? "failed" };
@@ -64,7 +97,7 @@ export async function createRecoveryCode(userId: string): Promise<RecoveryCreate
 }
 
 /**
- * Checks a code typed on the sign-in side. "ok": this device now shows its number and waits for an Admin. An unknown
+ * Checks a code typed on the sign-in side. "ok": this device now shows its number and waits for the manager's call. An unknown
  * account and a wrong, used or expired code get the same answer; tries are limited per typed identifier and per account.
  */
 export async function acceptRecoveryCode(typedIdentifier: string, typedCode: string): Promise<"ok" | AuthErrorCode> {
@@ -122,21 +155,15 @@ export async function deviceRecovery(): Promise<RecoveryState | null> {
   return { state: "waiting", number: recoveryNumber(secret(), ticket), seconds: Math.max(0, Math.round((Date.parse(row.expires_at) - Date.now()) / 1000)) };
 }
 
-/** The real, signed-in Admin; never while viewing as someone. */
-async function confirmingAdmin() {
-  const user = await getSignedInUser().catch(() => null);
-  return user?.role === "admin" && !(await isViewTabRequest()) ? user : null;
-}
-
-/** A person whose device waits for an Admin. `phone` is the registered one, held by the server: the owner of an account cannot change it alone. */
+/** A person whose device waits for a manager's call. `phone` is the registered one, held by the server: the owner of an account cannot change it alone. */
 export type RecoveryRequest = Readonly<{ id: string; name: string; username: string | null; phone: string | null; role: SystemRoleKey | null; askedAt: string }>;
 
-/** Requests the signed-in Admin can confirm now; null when they cannot be read. Never the number: it must come from the person. */
+/** Requests the signed-in manager can confirm now; null when they cannot be read. Never the number: it must come from the person. */
 export async function listRecoveryRequests(): Promise<readonly RecoveryRequest[] | null> {
-  const actor = await confirmingAdmin();
-  if (!actor) return [];
+  const manager = await recoveryManager();
+  if (!manager) return [];
   const admin = createSupabaseAdminClient();
-  const { data, error } = await admin.rpc("password_recovery_waiting", { p_actor: actor.id });
+  const { data, error } = await admin.rpc("password_recovery_waiting", { p_actor: manager.id });
   if (error) { report("waiting", error.code); return null; }
   const people = await Promise.all((data as { id: string; user_id: string; asked_at: string }[]).map(async (row): Promise<RecoveryRequest | null> => {
     const user = (await admin.auth.admin.getUserById(row.user_id)).data.user;
@@ -150,21 +177,21 @@ export async function listRecoveryRequests(): Promise<readonly RecoveryRequest[]
   return people.filter((person) => person !== null);
 }
 
-/** An Admin's answer to a request: the number the person read out, or null to refuse it (not them). */
+/** A manager's answer to a request: the number the person read out, or null to refuse it (not them). */
 export async function confirmRecovery(id: string, typedNumber: string | null): Promise<RecoveryConfirmResult> {
-  const actor = await confirmingAdmin();
-  if (!actor) return "forbidden";
+  const manager = await recoveryManager();
+  if (!manager) return "forbidden";
   if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return "none";
   const number = typedNumber === null ? null : parseRecoveryCode(typedNumber, RECOVERY_NUMBER_DIGITS);
   if (typedNumber !== null && !number) return "wrong"; // not four digits: nothing was tried
   try {
     const admin = createSupabaseAdminClient();
-    const waiting = await admin.rpc("password_recovery_waiting", { p_actor: actor.id });
+    const waiting = await admin.rpc("password_recovery_waiting", { p_actor: manager.id });
     if (waiting.error) { report("waiting", waiting.error.code); return "failed"; }
     const request = (waiting.data as { id: string; user_id: string }[]).find((row) => row.id === id);
     const email = request ? (await admin.auth.admin.getUserById(request.user_id)).data.user?.email : null;
     if (!request || !email) return "none";
-    const answered = await admin.rpc("password_recovery_confirm", { p_id: id, p_actor: actor.id, p_confirm_hash: number === null ? null : recoveryNumberHash(secret(), email, number) });
+    const answered = await admin.rpc("password_recovery_confirm", { p_id: id, p_actor: manager.id, p_confirm_hash: number === null ? null : recoveryNumberHash(secret(), email, number) });
     if (answered.error) {
       if (answered.error.message.includes("suc:recovery_forbidden")) return "forbidden";
       report("confirm", answered.error.code);
@@ -173,7 +200,7 @@ export async function confirmRecovery(id: string, typedNumber: string | null): P
     const { result } = answered.data as { result: "ok" | "wrong" | "locked" | "denied" | "none" };
     if (result === "none") return "none";
     const recorded = await audit({
-      action: "auth.password.recovery_confirmed", actor: { type: "user", userId: actor.id, role: ROLE_BY_KEY.admin }, entity: { type: "user", id: request.user_id },
+      action: "auth.password.recovery_confirmed", actor: manager.actor, entity: { type: "user", id: request.user_id },
       ...(result === "ok" ? { outcome: "success" } : { outcome: "failure", failureReason: result === "denied" ? "forbidden" : result === "locked" ? "account_locked" : "invalid_credentials" }),
     });
     if (!recorded && result === "ok") {
@@ -198,7 +225,7 @@ function loginBuckets(user: { email?: string | null; phone?: string | null; app_
 
 /**
  * Sets the new password with this device's ticket: once, for the ticket's own account. null: no ticket on this device
- * (the caller continues with the session of an email link).
+ * (the caller continues with the session of an invitation link).
  */
 export async function setRecoveredPassword(password: string, confirmation: string): Promise<"done" | AuthErrorCode | null> {
   const store = await cookies();
@@ -233,7 +260,7 @@ export async function setRecoveredPassword(password: string, confirmation: strin
     const signedOutEverywhere = await finish(admin, ticket, updated.data.user);
     await audit({
       action: "auth.password.reset_completed", actor: { type: "system", component: "password-recovery" }, entity: { type: "user", id: used.data }, outcome: "success",
-      metadata: { method: "developer_code", signedOutEverywhere },
+      metadata: { method: "support_code", signedOutEverywhere },
     });
     // Also an old session of this browser.
     await (await createSupabaseServerClient()).auth.signOut({ scope: "local" }).catch(() => undefined);

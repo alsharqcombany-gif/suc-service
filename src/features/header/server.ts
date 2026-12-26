@@ -15,11 +15,11 @@ export type PageHeaderContext = Readonly<{
 
 /**
  * Loads the page header's controls for the signed-in user: the registration
- * requests bell (with `accounts:review`) and the "Switch account" choices
+ * requests bell (with `accounts:review` and a Notifications page, so never the Developer) and the "Switch account" choices
  * (with `accounts:view-as`). Each action re-checks its permission on the server.
  */
 export async function loadPageHeaderContext(user: CurrentUser, locale: Locale): Promise<PageHeaderContext> {
-  const canReview = hasPermission(user.role, "accounts:review");
+  const canReview = hasPermission(user.role, "accounts:review") && hasPermission(user.role, "notifications:operational");
   const [pendingRequests, viewAs] = await Promise.all([
     canReview ? listRegistrationRequests() : Promise.resolve(null),
     user.role && hasPermission(user.role, "accounts:view-as")

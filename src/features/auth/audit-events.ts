@@ -61,20 +61,14 @@ export async function recordLogout(user: CurrentUser | null) {
   }
 }
 
-/** "Forgot password" by email: the request (only a fingerprint of the address), and the new password once it is set. */
-export async function recordPasswordReset(event: { step: "requested"; email: string } | { step: "completed"; userId: string }) {
-  const action = event.step === "requested" ? "auth.password.reset_requested" : "auth.password.reset_completed";
+/** A new password set from the session of an invitation link; one set with a recovery code is recorded in `recovery-server`. */
+export async function recordPasswordReset(userId: string) {
   try {
-    const request = getAuditRequestContext(await headers());
     await getAuditLogger().record({
-      action,
-      actor: event.step === "requested" ? { type: "anonymous", attemptedIdentifier: event.email } : { type: "system", component: "password-reset" },
-      outcome: "success",
-      request,
-      metadata: { method: "email_link" },
-      ...(event.step === "completed" ? { entity: { type: "user", id: event.userId } } : {}),
+      action: "auth.password.reset_completed", actor: { type: "system", component: "password-reset" }, entity: { type: "user", id: userId }, outcome: "success",
+      request: getAuditRequestContext(await headers()), metadata: { method: "email_link" },
     });
   } catch (error) {
-    reportAuditFailure(action, error);
+    reportAuditFailure("auth.password.reset_completed", error);
   }
 }

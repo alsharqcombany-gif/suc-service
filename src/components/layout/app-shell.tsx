@@ -245,7 +245,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
     || (activeRole === "applications" && activeApplicationsPage === "support")
     || (activeRole === "supervisor" && activeSupervisorPage === "support")
     || (user.role === "developer" && activeAdminPage === "support");
-  const onDeveloperNotifications = user.role === "developer" && activeAdminPage === "notifications" && !activeDeveloperPage;
+  const onDeveloperMessages = user.role === "developer" && activeAdminPage === "communications" && !activeDeveloperPage;
   const [mobileOpen, setMobileOpen] = useState(false);
   const [desktopClosed, setDesktopClosed] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
@@ -397,14 +397,14 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
               return (
                 <Link className={active ? "active" : ""} href={getDeveloperPagePath(locale, page)} aria-current={active ? "page" : undefined} key={page} onClick={() => setMobileOpen(false)}>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><DeveloperNavigationIcon page={page} /></svg>
-                  {messages.navigation.developerPages[page]}
+                  {messages.navigation.developerPages[page]}{page === "users" ? badge("accountRequests", badgeLabels.accountRequests) : null}
                 </Link>
               );
             })}
-            {/* Ticket notifications (new tickets and replies) reach the Developer through the shared feed. */}
-            <Link className={onDeveloperNotifications ? "active" : ""} href={getAdminPagePath(locale, "notifications")} aria-current={onDeveloperNotifications ? "page" : undefined} onClick={() => setMobileOpen(false)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page="notifications" /></svg>
-              {messages.navigation.adminPages.notifications}{notificationsBadge}
+            {/* No notifications for the Developer (user decision 2026-12-26), so no header chat icon either: this link opens the chat with the Admin. */}
+            <Link className={onDeveloperMessages ? "active" : ""} href={getAdminPagePath(locale, "communications")} aria-current={onDeveloperMessages ? "page" : undefined} onClick={() => setMobileOpen(false)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page="communications" /></svg>
+              {messages.navigation.adminPages.communications}
             </Link>
             <Link className={onSupportPage ? "active" : ""} href={getSupportPath(locale, user.role)} aria-current={onSupportPage ? "page" : undefined} onClick={() => setMobileOpen(false)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page="support" /></svg>
@@ -538,7 +538,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
   );
 }
 
-/** The pages feed items open for the role being shown (Developer works from Admin's pages). */
+/** The pages feed items open for the role being shown. */
 function feedLinkSection(role: string): FeedLinkSection {
   if (role === "followup" || role === "supervisor" || role === "applications") return role;
   if (role === "worker" || role === "driver" || role === "carwash") return "field";

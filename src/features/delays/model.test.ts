@@ -45,6 +45,9 @@ test("who hears a delay: responsible from L1, Follow-up from L2, Admin at L3", (
   assert.equal(hearsDelay("a", "admin", delay(2)), false);
   assert.equal(hearsDelay("a", "admin", delay(3)), true);
   assert.equal(hearsDelay("sup", "supervisor", { ...delay(1), status: "resolved" }), false);
+  // The Developer hears of no delay (user decision 2026-12-26).
+  assert.equal(hearsDelay("dev", "developer", delay(3)), false);
+  assert.equal(hearsDelay("dev", "developer", { ...delay(3), kind: "road", travelerRole: "driver" }), false);
 });
 
 test("road incidents reach the department of the traveler (2026-12-22)", () => {

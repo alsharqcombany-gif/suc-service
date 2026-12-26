@@ -40,8 +40,8 @@ const ROLE_NAMESPACES: Readonly<Record<SystemRoleKey, readonly Namespace[]>> = {
   driver: [],
   carwash: [],
   applications: ["applications"],
-  // Developer works from Admin's pages and can open the other roles' record pages.
-  developer: ["developer", "admin", "followup", "applications", "supervisor"],
+  // The Developer opens some of the Admin's and Applications' pages; Follow-up's and the Supervisor's are about vehicles (2026-12-26).
+  developer: ["developer", "admin", "applications"],
 };
 
 /** Segments that always use the shared (non-namespaced) page for these roles. */

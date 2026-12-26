@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { hasPermission, resolveEffectiveRole } from "@/features/auth/permissions";
 import { detectStoredImage, PHOTO_MAX_BYTES, type PhotoType } from "@/features/photos/model";
 import { isViewingAs } from "@/features/auth/session";
+import { inChunks } from "@/lib/supabase/in-chunks";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { SystemRoleKey } from "@/lib/roles";
 import { accountLabel } from "@/features/auth/display-name";
@@ -148,7 +149,7 @@ async function fetchTicket(client: Client, ticketId: string): Promise<TicketRow 
 
 async function readMarks(client: Client, userId: string, ticketIds: readonly string[]): Promise<Map<string, string>> {
   if (ticketIds.length === 0) return new Map();
-  const { data, error } = await client.from("support_ticket_reads").select("ticket_id,last_read_at").eq("user_id", userId).in("ticket_id", ticketIds);
+  const { data, error } = await inChunks(ticketIds, (chunk) => client.from("support_ticket_reads").select("ticket_id,last_read_at").eq("user_id", userId).in("ticket_id", chunk));
   if (error) throw new SupportStoreError("reads", error.code);
   return new Map(((data ?? []) as { ticket_id: string; last_read_at: string }[]).map((row) => [row.ticket_id, row.last_read_at]));
 }

@@ -243,7 +243,7 @@ async function toReports(client: Client, rows: readonly ReportRow[], withMedia: 
     displayNames(client, [...new Set(rows.map((row) => row.reporter_id))]),
     signFiles(client, PHOTO_BUCKET, photoPaths, SIGNED_URL_SECONDS),
     signFiles(client, VOICE_BUCKET, voicePaths, SIGNED_URL_SECONDS),
-    vehicleIds.length ? client.from("maintenance_cards").select("id,card_number,vehicle_id").in("vehicle_id", vehicleIds).neq("stage", "closed").limit(1000) : Promise.resolve({ data: [], error: null }),
+    inChunks(vehicleIds, (chunk) => client.from("maintenance_cards").select("id,card_number,vehicle_id").in("vehicle_id", chunk).neq("stage", "closed").limit(1000)),
   ]);
   if (cards.error) throw new FaultStoreError("openCards", cards.error.code);
   const openCards = new Map(((cards.data ?? []) as { id: string; card_number: number; vehicle_id: string }[]).map((card) => [card.vehicle_id, { id: card.id, number: card.card_number }]));

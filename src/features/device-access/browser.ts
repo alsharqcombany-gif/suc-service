@@ -18,6 +18,33 @@ export async function refusalFor(permission: DevicePermission): Promise<Refusal>
   return refusalOf((await queryPermission(permission))?.state ?? null);
 }
 
+/** How long an already allowed permission may hold the next question back (the phone may still ask for the browser itself). */
+const NEXT_QUESTION_MS = 8_000;
+
+/**
+ * Resolves once the question about `permission` is off the screen, so the next one is asked after it and never
+ * together with it: Android shows one permission question at a time and may refuse a second one unseen.
+ * `answer` is the request itself. It may take much longer than the question (a first GPS fix), so an allowed
+ * permission counts as answered too.
+ */
+export async function questionAnswered(permission: DevicePermission, answer: Promise<unknown>): Promise<void> {
+  const status = await queryPermission(permission);
+  let stop = () => {};
+  const allowed = new Promise<void>((resolve) => {
+    if (!status) return; // The browser cannot tell: only the answer itself counts.
+    if (status.state !== "prompt") {
+      const timer = window.setTimeout(resolve, NEXT_QUESTION_MS);
+      stop = () => window.clearTimeout(timer);
+      return;
+    }
+    const onChange = () => { if (status.state !== "prompt") resolve(); };
+    status.addEventListener("change", onChange);
+    stop = () => status.removeEventListener("change", onChange);
+  });
+  await Promise.race([answer.then(() => {}, () => {}), allowed]);
+  stop();
+}
+
 export function isInstalledApp(): boolean {
   return window.matchMedia("(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui), (display-mode: window-controls-overlay)").matches
     || (navigator as Navigator & { standalone?: boolean }).standalone === true;

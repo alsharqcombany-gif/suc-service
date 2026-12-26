@@ -1,4 +1,5 @@
 import "server-only";
+import { inChunks } from "@/lib/supabase/in-chunks";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { sortSaved, type SavedCard, type SavedEntry, type SavedKind, type SavedVehicle } from "./model";
 
@@ -64,12 +65,8 @@ export async function listSaved(userId: string): Promise<SavedEntry[]> {
   const vehicleIds = rows.filter((row) => row.entity_type === "vehicle").map((row) => row.entity_id);
   const cardIds = rows.filter((row) => row.entity_type === "maintenance_card").map((row) => row.entity_id);
   const [vehicles, cards] = await Promise.all([
-    vehicleIds.length
-      ? client.from("vehicles").select("id,plate_number,status,description,branch_id,branch:branches(name)").in("id", vehicleIds)
-      : Promise.resolve({ data: [], error: null }),
-    cardIds.length
-      ? client.from("maintenance_cards").select("id,card_number,title,stage,updated_at,vehicle:vehicles(plate_number),branch:branches(name)").in("id", cardIds)
-      : Promise.resolve({ data: [], error: null }),
+    inChunks(vehicleIds, (chunk) => client.from("vehicles").select("id,plate_number,status,description,branch_id,branch:branches(name)").in("id", chunk)),
+    inChunks(cardIds, (chunk) => client.from("maintenance_cards").select("id,card_number,title,stage,updated_at,vehicle:vehicles(plate_number),branch:branches(name)").in("id", chunk)),
   ]);
   if (vehicles.error) throw new SavedStoreError("vehicles", vehicles.error.code);
   if (cards.error) throw new SavedStoreError("cards", cards.error.code);

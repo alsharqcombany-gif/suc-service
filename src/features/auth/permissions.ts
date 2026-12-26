@@ -247,18 +247,20 @@ export type Permission = (typeof PERMISSIONS)[number];
  * The Developer's permissions, listed one by one (user decision 2026-12-22, Admin/Developer
  * separation, step 1). The 49 permissions it held when it received "every permission":
  * nothing was removed then; `inventory:view` left the catalogue on 2026-12-23 (inventory is the
- * Maintenance Supervisor's only), leaving 48. A permission added later is NOT granted to the Developer unless the
+ * Maintenance Supervisor's only). A permission added later is NOT granted to the Developer unless the
  * user approves it by name; add it here only then.
+ *
+ * User decision 2026-12-26: the Developer has no notifications, and nothing to do with vehicles in maintenance,
+ * delayed vehicles or a vehicle's status. The permissions behind them were removed (notifications, trip-start alerts,
+ * maintenance cards and photos, workshops, fleet, extensions and delays, fault types, vehicle transport tasks, saved
+ * vehicles, branches, reports, and the Admin, Follow-up and Supervisor dashboards), leaving 28.
  */
 export const DEVELOPER_PERMISSIONS: readonly Permission[] = [
-  "dashboard:admin", "dashboard:followup", "dashboard:supervisor", "dashboard:worker", "dashboard:driver", "dashboard:carwash", "dashboard:applications",
-  "accounts:review", "accounts:view-as", "branches:manage", "communications:manage",
+  "dashboard:worker", "dashboard:driver", "dashboard:carwash", "dashboard:applications",
+  "accounts:review", "accounts:view-as", "communications:manage",
   "tracking:report", "tracking:manage", "tracking:geofences", "trips:monitor-drivers", "trips:monitor-staff", "drivers:view",
-  "maintenance-photos:upload", "support:use", "support:manage", "reports:view", "reports:financial",
-  "maintenance:manage", "workshops:manage", "trips:own", "fleet:view", "maintenance:request-update",
-  "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "saved:use",
-  "notifications:operational", "notifications:own", "work:submit", "work:review", "evaluations:manage", "fault-types:manage",
-  "excellence:view", "tasks:assign", "tasks:assigned", "tasks:assign-transport", "vault:manage", "trips:start-alerts",
+  "support:use", "support:manage", "trips:own", "work:submit", "work:review", "evaluations:manage",
+  "excellence:view", "tasks:assign", "tasks:assigned", "vault:manage",
   "work:hold-decide", "trips:close", "wallet:own", "wallet:review", "inventory:manage",
 ];
 
@@ -282,11 +284,10 @@ export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permissio
  * the Developer keeps these permissions for cross-branch read-only monitoring, but the server
  * refuses every write under them (`authorize` without `readOnly`), so it never acts as a
  * Supervisor, Worker, or Driver, bypasses branch isolation, or creates records under their
- * responsibilities. Nothing was removed from its permission list.
+ * responsibilities.
  */
 export const DEVELOPER_READ_ONLY_PERMISSIONS: readonly Permission[] = [
-  "tracking:report", "maintenance-photos:upload", "maintenance:manage", "workshops:manage", "trips:own",
-  "work:submit", "tasks:assigned", "tasks:assign-transport", "wallet:own", "inventory:manage",
+  "tracking:report", "trips:own", "work:submit", "tasks:assigned", "wallet:own", "inventory:manage",
 ];
 
 /** Whether the role may perform (not only read) what the permission covers. */

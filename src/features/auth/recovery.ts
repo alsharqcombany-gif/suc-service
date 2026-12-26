@@ -1,26 +1,33 @@
 import { createHash, createHmac, randomBytes, randomInt } from "node:crypto";
+import type { SystemRoleKey } from "../../lib/roles";
 
 /**
- * Password recovery with a one-time code from the Developer (user request 2026-12-24,
- * migration 20261224210000_password_recovery). The code opens nothing by itself: the device that typed it
- * shows a number, and an Admin, who calls the person on their registered phone, types the number they read
- * out. The rules (minutes, one use, wrong tries, codes per hour, who may confirm) live in the database; here
- * are the code, the device's ticket and its number, and their keyed hashes.
+ * Password recovery with a one-time code: the only way to a new password (user decision 2026-12-26). An Admin or
+ * the Developer manages it, each alone (migrations 20261224210000_password_recovery and
+ * 20261226120000_password_recovery_managers). The code opens nothing by itself: the device that typed it shows a
+ * number, and the manager, who calls the person on their registered phone, types the number they read out. The
+ * rules (minutes, one use, wrong tries, codes per hour, who may manage) live in the database; here are the code,
+ * the device's ticket and its number, and their keyed hashes.
  */
 export const RECOVERY_COOKIE = "suc-recovery";
 export const RECOVERY_CODE_DIGITS = 8;
 export const RECOVERY_NUMBER_DIGITS = 4;
-/** As long as the database can accept the ticket: 30 minutes for the Admin, then 10 to choose the password. */
+/** As long as the database can accept the ticket: 30 minutes for the manager, then 10 to choose the password. */
 export const RECOVERY_TICKET_SECONDS = 40 * 60;
 
-/** Why the Developer cannot make a code. */
-export type RecoveryCreateError = "forbidden" | "account" | "admin" | "limit" | "failed";
+/** Why a code cannot be made. */
+export type RecoveryCreateError = "forbidden" | "account" | "limit" | "failed";
 export type RecoveryCreateResult = Readonly<{ ok: true; code: string; /** How long it works. */ seconds: number }> | Readonly<{ ok: false; error: RecoveryCreateError }>;
 
-/** What this device can do: wait for an Admin (showing them its number), or set a password. */
+/** What this device can do: wait for a manager's call (showing the number to read out), or set a password. */
 export type RecoveryState = Readonly<{ state: "waiting"; number: string; seconds: number }> | Readonly<{ state: "open" }>;
-/** An Admin's answer to a request: the device is confirmed, or why not. */
+/** A manager's answer to a request: the device is confirmed, or why not. */
 export type RecoveryConfirmResult = "ok" | "wrong" | "locked" | "denied" | "none" | "forbidden" | "failed";
+
+/** An account a manager can make a code for, found by name, username, email or phone. */
+export type RecoveryAccount = Readonly<{ id: string; name: string; identifier: string; role: SystemRoleKey }>;
+/** `more`: others match too. null: could not be read. */
+export type RecoverySearch = Readonly<{ accounts: readonly RecoveryAccount[]; more: boolean }> | null;
 
 export function newRecoveryCode(): string {
   return String(randomInt(0, 10 ** RECOVERY_CODE_DIGITS)).padStart(RECOVERY_CODE_DIGITS, "0");

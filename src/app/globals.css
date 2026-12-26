@@ -383,7 +383,6 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .recovery-code-input { font-size: 20px; letter-spacing: .12em; text-align: center; }
 .recovery-code-input + .field-hint { font-weight: var(--suc-weight-regular, 400); }
 .auth-switch { margin: 16px 0 12px; color: var(--suc-color-text-secondary); font-size: var(--suc-text-body); }
-.auth-other-way { border-top: 1px solid var(--suc-color-border-subtle); padding-top: 14px; }
 .auth-switch a { color: var(--suc-color-accent); font-weight: var(--suc-weight-semibold); }
 
 /* The reference shell is RTL. Mirror its physical shell edges for LTR locales. */
@@ -2107,7 +2106,7 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .wallet-address { display: flex; gap: 8px; }
 .suc-ds .wallet-address .input { flex: 1; min-width: 0; font-family: var(--suc-font-mono, monospace); font-size: 13px; }
 .suc-ds .wallet-setup { display: grid; gap: 14px; }
-/* One-time password recovery code (2026-12-24): the Developer's dialog and the "forgot password" page. */
+/* One-time password recovery code (2026-12-24): the Admin's and Developer's dialog and the "forgot password" page. */
 .suc-ds .recovery-code { display: grid; gap: 14px; }
 .suc-ds .recovery-code-value { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 20px; padding: 18px; border: 1px solid var(--suc-color-border); border-radius: 12px; background: var(--suc-color-surface-sunken); }
 .suc-ds .recovery-code-value output { font-family: var(--suc-font-mono, monospace); font-size: 34px; font-weight: 700; letter-spacing: .08em; color: var(--suc-color-text-emphasis); user-select: all; }
@@ -2116,9 +2115,14 @@ form.developer-toolbar { justify-content: flex-start; }
 .recovery-code-left { margin: 0; text-align: center; color: var(--suc-color-text-secondary); font-variant-numeric: tabular-nums; }
 .suc-ds .recovery-spoke { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
 .suc-ds .recovery-spoke input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--suc-color-brand); }
-/* Admin's account requests: people waiting for a confirmation call. */
+/* Account requests: finding who needs a code, and people waiting for a confirmation call. */
 .suc-ds .recovery-requests { display: grid; gap: 10px; margin-bottom: 20px; padding: 16px; border: 1px solid var(--suc-color-border); border-radius: 12px; background: var(--suc-color-surface-sunken); }
 .suc-ds .recovery-requests > :is(h2, p) { margin: 0; }
+/* The Developer's Users page: people waiting, above the accounts. */
+.developer-requests:not(:empty) { display: grid; gap: var(--suc-layout-stack-gap); margin-block-end: var(--suc-layout-stack-gap); }
+.suc-ds .developer-requests > .recovery-requests { margin-bottom: 0; }
+.suc-ds .recovery-search { display: flex; flex-wrap: wrap; gap: 8px; }
+.suc-ds .recovery-search .input { flex: 1 1 220px; min-width: 0; }
 .suc-ds .recovery-requests > h2 { font-size: 16px; }
 .suc-ds .recovery-requests > ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .suc-ds .recovery-requests > ul > li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 12px 14px; border: 1px solid var(--suc-color-border); border-radius: 10px; background: var(--suc-color-surface); }

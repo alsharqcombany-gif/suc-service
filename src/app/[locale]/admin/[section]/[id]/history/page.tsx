@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 import { MovementHistoryContent } from "@/components/admin/trip-pages";
 import { AppShell } from "@/components/layout/app-shell";
-import { hasPermission } from "@/features/auth/permissions";
 import { requireUser } from "@/features/auth/session";
 import { isUuid } from "@/features/tracking/model";
 import { getMessages } from "@/i18n/dictionaries";
@@ -20,8 +19,7 @@ export default async function AdminMovementHistoryRoute({ params, searchParams }
   const { locale: localeParam, section, id } = await params;
   if (!isLocale(localeParam) || section !== "trips" || !isUuid(id)) notFound();
 
-  const user = await requireUser(localeParam, { permission: "dashboard:admin", returnTo: `/trips/${id}/history` });
-  if (!hasPermission(user.role, "tracking:manage")) notFound();
+  const user = await requireUser(localeParam, { permission: "tracking:manage", returnTo: `/trips/${id}/history` });
   const messages = await getMessages(localeParam);
   const query = await searchParams;
 
