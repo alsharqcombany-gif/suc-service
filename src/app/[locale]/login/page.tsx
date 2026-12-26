@@ -3,7 +3,7 @@ import { AuthNotice } from "@/components/auth/auth-notice";
 import { AuthScreen } from "@/components/auth/auth-screen";
 import { LoginForm } from "@/components/auth/login-form";
 import { isAuthErrorCode } from "@/features/auth/errors";
-import { rememberedLogin } from "@/features/auth/remember-me";
+import { keptPasswordFor, rememberedLogin } from "@/features/auth/remember-me";
 import { getRoleHomePath, safeNextPath } from "@/features/auth/routes";
 import { getCurrentUser } from "@/features/auth/session";
 import { getMessages } from "@/i18n/dictionaries";
@@ -28,10 +28,14 @@ export default async function LoginPage({ params, searchParams }: PageProps<"/[l
   const initialError = isAuthErrorCode(query.error) ? query.error : undefined;
   const notice = NOTICES.find((key) => key === query.status);
 
+  const name = await rememberedLogin();
+  const passwordKept = (await keptPasswordFor(name)) !== undefined;
+
   return (
     <AuthScreen locale={localeParam} messages={messages} title={auth.login.title} description={auth.login.description}>
       {notice && !initialError && <AuthNotice tone="success">{auth.notices[notice]}</AuthNotice>}
-      <LoginForm locale={localeParam} messages={auth} next={next} initialError={initialError} rememberedLogin={await rememberedLogin()} />
+      {/* Forgetting the account starts an empty form. */}
+      <LoginForm key={name ?? ""} locale={localeParam} messages={auth} next={next} initialError={initialError} rememberedLogin={name} passwordKept={passwordKept} />
       <p className="auth-switch">
         {auth.login.accountNote} <Link href={getLocalizedPath(localeParam, "register")}>{auth.login.createAccount}</Link>
       </p>

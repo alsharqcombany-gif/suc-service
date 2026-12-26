@@ -250,15 +250,25 @@ html[data-splash="leaving"] .app-splash { opacity: 0; pointer-events: none; tran
 .auth-brand img { width: auto; height: 42px; max-width: 100%; object-fit: contain; }
 .auth-toolbar .locale-picker { direction: ltr; }
 .auth-main { flex: 1; display: grid; place-items: center; padding: 24px 16px 48px; }
-.auth-card { width: min(100%, 440px); padding: 28px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-tile); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-card); }
-.auth-card.registration-pending-card { width: min(100%, 560px); padding: 32px; }
+/* Every sign-in, registration, password and first-time card: large text and controls (user request 2026-12-26), through the
+   size tokens so whatever is put in a card follows. */
+.auth-card {
+  --suc-text-body: 16px; --suc-text-label: 15px; --suc-text-control: 16px; --suc-text-control-lg: 16px; --suc-text-control-compact: 16px; --suc-text-small: 14px; --suc-text-caption: 14px;
+  --suc-control-height: 46px; --suc-control-height-lg: 46px;
+}
+.auth-card .field-label { font-size: 15px; }
+.suc-ds .auth-card .field-hint { font-size: 14px; }
+.suc-ds .auth-card :is(.input:not(.recovery-code-input), .icon-select-button, .id-scan-add > button, .btn.block) { min-height: 46px; font-size: 16px; }
+.auth-card { width: min(100%, 540px); padding: 36px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-tile); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-card); }
+.auth-card.registration-pending-card { width: min(100%, 600px); }
 .registration-pending-card .auth-description { margin-bottom: 24px; }
 .registration-pending-card .notice { min-width: 0; margin: 0; align-items: flex-start; line-height: var(--suc-leading-body); }
 .registration-pending-card .notice strong { overflow-wrap: anywhere; }
 .registration-pending-card .registration-pending-note { margin-top: 12px; }
 .auth-card h1 { margin: 8px 0 4px; color: var(--suc-color-brand-deep); font: var(--suc-weight-bold) var(--suc-text-page-title) / var(--suc-leading-title) var(--suc-font-display); }
 .auth-description { margin: 0 0 20px; color: var(--suc-color-text-secondary); font-size: var(--suc-text-body); }
-.auth-card .form-stack { gap: 14px; padding: 0; }
+.auth-card .form-stack { gap: 18px; padding: 0; }
+.auth-card > .notice { margin-bottom: 18px; }
 .auth-card .field { color: var(--suc-color-text); }
 .account-profile-form .account-profile-phone-locked,
 .account-profile-form .account-profile-phone-locked:focus,
@@ -369,8 +379,10 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .password-visibility-toggle:focus-visible { outline: var(--suc-focus-outline); outline-offset: -3px; }
 .password-visibility-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .auth-options { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: -8px; }
+.login-kept { margin: 0 0 8px; color: var(--suc-tone-success-text); font-size: var(--suc-text-caption); line-height: 1.6; }
+.login-kept button { padding: 0; border: 0; background: none; color: var(--suc-color-text-secondary); font: inherit; text-decoration: underline; cursor: pointer; }
 .remember-me { display: inline-flex; align-items: center; gap: 7px; color: var(--suc-color-text-secondary); font-size: var(--suc-text-body); cursor: pointer; }
-.remember-me input { width: 15px; height: 15px; margin: 0; accent-color: var(--suc-color-brand-2); cursor: pointer; }
+.remember-me input { width: 18px; height: 18px; margin: 0; accent-color: var(--suc-color-brand-2); cursor: pointer; }
 .remember-me input:focus-visible { outline: var(--suc-focus-outline); outline-offset: var(--suc-focus-outline-offset); }
 .forgot-password-link { color: var(--suc-color-accent); font-size: var(--suc-text-body); font-weight: var(--suc-weight-semibold); }
 .password-help-card .notice { margin: 16px 0; }
@@ -426,7 +438,13 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .account-profile-details dt { color: var(--suc-color-text-secondary); font-size: var(--suc-text-body); }
 .account-profile-details dd { margin: 0; color: var(--suc-color-text); font-weight: var(--suc-weight-semibold); text-align: end; }
 .suc-ds .account-profile-page { display: grid; gap: var(--suc-layout-stack-gap); }
-.auth-card.account-profile-completion-card { width: min(100%, calc(var(--suc-layout-sidebar) * 2)); }
+/* First-time details: one field under the other (user decision 2026-12-26), spaced so the card and its button show on a
+   desktop screen without scrolling. The size of its text and controls is every auth card's. */
+.auth-card.account-profile-completion-card { width: min(100%, 620px); padding: clamp(22px, 4vw, 28px) clamp(18px, 4vw, 36px); }
+.auth-card.account-profile-completion-card h1 { margin-top: 0; font-size: clamp(25px, 4vw, 30px); }
+.auth-card.account-profile-completion-card .auth-description { margin-bottom: 16px; }
+.auth-card.account-profile-completion-card .form-stack { gap: 14px; }
+.account-profile-completion-card .id-guide { font-size: 14px; }
 .suc-ds .account-profile-info { min-width: 0; overflow: hidden; }
 .suc-ds .account-profile-info > summary { display: flex; cursor: pointer; list-style: none; }
 .suc-ds .account-profile-info > summary::-webkit-details-marker { display: none; }
@@ -466,28 +484,22 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .account-profile-edit-form { display: grid; gap: var(--suc-layout-stack-gap); }
 .account-profile-edit-form dl > div { padding-block: 5px; }
 .account-profile-edit-form dd { display: grid; gap: 4px; }
-.suc-ds .account-profile-edit-form dd .input { width: 100%; min-width: 0; height: var(--suc-control-height-compact); padding-block: 0; }
+.suc-ds .account-profile-edit-form dd :is(.input:not(.task-combo-search), .icon-select-button) { width: 100%; min-width: 0; height: var(--suc-control-height-compact); padding-block: 0; }
 .suc-ds .account-profile-edit-form dd .input[readonly] { background: var(--suc-color-surface-sunken); color: var(--suc-color-text-secondary); cursor: not-allowed; }
 .account-profile-edit-form dd .hint { color: var(--suc-color-text-tertiary); font-size: var(--suc-text-small); font-weight: var(--suc-weight-medium); }
-.account-profile-edit-foot { display: grid; gap: 12px; padding: 4px 24px 24px; }
-.account-profile-edit-foot .notice { margin: 0; }
-.account-profile-edit-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
-.account-profile-edit-actions .btn { min-width: 140px; }
 /* Beside the label, so a save never moves the fields. */
 .account-profile-edit-form dt { display: flex; align-items: center; }
 .account-profile-edit-form dt > [role="status"] { display: flex; align-items: center; gap: 3px; margin-inline-start: 8px; color: var(--suc-tone-success-text); line-height: 1; }
 .account-profile-edit-form dt svg { width: 1em; height: 1em; flex: none; }
 .account-profile-edit-form dd .hint.is-refused { color: var(--suc-tone-danger-text); }
 .account-profile-edit-form .hint.is-refused button { margin-inline-start: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: var(--suc-weight-extrabold); text-decoration: underline; cursor: pointer; }
-/* Phones (user request 2026-12-26): Done takes the place of Edit at the top of the page, not under the fields. */
-.account-profile-edit-top { display: none; }
+.account-profile-edit-form > .notice { margin: 0; }
+/* Done (user request 2026-12-26): the size stays easy to press where the word is short. */
+.account-profile-edit-form .account-profile-edit-button { min-width: 84px; }
+/* Phones: beside the picture, with the name under both. */
 @media (max-width: 600px) {
-  .account-profile-edit-foot { display: none; }
-  .account-profile-edit-top { display: contents; }
   .account-profile-edit-form .account-profile-hero { gap: 14px 12px; }
-  .account-profile-edit-top .account-profile-edit-actions { order: 1; flex-wrap: nowrap; gap: 8px; margin: 0; margin-inline-start: auto; }
-  .account-profile-edit-top .account-profile-edit-actions .btn { min-width: 84px; }
-  .account-profile-edit-top .notice { order: 2; flex-basis: 100%; }
+  .account-profile-edit-form .account-profile-edit-button { order: 1; }
   .account-profile-edit-form .account-profile-identity { order: 3; flex-basis: 100%; }
 }
 .suc-ds .account-profile-page > .notice { margin: 0; }
@@ -1309,7 +1321,12 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .icon-select-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .suc-ds .icon-select-icon { display: inline-grid; flex: none; place-items: center; width: 32px; height: 32px; overflow: hidden; border-radius: 8px; background: var(--suc-color-accent-wash); color: var(--suc-color-brand); }
 .suc-ds .icon-select-icon svg { width: 20px; height: 20px; }
-.suc-ds .icon-select-list { margin: 0; list-style: none; }
+.suc-ds :is(.icon-select-list, .icon-select-options) { margin: 0; list-style: none; }
+.suc-ds .icon-select-options { padding: 0; }
+/* The highlighted entry is not hidden behind the search field. */
+.suc-ds .icon-select-options .task-combo-option { scroll-margin-top: calc(var(--suc-control-height) + 12px); }
+.suc-ds .country-flag { display: block; flex: none; width: 24px; height: 16px; border-radius: 3px; box-shadow: 0 0 0 1px var(--suc-color-border); object-fit: cover; }
+.suc-ds .country-name { display: inline-flex; align-items: center; gap: 8px; }
 .suc-ds .icon-select-list .task-combo-option { padding-block: 6px; font-size: 15px; }
 .suc-ds .icon-select-list [aria-selected="true"] { color: var(--suc-color-brand-deep); font-weight: 700; }
 .suc-ds .assign-task-form .icon-select-button { min-height: 54px; border-radius: 14px; font-size: max(15px, var(--suc-text-control)); }
@@ -1457,17 +1474,30 @@ form.developer-toolbar { justify-content: flex-start; }
 .id-scan-frame path { fill: rgb(0 0 0 / 45%); }
 .id-scan-frame rect { fill: none; stroke: #fff; stroke-width: 3px; vector-effect: non-scaling-stroke; }
 .id-scan-frame.is-good rect { stroke: var(--suc-color-success); stroke-width: 5px; }
+/* Day, month and year side by side; the month's name needs the most room. */
+.birth-date { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.2fr); gap: 8px; }
+.suc-ds .birth-date .input { width: 100%; min-width: 0; padding-inline: 10px 6px; cursor: pointer; }
+/* A narrow phone's profile cell: every pixel goes to the words. */
+@container (max-width: 270px) { .suc-ds .birth-date .input.input { padding-inline: 4px 0; font-size: 15px; } }
+.suc-ds .birth-date .input.is-empty { color: var(--suc-color-text-placeholder); }
+.birth-date option { color: var(--suc-color-text); }
 .id-scan { display: grid; gap: 6px; }
-/* One field: the "+" sits inside it, at its end (left in Arabic). The input itself is always left to right. */
-.id-scan-field { position: relative; }
-.suc-ds .id-scan-field .input { width: 100%; }
-.suc-ds .id-scan-field:dir(rtl) .input { padding-left: 56px; }
-.suc-ds .id-scan-field:dir(ltr) .input { padding-right: 56px; }
-.id-scan-add { position: absolute; inset-block: 4px; inset-inline-end: 4px; }
-.id-scan-add > button { display: grid; place-items: center; width: 44px; height: 100%; padding: 0; border: 0; border-radius: 8px; background: var(--suc-color-accent-wash); color: var(--suc-color-brand); cursor: pointer; }
+/* The number, and beside it the camera button named in words. The typed number is left to right, its placeholder follows the page. */
+/* Where both do not fit (a narrow phone), the button takes its own line, full width. */
+.id-scan-field { display: flex; flex-wrap: wrap; gap: 8px; }
+.suc-ds .id-scan-field > .input { flex: 1000 1 200px; width: auto; min-width: 0; font-size: 16px; }
+.suc-ds .id-scan-field > .input:not(:placeholder-shown) { font-weight: var(--suc-weight-semibold); letter-spacing: .04em; }
+.id-scan-add { position: relative; flex: 1 0 auto; display: flex; }
+.id-scan-add > button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 1px solid var(--suc-color-border-accent); border-radius: 10px; background: var(--suc-color-accent-wash); color: var(--suc-color-brand); font: inherit; font-size: 14px; font-weight: var(--suc-weight-semibold); white-space: nowrap; cursor: pointer; }
+.id-scan-add > button:hover:not(:disabled) { background: var(--suc-color-accent-soft); }
 .id-scan-add > button:disabled { opacity: .5; cursor: not-allowed; }
 .id-scan-add > button:focus-visible { outline: 2px solid var(--suc-color-focus-border); outline-offset: 2px; }
-.id-scan-add > button svg { width: 22px; height: 22px; }
+.id-scan-add > button > svg { width: 20px; height: 20px; flex: none; }
+.id-guide { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; font-size: 13px; }
+.id-guide-error { flex: 1; color: var(--suc-tone-danger-text); }
+.id-guide-count { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; color: var(--suc-color-text-secondary); font-weight: var(--suc-weight-semibold); }
+.id-guide-count.is-done { color: var(--suc-tone-success-text); }
+.id-guide-count svg { width: 16px; height: 16px; }
 .id-scan-menu { top: calc(100% + 8px); bottom: auto; }
 .id-scan-menu .hint { margin: 4px 10px 6px; font-size: var(--suc-text-small); color: var(--suc-color-text-tertiary); }
 .id-scan-photo { display: block; width: 100%; border-radius: 10px; }

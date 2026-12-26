@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { loginEmailByName } from "../auth/login-name";
 import type { Locale } from "../../i18n/config";
 import { resolveRoleFromAppMetadata } from "../auth/permissions";
 import type { AccountGateway, ClaimedRegistrationRequest, RegistrationRepository, StoredRegistrationRequest } from "./service";
@@ -194,14 +195,15 @@ export class InMemoryAccountGateway implements AccountGateway {
   }
 
   /**
-   * Mirrors signIn(): the identifier is resolved like `account_login_email`
-   * (username, then email, then contact phone), then the password is checked.
+   * Mirrors signIn(): the identifier is resolved like `lookupLoginEmail` (username, then email, then
+   * contact phone, then the name when only one account has it), then the password is checked.
    */
   signIn(identifier: string, phone: string | null, password: string) {
     const users = [...this.users.values()];
     const id = identifier.toLowerCase();
+    const named = phone ? null : loginEmailByName(users.map((u) => ({ email: u.email, app_metadata: { ...u.appMetadata, full_name: u.userMetadata.full_name } })), identifier);
     const user =
-      users.find((u) => u.appMetadata.username === id) ?? users.find((u) => u.email === id) ?? (phone ? users.find((u) => u.appMetadata.contact_phone === phone) : undefined);
+      users.find((u) => u.appMetadata.username === id) ?? users.find((u) => u.email === id) ?? (phone ? users.find((u) => u.appMetadata.contact_phone === phone) : users.find((u) => u.email === named));
     if (!user || !this.verifyPassword(password, user.passwordHash)) return { authenticated: false as const };
     return { authenticated: true as const, role: resolveRoleFromAppMetadata(user.appMetadata) };
   }

@@ -12,7 +12,7 @@ import bcrypt from "bcryptjs";
 import { lookupLoginEmail, lookupPendingRequestHash } from "../registration/supabase";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { recordLoginFailure, recordLoginSuccess, recordLogout, recordPasswordReset } from "./audit-events";
-import { rememberChoice, rememberLogin, renewRememberedLogin } from "./remember-me";
+import { forgetKeptPassword, keptPasswordFor, rememberChoice, rememberLogin, renewRememberedLogin } from "./remember-me";
 import { getRoleHomePath, loginPath, safeNextPath } from "./routes";
 import { authorize, effectiveRoleOf, getSignedInUser } from "./session";
 import { attemptAllowed } from "./throttle";
@@ -35,7 +35,10 @@ function readString(formData: FormData, name: string): string {
 export async function signIn(_state: AuthFormState, formData: FormData): Promise<AuthFormState> {
   const locale = readLocale(formData);
   const email = readString(formData, "email").trim();
-  const password = readString(formData, "password");
+  const typedPassword = readString(formData, "password");
+  // Left empty: the password kept on this device for that name, if any.
+  const password = typedPassword || (await keptPasswordFor(email)) || "";
+  const kept = !typedPassword && password !== "";
   const persist = formData.get("rememberMe") === "on";
 
   if (!email || !password) return { error: "missingFields", email };
@@ -63,6 +66,7 @@ export async function signIn(_state: AuthFormState, formData: FormData): Promise
       const pendingHash = await lookupPendingRequestHash(admin, identifier.identifier, identifier.phone);
       const awaiting = pendingHash !== null && (await bcrypt.compare(password, pendingHash));
       await recordLoginFailure(identifier.identifier, "unknown_account");
+      if (kept && !awaiting) return await keptPasswordRefused(email);
       return { error: awaiting ? "pendingApproval" : "invalidCredentials", email };
     }
     const supabase = await createSupabaseServerClient({ persistSession: persist });
@@ -70,6 +74,7 @@ export async function signIn(_state: AuthFormState, formData: FormData): Promise
     if (error || !data.user) {
       const mapped = mapAuthError(error);
       await recordLoginFailure(identifier.identifier, mapped === "rateLimited" ? "rate_limited" : mapped === "invalidCredentials" ? "invalid_credentials" : "other");
+      if (kept && mapped === "invalidCredentials") return await keptPasswordRefused(email);
       return { error: mapped, email };
     }
 
@@ -87,7 +92,8 @@ export async function signIn(_state: AuthFormState, formData: FormData): Promise
       return { error: "unavailable", email };
     }
     await rememberChoice(persist);
-    await rememberLogin(email, persist);
+    // The accounts that manage everyone else must type theirs every time.
+    await rememberLogin(email, persist, role === "admin" || role === "developer" ? null : password);
     destination = safeNextPath(formData.get("next")) ?? getRoleHomePath(locale, role);
   } catch {
     return { error: "unavailable", email };
@@ -95,6 +101,17 @@ export async function signIn(_state: AuthFormState, formData: FormData): Promise
 
   // Role checks on the destination page decide what the user may actually open.
   redirect(destination);
+}
+
+/** The password was changed since it was kept: it is forgotten, and the person is asked to type the new one. */
+async function keptPasswordRefused(email: string): Promise<AuthFormState> {
+  await forgetKeptPassword();
+  return { error: "keptPasswordOld", email };
+}
+
+/** The sign-in page's "Forget this account": removes the name and the password kept on this device. */
+export async function forgetRememberedLogin(): Promise<void> {
+  await rememberLogin("", false, null);
 }
 
 export async function signOut(formData: FormData): Promise<void> {
@@ -110,7 +127,7 @@ export async function signOut(formData: FormData): Promise<void> {
     // Fall through: the user is still sent to login.
   }
   (await cookies()).delete(REMEMBER_ME_COOKIE);
-  // "Remember me" outlives the session: the sign-in page still shows the name.
+  // "Remember me" outlives the session: the sign-in page still has the name and the password.
   await renewRememberedLogin();
   redirect(loginPath(locale, { status: "signedOut" }));
 }
@@ -122,6 +139,8 @@ export async function updatePassword(_state: AuthFormState, formData: FormData):
 
   // A right recovery code on this device comes before any session (2026-12-24).
   const recovered = await setRecoveredPassword(password, confirmation);
+  // The password kept on this device is the old one.
+  if (recovered === "done") await forgetKeptPassword();
   if (recovered === "done") redirect(loginPath(locale, { status: "passwordUpdated" }));
   if (recovered) return { error: recovered };
 
@@ -136,6 +155,7 @@ export async function updatePassword(_state: AuthFormState, formData: FormData):
     const { data, error } = await supabase.auth.updateUser({ password });
     if (error) return { error: mapAuthError(error) };
     await recordPasswordReset(data.user.id);
+    await forgetKeptPassword();
     // Require a fresh sign-in with the new password.
     await supabase.auth.signOut({ scope: "local" });
   } catch {

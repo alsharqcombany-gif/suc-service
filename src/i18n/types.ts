@@ -406,11 +406,15 @@ export type Messages = {
     picture: Readonly<{ upload: string; change: string; remove: string; saving: string; errors: Readonly<Record<"invalidImage" | "imageTooLarge" | "forbidden" | "failed", string>> }>;
     personalInformation: string;
     age: string;
-    agePlaceholder: string;
+    birthDate: string;
+    /** The three lists of the date of birth. */
+    birthDateParts: { day: string; month: string; year: string };
     phone: string;
     phonePlaceholder: string;
     nationality: string;
     nationalityPlaceholder: string;
+    nationalitySearch: string;
+    nationalityNoMatches: string;
     address: string;
     addressPlaceholder: string;
     city: string;
@@ -423,6 +427,8 @@ export type Messages = {
     idNumberHint: string;
     /** Filling the ID number from a photo of the card, on the device only. */
     idScan: {
+      /** The button beside the field. */
+      short: string;
       scan: string; privacy: string; title: string; capture: string; cancel: string; starting: string; holdStill: string; ready: string;
       reviewTitle: string; photoAlt: string; rejected: string; reading: string; found: string; notRead: string; use: string; retake: string;
       add: string; chooseFile: string; chooseAnother: string; fileFailed: string;
@@ -1238,6 +1244,9 @@ export type Messages = {
     emailPlaceholder: string;
     forgotPassword: string;
     rememberMe: string;
+    /** Under the empty password field when this device keeps the password. */
+    passwordKept: string;
+    forgetAccount: string;
     passwordHelpTitle: string;
     /** Recovery with a one-time code from technical support: an Admin or the Developer. */
     recovery: Record<"code" | "codePlaceholder" | "codeHint" | "submit" | "description" | "again"

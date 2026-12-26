@@ -93,7 +93,7 @@ async function persistProfile(formData: FormData): Promise<ProfileFormState> {
   const lockedBranchId = branchRule === "none" ? null : lockedBranchIdOf(user);
   const carWash = branchRule === "allSakaka";
   const parsed = parseAccountProfile({
-    age: read(formData, "age"),
+    birthDate: read(formData, "birthDate"),
     phone: registeredPhone ?? read(formData, "phone"),
     nationality: read(formData, "nationality"),
     address: read(formData, "address"),

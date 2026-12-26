@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { profileFieldError, withProfileField, type AccountProfile, type ProfileError, type ProfileField } from "./profile";
+import { birthDateRange, profileFieldError, withProfileField, type AccountProfile, type ProfileError, type ProfileField } from "./profile";
 import { ProfileAutosave, TYPING_MS } from "./profile-autosave";
 
-const SAVED: Record<ProfileField, string> = { age: "30", phone: "+966556998547", nationality: "سعودي", address: "", city: "سكاكا", branch: "b1", shift: "s1", idNumber: "" };
+const SAVED: Record<ProfileField, string> = { birthDate: "1996-05-12", phone: "+966556998547", nationality: "SA", address: "", city: "سكاكا", branch: "b1", shift: "s1", idNumber: "" };
 
 function setup(answer: (field: ProfileField, value: string) => Promise<ProfileError | null> = async () => null) {
   const sent: string[] = [];
@@ -34,20 +34,20 @@ test("a pause in the typing saves the latest value once", async (t) => {
 test("an incomplete value is not sent, and its reason shows only on leaving the field", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { autosave, sent } = setup();
-  autosave.change("age", "3");
+  autosave.change("birthDate", "0199-05-12");
   t.mock.timers.tick(TYPING_MS);
-  assert.equal(autosave.snapshot().notes.age, undefined);
+  assert.equal(autosave.snapshot().notes.birthDate, undefined);
   autosave.change("city", "رفحاء");
   assert.equal(await autosave.flush(), false);
-  assert.equal(autosave.snapshot().notes.age, "invalidAge");
+  assert.equal(autosave.snapshot().notes.birthDate, "invalidAge");
   // The other detail is saved all the same.
   assert.deepEqual(sent, ["city=رفحاء"]);
 });
 
 test("a value put back as it was is not sent", async () => {
   const { autosave, sent } = setup();
-  autosave.change("age", "31");
-  autosave.change("age", "30");
+  autosave.change("birthDate", "1996-05-13");
+  autosave.change("birthDate", "1996-05-12");
   assert.equal(await autosave.flush(), true);
   assert.deepEqual(sent, []);
   assert.equal(autosave.savedAny, false);
@@ -79,11 +79,13 @@ test("a save that failed is kept and can be tried again", async () => {
 });
 
 test("each detail is checked by itself, by role", () => {
-  assert.equal(profileFieldError("age", "17", "worker"), "invalidAge");
-  assert.equal(profileFieldError("age", "2e1", "worker"), "invalidAge");
+  assert.equal(profileFieldError("birthDate", "2999-01-01", "worker"), "invalidAge");
+  assert.equal(profileFieldError("birthDate", "", "worker"), "missingFields");
   assert.equal(profileFieldError("phone", "0556998547", "worker"), null);
   assert.equal(profileFieldError("phone", "+96655699", "worker"), "invalidPhone");
   assert.equal(profileFieldError("nationality", " ", "worker"), "missingFields");
+  assert.equal(profileFieldError("nationality", "EG", "worker"), null);
+  assert.equal(profileFieldError("nationality", "مصري", "worker"), "failed");
   assert.equal(profileFieldError("address", "", "worker"), null);
   assert.equal(profileFieldError("idNumber", "2123456789", "worker"), null);
   assert.equal(profileFieldError("idNumber", "2123456789", "followup"), "invalidIdNumber");
@@ -93,9 +95,11 @@ test("each detail is checked by itself, by role", () => {
 });
 
 test("saving one detail leaves the others as they are", () => {
-  const profile: AccountProfile = { age: 75, phone: "+966556998547", nationality: "سعودي", city: "سكاكا", branch: "سكاكا", branchId: "b1", shift: "صباحي" };
+  const profile: AccountProfile = { age: 75, phone: "+966556998547", nationality: "SA", city: "سكاكا", branch: "سكاكا", branchId: "b1", shift: "صباحي" };
   assert.deepEqual(withProfileField(profile, "phone", "0501234567"), { ...profile, phone: "+966501234567" });
   const withoutCity = { ...profile };
   delete withoutCity.city;
   assert.deepEqual(withProfileField(profile, "city", " "), withoutCity);
+  const { max } = birthDateRange();
+  assert.deepEqual(withProfileField(profile, "birthDate", max), { ...profile, birthDate: max, age: 18 });
 });

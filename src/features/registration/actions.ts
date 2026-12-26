@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { AuthErrorCode } from "@/features/auth/errors";
+import { rememberedLogin, rememberLogin } from "@/features/auth/remember-me";
 import { authorize } from "@/features/auth/session";
 import { defaultLocale, getLocalizedPath, isLocale, type Locale } from "@/i18n/config";
 import { parseRegistrationDecision, type RegistrationReviewError } from "./model";
@@ -51,7 +52,12 @@ export async function submitRegistrationRequest(_state: RegistrationFormState, f
   // Only a stored request is remembered. A contact that already has an account or
   // request gets the same page but no device link, so the response reveals nothing
   // and the account owner is not kept away from sign-in.
-  if (result.username) (await cookies()).set(REGISTRATION_DEVICE_COOKIE, deviceToken, deviceCookieOptions(process.env.NODE_ENV === "production"));
+  if (result.username) {
+    (await cookies()).set(REGISTRATION_DEVICE_COOKIE, deviceToken, deviceCookieOptions(process.env.NODE_ENV === "production"));
+    // Many forget the password minutes after choosing it (user decision 2026-12-26), so this device keeps it for the
+    // sign-in page; a device that already remembers someone (a colleague's) keeps that person.
+    if (!(await rememberedLogin())) await rememberLogin(values.contact, true, read(formData, "password"));
+  }
   const pending = getLocalizedPath(locale, "register-pending");
   // The assigned employee ID is never shown to the applicant (user decision 2026-12-08); they sign in with their email or mobile number.
   redirect(pending);

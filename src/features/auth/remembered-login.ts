@@ -1,7 +1,6 @@
 /**
  * "Remember me" keeps the sign-in name on this device (user request 2026-12-26: type it once; it stays after signing
- * out). Only the name the person typed is kept, in an httpOnly cookie that page scripts cannot read. The password is
- * never stored by the app: the browser's own password manager keeps and fills it (`save-password.ts`).
+ * out), in an httpOnly cookie that page scripts cannot read. The password is kept too, encrypted: `kept-password.ts`.
  */
 export const REMEMBERED_LOGIN_COOKIE = "suc-login-name";
 

@@ -104,7 +104,7 @@ export function validateRegistrationInput(input: {
 }
 
 /**
- * Sign-in identifier: a username, an email, or a mobile number. `phone` is the
+ * Sign-in identifier: a username, an email, a mobile number, or the person's name. `phone` is the
  * E.164 form when the text is a valid mobile number, so the lookup can match a
  * contact phone typed in any local format.
  */

@@ -3,7 +3,7 @@ type PasswordCredentialConstructor = new (data: { id: string; password: string }
 /**
  * Offers a password that just worked to the browser's password manager, which asks the person and then fills it on the
  * sign-in page. Only Chromium browsers have this API; the others make the same offer themselves from the form's
- * `autocomplete` attributes. The app keeps no copy.
+ * `autocomplete` attributes.
  */
 export function offerToSavePassword(id: string, password: string) {
   const PasswordCredential = (window as unknown as { PasswordCredential?: PasswordCredentialConstructor }).PasswordCredential;

@@ -5,6 +5,8 @@ import { ProfilePictureField } from "@/components/people/profile-picture-field";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AuthScreen } from "@/components/auth/auth-screen";
+import { CountryFlag } from "@/components/people/country-flag";
+import { countryChoices, isCountryCode, nationalityLabel } from "@/features/auth/countries";
 import type { AccountProfile } from "@/features/auth/profile";
 import { loginPath } from "@/features/auth/routes";
 import { getLocalizedPath, type Locale } from "@/i18n/config";
@@ -90,7 +92,7 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
   if (!profile) {
     return (
       <AuthScreen locale={locale} messages={messages} title={copy.profileTitle} description={copy.profileDescription} cardClassName="account-profile-completion-card" afterCard={shiftManagement}>
-        <AccountProfileForm locale={locale} messages={messages} initialPhone={phone} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} role={role} />
+        <AccountProfileForm locale={locale} messages={messages} initialPhone={phone} countries={countryChoices(locale)} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} role={role} />
       </AuthScreen>
     );
   }
@@ -108,7 +110,7 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
     { ...fixed.email, icon: "mail" },
     { label: copy.phone, value: <bdi dir="ltr">{profile.phone}</bdi>, icon: "phone" },
     profileRequiresIdNumber(role) ? { label: copy.idNumber, value: profile.idNumber ?? placeholder, icon: "id" } : null,
-    { label: copy.nationality, value: profile.nationality, icon: "globe" },
+    { label: copy.nationality, value: isCountryCode(profile.nationality) ? <span className="country-name"><CountryFlag code={profile.nationality} />{nationalityLabel(profile.nationality, locale)}</span> : profile.nationality, icon: "globe" },
     { label: copy.address, value: profile.address ?? placeholder, icon: "pin" },
     { label: copy.city, value: profile.city ?? placeholder, icon: "pin" },
     profileBranchRule(role) === "none" ? null : { label: copy.branch, value: profile.branch ?? placeholder, icon: "globe" },
@@ -139,7 +141,7 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
         <div><h1>{copy.profileViewTitle}</h1><p>{copy.profileViewDescription}</p></div>
       </header>
       {editing ? (
-        <AccountProfileForm locale={locale} messages={messages} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} edit={{ profile, viewHref: profilePath, hero, lockedBranch: branchLocked, phoneLocked: email === null && phone !== null, fixed }} role={role} />
+        <AccountProfileForm locale={locale} messages={messages} countries={countryChoices(locale)} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} edit={{ profile, viewHref: profilePath, hero, lockedBranch: branchLocked, phoneLocked: email === null && phone !== null, fixed }} role={role} />
       ) : (
         <>
           <Card kind="content" className="account-profile-hero" aria-label={messages.navigation.roles[role]}>

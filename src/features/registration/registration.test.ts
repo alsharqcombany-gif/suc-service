@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { loginEmailByName } from "../auth/login-name";
 import { describe, it } from "node:test";
 import bcrypt from "bcryptjs";
 import { createAuditLogger } from "../audit/logger";
@@ -180,6 +181,28 @@ describe("registration flow (integration, in-memory adapters)", () => {
     assert.ok(isInternalEmail(user.email));
     assert.deepEqual(env.signIn(request.username, PASSWORD), { authenticated: true, role: "driver" });
     assert.deepEqual(env.signIn("+966 55 987 6543", PASSWORD), { authenticated: true, role: "driver" });
+  });
+
+  it("signs in with the person's name while only one account has it", async () => {
+    const env = setup();
+    const first = await submit(env, { fullName: "السيد حجازى", contact: "0559876543" });
+    await env.service.review({ action: "approve", requestId: first.id, role: "worker" }, ADMIN);
+    for (const name of ["السيد حجازى", "  السيد   حجازي "]) assert.deepEqual(env.signIn(name, PASSWORD), { authenticated: true, role: "worker" }, name);
+    assert.equal(env.signIn("السيد حجازي", "wrong-password").authenticated, false);
+    assert.equal(env.signIn("السيد", PASSWORD).authenticated, false);
+    const second = await submit(env, { fullName: "السيد حجازي", contact: "0501234567" });
+    await env.service.review({ action: "approve", requestId: second.id, role: "driver" }, ADMIN);
+    assert.equal(env.signIn("السيد حجازى", PASSWORD).authenticated, false);
+    assert.deepEqual(env.signIn(second.username, PASSWORD), { authenticated: true, role: "driver" });
+  });
+
+  it("never finds an Admin or Developer by name", () => {
+    const account = (role: string, full_name: string) => ({ email: `${role}@example.com`, app_metadata: { role, status: "active", full_name } });
+    const accounts = [account("admin", "Ali"), account("developer", "Developer"), account("worker", "MD ShIHAB")];
+    assert.equal(loginEmailByName(accounts, "ali"), null);
+    assert.equal(loginEmailByName(accounts, "developer"), null);
+    assert.equal(loginEmailByName(accounts, " "), null);
+    assert.equal(loginEmailByName(accounts, "md shihab"), "worker@example.com");
   });
 
   it("rejection deletes the request and its data; no account is ever created", async () => {

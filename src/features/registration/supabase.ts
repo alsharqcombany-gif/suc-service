@@ -1,7 +1,9 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isLocale } from "@/i18n/config";
+import { loadAccounts } from "@/features/auth/account-directory";
 import { isRequestableRole } from "@/features/auth/accounts";
+import { loginEmailByName } from "@/features/auth/login-name";
 import type { AccountGateway, ClaimedRegistrationRequest, RegistrationRepository, StoredRegistrationRequest } from "./service";
 
 /**
@@ -211,11 +213,17 @@ export function createSupabaseAccountGateway(client: SupabaseClient): AccountGat
   };
 }
 
-/** Sign-in lookup: the Auth email for a username, email, or contact phone, or null. */
+/**
+ * Sign-in lookup: the Auth email for a username, email, or contact phone, or null. Otherwise the text is taken as the
+ * person's name (user decision 2026-12-26), accepted only when a single staff account has it.
+ */
 export async function lookupLoginEmail(client: SupabaseClient, identifier: string, phone: string | null): Promise<string | null> {
   const { data, error } = await client.rpc("account_login_email", { p_identifier: identifier, p_phone: phone });
   if (error) throw new StoreError("account_login_email", error.code);
-  return typeof data === "string" && data ? data : null;
+  if (typeof data === "string" && data) return data;
+  if (phone || identifier.includes("@")) return null;
+  const accounts = await loadAccounts(client).catch((failure: { code?: string }) => { throw new StoreError("login_name", failure.code); });
+  return loginEmailByName(accounts, identifier);
 }
 
 /**

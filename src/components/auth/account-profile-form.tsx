@@ -1,10 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useId, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { useActionState, useEffect, useId, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { saveAccountProfile, saveProfileField } from "@/features/auth/profile-actions";
 import { ProfileAutosave } from "@/features/auth/profile-autosave";
-import { isAcceptedAge, isValidIdNumber, MAX_ACCOUNT_AGE, MIN_ACCOUNT_AGE, PROFILE_FIELDS, profileFieldError, type AccountProfile, type ProfileField } from "@/features/auth/profile";
+import { isValidIdNumber, PROFILE_FIELDS, profileFieldError, type AccountProfile, type ProfileField } from "@/features/auth/profile";
 import { toWesternDigits } from "@/features/id-scan/number";
 import type { ShiftOption } from "@/features/availability/model";
 import type { Locale } from "@/i18n/config";
@@ -12,11 +12,15 @@ import type { Messages } from "@/i18n/types";
 import type { BranchOption } from "@/data/branch-directory";
 import { formatPhone, isCompleteSaudiPhone, SAUDI_DIAL_CODE } from "@/lib/phone";
 import { profileBranchRule, profileRequiresIdNumber, SAKAKA_ALL_BRANCHES_LABEL, type SystemRoleKey } from "@/lib/roles";
+import type { Country } from "@/features/auth/countries";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
+import { IconSelect, type IconSelectChoice } from "@/components/fleet/icon-select";
 import { CheckIcon } from "@/components/fleet/modal-icons";
 import { Card } from "@/components/layout/card";
+import { CountryFlag } from "@/components/people/country-flag";
 import { AuthNotice } from "./auth-notice";
-import { IdNumberScanner } from "./id-number-scanner";
+import { BirthDateSelect } from "./birth-date-select";
+import { IdNumberGuide, IdNumberScanner } from "./id-number-scanner";
 import { ProfileCell, type ProfileCellIcon } from "./profile-cell";
 
 /** Active branches loaded on the server, or a load failure. */
@@ -29,14 +33,16 @@ type Props = Readonly<{
   locale: Locale;
   messages: Messages;
   initialPhone?: string | null;
+  /** `countryChoices` in this language. */
+  countries: readonly Country[];
   branchOptions: BranchOptionsResult;
   shiftOptions: ShiftOptionsResult;
   /**
    * Edit mode (profile page): prefilled from the saved profile. Each detail is saved by itself as it changes, so there
    * is no Save button, only Done, which closes the editing (user decision 2026-12-26). The controls take the place
    * of the values in the same grid (user request 2026-12-21); `fixed` are the details that are only shown.
-   * `hero`: the contents of the card above the details. On a phone it also holds Done, where Edit was
-   * (user request 2026-12-26); wider screens keep it under the fields. `phoneLocked`: the account signs in with its number.
+   * `hero`: the contents of the card above the details. It also holds Done, in the place of Edit, on every
+   * screen size (user request 2026-12-26). `phoneLocked`: the account signs in with its number.
    */
   /** `lockedBranch`: the branch cannot be changed (every role except Admin); shown read-only, ignored by the server. */
   edit?: Readonly<{ profile: AccountProfile; viewHref: string; hero: ReactNode; lockedBranch?: boolean; phoneLocked?: boolean; fixed: Readonly<Record<"name" | "email" | "role", Readonly<{ label: string; value: string }>>> }>;
@@ -52,12 +58,13 @@ function initialBranchId(profile: AccountProfile | undefined, branchOptions: Bra
   return branchOptions.options.find((option) => option.name === profile.branch)?.id ?? "";
 }
 
-export function AccountProfileForm({ locale, messages, initialPhone, branchOptions, shiftOptions, edit, role }: Props) {
+export function AccountProfileForm({ locale, messages, initialPhone, countries, branchOptions, shiftOptions, edit, role }: Props) {
   const copy = messages.onboarding;
   const id = useId();
   const saved = edit?.profile;
   const [state, action, pending] = useActionState(saveAccountProfile, undefined);
-  const [age, setAge] = useState(saved ? String(saved.age) : "");
+  // Empty for a profile saved with an age only, until its owner chooses the date.
+  const [birthDate, setBirthDate] = useState(saved?.birthDate ?? "");
   const [phone, setPhone] = useState(saved?.phone ?? initialPhone ?? SAUDI_DIAL_CODE);
   const [nationality, setNationality] = useState(saved?.nationality ?? "");
   const [address, setAddress] = useState(saved?.address ?? "");
@@ -77,13 +84,18 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
   const shiftChoices: readonly ShiftOption[] = shiftOptions.ok ? shiftOptions.options : [];
   // A shift saved before that (or in another language) stays selectable so editing other fields does not lose it.
   const savedShiftChoice = saved && !(shiftOptions.ok && shiftOptions.current) && !shiftChoices.some((choice) => choice.id === saved.shift) ? saved.shift : null;
+  const countryOptions = useMemo<readonly IconSelectChoice[]>(() => {
+    const options = countries.map((country) => ({ ...country, icon: <CountryFlag code={country.id} /> }));
+    // A nationality typed before the list existed stays shown until a country is chosen.
+    return nationality && !countries.some((country) => country.id === nationality) ? [{ id: nationality, label: nationality }, ...options] : options;
+  }, [countries, nationality]);
   const error = state?.error;
   const phoneLocked = edit ? edit.phoneLocked === true : Boolean(initialPhone);
 
   // Edit mode only: the first-time form is saved whole, by its button.
   const router = useRouter();
   const [autosave] = useState(() => new ProfileAutosave({
-    saved: { age, phone, nationality, address, city, idNumber, branch, shift },
+    saved: { birthDate, phone, nationality, address, city, idNumber, branch, shift },
     check: (field, value) => profileFieldError(field, value, role),
     send: saveProfileField,
   }));
@@ -132,32 +144,33 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
   }
   const hasBranchOptions = branchOptions.ok && branchOptions.options.length > 0;
   const branchNotice = locked || branchRule === "none" ? "" : !branchOptions.ok ? copy.branchesUnavailable : branchOptions.options.length === 0 ? copy.noBranches : "";
-  const parsedAge = Number(age);
   const phoneDigits = phone.replace(/\D/g, "").length;
   const validPhoneFormat = /^\+?[0-9\s().-]+$/.test(phone);
-  const canContinue = /^[0-9]{1,3}$/.test(age.trim()) && isAcceptedAge(parsedAge) && validPhoneFormat && phoneDigits >= 7 && phoneDigits <= 15 && (Boolean(initialPhone) || phone === saved?.phone || isCompleteSaudiPhone(phone)) &&
+  const canContinue = profileFieldError("birthDate", birthDate, role) === null && validPhoneFormat && phoneDigits >= 7 && phoneDigits <= 15 && (Boolean(initialPhone) || phone === saved?.phone || isCompleteSaudiPhone(phone)) &&
     Boolean(nationality.trim()) && (branchRule !== "required" || Boolean(branch.trim())) && Boolean(shift.trim()) &&
     (!needsIdNumber || isValidIdNumber(idNumber.replace(/\s/g, "")));
+  const wrongIdStart = /^[^12]/.test(idNumber);
   const optionalLabel = (label: string) => `${label} (${copy.optional})`;
   const continueLabel = locale === "ar" ? "أكمل" : locale === "hi" ? "आगे बढ़ें" : locale === "ur" ? "جاری رکھیں" : "Continue";
 
   /** `grouped`: the control holds its own buttons, so the label names the input instead of wrapping it all. */
   const allFields: readonly ({ key: ProfileField; icon: ProfileCellIcon; label: string; control: ReactNode; grouped?: boolean } | null | undefined)[] = [
-    { key: "age", icon: "calendar", label: copy.age, control: (
-        <input id={`${id}-age`} className="input" type="number" name="age" min={MIN_ACCOUNT_AGE} max={MAX_ACCOUNT_AGE} step="1" inputMode="numeric" autoComplete="off" placeholder={copy.agePlaceholder} value={age} onChange={(event) => { setAge(event.currentTarget.value); changed("age", event.currentTarget.value); }} required />
+    { key: "birthDate", icon: "calendar", label: copy.birthDate, grouped: true, control: (
+        <BirthDateSelect id={`${id}-birthDate`} name="birthDate" value={birthDate} locale={locale} messages={messages} onChange={(value) => { setBirthDate(value); changed("birthDate", value); }} />
     ) },
     { key: "phone", icon: "phone", label: copy.phone, control: (
         <input id={`${id}-phone`} className={phoneLocked ? "input account-profile-phone-locked" : "input"} type="tel" dir="ltr" name="phone" autoComplete={phoneLocked ? "off" : "tel"} inputMode="tel" maxLength={24} placeholder={copy.phonePlaceholder} value={phone} onChange={(event) => { setPhone(event.currentTarget.value); changed("phone", event.currentTarget.value); }} onBlur={() => { if (phoneLocked) return; const value = formatPhone(phone) || SAUDI_DIAL_CODE; setPhone(value); if (value !== phone) changed("phone", value); }} readOnly={phoneLocked} required />
     ) },
-    { key: "nationality", icon: "globe", label: copy.nationality, control: (
-        <input id={`${id}-nationality`} className="input" type="text" name="nationality" autoComplete="country-name" maxLength={80} placeholder={copy.nationalityPlaceholder} value={nationality} onChange={(event) => { setNationality(event.currentTarget.value); changed("nationality", event.currentTarget.value); }} required />
+    { key: "nationality", icon: "globe", label: copy.nationality, grouped: true, control: (
+        <IconSelect id={`${id}-nationality`} name="nationality" value={nationality} choices={countryOptions} placeholder={copy.nationalityPlaceholder} search={{ label: copy.nationalitySearch, noMatches: copy.nationalityNoMatches }} onChange={(value) => { setNationality(value); changed("nationality", value, true); }} required disabled={pending} />
     ) },
-    needsIdNumber ? { key: "idNumber", icon: "id", label: copy.idNumber, grouped: true, control: (
+    needsIdNumber ? { key: "idNumber", icon: "id", label: copy.idNumberPlaceholder, grouped: true, control: (
       <>
         <IdNumberScanner messages={messages} disabled={pending} onNumber={(value) => { setIdNumber(value); changed("idNumber", value, true); }}>
-          <input id={`${id}-idNumber`} className="input" type="text" name="idNumber" inputMode="numeric" autoComplete="off" dir="ltr" pattern="[12][0-9]{9}" placeholder={copy.idNumberPlaceholder} value={idNumber} onChange={(event) => { const value = toWesternDigits(event.currentTarget.value).replace(/[^0-9]/g, "").slice(0, 10); setIdNumber(value); changed("idNumber", value); }} aria-describedby="profile-id-number-hint" required />
+          <input id={`${id}-idNumber`} className="input" type="text" name="idNumber" inputMode="numeric" autoComplete="off" dir={idNumber ? "ltr" : undefined} pattern="[12][0-9]{9}" placeholder={copy.idNumberPlaceholder} value={idNumber} onChange={(event) => { const value = toWesternDigits(event.currentTarget.value).replace(/[^0-9]/g, "").slice(0, 10); setIdNumber(value); changed("idNumber", value); }} aria-invalid={wrongIdStart || undefined} aria-describedby={idNumber ? "profile-id-number-hint" : undefined} required />
         </IdNumberScanner>
-        <span className="hint" id="profile-id-number-hint">{copy.idNumberHint}</span>
+        {/* The edit form shows its own refusals under the field. */}
+        <IdNumberGuide id="profile-id-number-hint" value={idNumber} error={!edit && wrongIdStart ? copy.profileErrors.invalidIdNumber : null} />
       </>
     ) } : null,
     // Optional details are not asked for at first completion; they are added later from the profile page (user request 2026-12-23).
@@ -197,10 +210,9 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
     ) },
   ];
   const fields = allFields.filter((field) => field != null);
-  /** `withIds`: false for the phone copy of the messages, so an id is on the page once. */
-  const notices = (withIds: boolean) => (
+  const notices = (
     <>
-      {branchNotice ? <AuthNotice tone="danger" id={withIds ? "profile-branch-notice" : undefined}>{branchNotice}</AuthNotice> : null}
+      {branchNotice ? <AuthNotice tone="danger" id="profile-branch-notice">{branchNotice}</AuthNotice> : null}
       {shiftOptions.ok ? null : <AuthNotice tone="danger">{copy.shiftsUnavailable}</AuthNotice>}
       {shiftOptions.ok && !shiftChoices.length && !savedShiftChoice ? <AuthNotice tone="warning">{copy.noShifts}</AuthNotice> : null}
     </>
@@ -208,7 +220,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
 
   if (edit) {
     const { name, email, role } = edit.fixed;
-    const [ageCell, ...otherCells] = fields.map((field) => {
+    const [birthDateCell, ...otherCells] = fields.map((field) => {
       const note = notes[field.key];
       const refused = note && note !== "saving" && note !== "saved" ? note : null;
       return (
@@ -225,7 +237,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
         </ProfileCell>
       );
     });
-    const done = <button className="btn primary" type="button" onClick={() => void finish()} disabled={leaving} aria-busy={leaving || undefined}>{copy.profileDone}</button>;
+    const done = <button className="btn primary account-profile-edit-button" type="button" onClick={() => void finish()} disabled={leaving} aria-busy={leaving || undefined}>{copy.profileDone}</button>;
     return (
       <form
         className="account-profile-form account-profile-edit-form"
@@ -237,12 +249,9 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
       >
         <Card kind="content" className="account-profile-hero" aria-label={role.value}>
           {edit.hero}
-          {/* Phones only (globals.css). */}
-          <div className="account-profile-edit-top">
-            <div className="account-profile-edit-actions">{done}</div>
-            {notices(false)}
-          </div>
+          {done}
         </Card>
+        {notices}
         <div className="account-profile-grid account-profile-grid--single">
           <Card kind="content" className="account-profile-info account-profile-edit" aria-labelledby="profile-edit-title">
             <header className="panel-head">
@@ -251,15 +260,11 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
             {/* Same order as the details it replaces (`AccountProfileScreen`). */}
             <dl>
               <ProfileCell icon="person" label={name.label}>{name.value}</ProfileCell>
-              {ageCell}
+              {birthDateCell}
               <ProfileCell icon="mail" label={email.label}>{email.value}</ProfileCell>
               {otherCells}
               <ProfileCell icon="role" label={role.label}>{role.value}</ProfileCell>
             </dl>
-            <div className="account-profile-edit-foot">
-              {notices(true)}
-              <div className="account-profile-edit-actions">{done}</div>
-            </div>
           </Card>
         </div>
         {confirmNode}
@@ -282,7 +287,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, branchOptio
           {field.control}
         </label>
       ))}
-      {notices(true)}
+      {notices}
       <button className="btn primary block" type="submit" disabled={pending || !canContinue} aria-busy={pending || undefined}>
         {pending ? messages.auth.pending : continueLabel}
       </button>

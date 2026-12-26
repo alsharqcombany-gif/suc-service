@@ -21,7 +21,8 @@ import {
 } from "./permissions";
 import { getRoleHomePath, getSupportPath, loginPath, safeNextPath } from "./routes";
 import { isPublicPath, isSignedOutPage, localeFromAcceptLanguage, needsCleanRedirect, resolveLocale, toCleanPath, toInternalPath } from "./clean-routes";
-import { parseAccountProfile, readAccountProfile } from "./profile";
+import { ageFromBirthDate, birthDateRange, profileFieldError, parseAccountProfile, readAccountProfile } from "./profile";
+import { birthDateChoices, withBirthDatePart, type BirthDatePart } from "./birth-date";
 
 function fakeJwt(payload: object): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -417,26 +418,71 @@ describe("session cookie policy", () => {
 });
 
 describe("account profile age", () => {
-  const base = { phone: "+966 50 123 4567", nationality: "سعودي", address: "حي النخيل", city: "الرياض", branch: "فرع الرياض", shift: "صباحي", idNumber: "2123456789" };
-  it("accepts 18 through 70 inclusive", () => {
-    for (const age of ["18", "19", "45", "69", "70", " 30 "]) {
-      const parsed = parseAccountProfile({ ...base, age }, "worker");
-      assert.ok("profile" in parsed, age);
-      assert.equal(parsed.profile.age, Number(age.trim()));
+  const base = { phone: "+966 50 123 4567", nationality: "SA", address: "حي النخيل", city: "الرياض", branch: "فرع الرياض", shift: "صباحي", idNumber: "2123456789" };
+  const dayAfter = (date: string, days: number) => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
+  it("accepts birth dates of 18 through 70 inclusive and keeps the date with the age", () => {
+    const { min, max } = birthDateRange();
+    for (const [birthDate, age] of [[min, 70], [max, 18]] as const) {
+      const parsed = parseAccountProfile({ ...base, birthDate }, "worker");
+      assert.ok("profile" in parsed, birthDate);
+      assert.equal(parsed.profile.age, age);
+      assert.equal(parsed.profile.birthDate, birthDate);
     }
   });
-  it("refuses ages outside 18–70 and non-integer input", () => {
-    for (const age of ["0", "1", "17", "71", "120", "-20", "18.5", "18.0", "2e1", "0x14", "abc", "٢٠"]) {
-      assert.deepEqual(parseAccountProfile({ ...base, age }, "worker"), { error: "invalidAge" }, age);
+  it("refuses birth dates outside 18–70 and anything that is not a real date", () => {
+    const { min, max } = birthDateRange();
+    for (const birthDate of [dayAfter(min, -1), dayAfter(max, 1), "2999-01-01", "1990-02-30", "1990-13-01", "1990-1-1", "01/01/1990", "30", "abc"]) {
+      assert.deepEqual(parseAccountProfile({ ...base, birthDate }, "worker"), { error: "invalidAge" }, birthDate);
     }
+    assert.deepEqual(parseAccountProfile({ ...base, birthDate: " " }, "worker"), { error: "missingFields" });
+  });
+  it("counts full years, up to the birthday itself", () => {
+    assert.equal(ageFromBirthDate("1996-12-26", "2026-12-26"), 30);
+    assert.equal(ageFromBirthDate("1996-12-27", "2026-12-26"), 29);
+    assert.equal(ageFromBirthDate("2008-02-29", "2026-02-28"), 17);
+    assert.equal(ageFromBirthDate("2008-02-29", "2026-03-01"), 18);
+  });
+  it("offers a calendar range that matches the rule, also around 29 February", () => {
+    for (const today of ["2026-12-26", "2027-01-01", "2027-02-28", "2028-02-29", "2028-03-01"]) {
+      const { min, max } = birthDateRange(today);
+      assert.deepEqual([dayAfter(min, -1), min, max, dayAfter(max, 1)].map((date) => ageFromBirthDate(date, today)), [71, 70, 18, 17], today);
+    }
+  });
+  it("reads today's age from the birth date, not the age stored with it", () => {
+    const read = readAccountProfile({ profile: { ...base, age: 5, birthDate: birthDateRange().max } });
+    assert.equal(read?.age, 18);
+    assert.equal(readAccountProfile({ profile: { ...base, age: 30, birthDate: "x" } })?.birthDate, undefined);
   });
   it("still reads a profile saved before the age rule", () => {
     assert.equal(readAccountProfile({ profile: { ...base, age: 16 } })?.age, 16);
   });
 });
 
+describe("birth date chosen from three lists", () => {
+  const range = birthDateRange("2026-12-26");
+  const pick = (...steps: [BirthDatePart, string][]) => steps.reduce((value, [part, choice]) => withBirthDatePart(value, part, choice, range), "");
+  it("builds the date in any order, and an unfinished one is refused", () => {
+    assert.equal(pick(["day", "12"], ["month", "05"], ["year", "1996"]), "1996-05-12");
+    assert.equal(pick(["year", "1996"], ["day", "12"], ["month", "05"]), "1996-05-12");
+    assert.equal(profileFieldError("birthDate", pick(["year", "1996"], ["day", "12"]), "worker"), "invalidAge");
+  });
+  it("asks again for a day that the month does not have", () => {
+    assert.equal(pick(["day", "31"], ["month", "02"]), "-02-");
+    assert.equal(pick(["day", "29"], ["month", "02"], ["year", "1996"]), "1996-02-29");
+    assert.equal(pick(["day", "29"], ["month", "02"], ["year", "1995"]), "1995-02-");
+  });
+  it("offers only dates of accepted ages", () => {
+    const years = birthDateChoices("", range).year;
+    assert.deepEqual([years[0], years.at(-1)], ["2008", "1955"]);
+    assert.deepEqual(birthDateChoices("1955--", range).month, ["12"]);
+    assert.equal(birthDateChoices("1955-12-", range).day[0], "27");
+    assert.equal(birthDateChoices("2008-12-", range).day.at(-1), "26");
+    assert.equal(birthDateChoices("1990-01-", range).day.length, 31);
+  });
+});
+
 describe("account profile rules per role (2026-12-22)", () => {
-  const base = { age: "30", phone: "+966 50 123 4567", nationality: "سعودي", address: "", city: "", branch: "", shift: "صباحي", idNumber: "" };
+  const base = { birthDate: "1996-05-12", phone: "+966 50 123 4567", nationality: "SA", address: "", city: "", branch: "", shift: "صباحي", idNumber: "" };
   it("accepts an empty address and city for every role", () => {
     const parsed = parseAccountProfile({ ...base, branch: "b1", idNumber: "1123456789" }, "worker");
     assert.ok("profile" in parsed);
@@ -471,12 +517,12 @@ describe("account profile rules per role (2026-12-22)", () => {
     }
   });
   it("still reads a profile saved without an ID number, branch, address or city", () => {
-    const read = readAccountProfile({ profile: { age: 30, phone: "+966 50 123 4567", nationality: "سعودي", shift: "صباحي" } });
+    const read = readAccountProfile({ profile: { age: 30, phone: "+966 50 123 4567", nationality: "SA", shift: "صباحي" } });
     assert.ok(read);
     assert.equal(read.branch, undefined);
   });
   it("reads and saves a local phone number with +966", () => {
-    const read = readAccountProfile({ profile: { age: 30, phone: "0556998547", nationality: "سعودي", shift: "صباحي" } });
+    const read = readAccountProfile({ profile: { age: 30, phone: "0556998547", nationality: "SA", shift: "صباحي" } });
     assert.equal(read?.phone, "+966556998547");
     const parsed = parseAccountProfile({ ...base, phone: "0556998547" }, "followup");
     assert.ok("profile" in parsed);

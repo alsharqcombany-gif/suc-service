@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { PhotoIcon } from "@/components/communications/chat-icons";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
-import { CameraIcon, CancelIcon, PlusIcon } from "@/components/fleet/modal-icons";
+import { CameraIcon, CancelIcon, CheckIcon } from "@/components/fleet/modal-icons";
 import { CameraCapture, cameraSupported } from "@/components/media/camera-capture";
 import { isValidIdNumber } from "@/features/auth/profile";
 import { toWesternDigits } from "@/features/id-scan/number";
@@ -52,9 +52,21 @@ type Review = Readonly<
 
 type Preview = Readonly<{ width: number; height: number; problem: PhotoProblem | null; ready: boolean }>;
 
+/** Under the ID number once typing starts: how many of the 10 digits are in, and `error` when there is one to show. */
+export function IdNumberGuide({ id, value, error }: Readonly<{ id: string; value: string; error?: string | null }>) {
+  if (!value) return null;
+  const done = isValidIdNumber(value);
+  return (
+    <span className="id-guide" id={id}>
+      {error ? <span className="id-guide-error" role="alert">{error}</span> : null}
+      <span className={`id-guide-count${done ? " is-done" : ""}`}>{done ? <CheckIcon /> : null}<bdi dir="ltr">{value.length}/10</bdi></span>
+    </span>
+  );
+}
+
 /**
- * The iqama / national ID field (`children`: its input) with one "+" button at its end: photograph the
- * card or choose a picture of it, and its number fills the field (user request 2026-12-23). The photo must pass the quality
+ * The iqama / national ID field (`children`: its input) with one camera button beside it, named in words
+ * (user request 2026-12-26, it was a "+"): photograph the card or choose a picture of it, and its number fills the field (user request 2026-12-23). The photo must pass the quality
  * checks first; whether the number can then be read is a separate question (user decision
  * 2026-12-23). Everything runs on this device and the photo is dropped when the dialog closes.
  */
@@ -168,7 +180,7 @@ export function IdNumberScanner({ messages, disabled, onNumber, children }: Read
       <div className="id-scan-field">
         {children}
         <div className="id-scan-add" ref={menuRef}>
-          <button type="button" disabled={disabled} aria-haspopup="menu" aria-expanded={menuOpen} aria-label={copy.add} title={copy.add} onClick={() => setMenuOpen((value) => !value)}><PlusIcon /></button>
+          <button type="button" disabled={disabled} aria-haspopup="menu" aria-expanded={menuOpen} title={copy.add} onClick={() => setMenuOpen((value) => !value)}><CameraIcon />{copy.short}</button>
           {menuOpen ? (
             <div className="communications-photo-menu id-scan-menu" role="menu" aria-label={copy.add}>
               <button type="button" role="menuitem" autoFocus onClick={() => start("camera")}><CameraIcon />{copy.scan}</button>
@@ -217,7 +229,7 @@ export function IdNumberScanner({ messages, disabled, onNumber, children }: Read
                 <p className={`notice id-scan-result tone-${review.number ? "success" : "warning"}`} role="status">{review.number ? copy.found : copy.notRead}</p>
                 <label className="field">
                   <span className="field-label">{messages.onboarding.idNumber}</span>
-                  <input className="input" type="text" inputMode="numeric" autoComplete="off" dir="ltr" maxLength={10} placeholder={messages.onboarding.idNumberPlaceholder} value={typed}
+                  <input className="input" type="text" inputMode="numeric" autoComplete="off" dir={typed ? "ltr" : undefined} maxLength={10} placeholder={messages.onboarding.idNumberPlaceholder} value={typed}
                     onChange={(event) => setTyped(toWesternDigits(event.currentTarget.value).replace(/[^0-9]/g, ""))}
                     onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); use(); } }} />
                   <span className="hint">{messages.onboarding.idNumberHint}</span>

@@ -18,7 +18,7 @@ const NOTHING_TO_LOSE = [
   "admin/branch-detail-workspace BranchDetailWorkspace", "admin/branch-directory BranchDirectory", "admin/communications-workspace CommunicationsWorkspace",
   "admin/gps-tracking-workspace GpsTrackingWorkspace", "admin/reports-month-bar ReportsMonthBar", "admin/vault-workspace VaultWorkspace",
   "applications/drivers-directory DriversDirectory", "dashboard/admin-dashboard-filters AdminDashboardFilters", "excellence/excellence-board ExcellenceBoard",
-  "fleet/cards-workspace CardsWorkspace", "fleet/my-trips-workspace MyTripsWorkspace", "fleet/workshops-workspace WorkshopsWorkspace",
+  "fleet/cards-workspace CardsWorkspace", "fleet/icon-select IconSelect", "fleet/my-trips-workspace MyTripsWorkspace", "fleet/workshops-workspace WorkshopsWorkspace",
   "followup/followup-dashboard FollowupDashboard", "followup/vehicles-workspace VehiclesWorkspace", "followup/worker-review WorkerDirectory",
   "i18n/header-locale-switcher HeaderLocaleSwitcher", "i18n/locale-switcher LocaleSwitcher", "inventory/inventory-workspace InventoryWorkspace",
   "layout/dashboard-header DashboardHeader", "layout/global-search SearchField", "people/profile-picture-field ProfilePictureField",
@@ -27,7 +27,7 @@ const NOTHING_TO_LOSE = [
 ];
 /** Parts drawn only inside a form or dialog of another component. */
 const INSIDE_A_FORM = [
-  "auth/account-profile-form AccountProfileForm", "auth/id-number-scanner IdNumberScanner", "auth/password-input PasswordInput", "availability/work-shifts-card ShiftForm",
+  "auth/account-profile-form AccountProfileForm", "auth/birth-date-select BirthDateSelect", "auth/id-number-scanner IdNumberScanner", "auth/password-input PasswordInput", "availability/work-shifts-card ShiftForm",
   "communications/forward-dialog ForwardForm", "communications/group-dialogs PeoplePicker", "communications/group-dialogs CreateGroupForm", "communications/group-dialogs MembersPanel",
   "communications/group-dialogs EditForm", "communications/location-dialog LocationPicker", "driver/driver-start-trip DestinationPickerBody", "excellence/branch-evaluation-card BranchEvaluationCard",
   "excellence/task-type-image-field TaskTypeImageField", "fleet/form-layout LocalizedNameFields", "fleet/multi-select MultiSelect", "fleet/plate-input PlateInput",

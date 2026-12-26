@@ -1,9 +1,15 @@
 import { formatPhone, isCompleteSaudiPhone } from "../../lib/phone";
+import { riyadhToday } from "../wallet/model";
+import { isCountryCode } from "./countries";
 import { profileBranchRule, profileRequiresIdNumber, type SystemRoleKey } from "../../lib/roles";
 
 export type AccountProfile = Readonly<{
+  /** Today's age from `birthDate`; for profiles saved before 2026-12-26, the age that was typed. */
   age: number;
+  /** YYYY-MM-DD, chosen by day, month and year (user decision 2026-12-26). */
+  birthDate?: string;
   phone: string;
+  /** Country code chosen from `COUNTRY_CODES`; profiles saved before 2026-12-26 may hold typed text (`nationalityLabel` shows both). */
   nationality: string;
   /** Optional for everyone (user decision 2026-12-22). */
   address?: string;
@@ -26,6 +32,32 @@ export function isAcceptedAge(age: number): boolean {
   return Number.isSafeInteger(age) && age >= MIN_ACCOUNT_AGE && age <= MAX_ACCOUNT_AGE;
 }
 
+/** Full years from a YYYY-MM-DD birth date to `today` (Riyadh); null when it is not a real, past date. */
+export function ageFromBirthDate(birthDate: string, today: string = riyadhToday()): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate) || birthDate > today) return null;
+  const at = new Date(`${birthDate}T00:00:00Z`);
+  // "2000-02-30" would otherwise roll over to March.
+  if (Number.isNaN(at.getTime()) || at.toISOString().slice(0, 10) !== birthDate) return null;
+  return Number(today.slice(0, 4)) - Number(birthDate.slice(0, 4)) - (today.slice(5) < birthDate.slice(5) ? 1 : 0);
+}
+
+/** The age of a birth date within the accepted range, else null. */
+function acceptedAge(birthDate: string): number | null {
+  const age = ageFromBirthDate(birthDate);
+  return age !== null && isAcceptedAge(age) ? age : null;
+}
+
+/** First and last birth dates offered: ages `MAX_ACCOUNT_AGE` down to `MIN_ACCOUNT_AGE`. */
+export function birthDateRange(today: string = riyadhToday()): Readonly<{ min: string; max: string }> {
+  const [year, month, day] = today.split("-").map(Number);
+  const yearsAgo = (years: number, plusDays: number) => {
+    // 29 February has no counterpart in most years: its last day of February is used.
+    const lastDay = new Date(Date.UTC(year - years, month, 0)).getUTCDate();
+    return new Date(Date.UTC(year - years, month - 1, Math.min(day, lastDay) + plusDays)).toISOString().slice(0, 10);
+  };
+  return { min: yearsAgo(MAX_ACCOUNT_AGE + 1, 1), max: yearsAgo(MIN_ACCOUNT_AGE, 0) };
+}
+
 export type ProfileError = "missingFields" | "invalidAge" | "invalidPhone" | "invalidBranch" | "invalidShift" | "invalidIdNumber" | "failed" | "forbidden";
 
 export function readAccountProfile(userMetadata: unknown): AccountProfile | null {
@@ -34,10 +66,12 @@ export function readAccountProfile(userMetadata: unknown): AccountProfile | null
   if (!profile || typeof profile !== "object") return null;
 
   const value = profile as Record<string, unknown>;
+  const birthDate = typeof value.birthDate === "string" ? value.birthDate : "";
+  const age = ageFromBirthDate(birthDate) ?? value.age;
   // Reading stays lenient (any positive age, no ID number, branch, address or city) so a profile
   // saved before a rule does not lock its owner out; the rules are enforced whenever it is saved.
   if (
-    typeof value.age !== "number" || !Number.isSafeInteger(value.age) || value.age < 1 ||
+    typeof age !== "number" || !Number.isSafeInteger(age) || age < 1 ||
     typeof value.phone !== "string" || !isValidPhone(value.phone) ||
     typeof value.nationality !== "string" || !value.nationality.trim() ||
     typeof value.shift !== "string" || !value.shift.trim()
@@ -45,7 +79,8 @@ export function readAccountProfile(userMetadata: unknown): AccountProfile | null
 
   const optional = (key: string) => (typeof value[key] === "string" && value[key].trim() ? { [key]: value[key].trim() } : {});
   return {
-    age: value.age,
+    age,
+    ...(ageFromBirthDate(birthDate) === null ? {} : { birthDate }),
     phone: formatPhone(value.phone),
     nationality: value.nationality.trim(),
     ...optional("address"),
@@ -68,7 +103,7 @@ export function isValidIdNumber(value: string): boolean {
 }
 
 /** The details a person edits on the profile page, each saved by itself as it changes (user decision 2026-12-26). */
-export const PROFILE_FIELDS = ["age", "phone", "nationality", "address", "city", "branch", "shift", "idNumber"] as const;
+export const PROFILE_FIELDS = ["birthDate", "phone", "nationality", "address", "city", "branch", "shift", "idNumber"] as const;
 export type ProfileField = (typeof PROFILE_FIELDS)[number];
 
 /**
@@ -78,9 +113,9 @@ export type ProfileField = (typeof PROFILE_FIELDS)[number];
 export function profileFieldError(field: ProfileField, value: string, role: SystemRoleKey): ProfileError | null {
   const text = value.trim();
   switch (field) {
-    case "age": return /^[0-9]{1,3}$/.test(text) && isAcceptedAge(Number(text)) ? null : "invalidAge";
+    case "birthDate": return !text ? "missingFields" : acceptedAge(text) === null ? "invalidAge" : null;
     case "phone": return isValidPhone(formatPhone(text)) && isCompleteSaudiPhone(text) ? null : "invalidPhone";
-    case "nationality": return !text ? "missingFields" : text.length > 80 ? "failed" : null;
+    case "nationality": return !text ? "missingFields" : isCountryCode(text) ? null : "failed";
     case "address": return text.length > 200 ? "failed" : null;
     case "city": return text.length > 120 ? "failed" : null;
     case "idNumber": return profileRequiresIdNumber(role) && isValidIdNumber(text.replace(/\s/g, "")) ? null : "invalidIdNumber";
@@ -95,7 +130,7 @@ export function profileFieldError(field: ProfileField, value: string, role: Syst
 /** `profile` with one accepted detail (`profileFieldError`) replaced; an emptied address or city is removed. */
 export function withProfileField(profile: AccountProfile, field: Exclude<ProfileField, "branch" | "shift">, value: string): AccountProfile {
   const text = value.trim();
-  if (field === "age") return { ...profile, age: Number(text) };
+  if (field === "birthDate") return { ...profile, birthDate: text, age: ageFromBirthDate(text) ?? profile.age };
   if (field === "phone") return { ...profile, phone: formatPhone(text) };
   if (field === "idNumber") return { ...profile, idNumber: text.replace(/\s/g, "") };
   if (field === "nationality" || text) return { ...profile, [field]: text };
@@ -104,7 +139,7 @@ export function withProfileField(profile: AccountProfile, field: Exclude<Profile
   return next;
 }
 
-type ProfileInput = { age: string; phone: string; nationality: string; address: string; city: string; branch: string; shift: string; idNumber: string };
+type ProfileInput = { birthDate: string; phone: string; nationality: string; address: string; city: string; branch: string; shift: string; idNumber: string };
 
 /**
  * Validates a submitted profile for `role`: the branch is read only when the role has one to choose
@@ -113,7 +148,7 @@ type ProfileInput = { age: string; phone: string; nationality: string; address: 
 export function parseAccountProfile(input: ProfileInput, role: SystemRoleKey):
   | { profile: AccountProfile }
   | { error: ProfileError } {
-  const ageText = input.age.trim();
+  const birthDate = input.birthDate.trim();
   const phone = formatPhone(input.phone);
   const nationality = input.nationality.trim();
   const address = input.address.trim();
@@ -123,17 +158,17 @@ export function parseAccountProfile(input: ProfileInput, role: SystemRoleKey):
   const shift = input.shift.trim();
   const needsId = profileRequiresIdNumber(role);
   const idNumber = needsId ? input.idNumber.replace(/\s/g, "") : "";
-  if (!ageText || !phone || !nationality || !shift || (branchRule === "required" && !branch) || (needsId && !idNumber)) return { error: "missingFields" };
+  if (!birthDate || !phone || !nationality || !shift || (branchRule === "required" && !branch) || (needsId && !idNumber)) return { error: "missingFields" };
 
-  // Digits only: Number() would otherwise accept "2e1", "0x14" or "18.0".
-  const age = /^[0-9]{1,3}$/.test(ageText) ? Number(ageText) : NaN;
-  if (!isAcceptedAge(age)) return { error: "invalidAge" };
+  const age = acceptedAge(birthDate);
+  if (age === null) return { error: "invalidAge" };
   if (!isValidPhone(phone)) return { error: "invalidPhone" };
   if (needsId && !isValidIdNumber(idNumber)) return { error: "invalidIdNumber" };
-  if (nationality.length > 80 || address.length > 200 || city.length > 120 || branch.length > 120 || shift.length > 120) return { error: "failed" };
+  if (!isCountryCode(nationality) || address.length > 200 || city.length > 120 || branch.length > 120 || shift.length > 120) return { error: "failed" };
 
   return { profile: {
-    age, phone, nationality, shift,
+    // The age is stored too: a version deployed before birth dates reads only that.
+    age, birthDate, phone, nationality, shift,
     ...(address ? { address } : {}),
     ...(city ? { city } : {}),
     ...(branch ? { branch } : {}),

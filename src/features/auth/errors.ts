@@ -5,6 +5,7 @@
  */
 export const AUTH_ERROR_CODES = [
   "invalidCredentials",
+  "keptPasswordOld",
   "emailNotConfirmed",
   "rateLimited",
   "missingFields",
