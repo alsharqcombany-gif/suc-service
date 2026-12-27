@@ -7,7 +7,8 @@ import type { ShiftNames, WorkShift } from "@/features/availability/model";
 import { listWorkShifts, loadPersonShift, reportAvailabilityError } from "@/features/availability/server";
 import { loadVehicleDetail, type VehicleDetail } from "@/features/monitor/server";
 import { isInternalEmail } from "@/features/registration/model";
-import type { TaskType, TaskTypeNames, WorkStatus } from "@/features/work/model";
+import type { TaskType, TaskTypeNames, WorkReport, WorkStatus } from "@/features/work/model";
+import { loadPersonReport } from "@/features/work/server";
 import { formatPhone } from "@/lib/phone";
 import type { SystemRoleKey } from "@/lib/roles";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -182,6 +183,27 @@ export async function loadBranchPerson(branchParam: string, userParam: string): 
     };
   } catch (error) {
     logError("person", error);
+    return { ok: false, reason: "unavailable" };
+  }
+}
+
+export type BranchPersonTask = Readonly<{ branchId: string; member: BranchTeamMember; report: WorkReport }>;
+
+/** One recorded task of a branch team member, read-only; null when the person is not on the team or the task is not theirs. */
+export async function loadBranchPersonTask(branchParam: string, userParam: string, taskParam: string): Promise<ProfileResult<BranchPersonTask>> {
+  const [branchId, userId, taskId] = [branchParam, userParam, taskParam].map((id) => id.toLowerCase());
+  const auth = await authorize("branches:manage");
+  if (!auth.ok) return { ok: false, reason: "forbidden" };
+  if (![branchId, userId, taskId].every((id) => UUID.test(id))) return { ok: true, value: null };
+  try {
+    const client = createSupabaseAdminClient();
+    const context = await branchContext(client, branchId);
+    if (!context) return { ok: true, value: null };
+    const member = (await loadBranchTeam(client, branchId, context.supervisors)).find((item) => item.id === userId);
+    const report = member ? await loadPersonReport(userId, taskId) : null;
+    return { ok: true, value: member && report ? { branchId, member, report } : null };
+  } catch (error) {
+    logError("personTask", error);
     return { ok: false, reason: "unavailable" };
   }
 }

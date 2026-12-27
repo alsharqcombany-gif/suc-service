@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useActionState, useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { keepForm } from "@/components/layout/keep-form";
 import { authFormFields } from "@/data/auth-form-fields";
 import { forgetRememberedLogin, signIn } from "@/features/auth/actions";
 import type { AuthErrorCode } from "@/features/auth/errors";
@@ -28,7 +29,7 @@ const autocomplete: Record<AuthFieldKey, string> = { email: "username", password
 const placeholders: Record<AuthFieldKey, string | undefined> = { email: undefined, password: "••••••••" };
 
 export function LoginForm({ locale, messages, next, initialError, rememberedLogin, passwordKept = false }: LoginFormProps) {
-  const [state, action, pending] = useActionState(signIn, initialError ? { error: initialError } : undefined);
+  const [state, action, pending] = useActionState(keepForm(signIn, () => ({ error: "unavailable" as const })), initialError ? { error: initialError } : undefined);
   const error = state?.error;
   // Kept in state because React resets the form after a failed attempt, which would clear the tick.
   const [remember, setRemember] = useState(Boolean(rememberedLogin));

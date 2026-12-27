@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
 import { TRIP_TONE } from "@/components/fleet/tones";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
@@ -9,7 +8,6 @@ import { StopIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
-import { endOwnTrip } from "@/features/trips/actions";
 import type { MyTripsData } from "@/features/trips/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -19,6 +17,10 @@ import { SearchedTripsNotice, useSearchedTrips, useTripList } from "@/components
 import { TRIP_PAGE_SIZE } from "@/features/trips/model";
 import { Card } from "@/components/layout/card";
 import { useContentText } from "@/components/i18n/content-text";
+import { OnDevice } from "@/components/offline/on-device";
+import { useOffline } from "@/components/offline/offline-provider";
+import { useEndTrip, useLocalTrips, useRefresh } from "@/components/offline/use-local";
+import { tripNumber } from "@/features/offline/overlay";
 
 /** Positions and statuses change during a trip; the list refreshes while visible. */
 const REFRESH_MS = 30_000;
@@ -28,11 +30,14 @@ const REFRESH_MS = 30_000;
  * of the Worker's own trips with vehicle, time, status, and route; an active
  * trip can be ended here. Trips come from the `trips` table (`trips:own`).
  */
-export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Locale; messages: Messages; data: MyTripsData }>) {
+export function WorkerTrips({ locale, messages, data: serverData }: Readonly<{ locale: Locale; messages: Messages; data: MyTripsData }>) {
   const tx = useContentText();
   const copy = messages.monitor.workerTrips;
   const text = messages.fleet.trips;
-  const router = useRouter();
+  const refresh = useRefresh();
+  const offline = useOffline();
+  const endTrip = useEndTrip();
+  const data = useLocalTrips(serverData);
   const toast = useToast();
   const access = useFieldAccess();
   const format = formatters(locale);
@@ -53,13 +58,15 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
   useSafeRefresh(REFRESH_MS, { live: data.activeTripId === null });
 
   async function end() {
+    const trip = data.open.find((item) => item.id === data.activeTripId);
+    if (!trip) return;
     if (!(await confirm({ title: copy.end, message: text.endConfirm, confirmLabel: copy.end, cancelLabel: messages.fleet.common.cancel, icon: <StopIcon /> }))) return;
     startTransition(async () => {
-      const result = await endOwnTrip().catch(() => ({ ok: false as const, error: "failed" as const }));
-      if (!result.ok) return setError(text.errors[result.error]);
+      const result = await endTrip(trip).catch(() => ({ ok: false as const, error: "failed" as const, message: undefined }));
+      if (!result.ok) return setError(result.message ?? text.errors[result.error]);
       setError(null);
-      toast.show(text.ended);
-      router.refresh();
+      toast.show(result.saved && offline ? offline.copy.saved.toast : text.ended);
+      refresh(true);
     });
   }
 
@@ -75,9 +82,10 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
               {trips.map((trip) => (
                 <div className="row-item" key={trip.id}>
                   <div className="row-text">
-                    <strong>{trip.plate ?? text.noVehicle} · TR-{trip.number}</strong>
+                    <strong>{trip.plate ?? text.noVehicle}{tripNumber(trip)}</strong>
                     <small>{format.dateTime(trip.startedAt)}</small>
                     <small>{[fill(copy.from, { place: tx(trip.origin) ?? "—" }), fill(copy.to, { place: tx(trip.destination) ?? "—" }), trip.endedAt ? fill(text.completedAt, { time: format.time(trip.endedAt) }) : null].filter(Boolean).join(" · ")}</small>
+                    <OnDevice record={trip} />
                     {trip.id === data.activeTripId
                       ? <div className="form-actions"><button type="button" className="btn primary compact" onClick={() => void end()} disabled={pending} aria-busy={pending || undefined}>{copy.end}</button></div>
                       : null}

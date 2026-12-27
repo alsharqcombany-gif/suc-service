@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
 import { TRIP_TONE } from "@/components/fleet/tones";
 import { useToast } from "@/components/fleet/toast";
@@ -20,6 +19,10 @@ import { useTripList } from "@/components/fleet/trip-list";
 import { DASHBOARD_TRIPS } from "@/features/driver/model";
 import type { MyTrip, TripFilters } from "@/features/trips/model";
 import { Card } from "@/components/layout/card";
+import { OnDevice } from "@/components/offline/on-device";
+import { useOffline } from "@/components/offline/offline-provider";
+import { useLocalTrips, useRefresh } from "@/components/offline/use-local";
+import { tripNumber } from "@/features/offline/overlay";
 
 /** The card lists the ongoing trip, then the ended ones (read page by page). */
 const ENDED: TripFilters = { query: "", status: "completed", branchId: "" };
@@ -37,7 +40,7 @@ function Dots() {
  * "Add trip" opens the start-trip form in a dialog here. `summary` and
  * `tripsData` are null when loading failed (values show as dashes).
  */
-export function DriverDashboard({ locale, messages, summary, tripsData, assignedPanel, assignmentCounts }: Readonly<{
+export function DriverDashboard({ locale, messages, summary, tripsData: serverTrips, assignedPanel, assignmentCounts }: Readonly<{
   locale: Locale;
   messages: Messages;
   summary: DriverSummary | null;
@@ -45,14 +48,16 @@ export function DriverDashboard({ locale, messages, summary, tripsData, assigned
   assignedPanel: ReactNode;
   assignmentCounts: Record<AssignmentStatus, number> | null;
 }>) {
-  const router = useRouter();
+  const refresh = useRefresh();
+  const offline = useOffline();
+  const tripsData = useLocalTrips(serverTrips);
   const toast = useToast();
   const setTripActive = useFieldAccess()?.setTripActive;
   const activeTripId = tripsData?.activeTripId ?? null;
   // The ongoing trip on top, then ended trips newest first (the first page leaves room for the ongoing one).
   const tripList = useTripList(tripsData, DASHBOARD_TRIPS, ENDED, ENDED);
   const active = tripsData?.open.find((trip) => trip.id === activeTripId);
-  const myTrips: MyTrip[] = active ? [active, ...tripList.items] : [...tripList.items];
+  const myTrips: MyTrip[] = active ? [active, ...tripList.items.filter((trip) => trip.id !== active.id)] : [...tripList.items];
   const tripTotal = tripsData ? tripsData.ended + (active ? 1 : 0) : 0;
 
   // Keeps location tracking in step with the trip state, as on "My trips".
@@ -75,7 +80,7 @@ export function DriverDashboard({ locale, messages, summary, tripsData, assigned
     { key: "distance", label: copy.metrics.distance, value: summary ? fill(copy.metrics.km, { km: format.number(summary.distanceTodayKm) }) : "—", note: copy.metrics.distanceNote },
   ];
   const addTripButton = <DriverAddTripButton locale={locale} messages={messages} data={tripsData}
-    onStarted={() => { toast.show(trips.started); router.refresh(); }} />;
+    onStarted={(saved) => { toast.show(saved && offline ? offline.copy.saved.toast : trips.started); refresh(true); }} />;
 
   return (
     <>
@@ -113,9 +118,10 @@ export function DriverDashboard({ locale, messages, summary, tripsData, assigned
                 {myTrips.map((trip) => (
                   <div className="row-item" key={trip.id}>
                     <div className="row-text">
-                      <strong>{trip.plate ?? trips.noVehicle} · TR-{trip.number}</strong>
+                      <strong>{trip.plate ?? trips.noVehicle}{tripNumber(trip)}</strong>
                       <small>{format.dateTime(trip.startedAt)}{trip.endedAt ? ` · ${fill(fleet.completedAt, { time: format.time(trip.endedAt) })}` : ""}</small>
                       <TripLines trip={trip} messages={messages} format={format} task={null} compact />
+                    <OnDevice record={trip} />
                     </div>
                     {trip.id === activeTripId
                       ? <Link className="btn compact primary" href="/trips">{trips.end}</Link>

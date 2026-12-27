@@ -34,6 +34,11 @@ import { useViewOnly } from "@/components/layout/view-only";
 import { Card } from "@/components/layout/card";
 import { SAUDI_TIME_ZONE } from "@/components/fleet/format";
 import { TranslatedMessage, useContentText } from "@/components/i18n/content-text";
+import { OnDeviceRows } from "@/components/offline/on-device";
+import { useOffline } from "@/components/offline/offline-provider";
+import { FormDraft } from "@/components/offline/form-draft";
+import { useFormError, useRecord } from "@/components/offline/use-local";
+import { isUnsent, type OfflineOp } from "@/features/offline/model";
 
 export type SupportState =
   | { kind: "error"; reason: "forbidden" | "notConfigured" | "unavailable" }
@@ -94,7 +99,9 @@ function useImageDrafts(onError: (error: SupportError | null) => void) {
     current.forEach((draft) => URL.revokeObjectURL(draft.url));
     return [];
   });
-  return { drafts, add, remove, clear };
+  /** Those of an unfinished form. */
+  const restore = (files: readonly File[]) => { clear(); setDrafts(files.map((file) => ({ file, url: URL.createObjectURL(file) }))); };
+  return { drafts, add, remove, clear, restore };
 }
 
 async function postForm(url: string, form: FormData): Promise<{ ok: true; detail: SupportTicketDetail } | { ok: false; error: SupportError }> {
@@ -108,6 +115,25 @@ async function postForm(url: string, form: FormData): Promise<{ ok: true; detail
     return { ok: false, error: "failed" };
   }
 }
+
+const FAILED = { ok: false as const, error: "failed" as const };
+type SupportAnswer = { ok: true; detail: SupportTicketDetail | null } | { ok: false; error: SupportError };
+/** Sends a request or a reply; `detail` null: it is on this device only, for now. */
+function usePostSupport(errors: Readonly<Record<string, string>>) {
+  const record = useRecord();
+  return async (url: string, form: FormData, op: Readonly<{ kind: "support.create" | "support.reply"; ticketId?: string }>): Promise<SupportAnswer> => {
+    if (!record) return postForm(url, form);
+    const files = form.getAll("attachments").filter((value): value is File => value instanceof File);
+    const payload = Object.fromEntries([...form.entries()].filter(([name]) => name !== "attachments"));
+    const sent = await record([{ kind: op.kind, entityId: op.ticketId ?? null, payload, files: files.map((file) => ({ field: "attachments", blob: file, name: file.name })), label: String(payload.subject ?? payload.body ?? "").slice(0, 60) }], { draft: op.ticketId ? `support.reply:${op.ticketId}` : "support.create" });
+    if (!sent.ok) return { ok: false, error: (sent.error in errors ? sent.error : "failed") as SupportError };
+    const id = op.ticketId ?? sent.result.id;
+    if (sent.saved || typeof id !== "string") return { ok: true, detail: null };
+    const read = await fetchSupportTicket(id).catch(() => null);
+    return { ok: true, detail: read?.ok ? read.detail : null };
+  };
+}
+const waitingRows = (ops: readonly OfflineOp[], time: (at: string) => string) => ops.map((op) => ({ id: op.id, title: String(op.payload.subject ?? op.payload.body ?? ""), note: op.payload.subject ? String(op.payload.description ?? "") : null, time: time(new Date(op.capturedAt).toISOString()) }));
 
 function summaryOf(detail: SupportTicketDetail): SupportTicketSummary {
   const { ticket } = detail;
@@ -328,6 +354,7 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
               onCancel={() => setPane({ kind: "none" })}
               onCreated={(created) => {
                 requestRef.current++;
+                if (!created) return void (setPane({ kind: "none" }), syncUrl(null));
                 setPane({ kind: "ticket", id: created.ticket.id });
                 syncUrl(created.ticket.id);
                 showDetail(created);
@@ -425,8 +452,10 @@ function ImagePicker({ messages, drafts, onAdd, onRemove, disabled, inputId }: R
   );
 }
 
-function NewTicketForm({ messages, onCancel, onCreated }: Readonly<{ messages: Messages; onCancel: () => void; onCreated: (detail: SupportTicketDetail) => void }>) {
+function NewTicketForm({ messages, onCancel, onCreated }: Readonly<{ messages: Messages; onCancel: () => void; onCreated: (detail: SupportTicketDetail | null) => void }>) {
   const copy = messages.supportPage;
+  const post = usePostSupport(copy.errors);
+  const formError = useFormError();
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
   const [error, setError] = useState<SupportError | null>(null);
@@ -445,7 +474,7 @@ function NewTicketForm({ messages, onCancel, onCreated }: Readonly<{ messages: M
     form.set("description", description);
     images.drafts.forEach((draft) => form.append("attachments", draft.file));
     startTransition(async () => {
-      const result = await postForm("/api/support/tickets", form);
+      const result = await post("/api/support/tickets", form, { kind: "support.create" }).catch(() => FAILED);
       if (!result.ok) {
         setError(result.error);
         return;
@@ -463,7 +492,8 @@ function NewTicketForm({ messages, onCancel, onCreated }: Readonly<{ messages: M
           <p>{copy.newDescription}</p>
         </div>
       </header>
-      <form className="form-stack support-new-form" onSubmit={submit} aria-labelledby="support-detail-title" noValidate>
+      <form className="form-stack support-new-form" onSubmit={submit} aria-labelledby="support-detail-title" aria-busy={pending || undefined} noValidate>
+        <FormDraft name="support.create" state={{ subject, description, files: images.drafts.map((draft) => draft.file) }} restore={(draft) => { setSubject(draft.subject); setDescription(draft.description); images.restore(draft.files); }} />
         <label className="field">
           <span className="field-label">{copy.subjectLabel}</span>
           <input className="input" name="subject" value={subject} onChange={(event) => setSubject(event.target.value)} maxLength={SUBJECT_MAX} placeholder={copy.subjectPlaceholder} required aria-invalid={error === "invalid" && subject.trim().length < 2 ? true : undefined} />
@@ -477,7 +507,7 @@ function NewTicketForm({ messages, onCancel, onCreated }: Readonly<{ messages: M
           <ImagePicker messages={messages} drafts={images.drafts} onAdd={images.add} onRemove={images.remove} disabled={pending} inputId="support-new-images" />
           <span className="hint">{copy.attachHint.replace("{count}", String(MAX_ATTACHMENTS))}</span>
         </div>
-        {error ? <p className="communications-send-error support-form-error" role="alert">{copy.errors[error]}</p> : null}
+        {error ? <p className="communications-send-error support-form-error" role="alert">{formError(copy.errors[error])}</p> : null}
         <div className="form-actions">
           <button className="btn primary" type="submit" disabled={pending} aria-busy={pending || undefined}>{pending ? copy.submitting : copy.submit}</button>
           <button className="btn secondary" type="button" onClick={onCancel} disabled={pending}>{copy.cancel}</button>
@@ -525,6 +555,9 @@ function TicketDetail({ locale, messages, data, currentUserId, canManage, dateFo
   const access = { createdBy: ticket.createdBy, status: ticket.status };
   const owner = isOwner(actor, access);
   const viewOnly = useViewOnly();
+  const post = usePostSupport(copy.errors);
+  const formError = useFormError();
+  const waiting = (useOffline()?.state.ops ?? []).filter((op) => op.kind === "support.reply" && op.entityId === ticket.id && isUnsent(op));
   const replyAllowed = !viewOnly && canReply(actor, access);
   const statuses = viewOnly ? [] : availableStatuses(actor, access);
   const [body, setBody] = useState("");
@@ -567,7 +600,7 @@ function TicketDetail({ locale, messages, data, currentUserId, canManage, dateFo
     form.set("body", body);
     images.drafts.forEach((draft) => form.append("attachments", draft.file));
     startSending(async () => {
-      const result = await postForm(`/api/support/tickets/${encodeURIComponent(ticket.id)}/messages`, form);
+      const result = await post(`/api/support/tickets/${encodeURIComponent(ticket.id)}/messages`, form, { kind: "support.reply", ticketId: ticket.id }).catch(() => FAILED);
       if (!result.ok) {
         setError(result.error);
         return;
@@ -575,7 +608,7 @@ function TicketDetail({ locale, messages, data, currentUserId, canManage, dateFo
       setError(null);
       setBody("");
       images.clear();
-      onUpdated(result.detail);
+      if (result.detail) onUpdated(result.detail);
     });
   }
 
@@ -657,12 +690,14 @@ function TicketDetail({ locale, messages, data, currentUserId, canManage, dateFo
             </p>
           );
         })}
+        <OnDeviceRows rows={waitingRows(waiting, (at) => dateFormat.format(new Date(at)))} />
         <div ref={endRef} />
       </div>
 
-      {error ? <p className="communications-send-error" role="alert">{errorText(error)}</p> : null}
+      {error ? <p className="communications-send-error" role="alert">{formError(errorText(error))}</p> : null}
       {replyAllowed ? (
-        <form className="support-composer" onSubmit={send} aria-label={copy.replyLabel}>
+        <form className="support-composer" onSubmit={send} aria-label={copy.replyLabel} aria-busy={sending || undefined}>
+          <FormDraft name={`support.reply:${ticket.id}`} state={{ body, files: images.drafts.map((draft) => draft.file) }} restore={(draft) => { setBody(draft.body); images.restore(draft.files); }} />
           {!canManage && ticket.status === "resolved" ? <p className="notice support-composer-notice">{copy.resolvedNotice}</p> : null}
           <textarea
             className="textarea"

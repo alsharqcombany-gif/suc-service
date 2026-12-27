@@ -367,6 +367,8 @@ export function parseReviewNote(value: unknown): { ok: true; value: string | nul
 
 export type WorkReport = Readonly<{
   id: string;
+  /** Recorded without a connection: when it reached the system (its other times are when it was done). Reviewers only. */
+  arrivedAt?: string;
   workerId: string;
   /** Description, written at the start and never changed; null when it was recorded (`voiceUrl`) or not given. */
   title: string | null;

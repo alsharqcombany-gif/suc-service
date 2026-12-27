@@ -90,7 +90,7 @@ const EXEMPT: Readonly<Record<string, string>> = {
   personal_notes: "private notes", message_revisions: "earlier versions of private messages", registration_requests: "personal data", supervisor_bank_messages: "bank texts",
   supervisor_bank_links: "bank details", password_recovery_codes: "security", registration_handoffs: "security",
   // The system's own records, never typed by a person
-  audit_events: "system record", maintenance_job_runs: "system record", system_metric_snapshots: "system record", file_deletions: "system record", purged_images: "system record",
+  audit_events: "system record", maintenance_job_runs: "system record", system_metric_snapshots: "system record", file_deletions: "system record", offline_operations: "system record", purged_images: "system record",
   retention_settings: "system settings", delay_settings: "system settings", notification_counter_marks: "keys", notification_item_acks: "keys", notification_item_reads: "keys", saved_items: "keys",
   maintenance_photos: "files", support_ticket_attachments: "files", vehicle_fault_photos: "files", worker_work_photos: "files", worker_task_ratings: "keys", conversation_participants: "keys", assigned_task_offers: "keys", tracking_state: "keys",
   report_downloads: "a downloaded report as it was", translation_settings: "translation", translation_sources: "translation", translation_texts: "translation", translations: "translation",

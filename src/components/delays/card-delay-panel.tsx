@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type ReactNode } from "react";
 import { fill, formatters, toLocalInput } from "@/components/fleet/format";
 import { actOnDelayAction, decideCardExtension, requestCardExtension, type DelayActionResult } from "@/features/delays/actions";
@@ -10,6 +9,9 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
 import { useContentText } from "@/components/i18n/content-text";
+import { useOffline } from "@/components/offline/offline-provider";
+import { useRecord, useRefresh } from "@/components/offline/use-local";
+import { isUnsent } from "@/features/offline/model";
 
 /** What the card page loaded (see `loadCardDelays`); null when it could not be read. */
 export type CardDelayData = Readonly<{
@@ -56,7 +58,10 @@ export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data
   const tx = useContentText();
   const copy = messages.delays;
   const format = formatters(locale);
-  const router = useRouter();
+  const refresh = useRefresh();
+  const offline = useOffline();
+  const record = useRecord();
+  const asked = offline?.state.ops.some((op) => op.kind === "card.extension" && op.payload.cardId === cardId && isUnsent(op)) ?? false;
   const [pending, startTransition] = useTransition();
   const [feedback, setFeedback] = useState<Feedback>(null);
   // Where the last result is shown: beside the delay, or in the extension requests (their own panel when separate).
@@ -74,10 +79,24 @@ export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data
         setForm(null);
         setText("");
         setFeedback({ tone: "success", text: success });
-        router.refresh();
+        refresh();
       } else {
         setFeedback({ tone: "danger", text: copy.errors[result.error] });
       }
+    });
+  }
+
+  function askExtension(reason: ExtensionReason, note: string, due: string) {
+    if (!record || !offline) return run(() => requestCardExtension(cardId, reason, note, due), copy.extension.submitted);
+    setFeedback(null);
+    setFeedbackIn("delay");
+    startTransition(async () => {
+      const sent = await record([{ kind: "card.extension", payload: { cardId, reason, text: note, due } }]).catch(() => null);
+      if (!sent?.ok) return setFeedback({ tone: "danger", text: sent?.message ?? copy.errors[(sent && sent.error in copy.errors ? sent.error : "failed") as keyof typeof copy.errors] });
+      setForm(null);
+      setText("");
+      setFeedback({ tone: "success", text: sent.saved ? offline.copy.saved.toast : copy.extension.submitted });
+      refresh(true);
     });
   }
 
@@ -174,7 +193,7 @@ export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data
               <button type="button" className="btn" disabled={pending} onClick={() => run(() => actOnDelayAction(open.id, "acknowledge", null), copy.panel.saved)}>{copy.panel.acknowledge}</button>
             ) : null}
             {open && (can.note || responsible) ? <button type="button" className="btn" disabled={pending} onClick={() => { setForm("note"); setText(""); }}>{copy.panel.addNote}</button> : null}
-            {cardOpen && can.requestExtension && dueAt && !pendingRequest ? (
+            {cardOpen && can.requestExtension && dueAt && !pendingRequest && !asked ? (
               <button type="button" className="btn" disabled={pending} onClick={() => { setForm("extension"); setText(""); }}>{copy.extension.request}</button>
             ) : null}
           </div>
@@ -202,7 +221,7 @@ export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data
             dueAt={dueAt}
             pending={pending}
             onCancel={() => setForm(null)}
-            onSubmit={(reason, note, due) => run(() => requestCardExtension(cardId, reason, note, due), copy.extension.submitted)}
+            onSubmit={askExtension}
           />
         ) : null}
       </div>

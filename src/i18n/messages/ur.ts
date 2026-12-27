@@ -6,6 +6,7 @@ import { excellence } from "@/i18n/messages/excellence/ur";
 import { assignments } from "@/i18n/messages/assignments/ur";
 import { viewAs } from "@/i18n/messages/view-as/ur";
 import { vault } from "@/i18n/messages/vault/ur";
+import { offline } from "@/i18n/messages/offline/ur";
 import { wallet } from "@/i18n/messages/wallet/ur";
 import { delays } from "@/i18n/messages/delays/ur";
 import { operations } from "@/i18n/messages/operations/ur";
@@ -27,6 +28,7 @@ export const messages: Messages = {
   viewAs,
   vault,
   wallet,
+  offline,
   delays,
   operations,
   appeals,
@@ -546,8 +548,8 @@ export const messages: Messages = {
     pendingCheckFailed: "ابھی آپ کی درخواست چیک نہیں ہو سکی۔ ہم خود بخود دوبارہ کوشش کریں گے۔",
     pendingContinueToLogin: "سائن ان پر جائیں",
     approvedTitle: "اکاؤنٹ منظور ہو گیا",
-    profileTitle: "پروفائل کی معلومات مکمل کریں",
-    profileDescription: "اکاؤنٹ فعال کرنے کے لیے مطلوبہ ذاتی معلومات مکمل کریں۔",
+    profileTitle: "اپنی معلومات بھریں",
+    profileDescription: "صرف دو قدم، پھر کام شروع کریں۔",
     profileViewTitle: "پروفائل",
     profileViewDescription: "آپ کی محفوظ شدہ پروفائل معلومات۔",
     settingsTitle: "ترتیبات",
@@ -561,7 +563,11 @@ export const messages: Messages = {
     profileEmail: "ای میل",
     profileRole: "عہدہ",
     profileNotAdded: "شامل نہیں",
-    profileContinue: "جاری رکھیں",
+    firstTime: {
+      finish: "ہو گیا، محفوظ کریں",
+      labels: { birthDate: "آپ کی تاریخ پیدائش", phone: "آپ کا موبائل نمبر", nationality: "آپ کا ملک (قومیت)", idNumber: "اقامہ یا شناختی نمبر", branch: "آپ کی برانچ", shift: "کام کا وقت (شفٹ)" },
+      missing: { birthDate: "دن، مہینہ اور سال چنیں۔", phone: "اپنا پورا موبائل نمبر لکھیں۔", nationality: "یہاں دبائیں اور اپنا ملک چنیں۔", idNumber: "کارڈ پر لکھے 10 ہندسے لکھیں، یا کیمرے کا بٹن دبائیں۔", branch: "یہاں دبائیں اور اپنی برانچ چنیں۔", shift: "یہاں دبائیں اور کام کا وقت چنیں۔" },
+    },
     allSakakaBranches: "سکاکا کی تمام برانچیں",
     profileBranchReselect: "آپ کی محفوظ برانچ «{branch}» اب فہرست میں نہیں ہے۔ اپنی موجودہ برانچ منتخب کریں۔",
     profileDone: "ہو گیا",
@@ -569,7 +575,9 @@ export const messages: Messages = {
     profileFieldRequired: "یہ خانہ لازمی ہے۔",
     profileSaved: "آپ کی پروفائل کی تبدیلیاں محفوظ ہو گئیں۔",
     picture: {
-      upload: "تصویر اپ لوڈ کریں",
+      label: "پروفائل تصویر",
+      upload: "اپنی تصویر لگائیں",
+      hint: "یہاں دبائیں اور اپنی تصویر چنیں",
       change: "تصویر تبدیل کریں",
       remove: "تصویر ہٹائیں",
       saving: "محفوظ ہو رہا ہے…",

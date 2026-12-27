@@ -6,8 +6,8 @@ import { isUuid } from "@/features/maintenance/model";
 import { isLocale } from "@/i18n/config";
 import { isFaultLevel, parseFaultCategoryNames, type FaultError } from "./model";
 import {
-  createFaultReportCategory, deleteFaultReportCategory, linkFaultCard, loadFaultForm, reportFaultError,
-  setFaultReportCategoryHidden, updateFaultReportCategory, type FaultForm,
+  createFaultReportCategory, deleteFaultReportCategory, linkFaultCard, loadFaultBasics, loadFaultForm, reportFaultError,
+  setFaultReportCategoryHidden, updateFaultReportCategory, type FaultBasics, type FaultForm,
 } from "./server";
 
 /**
@@ -68,6 +68,19 @@ export async function loadFaultReportForm(reportId: unknown, locale: unknown): P
   } catch (error) {
     reportFaultError("form", error);
     return { ok: false, error: "failed" };
+  }
+}
+
+/** Kept on the device for the dialog without a connection; null for who does not report faults. */
+export async function readFaultBasics(locale: unknown): Promise<FaultBasics | null> {
+  if (typeof locale !== "string" || !isLocale(locale)) return null;
+  const auth = await authorize("work:submit", { readOnly: true, duringTask: true });
+  if (!auth.ok) return null;
+  try {
+    return await loadFaultBasics(locale);
+  } catch (error) {
+    reportFaultError("basics", error);
+    return null;
   }
 }
 

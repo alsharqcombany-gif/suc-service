@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
 import { ModalActions, ModalHeader } from "@/components/fleet/modal";
 import { ClipboardIcon, ClockIcon, FlagIcon, PlayIcon } from "@/components/fleet/modal-icons";
 import { editWorkTask } from "@/features/work/actions";
 import { NOTES_MAX, participantNames, photoRuleText, taskTypeName, VOICE_MAX_BYTES, type WorkError, type WorkReport } from "@/features/work/model";
+import type { NewOp } from "@/features/offline/client/db";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { FaultReportButton } from "./fault-report-dialog";
@@ -15,10 +15,15 @@ import { TaskPhotoField, useTaskPhotos } from "./task-photos";
 import { DescriptionComposer } from "./voice-recorder";
 import { pausedLabel, type useTaskActions } from "./work-task-row";
 import { useContentText } from "@/components/i18n/content-text";
+import { OnDevice } from "@/components/offline/on-device";
+import { useRecord, useRefresh, type Sent } from "@/components/offline/use-local";
+import type { LocalReport } from "@/features/offline/overlay";
 
 /** Typing is saved after this pause (and when the field is left); a failed save is tried again after the longer one. */
 const SAVE_DELAY_MS = 800;
 const SAVE_RETRY_MS = 5_000;
+
+type Kept = Readonly<{ ok: true }> | Readonly<{ ok: false; error: WorkError; message?: string }>;
 
 /** Stores the recorded notes, or deletes it (null). */
 async function sendNotesVoice(reportId: string, recording: Blob | null): Promise<{ ok: true; url: string | null } | { ok: false; error: WorkError }> {
@@ -42,7 +47,7 @@ async function sendNotesVoice(reportId: string, recording: Blob | null): Promise
  * `behind`: the first task this one goes before.
  */
 export function ActiveReportCard({ report, behind, locale, messages, actions, addTask }: Readonly<{
-  report: WorkReport;
+  report: LocalReport;
   behind: WorkReport | null;
   locale: Locale;
   messages: Messages;
@@ -53,12 +58,15 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
   const copy = messages.monitor.work;
   const holds = messages.operations.hold;
   const format = formatters(locale);
-  const router = useRouter();
+  const refresh = useRefresh();
+  const record = useRecord();
   const [error, setError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
   const [finishing, setFinishing] = useState(false);
-  const [voiceUrl, setVoiceUrl] = useState(report.notesVoiceUrl);
+  const [storedVoice, setStoredVoice] = useState(report.notesVoiceUrl);
+  // With offline work on, the recording on the device is part of the report itself.
+  const voiceUrl = record ? report.notesVoiceUrl : storedVoice;
   const [recording, setRecording] = useState(false);
   const [savingVoice, setSavingVoice] = useState(false);
   const unsavedVoice = useRef<Blob | null>(null);
@@ -97,10 +105,11 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
       return true;
     }
     setSaveState("saving");
-    const result = await editWorkTask(report.id, { notes }).catch(() => ({ ok: false as const, error: "failed" as const }));
+    const result: Kept = record ? await keep([{ kind: "work.notes", entityId: report.id, payload: { notes }, label: notes.slice(0, 60) || report.vehicle }])
+      : await editWorkTask(report.id, { notes }).catch(() => ({ ok: false as const, error: "failed" as const }));
     if (!result.ok) {
       setSaveState("idle");
-      setSaveError(copy.errors[result.error]);
+      setSaveError(result.message ?? copy.errors[result.error]);
       // There is no save button to press again: a failed save (connection) is tried again by itself.
       if (result.error === "failed") saveLater(SAVE_RETRY_MS);
       return false;
@@ -109,6 +118,19 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
     setSaveError(null);
     setSaveState("saved");
     return true;
+  }
+
+  /** Resolves once it is on the device: what was typed is safe then, and it is sent from there. A refusal is shown when it comes. */
+  function keep(items: readonly NewOp[]): Promise<Kept> {
+    return new Promise((resolve) => {
+      void record!(items, { onStored: () => resolve({ ok: true }) }).catch((): Sent => ({ ok: false, error: "failed", details: null })).then((sent) => {
+        if (sent.ok) return resolve({ ok: true });
+        const error = (sent.error in copy.errors ? sent.error : "failed") as WorkError;
+        setSaveState("idle");
+        setSaveError(sent.message ?? copy.errors[error]);
+        resolve({ ok: false, error, message: sent.message });
+      });
+    });
   }
 
   /** A new recording is stored at once, a deleted one removed; in order with the text saves. */
@@ -133,17 +155,18 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
     }
     setSavingVoice(true);
     setSaveState("saving");
-    const result = await sendNotesVoice(report.id, recording);
+    const result: Kept & { url?: string | null } = record ? await keep([{ kind: "work.voice", entityId: report.id, files: recording ? [{ field: "voice", blob: recording, name: "voice" }] : [], label: report.vehicle }])
+      : await sendNotesVoice(report.id, recording);
     setSavingVoice(false);
     if (!result.ok) {
       setSaveState("idle");
-      setSaveError(copy.errors[result.error]);
+      setSaveError(result.message ?? copy.errors[result.error]);
       return false;
     }
     unsavedVoice.current = null;
     // The recording replaces the text.
     if (recording) stored.current = { notes: "" };
-    setVoiceUrl(result.url);
+    setStoredVoice(result.url ?? null);
     setSaveError(null);
     setSaveState("saved");
     return true;
@@ -170,7 +193,7 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
 
   async function addPhotos(files: File[]) {
     await photos.addPhotos("after", files);
-    router.refresh();
+    refresh(true);
   }
 
   const facts = [
@@ -210,6 +233,7 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
                     initialText={report.notes ?? ""} savedUrl={voiceUrl} disabled={finishing || savingVoice} onVoiceChange={changeVoice} onTextChange={edited} onTextBlur={() => void save()} onRecordingChange={setRecording} />
                 </div>
                 <small className="field-hint work-save-status" role="status">{saveState === "saving" ? holds.editSaving : saveState === "saved" ? holds.editSaved : null}</small>
+                <OnDevice record={report} />
                 {saveError ? <p className="notice tone-danger" role="alert">{saveError}</p> : null}
                 <TaskPhotoField messages={messages} title={copy.dropTitleAfter} min={report.minPhotos.after} count={photos.counts.after} previews={photos.previews.after} hint={photoRuleText(report.minPhotos, copy, fill)}
                   busyLabel={photos.uploading ? fill(copy.uploading, photos.uploading) : null} disabled={finishing || savingVoice || actions.pending} onFiles={(files) => void addPhotos(files)} />

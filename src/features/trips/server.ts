@@ -1,4 +1,5 @@
 import "server-only";
+import { eventNow, syncContext } from "@/features/offline/context";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { inChunks } from "@/lib/supabase/in-chunks";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -493,6 +494,8 @@ export type StartLinks = Readonly<{
   plate?: string | null;
   /** Driver scope: the caller's server-held branch (own-choice vehicles must belong to it). */
   branchId?: string | null;
+  /** The trip's id when it was started on the device without a connection. */
+  tripId?: string;
   /** Driver scope (2026-12-12): the required trip reason. */
   purpose?: Readonly<{ purpose: TripPurpose; note: string | null }> | null;
 }>;
@@ -516,6 +519,13 @@ export async function startMyTrip(
   scope: TripScope = "supervised",
 ): Promise<{ ok: true; tripNumber: number | null; cardId: string | null } | { ok: false; error: StartTripError; lastOdometerKm?: number }> {
   const client = createSupabaseAdminClient();
+  if (links.tripId) {
+    // An earlier request may have started it already.
+    const earlier = await client.from("trips").select("driver_id,trip_number,maintenance_card_id").eq("id", links.tripId).maybeSingle();
+    if (earlier.error) throw new TripsStoreError("earlier", earlier.error.code);
+    const found = earlier.data as { driver_id: string; trip_number: number | string; maintenance_card_id: string | null } | null;
+    if (found) return found.driver_id === actor.id ? { ok: true, tripNumber: Number(found.trip_number), cardId: found.maintenance_card_id } : { ok: false, error: "invalid" };
+  }
   if (scope === "driver") return startDriverTrip(client, actor, destination, origin, links);
   // Map-picked places are for Driver trips only.
   if (destination.type === "point") return { ok: false, error: "invalid" };
@@ -548,7 +558,7 @@ export async function startMyTrip(
       if (!exists.data) return { ok: false, error: "vehicle" };
     }
   }
-  return insertTrip(actor, destination, origin, { vehicleId, cardId: links.cardId, expectedArrivalAt: links.expectedArrivalAt });
+  return insertTrip(actor, destination, origin, { vehicleId, cardId: links.cardId, expectedArrivalAt: links.expectedArrivalAt, tripId: links.tripId });
 }
 
 async function insertTrip(actor: Actor, destination: TripDestination, origin: LatLng, links: TripLinks) {
@@ -582,7 +592,7 @@ async function startDriverTrip(client: Client, actor: Actor, destination: TripDe
     const task = data as unknown as { status: string; assignee_id: string; backup_id: string | null; accept_by: string | null; accepted_at: string | null; awaits_shift: boolean; scheduled_at: string | null; vehicle_id: string | null; maintenance_card_id: string | null; card: { status: string } | null } | null;
     if (!task || (task.assignee_id !== actor.id && task.backup_id !== actor.id) || task.status === "completed" || !task.vehicle_id) return { ok: false as const, error: "task" as const };
     // Not before the responsible person's shift, nor before the task's start time.
-    if (!taskTripReady(task, actor.id, Date.now())) return { ok: false as const, error: "task" as const };
+    if (!taskTripReady(task, actor.id, eventNow())) return { ok: false as const, error: "task" as const };
     if (vehicleId !== null && vehicleId !== task.vehicle_id) return { ok: false as const, error: "vehicle" as const };
     vehicleId = task.vehicle_id;
     // The card is linked only while it is still open.
@@ -616,6 +626,7 @@ async function startDriverTrip(client: Client, actor: Actor, destination: TripDe
     assignedTaskId: links.assignedTaskId ?? null,
     purpose: links.purpose.purpose,
     purposeNote: links.purpose.note,
+    tripId: links.tripId,
   });
   if (!result.ok && result.error === "odometerBelowLast") {
     // Rejected by the database floor (a reading was recorded meanwhile): report the current last reading.
@@ -632,7 +643,7 @@ async function startDriverTrip(client: Client, actor: Actor, destination: TripDe
   return result;
 }
 
-export type EndTripError = "odometer" | "noTrip";
+export type EndTripError = "odometer" | "noTrip" | "tripClosed";
 
 /**
  * Ends the actor's open trip. Driver scope requires the arrival odometer,
@@ -656,5 +667,47 @@ export async function endMyTrip(actor: Actor, scope: TripScope, endOdometerKm: n
     if (caught instanceof TrackingStoreError && caught.code === "23514") return { ok: false, error: "odometer" };
     throw caught;
   }
+  return { ok: true };
+}
+
+/** A trip open this long is closed by the database, whatever anybody did (`trip_monitor_run`). */
+const AUTO_CLOSE_MS = TRACKING_CONFIG.autoCloseTripHours * 60 * 60_000;
+
+/**
+ * Ends one trip of the actor's that ended while the device had no connection, at the time it ended. By now the
+ * database may have closed it because it heard nothing for five hours: the arrival is then recorded on it, and the
+ * closing time corrected when the trip really ended earlier. A trip a department closed stays as they left it.
+ */
+export async function endRecordedTrip(actor: Actor, scope: TripScope, tripId: string, endOdometerKm: number | null): Promise<{ ok: true } | { ok: false; error: EndTripError }> {
+  if (scope === "driver" && endOdometerKm === null) return { ok: false, error: "odometer" };
+  const client = createSupabaseAdminClient();
+  const { data, error } = await client.from("trips").select("started_at,ended_at,close_reason,start_odometer_km,end_odometer_km").eq("id", tripId).eq("driver_id", actor.id).maybeSingle();
+  if (error) throw new TripsStoreError("recordedTrip", error.code);
+  const trip = data as { started_at: string | null; ended_at: string | null; close_reason: string | null; start_odometer_km: number | string | null; end_odometer_km: number | string | null } | null;
+  if (!trip || !trip.started_at) return { ok: false, error: "noTrip" };
+  const reading = scope === "driver" ? endOdometerKm : null;
+  if (trip.ended_at !== null && trip.close_reason !== "auto") {
+    // Ended by an earlier request whose answer was lost, or by a department meanwhile.
+    return trip.close_reason === null && (syncContext()?.replay || num(trip.end_odometer_km) === reading) ? { ok: true } : { ok: false, error: "tripClosed" };
+  }
+  const start = num(trip.start_odometer_km);
+  if (reading !== null && start !== null && reading < start) return { ok: false, error: "odometer" };
+  const started = Date.parse(trip.started_at);
+  const ended = Math.max(eventNow(), started);
+  const auto = ended - started >= AUTO_CLOSE_MS;
+  const patch = {
+    ended_at: new Date(auto ? started + AUTO_CLOSE_MS : ended).toISOString(),
+    close_reason: auto ? "auto" : null,
+    ...(reading !== null ? { end_odometer_km: reading } : {}),
+  };
+  const own = client.from("trips").update(patch).eq("id", tripId).eq("driver_id", actor.id);
+  const updated = await (trip.ended_at === null ? own.is("ended_at", null) : own.eq("close_reason", "auto")).select("id");
+  if (updated.error) {
+    if (updated.error.code === "23514") return { ok: false, error: "odometer" };
+    throw new TripsStoreError("endRecorded", updated.error.code);
+  }
+  if ((updated.data ?? []).length !== 1) return { ok: false, error: "tripClosed" };
+  const state = await client.from("tracking_state").update({ deviated: false }).eq("user_id", actor.id);
+  if (state.error) reportTripsError("endRecordedState", new TripsStoreError("endRecordedState", state.error.code));
   return { ok: true };
 }

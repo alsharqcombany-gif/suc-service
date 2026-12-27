@@ -5,13 +5,15 @@ import { fill } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, FlagIcon } from "@/components/fleet/modal-icons";
 import { finishWorkTask } from "@/features/work/actions";
-import { CONDITION_ITEMS, DAMAGE_NOTES_MAX, finishReadingsAsked, FUEL_LEVELS, isHandover, NOTES_MAX, photoRuleText, ODOMETER_MAX, PHOTO_PHASES, type WorkReport } from "@/features/work/model";
+import { CONDITION_ITEMS, DAMAGE_NOTES_MAX, finishReadingsAsked, FUEL_LEVELS, isHandover, NOTES_MAX, photoRuleText, ODOMETER_MAX, PHOTO_PHASES, type WorkError, type WorkReport } from "@/features/work/model";
+import { FormDraft } from "@/components/offline/form-draft";
+import { useLocalReport, useRecord } from "@/components/offline/use-local";
 import type { Messages } from "@/i18n/types";
 import { TaskDescription } from "./task-description";
 import { ReadingFields } from "./reading-fields";
 import { TaskPhotoField, useTaskPhotos } from "./task-photos";
 
-type Props = Readonly<{ messages: Messages; report: WorkReport | null; onClose: () => void; onFinished: (status: "pending" | "recorded") => void }>;
+type Props = Readonly<{ messages: Messages; report: WorkReport | null; onClose: () => void; onFinished: (status: "pending" | "recorded", /** On this device only, for now. */ saved?: boolean) => void }>;
 
 /**
  * "Finish task": the "after" photos, plus any "before" photos still missing
@@ -39,8 +41,10 @@ export function FinishTaskDialog({ messages, report, onClose, onFinished }: Prop
   );
 }
 
-function FinishTaskForm({ messages, report, onBusyChange, onFinished, onCancel }: Readonly<{ messages: Messages; report: WorkReport; onBusyChange: (busy: boolean) => void; onFinished: (status: "pending" | "recorded") => void; onCancel: () => void }>) {
+function FinishTaskForm({ messages, report: opened, onBusyChange, onFinished, onCancel }: Readonly<{ messages: Messages; report: WorkReport; onBusyChange: (busy: boolean) => void; onFinished: Props["onFinished"]; onCancel: () => void }>) {
   const copy = messages.monitor.work;
+  const record = useRecord();
+  const report = useLocalReport(opened);
   const inspection = copy.inspection;
   // The minimums the task started with (per side).
   const min = report.minPhotos;
@@ -69,6 +73,12 @@ function FinishTaskForm({ messages, report, onBusyChange, onFinished, onCancel }
     };
     setSaving(true);
     setError(null);
+    if (record) {
+      const sent = await record([{ kind: "work.finish", entityId: report.id, payload: input, label: report.vehicle }], { draft: `work.finish:${report.id}` }).catch(() => null);
+      setSaving(false);
+      if (!sent?.ok) return setError(sent?.message ?? copy.errors[(sent && sent.error in copy.errors ? sent.error : "failed") as WorkError]);
+      return onFinished(sent.result.status === "recorded" ? "recorded" : "pending", sent.saved);
+    }
     const result = await finishWorkTask(report.id, input).catch(() => ({ ok: false as const, error: "failed" as const }));
     setSaving(false);
     if (!result.ok) return setError(copy.errors[result.error]);
@@ -78,6 +88,7 @@ function FinishTaskForm({ messages, report, onBusyChange, onFinished, onCancel }
   return (
     <form className="fleet-form" onSubmit={submit} aria-busy={busy || undefined}>
       <fieldset className="fleet-fieldset" disabled={saving}>
+        <FormDraft name={`work.finish:${report.id}`} />
         {PHOTO_PHASES.map((phase) => (
           <TaskPhotoField
             key={phase}

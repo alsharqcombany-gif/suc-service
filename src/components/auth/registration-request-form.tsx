@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
+import { keepForm } from "@/components/layout/keep-form";
 import { REQUESTABLE_ROLES } from "@/features/auth/accounts";
 import { submitRegistrationRequest } from "@/features/registration/actions";
 import { getLocalizedPath, type Locale } from "@/i18n/config";
@@ -14,6 +15,11 @@ type RegistrationRequestFormProps = Readonly<{
   messages: Messages;
 }>;
 
+const notSent = (form: FormData) => {
+  const read = (name: string) => String(form.get(name) ?? "");
+  return { error: "unavailable" as const, values: { fullName: read("fullName"), contact: read("contact"), requestedRole: read("requestedRole") } };
+};
+
 /**
  * Public registration request. Nothing is created but the request: the account
  * exists only after Admin approval. The username (employee ID) is assigned by
@@ -23,7 +29,7 @@ type RegistrationRequestFormProps = Readonly<{
 export function RegistrationRequestForm({ locale, messages }: RegistrationRequestFormProps) {
   const auth = messages.auth;
   const onboarding = messages.onboarding;
-  const [state, action, pending] = useActionState(submitRegistrationRequest, undefined);
+  const [state, action, pending] = useActionState(keepForm(submitRegistrationRequest, notSent), undefined);
   const error = state?.error;
   const values = state?.values;
   const missing = error === "missingFields";

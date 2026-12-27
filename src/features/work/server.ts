@@ -1,6 +1,5 @@
 import "server-only";
 import { inChunks } from "@/lib/supabase/in-chunks";
-import { randomUUID } from "node:crypto";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { signFiles } from "@/lib/supabase/signed-files";
 import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
@@ -27,6 +26,8 @@ import { heldMs, holdErrorOf, summarizeHolds } from "./holds";
 import { loadHolds } from "./holds-server";
 import { isActiveTaskRefusal, loadTaskLock } from "@/features/availability/server";
 import { transferredTaskIds } from "@/features/faults/server";
+import { eventNow, fileKey, putFile, syncContext, takeBackFile } from "@/features/offline/context";
+import { offlineRecords } from "@/features/offline/ledger";
 
 /**
  * Worker tasks: server-only tables `worker_work_reports` and
@@ -355,8 +356,15 @@ const SAME_DAY_INDEX = "worker_work_reports_vehicle_type_day_idx";
  * (Asia/Riyadh, cancelled tasks aside; user decision 2026-12-19). `washOnly`: a Car Wash account,
  * which starts wash types only (user decision 2026-12-19).
  */
-export async function startTask(workerId: string, branchId: string | null, input: StartInput, voice: Voice | null, branchIds: readonly string[] = branchId ? [branchId] : [], washOnly = false): Promise<{ ok: true; id: string } | { ok: false; error: WorkError }> {
+export async function startTask(workerId: string, branchId: string | null, input: StartInput, voice: Voice | null, branchIds: readonly string[] = branchId ? [branchId] : [], washOnly = false, taskId?: string): Promise<{ ok: true; id: string } | { ok: false; error: WorkError }> {
   const client = createSupabaseAdminClient();
+  // Recorded on the device: its id is the device's, and an earlier request may have stored it already.
+  const sync = syncContext();
+  if (sync && taskId) {
+    const earlier = await client.from("worker_work_reports").select("worker_id").eq("id", taskId).maybeSingle();
+    if (earlier.error) throw new WorkStoreError("earlier", earlier.error.code);
+    if (earlier.data) return (earlier.data as { worker_id: string }).worker_id === workerId ? { ok: true, id: taskId } : { ok: false, error: "forbidden" };
+  }
   const readType = (columns: string) => client.from("worker_task_types").select(columns).eq("key", input.taskType).maybeSingle();
   let type = await readType("hidden,branch_id,names,readings");
   if (type.error && missingReadings(type.error.code)) type = await readType("hidden,branch_id,names");
@@ -419,14 +427,17 @@ export async function startTask(workerId: string, branchId: string | null, input
     participant_ids: input.participantIds,
     car_wash_participants: input.carWashNames,
     status: "in_progress",
-    started_at: new Date().toISOString(),
+    started_at: new Date(eventNow()).toISOString(),
+    // A task done without a connection counts on the day it was done, not the day it arrived.
+    ...(sync?.late ? { created_at: new Date(sync.at).toISOString() } : {}),
+    ...(taskId ? { id: taskId } : {}),
     voice_path: voicePath,
     voice_content_type: voiceContentType,
     voice_size_bytes: voice ? voice.bytes.byteLength : null,
     ...(askedBefore.length > 0 ? { readings: { before: before.value } } : {}),
   }).select("id").single();
   if (error || !data) {
-    if (voicePath) await client.storage.from(VOICE_BUCKET).remove([voicePath]);
+    if (voicePath) await takeBackFile(client, VOICE_BUCKET, voicePath);
     if (isActiveTaskRefusal(error)) return { ok: false, error: "activeTask" };
     if (error?.code === "23505") return { ok: false, error: error.message.includes(SAME_DAY_INDEX) ? "duplicateTask" : "alreadyActive" };
     if (error?.code === "23514" || error?.code === "22P02") return { ok: false, error: "failed" };
@@ -441,15 +452,15 @@ async function storeVoice(client: Client, workerId: string, voice: Voice): Promi
   if (voice.bytes.byteLength > VOICE_MAX_BYTES) return { ok: false, error: "voiceTooLarge" };
   const type = detectVoiceType(voice.bytes);
   if (!type) return { ok: false, error: "invalidVoice" };
-  const path = `${workerId}/${randomUUID()}.${type.extension}`;
-  const upload = await client.storage.from(VOICE_BUCKET).upload(path, voice.bytes, { contentType: type.contentType, upsert: false });
-  if (upload.error) throw new WorkStoreError("voiceUpload", upload.error.name);
+  const path = `${workerId}/${fileKey()}.${type.extension}`;
+  const failed = await putFile(client, VOICE_BUCKET, path, voice.bytes, type.contentType);
+  if (failed) throw new WorkStoreError("voiceUpload", failed);
   return { ok: true, path, contentType: type.contentType };
 }
 
 /** Whether the vehicle already has a task of this type today (Asia/Riyadh), cancelled tasks aside. */
 async function sameTaskToday(client: Client, vehicleId: string, taskType: TaskType): Promise<boolean> {
-  const { start, end } = todayWindow(Date.now());
+  const { start, end } = todayWindow(eventNow());
   const { data, error } = await client.from("worker_work_reports").select("id").eq("vehicle_id", vehicleId).eq("task_type", taskType)
     .neq("status", "cancelled").gte("created_at", start).lt("created_at", end).limit(1);
   if (error) throw new WorkStoreError("sameDay", error.code);
@@ -480,15 +491,21 @@ export async function addTaskPhoto(workerId: string, reportId: string, phase: Ph
   const client = createSupabaseAdminClient();
   const task = await ownTask(client, workerId, reportId);
   if (!task) return { ok: false, error: "notFound" };
+  const path = `${workerId}/${reportId}/${phase}-${fileKey()}.${type.extension}`;
+  if (syncContext()?.replay) {
+    // Stored by an earlier request whose answer was lost.
+    const earlier = await client.from("worker_work_photos").select("id").eq("report_id", reportId).eq("path", path).limit(1);
+    if (earlier.error) throw new WorkStoreError("photoEarlier", earlier.error.code);
+    if ((earlier.data ?? []).length > 0) return { ok: true, count: await photoCount(client, reportId, phase) };
+  }
   if (task.status !== "in_progress") return { ok: false, error: "notActive" };
   if (await photoCount(client, reportId, phase) >= MAX_PHOTOS) return { ok: false, error: "tooManyPhotos" };
 
-  const path = `${workerId}/${reportId}/${phase}-${randomUUID()}.${type.extension}`;
-  const upload = await client.storage.from(PHOTO_BUCKET).upload(path, bytes, { contentType: type.contentType, upsert: false });
-  if (upload.error) throw new WorkStoreError("upload", upload.error.name);
+  const failed = await putFile(client, PHOTO_BUCKET, path, bytes, type.contentType);
+  if (failed) throw new WorkStoreError("upload", failed);
   const { error } = await client.from("worker_work_photos").insert({ report_id: reportId, phase, path, content_type: type.contentType, size_bytes: bytes.byteLength });
   if (error) {
-    await client.storage.from(PHOTO_BUCKET).remove([path]);
+    await takeBackFile(client, PHOTO_BUCKET, path);
     // The guard trigger: the task is no longer in progress, or the limit was reached concurrently.
     if (error.code === "23514") return { ok: false, error: (await ownTask(client, workerId, reportId))?.status === "in_progress" ? "tooManyPhotos" : "notActive" };
     throw new WorkStoreError("photoInsert", error.code);
@@ -506,6 +523,8 @@ export async function finishTask(workerId: string, reportId: string, raw: Readon
   const client = createSupabaseAdminClient();
   const task = await ownTask(client, workerId, reportId);
   if (!task) return { ok: false, error: "notFound" };
+  // Finished by an earlier request whose answer was lost.
+  if (syncContext()?.replay && !["in_progress", "cancelled"].includes(task.status)) return { ok: true, status: task.status === "recorded" ? "recorded" : "pending" };
   if (task.status !== "in_progress" || !task.started_at || !task.task_type) return { ok: false, error: "notActive" };
   const parsed = parseFinishInput(raw, task.task_type);
   if (!parsed.ok) return parsed;
@@ -523,7 +542,7 @@ export async function finishTask(workerId: string, reportId: string, raw: Readon
   if (typeof odometerBefore === "number" && typeof odometerAfter === "number" && odometerAfter < odometerBefore) return { ok: false, error: "odometerLower" };
 
   const holds = (await loadHolds(client, [reportId])).get(reportId) ?? [];
-  const now = Date.now();
+  const now = Math.max(eventNow(), Date.parse(task.started_at));
   const { data, error } = await client.from("worker_work_reports").update({
     status: "pending",
     completed_at: new Date(now).toISOString(),
@@ -569,6 +588,7 @@ export async function setNotesVoice(workerId: string, reportId: string, voice: V
   const task = current.data as { status: WorkStatus; final_voice_path: string | null } | null;
   if (!task) return { ok: false, error: "notFound" };
   if (task.status !== "in_progress") return { ok: false, error: "notActive" };
+  if (voice && syncContext()?.replay && task.final_voice_path?.startsWith(`${workerId}/${fileKey()}.`)) return { ok: true, url: null };
 
   const stored = voice ? await storeVoice(client, workerId, voice) : null;
   if (stored && !stored.ok) return stored;
@@ -579,12 +599,12 @@ export async function setNotesVoice(workerId: string, reportId: string, voice: V
     ...(stored ? { notes: null } : {}),
   }).eq("id", reportId).eq("worker_id", workerId).eq("status", "in_progress").select("id");
   if (error || (data ?? []).length !== 1) {
-    if (stored) await client.storage.from(VOICE_BUCKET).remove([stored.path]);
+    if (stored) await takeBackFile(client, VOICE_BUCKET, stored.path);
     if (error && holdErrorOf(error.message) === "onHold") return { ok: false, error: "onHold" };
     if (error) throw new WorkStoreError("notesVoice", error.code);
     return { ok: false, error: "notActive" };
   }
-  if (task.final_voice_path) await client.storage.from(VOICE_BUCKET).remove([task.final_voice_path]);
+  if (task.final_voice_path && task.final_voice_path !== stored?.path) await client.storage.from(VOICE_BUCKET).remove([task.final_voice_path]);
   if (!stored) return { ok: true, url: null };
   const signed = await client.storage.from(VOICE_BUCKET).createSignedUrl(stored.path, SIGNED_URL_SECONDS);
   return { ok: true, url: signed.data?.signedUrl ?? null };
@@ -693,7 +713,21 @@ export async function listReviewReports(workerId: string, cursor: ReviewCursor |
     if (error) throw new WorkStoreError("reports", error.code);
     rows.push(...(data ?? []) as unknown as ReportRow[]);
   }
-  return { reports: await toReports(client, rows.slice(0, limit)), hasMore: rows.length > limit };
+  return { reports: await withArrival(await toReports(client, rows.slice(0, limit))), hasMore: rows.length > limit };
+}
+
+/** One task of this person, whatever its status, with its photos and recordings; null when it is not theirs. Callers authorize first. */
+export async function loadPersonReport(workerId: string, reportId: string): Promise<WorkReport | null> {
+  const client = createSupabaseAdminClient();
+  const { data, error } = await client.from("worker_work_reports").select(REPORT_COLUMNS).eq("id", reportId).eq("worker_id", workerId).maybeSingle();
+  if (error) throw new WorkStoreError("personReport", error.code);
+  return data ? (await withArrival(await toReports(client, [data as unknown as ReportRow])))[0] : null;
+}
+
+/** For whoever judges a task: which ones were recorded without a connection, on the device's own clock. */
+async function withArrival(reports: WorkReport[]): Promise<WorkReport[]> {
+  const arrived = await offlineRecords(reports.map((report) => report.id), ["work.finish"]).catch(() => null);
+  return arrived?.size ? reports.map((report) => { const record = arrived.get(report.id); return record ? { ...report, arrivedAt: record.receivedAt } : report; }) : reports;
 }
 
 /** The Workers credited with each report: its creator, plus the participants when a Car wash account created it. */

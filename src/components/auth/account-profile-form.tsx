@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useId, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { useActionState, useEffect, useId, useMemo, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { keepForm } from "@/components/layout/keep-form";
 import { saveAccountProfile, saveProfileField } from "@/features/auth/profile-actions";
 import { ProfileAutosave } from "@/features/auth/profile-autosave";
 import { isValidIdNumber, PROFILE_FIELDS, profileFieldError, type AccountProfile, type ProfileField } from "@/features/auth/profile";
@@ -15,7 +16,7 @@ import { profileBranchRule, profileRequiresIdNumber, type SystemRoleKey } from "
 import type { Country } from "@/features/auth/countries";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { IconSelect, type IconSelectChoice } from "@/components/fleet/icon-select";
-import { CheckIcon } from "@/components/fleet/modal-icons";
+import { BranchIcon, CalendarIcon, CheckIcon, ClockIcon, GlobeIcon, IdCardIcon, PhoneIcon } from "@/components/fleet/modal-icons";
 import { Card } from "@/components/layout/card";
 import { CountryFlag } from "@/components/people/country-flag";
 import { AuthNotice } from "./auth-notice";
@@ -30,10 +31,23 @@ export type BranchOptionsResult = Readonly<{ ok: true; options: readonly BranchO
 /** The Admin's shifts (empty: none defined yet) and the one this person is on, or a load failure. */
 export type ShiftOptionsResult = Readonly<{ ok: true; options: readonly ShiftOption[]; current: string | null } | { ok: false }>;
 
+/**
+ * The two parts of the first-time form, one after the other (user request 2026-12-27), so that it is not one long page to
+ * fill. Neither tabs nor a progress bar (user request 2026-12-27).
+ * Many of the people filling it hardly read (user, 2026-12-27): short everyday words, a picture beside each detail, and
+ * a button that always answers, by showing the detail still missing and what to do there.
+ */
+type Step = "personal" | "work";
+const PERSONAL_FIELDS: readonly ProfileField[] = ["birthDate", "phone"];
+type FirstTimeField = Exclude<ProfileField, "address" | "city">;
+const FIELD_ICONS: Record<FirstTimeField, ReactNode> = { birthDate: <CalendarIcon />, phone: <PhoneIcon />, nationality: <GlobeIcon />, idNumber: <IdCardIcon />, branch: <BranchIcon />, shift: <ClockIcon /> };
+
 type Props = Readonly<{
   locale: Locale;
   messages: Messages;
   initialPhone?: string | null;
+  /** First-time form: the picture, at the top of its first part. It is saved by itself, apart from the form. */
+  picture?: ReactNode;
   /** `countryChoices` in this language. */
   countries: readonly Country[];
   branchOptions: BranchOptionsResult;
@@ -59,12 +73,12 @@ function initialBranchId(profile: AccountProfile | undefined, branchOptions: Bra
   return branchOptions.options.find((option) => option.name === profile.branch)?.id ?? "";
 }
 
-export function AccountProfileForm({ locale, messages, initialPhone, countries, branchOptions, shiftOptions, edit, role }: Props) {
+export function AccountProfileForm({ locale, messages, initialPhone, picture, countries, branchOptions, shiftOptions, edit, role }: Props) {
   const tx = useContentText();
   const copy = messages.onboarding;
   const id = useId();
   const saved = edit?.profile;
-  const [state, action, pending] = useActionState(saveAccountProfile, undefined);
+  const [state, action, pending] = useActionState(keepForm(saveAccountProfile, () => ({ error: "failed" as const })), undefined);
   // Empty for a profile saved with an age only, until its owner chooses the date.
   const [birthDate, setBirthDate] = useState(saved?.birthDate ?? "");
   const [phone, setPhone] = useState(saved?.phone ?? initialPhone ?? SAUDI_DIAL_CODE);
@@ -92,6 +106,15 @@ export function AccountProfileForm({ locale, messages, initialPhone, countries, 
     return nationality && !countries.some((country) => country.id === nationality) ? [{ id: nationality, label: nationality }, ...options] : options;
   }, [countries, nationality]);
   const error = state?.error;
+  const [step, setStep] = useState<Step>("personal");
+  /** The steps whose button was pressed: only then is what they miss pointed out. */
+  const [tried, setTried] = useState<readonly Step[]>([]);
+  // A refused detail of the first part brings that part back, so the person sees what to correct.
+  const [handledState, setHandledState] = useState(state);
+  if (state !== handledState) {
+    setHandledState(state);
+    if (error === "invalidAge" || error === "invalidPhone") setStep("personal");
+  }
   const phoneLocked = edit ? edit.phoneLocked === true : Boolean(initialPhone);
 
   // Edit mode only: the first-time form is saved whole, by its button.
@@ -148,25 +171,33 @@ export function AccountProfileForm({ locale, messages, initialPhone, countries, 
   const branchNotice = locked || branchRule === "none" ? "" : !branchOptions.ok ? copy.branchesUnavailable : branchOptions.options.length === 0 ? copy.noBranches : "";
   const phoneDigits = phone.replace(/\D/g, "").length;
   const validPhoneFormat = /^\+?[0-9\s().-]+$/.test(phone);
-  const canContinue = profileFieldError("birthDate", birthDate, role) === null && validPhoneFormat && phoneDigits >= 7 && phoneDigits <= 15 && (Boolean(initialPhone) || phone === saved?.phone || isCompleteSaudiPhone(phone)) &&
-    Boolean(nationality.trim()) && (branchRule !== "required" || Boolean(branch.trim())) && Boolean(shift.trim()) &&
-    (!needsIdNumber || isValidIdNumber(idNumber.replace(/\s/g, "")));
+  const phoneReady = validPhoneFormat && phoneDigits >= 7 && phoneDigits <= 15 && (Boolean(initialPhone) || phone === saved?.phone || isCompleteSaudiPhone(phone));
+  /** First-time form: the details still to fill, in the order they are shown. */
+  const missing: readonly FirstTimeField[] = ([
+    ["birthDate", profileFieldError("birthDate", birthDate, role) === null],
+    ["phone", phoneReady],
+    ["nationality", Boolean(nationality.trim())],
+    ["idNumber", !needsIdNumber || isValidIdNumber(idNumber.replace(/\s/g, ""))],
+    ["branch", branchRule !== "required" || Boolean(branch.trim())],
+    ["shift", Boolean(shift.trim())],
+  ] as const).filter(([, ready]) => !ready).map(([field]) => field);
+  const missingIn = (part: Step) => missing.filter((field) => PERSONAL_FIELDS.includes(field) === (part === "personal"));
+  // Nothing to choose from: the notice says why, and pressing the button could not help.
+  const blocked = (branchRule === "required" && !locked && !hasBranchOptions) || (!shiftChoices.length && !savedShiftChoice);
   const wrongIdStart = /^[^12]/.test(idNumber);
   const optionalLabel = (label: string) => `${label} (${copy.optional})`;
-  const continueLabel = copy.profileContinue;
 
-  /** `grouped`: the control holds its own buttons, so the label names the input instead of wrapping it all. */
-  const allFields: readonly ({ key: ProfileField; icon: ProfileCellIcon; label: string; control: ReactNode; grouped?: boolean } | null | undefined)[] = [
-    { key: "birthDate", icon: "calendar", label: copy.birthDate, grouped: true, control: (
+  const allFields: readonly ({ key: ProfileField; icon: ProfileCellIcon; label: string; control: ReactNode } | null | undefined)[] = [
+    { key: "birthDate", icon: "calendar", label: copy.birthDate, control: (
         <BirthDateSelect id={`${id}-birthDate`} name="birthDate" value={birthDate} locale={locale} messages={messages} onChange={(value) => { setBirthDate(value); changed("birthDate", value); }} />
     ) },
     { key: "phone", icon: "phone", label: copy.phone, control: (
         <input id={`${id}-phone`} className={phoneLocked ? "input account-profile-phone-locked" : "input"} type="tel" dir="ltr" name="phone" autoComplete={phoneLocked ? "off" : "tel"} inputMode="tel" maxLength={24} placeholder={copy.phonePlaceholder} value={phone} onChange={(event) => { setPhone(event.currentTarget.value); changed("phone", event.currentTarget.value); }} onBlur={() => { if (phoneLocked) return; const value = formatPhone(phone) || SAUDI_DIAL_CODE; setPhone(value); if (value !== phone) changed("phone", value); }} readOnly={phoneLocked} required />
     ) },
-    { key: "nationality", icon: "globe", label: copy.nationality, grouped: true, control: (
+    { key: "nationality", icon: "globe", label: copy.nationality, control: (
         <IconSelect id={`${id}-nationality`} name="nationality" value={nationality} choices={countryOptions} placeholder={copy.nationalityPlaceholder} search={{ label: copy.nationalitySearch, noMatches: copy.nationalityNoMatches }} onChange={(value) => { setNationality(value); changed("nationality", value, true); }} required disabled={pending} />
     ) },
-    needsIdNumber ? { key: "idNumber", icon: "id", label: copy.idNumberPlaceholder, grouped: true, control: (
+    needsIdNumber ? { key: "idNumber", icon: "id", label: copy.idNumberPlaceholder, control: (
       <>
         <IdNumberScanner messages={messages} disabled={pending} onNumber={(value) => { setIdNumber(value); changed("idNumber", value, true); }}>
           <input id={`${id}-idNumber`} className="input" type="text" name="idNumber" inputMode="numeric" autoComplete="off" dir={idNumber ? "ltr" : undefined} pattern="[12][0-9]{9}" placeholder={copy.idNumberPlaceholder} value={idNumber} onChange={(event) => { const value = toWesternDigits(event.currentTarget.value).replace(/[^0-9]/g, "").slice(0, 10); setIdNumber(value); changed("idNumber", value); }} aria-invalid={wrongIdStart || undefined} aria-describedby={idNumber ? "profile-id-number-hint" : undefined} required />
@@ -274,25 +305,69 @@ export function AccountProfileForm({ locale, messages, initialPhone, countries, 
     );
   }
 
+  /** Shows what is missing in `part` and goes to its first detail; false when nothing is. */
+  function pointOutMissing(part: Step): boolean {
+    const [first] = missingIn(part);
+    if (!first) return false;
+    setStep(part);
+    setTried((before) => (before.includes(part) ? before : [...before, part]));
+    const control = document.getElementById(`${id}-${first}`);
+    // After the message is on the page, and the part if it was hidden.
+    requestAnimationFrame(() => {
+      control?.focus({ preventScroll: true });
+      control?.closest(".field")?.scrollIntoView({ block: "center" });
+    });
+    return true;
+  }
+
+  /** The second part opens once the first is filled. */
+  function openStep(next: Step) {
+    if (next === "work" && pointOutMissing("personal")) return;
+    setStep(next);
+    // The new part is read and seen from its top.
+    const part = document.getElementById(`${id}-${next}`);
+    requestAnimationFrame(() => {
+      part?.focus({ preventScroll: true });
+      part?.closest(".auth-card")?.scrollIntoView({ block: "start" });
+    });
+  }
+
+  /** The one button, and Enter in a field: opens the second step first, then sends the whole form. */
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    if (step === "personal") {
+      event.preventDefault();
+      openStep("work");
+    } else if (blocked || pointOutMissing("personal") || pointOutMissing("work")) event.preventDefault();
+  }
+
+  const simple = copy.firstTime;
+  const stepFields = (part: Step) => fields.filter((field) => PERSONAL_FIELDS.includes(field.key) === (part === "personal")).map((field) => {
+    const key = field.key as FirstTimeField;
+    // One at a time, the next once this is filled: a page of red messages is hard to follow.
+    // A wrong first digit of the ID number is explained under it already.
+    const isMissing = tried.includes(part) && missingIn(part)[0] === key && !(key === "idNumber" && wrongIdStart);
+    return (
+      <div className={`field${isMissing ? " is-missing" : ""}`} key={key}>
+        <label className="field-label" htmlFor={`${id}-${key}`}><span className="profile-field-icon" aria-hidden="true">{FIELD_ICONS[key]}</span>{simple.labels[key]}{key === "branch" && branchRule === "optional" ? ` (${copy.optional})` : ""}</label>
+        {field.control}
+        {isMissing ? <span className="profile-field-missing" role="alert">{simple.missing[key]}</span> : null}
+      </div>
+    );
+  });
+
   return (
-    <form className="form-stack account-profile-form" action={action} aria-describedby={error ? "profile-error" : undefined}>
+    // `noValidate`: the browser cannot point at a field of the hidden part; `pointOutMissing` does it, in simple words.
+    <form className="form-stack account-profile-form" action={action} onSubmit={onSubmit} noValidate aria-describedby={error ? "profile-error" : undefined}>
       {error ? <AuthNotice tone="danger" id="profile-error">{copy.profileErrors[error]}</AuthNotice> : null}
       <input type="hidden" name="locale" value={locale} />
-      {fields.map((field) => field.grouped ? (
-        <div className="field" key={field.key}>
-          <label className="field-label" htmlFor={`${id}-${field.key}`}>{field.label}</label>
-          {field.control}
-        </div>
-      ) : (
-        <label className="field" key={field.key}>
-          <span className="field-label">{field.label}</span>
-          {field.control}
-        </label>
-      ))}
-      {notices}
-      <button className="btn primary block" type="submit" disabled={pending || !canContinue} aria-busy={pending || undefined}>
-        {pending ? messages.auth.pending : continueLabel}
-      </button>
+      <div className="profile-form-part" id={`${id}-personal`} tabIndex={-1} hidden={step !== "personal"}><div className="form-stack">{picture}{stepFields("personal")}</div></div>
+      <div className="profile-form-part" id={`${id}-work`} tabIndex={-1} hidden={step !== "work"}><div className="form-stack">{stepFields("work")}{notices}</div></div>
+      <div className="profile-step-actions">
+        <button className="btn primary block" type="submit" disabled={pending || (step === "work" && blocked)} aria-busy={pending || undefined}>
+          {pending ? messages.auth.pending : step === "personal" ? messages.fleet.common.next : simple.finish}
+        </button>
+        {step === "work" ? <button className="btn secondary" type="button" onClick={() => openStep("personal")} disabled={pending}>{messages.fleet.common.previous}</button> : null}
+      </div>
     </form>
   );
 }

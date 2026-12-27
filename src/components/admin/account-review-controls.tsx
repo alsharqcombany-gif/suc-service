@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef } from "react";
+import { keepForm } from "@/components/layout/keep-form";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { BanIcon } from "@/components/fleet/modal-icons";
 import { ASSIGNABLE_ROLES, type RequestableRole } from "@/features/auth/accounts";
@@ -23,7 +24,7 @@ type Props = Readonly<{
  */
 export function AccountReviewControls({ locale, requestId, requestedRole, messages }: Props) {
   const copy = messages.accountReview;
-  const [state, action, pending] = useActionState(reviewRegistrationRequest, undefined);
+  const [state, action, pending] = useActionState(keepForm(reviewRegistrationRequest, () => ({ error: "failed" as const })), undefined);
   const [confirm, confirmNode] = useConfirm();
   // Set once the reject confirmation was accepted, so the re-submitted form goes through.
   const rejectConfirmed = useRef(false);

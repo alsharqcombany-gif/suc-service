@@ -16,6 +16,8 @@ import { loadMoreOwnTasks } from "@/features/work/actions";
 import type { WorkReport } from "@/features/work/model";
 import { LoadMoreButton, usePagedList } from "@/components/layout/load-more";
 import { Card } from "@/components/layout/card";
+import { useLocalAssignments, useLocalReports } from "@/components/offline/use-local";
+import { ActiveReportCard } from "./active-report-card";
 
 type Props = Readonly<{
   locale: Locale;
@@ -53,7 +55,7 @@ const NO_TASKS: WorkReport[] = [];
 // The first page comes with the dashboard; the hook asks only for the pages after it.
 const nextOwnTasks = (after: WorkReport | null) => (after ? loadMoreOwnTasks({ createdAt: after.createdAt, id: after.id }) : Promise.resolve({ ok: false } as const));
 
-export function WorkerDashboard({ locale, messages, vehicles, participants, branches, taskTypes, data, tasks, userId, assignments, due }: Props) {
+export function WorkerDashboard({ locale, messages, vehicles, participants, branches, taskTypes, data, tasks, userId, assignments: serverAssignments, due }: Props) {
   const copy = messages.monitor.workerDashboard;
   const roleName = messages.navigation.roles.worker;
   const addTask = useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes });
@@ -61,11 +63,16 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
   const format = formatters(locale);
   const n = (value: number) => format.number(value);
   const unavailable = <span aria-label={messages.common.unavailable}>—</span>;
+  const assignments = useLocalAssignments(serverAssignments);
   const assignedCounts = assignments ? countByStatus(assignments) : null;
   const ownTasks = usePagedList({ initial: tasks?.reports ?? NO_TASKS, initialHasMore: tasks?.hasMore ?? false, fetchPage: nextOwnTasks });
-  useHoldRefresh(ownTasks.items);
+  const items = useLocalReports(ownTasks.items);
+  // Started on this device without a connection: the server does not show the active-task page yet, so its card is here.
+  const known = new Set(ownTasks.items.map((report) => report.id));
+  const startedHere = items.filter((report) => report.status === "in_progress" && !known.has(report.id));
+  useHoldRefresh(items);
   // A direct link (`?work=`, from the decision on a hold request) shows that task, highlighted.
-  const focusId = useFocusTarget("work", ownTasks.items);
+  const focusId = useFocusTarget("work", items);
 
   const metrics: { key: string; label: string; value: ReactNode; note: string }[] = [
     // Only for who can be assigned tasks (Car Wash cannot: the cards said "could not load", QA 2026-12-24).
@@ -89,9 +96,17 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
         description={messages.roleDashboards.worker.description}
         messages={messages}
         showControls={false}
-        compact={false}
-        action={addTask.button}
+        // The same short header as the page of an active task: that is what this is until the server has it.
+        showHeaderImage={startedHere.length === 0}
+        compact={startedHere.length > 0}
+        action={startedHere.length > 0 ? undefined : addTask.button}
       />
+
+      {startedHere.length > 0 ? (
+        <section className="active-task-cards" aria-label={messages.operations.lock.title}>
+          {startedHere.map((report) => <ActiveReportCard key={report.id} report={report} behind={null} locale={locale} messages={messages} actions={taskActions} addTask={null} />)}
+        </section>
+      ) : null}
 
       <section className="metrics" aria-label={copy.metricsLabel}>
         {metrics.map((metric) => (
@@ -108,20 +123,20 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
       <section className="content-grid" aria-label={roleName}>
         <Card as="article" titleId="worker-tasks-title" title={copy.tasksTitle} description={copy.tasksDescription} aria-labelledby="worker-tasks-title">{tasks === null ? (
             <p className="notice tone-warning" role="status">{copy.loadError}</p>
-          ) : ownTasks.items.length === 0 ? (
+          ) : items.length === 0 ? (
             <p className="empty-state">{messages.monitor.work.empty}</p>
           ) : (
             <>
               <div className="row-list" id="worker-tasks-list">
-                {ownTasks.items.map((report) => (
+                {items.map((report) => (
                   <WorkTaskRow key={report.id} report={report} locale={locale} messages={messages} actions={taskActions.actions(report)} focused={report.id === focusId} />
                 ))}
               </div>
               {ownTasks.hasMore ? <LoadMoreButton messages={messages} onClick={ownTasks.more} fit={ownTasks.fit} pending={ownTasks.pending} failed={ownTasks.failed} controls="worker-tasks-list" /> : null}
             </>
           )}</Card>
-        {assignments !== undefined ? (
-          <MyAssignmentsPanel tasks={assignments} userId={userId} locale={locale} messages={messages} />
+        {serverAssignments !== undefined ? (
+          <MyAssignmentsPanel tasks={serverAssignments} userId={userId} locale={locale} messages={messages} />
         ) : (
           <Card as="article" title={copy.assignedTitle} description={copy.assignedDescription}><div className="empty-state centered">
               <strong>{copy.assignedEmpty}</strong>

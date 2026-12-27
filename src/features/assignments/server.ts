@@ -1,4 +1,5 @@
 import "server-only";
+import { eventNow, syncContext } from "@/features/offline/context";
 import { isBannedUntil } from "@/features/view-as/model";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
@@ -371,18 +372,20 @@ export async function advanceAssignment(userId: string, taskId: string, from: As
   const to = nextStatus(from);
   if (!to) return { ok: false, error: "alreadyMoved" };
   const client = createSupabaseAdminClient();
-  const current = await client.from("assigned_tasks").select("status,assignee_id,backup_id,accept_by,accepted_at,awaits_shift,scheduled_at").eq("id", taskId).maybeSingle();
+  const current = await client.from("assigned_tasks").select("status,assignee_id,backup_id,accept_by,accepted_at,awaits_shift,scheduled_at,created_at,started_at,started_by,completed_by").eq("id", taskId).maybeSingle();
   if (current.error) throw new AssignmentStoreError("task", current.error.code);
-  const row = current.data as { status: AssignmentStatus; assignee_id: string; backup_id: string | null; accept_by: string | null; accepted_at: string | null; awaits_shift: boolean; scheduled_at: string | null } | null;
+  const row = current.data as { status: AssignmentStatus; assignee_id: string; backup_id: string | null; accept_by: string | null; accepted_at: string | null; awaits_shift: boolean; scheduled_at: string | null; created_at: string; started_at: string | null; started_by: string | null; completed_by: string | null } | null;
   if (!row || (row.assignee_id !== userId && row.backup_id !== userId)) return { ok: false, error: "notFound" };
+  if (syncContext()?.replay && row.status === to && (to === "in_progress" ? row.started_by : row.completed_by) === userId) return { ok: true, status: to };
   if (row.status !== from) return { ok: false, error: "alreadyMoved" };
   // Nobody starts a task before its start time (2026-12-22; also enforced by the database).
-  if (from === "new" && row.scheduled_at && Date.parse(row.scheduled_at) > Date.now()) return { ok: false, error: "notYet" };
+  if (from === "new" && row.scheduled_at && Date.parse(row.scheduled_at) > eventNow()) return { ok: false, error: "notYet" };
   // The responsible person accepts first (also enforced by the database); the backup person accepts by starting.
   if (from === "new" && row.awaits_shift && row.assignee_id === userId) return { ok: false, error: "shiftNotStarted" };
   if (from === "new" && row.accept_by && !row.accepted_at && row.assignee_id === userId) return { ok: false, error: "acceptFirst" };
 
-  const now = new Date().toISOString();
+  // Never before what came first, however wrong the device's clock was.
+  const now = new Date(Math.max(eventNow(), Date.parse(row.started_at ?? row.accepted_at ?? row.created_at))).toISOString();
   const patch = to === "in_progress" ? { status: to, started_at: now, started_by: userId } : { status: to, completed_at: now, completed_by: userId };
   const { data, error } = await client.from("assigned_tasks").update(patch).eq("id", taskId).eq("status", from)
     .or(`assignee_id.eq.${userId},backup_id.eq.${userId}`).select("id");

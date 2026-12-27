@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUC Services</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f6f9;color:#14213d;font:16px/1.7 Tahoma,Arial,sans-serif;text-align:center}
+main{max-width:420px;padding:24px}h1{font-size:22px;margin:0 0 8px}p{margin:0 0 20px}
+a,button{display:inline-block;margin:4px;padding:10px 24px;border-radius:12px;border:1px solid #253d93;background:#253d93;color:#fff;font:inherit;text-decoration:none;cursor:pointer}
+a{background:#fff;color:#253d93}
+</style>
+</head>
+<body>
+<main>
+<h1 id="title">لا يوجد اتصال بالإنترنت</h1>
+<p id="text">هذه الصفحة لم تُجهَّز على هذا الجهاز بعد. ما حفظته من عمل باقٍ على الجهاز ويُرسل عند عودة الاتصال.</p>
+<button id="retry" type="button">إعادة المحاولة</button>
+<a id="home" href="/">الصفحة الرئيسية</a>
+</main>
+<script>
+(function () {
+  var T = {
+    ar: { d: "rtl", title: "لا يوجد اتصال بالإنترنت", page: "هذه الصفحة لم تُجهَّز على هذا الجهاز بعد. ما حفظته من عمل باقٍ على الجهاز ويُرسل عند عودة الاتصال.", sign: "يلزم الاتصال بالإنترنت لتسجيل الدخول. ما حفظته من عمل باقٍ على الجهاز ويُرسل بعد تسجيل الدخول.", retry: "إعادة المحاولة", home: "الصفحة الرئيسية" },
+    en: { d: "ltr", title: "No internet connection", page: "This page has not been prepared on this device yet. The work you saved is still on the device and is sent when the connection returns.", sign: "Signing in needs an internet connection. The work you saved is still on the device and is sent after you sign in.", retry: "Try again", home: "Main page" },
+    hi: { d: "ltr", title: "इंटरनेट कनेक्शन नहीं है", page: "यह पेज अभी इस डिवाइस पर तैयार नहीं है। आपका सहेजा हुआ काम डिवाइस पर सुरक्षित है और कनेक्शन लौटने पर भेजा जाएगा।", sign: "साइन इन करने के लिए इंटरनेट कनेक्शन चाहिए। आपका सहेजा हुआ काम डिवाइस पर सुरक्षित है और साइन इन के बाद भेजा जाएगा।", retry: "फिर कोशिश करें", home: "मुख्य पेज" },
+    ur: { d: "rtl", title: "انٹرنیٹ کنکشن نہیں ہے", page: "یہ صفحہ ابھی اس ڈیوائس پر تیار نہیں ہوا۔ آپ کا محفوظ کیا ہوا کام ڈیوائس پر موجود ہے اور کنکشن واپس آنے پر بھیج دیا جائے گا۔", sign: "سائن اِن کے لیے انٹرنیٹ کنکشن ضروری ہے۔ آپ کا محفوظ کیا ہوا کام ڈیوائس پر موجود ہے اور سائن اِن کے بعد بھیج دیا جائے گا۔", retry: "دوبارہ کوشش کریں", home: "مرکزی صفحہ" }
+  };
+  var cookies = document.cookie;
+  var lang = (/(?:^|; )suc-locale=(\w+)/.exec(cookies) || [])[1];
+  var t = T[lang] || T.ar;
+  var signedIn = /(?:^|; )sb-[^=;]+-auth-token(?:\.\d+)?=/.test(cookies);
+  document.documentElement.lang = T[lang] ? lang : "ar";
+  document.documentElement.dir = t.d;
+  document.getElementById("title").textContent = t.title;
+  document.getElementById("text").textContent = signedIn ? t.page : t.sign;
+  document.getElementById("retry").textContent = t.retry;
+  var home = document.getElementById("home");
+  home.textContent = t.home;
+  home.hidden = !signedIn || location.pathname === "/";
+  var again = function () { location.reload(); };
+  document.getElementById("retry").onclick = again;
+  window.addEventListener("online", again);
+})();
+</script>
+</body>
+</html>

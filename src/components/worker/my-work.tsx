@@ -12,6 +12,7 @@ import { useStartTaskDialog } from "./start-task-dialog";
 import { useHoldRefresh, useTaskActions, WorkTaskRow } from "./work-task-row";
 import { Card } from "@/components/layout/card";
 import { useFocusTarget } from "@/components/layout/focus-target";
+import { useLocalReports } from "@/components/offline/use-local";
 
 type Props = Readonly<{
   locale: Locale;
@@ -38,18 +39,19 @@ export function MyWork({ locale, messages, vehicles, participants, branches, tas
   const addTask = useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes });
   const taskActions = useTaskActions(messages, addTask.show);
   const list = usePagedList({ initial: reports ?? NO_REPORTS, initialHasMore: hasMore, initialTotal: total, fetchPage: nextPage });
-  useHoldRefresh(list.items);
+  const items = useLocalReports(list.items);
+  useHoldRefresh(items);
   // A search result (`?work=`) shows that task, highlighted.
-  const focusId = useFocusTarget("work", list.items);
+  const focusId = useFocusTarget("work", items);
   const format = formatters(locale);
-  const days = reports ? groupByDay(list.items, Date.parse(generatedAt)) : null;
+  const days = reports ? groupByDay(items, Date.parse(generatedAt)) : null;
   const title = messages.navigation.fieldPages.work;
 
   return (
     <>
       <DashboardHeader title={title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} action={addTask.button} />
 
-      <Card as="article" kind="page" title={copy.listTitle} description={copy.listDescription} actions={reports ? <span className="status sm tone-neutral">{fill(copy.count, { count: format.number(Math.max(total ?? 0, list.items.length)) })}</span> : null}>{days === null ? (
+      <Card as="article" kind="page" title={copy.listTitle} description={copy.listDescription} actions={reports ? <span className="status sm tone-neutral">{fill(copy.count, { count: format.number(Math.max((total ?? 0) + items.length - list.items.length, items.length)) })}</span> : null}>{days === null ? (
           <p className="notice tone-warning" role="status">{messages.monitor.work.loadError}</p>
         ) : days.length === 0 ? (
           <p className="empty-state">{messages.monitor.work.empty}</p>
@@ -70,7 +72,7 @@ export function MyWork({ locale, messages, vehicles, participants, branches, tas
               </section>
             ))}
           </div>
-        )}{list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} pending={list.pending} failed={list.failed} shown={format.number(list.items.length)} total={total === null ? undefined : format.number(total)} controls="my-work-list" /> : null}</Card>
+        )}{list.hasMore ? <LoadMoreButton messages={messages} onClick={list.more} pending={list.pending} failed={list.failed} shown={format.number(items.length)} total={total === null ? undefined : format.number(total)} controls="my-work-list" /> : null}</Card>
       {addTask.node}
       {taskActions.node}
     </>

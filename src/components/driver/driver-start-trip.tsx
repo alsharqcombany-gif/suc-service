@@ -6,8 +6,7 @@ import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, CheckIcon, LocationIcon, PlayIcon, PlusIcon, RouteIcon } from "@/components/fleet/modal-icons";
 import { PlateInput } from "@/components/fleet/plate-input";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
-import { startOwnTrip, type MyTripActionResult } from "@/features/trips/actions";
-import { DESTINATION_NAME_MAX, PURPOSE_NOTE_MAX, TRIP_PURPOSES, type TripPurpose } from "@/features/trips/model";
+import { DESTINATION_NAME_MAX, parseOdometer, PURPOSE_NOTE_MAX, TRIP_PURPOSES, type TripPurpose } from "@/features/trips/model";
 import { plateKey } from "@/features/vehicles/plate";
 import type { LatLng } from "@/features/tracking/geo";
 import type { MyTripsData } from "@/features/trips/server";
@@ -17,6 +16,8 @@ import { DestinationMap, type DestinationZone } from "./destination-map";
 import { useViewOnly } from "@/components/layout/view-only";
 import { refreshNavBadges } from "@/components/layout/nav-badges";
 import { useContentText } from "@/components/i18n/content-text";
+import { FormDraft } from "@/components/offline/form-draft";
+import { useStartTrip } from "@/components/offline/use-local";
 
 type Source = "task" | "plate";
 
@@ -33,7 +34,7 @@ type FormProps = Readonly<{
   /** Only the given task's trip may start (its Driver has no other choice during an active task). */
   taskOnly?: boolean;
   /** Called after the server accepted the trip; the caller refreshes and confirms. */
-  onStarted: () => void;
+  onStarted: (/** On this device only, for now. */ saved: boolean) => void;
   onPendingChange?: (pending: boolean) => void;
   /** Extra action beside the submit button (e.g. Cancel in a dialog). */
   secondaryAction?: ReactNode;
@@ -51,6 +52,7 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
   const copy = messages.driver.trips;
   const fleet = messages.fleet.trips;
   const access = useFieldAccess();
+  const startTrip = useStartTrip();
   const format = formatters(locale);
   // Only tasks whose trip may start now: one waiting for the shift or its start time would be refused.
   const assignments = data.start.assignments.filter((task) => task.canStart);
@@ -80,6 +82,9 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
     if (!destination) return setError(copy.needDestination);
     const form = event.currentTarget;
     const values = Object.fromEntries(new FormData(form).entries());
+    // Said now and not when it is sent: without a connection the driver would only learn it later.
+    const reading = parseOdometer(values.odometer);
+    if (lastReading !== undefined && typeof reading === "number" && reading < lastReading) return setError(fill(fleet.errors.odometerBelowLast, { km: format.number(lastReading) }));
     // Location (and Camera) are asked for only now, when the trip is started (user decision 2026-12-22).
     setError(null);
     const ready = await access?.prepareTrip();
@@ -89,7 +94,8 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
       ? { type: destination.zone.type, id: destination.zone.id }
       : { type: "point", lat: destination.point.lat, lng: destination.point.lng, name: String(values.destinationName ?? "") };
     startTransition(async () => {
-      const result = await startOwnTrip({
+      const task = source === "task" ? assignments.find((item) => item.taskId === taskId) : undefined;
+      const result = await startTrip({
         destination: chosen,
         origin: { lat: fix.lat, lng: fix.lng },
         plate: source === "plate" ? plate : "",
@@ -97,10 +103,13 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
         odometer: values.odometer ?? "",
         purpose,
         purposeNote: purpose === "other" ? String(values.purposeNote ?? "") : "",
-      }).catch((): MyTripActionResult => ({ ok: false, error: "failed" }));
+      }, {
+        plate: task ? task.plate : plate || null, vehicleId: chosenVehicle ?? null, cardNumber: task?.cardNumber ?? null,
+        destination: destination.kind === "zone" ? destination.zone.name : String(values.destinationName ?? ""),
+      }).catch(() => ({ ok: false as const, error: "failed" as const, message: undefined, lastOdometerKm: undefined }));
       if (!result.ok) {
         access?.cancelTripStart();
-        return setError(fill(fleet.errors[result.error], { km: format.number(result.lastOdometerKm ?? 0) }));
+        return setError(result.message ?? fill(fleet.errors[result.error], { km: format.number(result.lastOdometerKm ?? 0) }));
       }
       setError(null);
       setTaskId("");
@@ -111,8 +120,8 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
       form.reset();
       access?.setTripActive(true);
       // A trip started for a new assigned task starts the task: the "new tasks" badge goes down.
-      if (source === "task") refreshNavBadges();
-      onStarted();
+      if (source === "task" && !result.saved) refreshNavBadges();
+      onStarted(result.saved);
     });
   }
 
@@ -120,9 +129,20 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
   const typedVehicle = typedKey.length >= 2 ? knownVehicles.get(typedKey) : undefined;
   const chosenVehicle = source === "task" ? assignments.find((task) => task.taskId === taskId)?.vehicleId : typedVehicle;
   const lastReading = chosenVehicle ? data.start.lastOdometerKm[chosenVehicle] : undefined;
+  const state = { source, taskId, plate, destination, purpose };
+  function restore(kept: typeof state) {
+    const known = kept.source === "plate" || assignments.some((task) => task.taskId === kept.taskId);
+    // Opened for one task: that one stays.
+    if (!presetTask && !taskOnly && known) { setSource(kept.source); setTaskId(kept.taskId); }
+    setPlate(kept.plate);
+    setPlateForm((current) => current + 1);
+    setDestination(kept.destination);
+    setPurpose(kept.purpose);
+  }
   return (
-    <form className="fleet-form fleet-panel-note" onSubmit={(event) => void submit(event)} aria-busy={pending || undefined}>
+    <form className="fleet-form fleet-panel-note" onSubmit={(event) => void submit(event)} aria-busy={pending || access?.locating || undefined}>
       <fieldset className="fleet-fieldset" disabled={pending || access?.locating}>
+        <FormDraft name="trip.start" state={state} restore={restore} />
         {assignments.length > 0 && !taskOnly ? (
           <div className="field">
             <span className="field-label" id="driver-source-label">{copy.source} <span className="required">*</span></span>
@@ -284,7 +304,7 @@ export function DriverAddTripButton({ locale, messages, data, onStarted, initial
   locale: Locale;
   messages: Messages;
   data: MyTripsData | null;
-  onStarted: () => void;
+  onStarted: (saved: boolean) => void;
   /** An assigned task to start (from "Start trip" on the dashboard): the dialog opens with it selected. */
   initialTaskId?: string | null;
   /** On the active-task card: the button starts this task's trip only, and the dialog waits for a press. */
@@ -311,7 +331,7 @@ export function DriverAddTripButton({ locale, messages, data, onStarted, initial
           description={copy.startDescription} busy={busy} icon={<RouteIcon />} className="driver-trip-modal">
           {open ? (
             <DriverStartTripForm locale={locale} messages={messages} data={data} initialTaskId={initialTaskId} taskOnly={taskOnly} onPendingChange={setBusy}
-              onStarted={() => { setOpen(false); onStarted(); }}
+              onStarted={(saved) => { setOpen(false); onStarted(saved); }}
               secondaryAction={<button className="btn secondary" type="button" onClick={() => setOpen(false)} disabled={busy}><CancelIcon />{copy.cancel}</button>} />
           ) : null}
         </FleetModal>

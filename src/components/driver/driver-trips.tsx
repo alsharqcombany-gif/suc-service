@@ -11,7 +11,6 @@ import { useToast } from "@/components/fleet/toast";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { DriverAddTripButton } from "./driver-start-trip";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
-import { endOwnTrip } from "@/features/trips/actions";
 import { tripDistanceKm, type MyTrip } from "@/features/trips/model";
 import type { MyTripsData } from "@/features/trips/server";
 import type { Locale } from "@/i18n/config";
@@ -23,6 +22,10 @@ import { SearchedTripsNotice, useSearchedTrips, useTripList } from "@/components
 import { TRIP_PAGE_SIZE } from "@/features/trips/model";
 import { Card } from "@/components/layout/card";
 import { useContentText } from "@/components/i18n/content-text";
+import { OnDevice } from "@/components/offline/on-device";
+import { useOffline } from "@/components/offline/offline-provider";
+import { useEndTrip, useLocalTrips, useRefresh } from "@/components/offline/use-local";
+import { tripNumber } from "@/features/offline/overlay";
 
 /** Positions and statuses change during a trip; the page refreshes while visible. */
 const REFRESH_MS = 30_000;
@@ -33,11 +36,14 @@ const REFRESH_MS = 30_000;
  * by ?task= from "Start trip" on the dashboard); the ongoing trip is ended
  * with the arrival odometer. The server enforces every rule again.
  */
-export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<{ locale: Locale; messages: Messages; data: MyTripsData; initialTaskId: string | null }>) {
+export function DriverTrips({ locale, messages, data: serverData, initialTaskId }: Readonly<{ locale: Locale; messages: Messages; data: MyTripsData; initialTaskId: string | null }>) {
   const tx = useContentText();
   const copy = messages.driver.trips;
   const fleet = messages.fleet.trips;
   const router = useRouter();
+  const refresh = useRefresh();
+  const offline = useOffline();
+  const data = useLocalTrips(serverData);
   const toast = useToast();
   const access = useFieldAccess();
   const format = formatters(locale);
@@ -66,12 +72,13 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
     <>
       <DashboardHeader title={messages.driver.tripsPage} description={copy.description} messages={messages} showControls={false} showHeaderImage={false}
         action={<DriverAddTripButton locale={locale} messages={messages} data={data} initialTaskId={initialTaskId}
-          onStarted={() => {
+          onStarted={(saved) => {
             setEndedTask(null);
-            toast.show(copy.started);
+            toast.show(saved && offline ? offline.copy.saved.toast : copy.started);
             // Drop ?task= so a refresh does not reopen a task already started.
-            router.replace("/trips");
-            router.refresh();
+            if (saved) window.history.replaceState(null, "", "/trips");
+            else router.replace("/trips");
+            refresh(true);
           }} />} />
 
       {active ? (
@@ -92,9 +99,10 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
               {trips.map((trip) => (
                 <div className="row-item" key={trip.id}>
                   <div className="row-text">
-                    <strong>{trip.plate ?? copy.noVehicle} · TR-{trip.number}</strong>
+                    <strong>{trip.plate ?? copy.noVehicle}{tripNumber(trip)}</strong>
                     <small>{format.dateTime(trip.startedAt)}{trip.endedAt ? ` · ${fill(fleet.completedAt, { time: format.time(trip.endedAt) })}` : ""}</small>
                     <TripLines trip={trip} messages={messages} format={format} task={null} compact />
+                    <OnDevice record={trip} />
                   </div>
                   <span className={`status sm ${TRIP_TONE[trip.status]}`}>{fleet.statuses[trip.status]}</span>
                 </div>
@@ -106,7 +114,7 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
 
       {active ? (
         <EndDriverTripDialog open={ending} trip={active} task={activeTask} locale={locale} messages={messages} onClose={() => setEnding(false)}
-          onEnded={() => { setEnding(false); setEndedTask(activeTask); toast.show(activeTask ? copy.endedTaskOpen : copy.ended); router.refresh(); }} />
+          onEnded={(saved) => { setEnding(false); setEndedTask(activeTask); toast.show(saved && offline ? offline.copy.saved.toast : activeTask ? copy.endedTaskOpen : copy.ended); refresh(true); }} />
       ) : null}
       {toast.node}
     </>
@@ -122,9 +130,10 @@ export function EndDriverTripDialog({ open, trip, task, locale, messages, onClos
   locale: Locale;
   messages: Messages;
   onClose: () => void;
-  onEnded: () => void;
+  onEnded: (/** On this device only, for now. */ saved: boolean) => void;
 }>) {
   const copy = messages.driver.trips;
+  const endTrip = useEndTrip();
   const format = formatters(locale);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -137,12 +146,12 @@ export function EndDriverTripDialog({ open, trip, task, locale, messages, onClos
 
   function end(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const odometer = new FormData(event.currentTarget).get("odometer") ?? "";
+    const odometer = String(new FormData(event.currentTarget).get("odometer") ?? "");
     startTransition(async () => {
-      const result = await endOwnTrip({ odometer }).catch(() => ({ ok: false as const, error: "failed" as const }));
-      if (!result.ok) return setError(messages.fleet.trips.errors[result.error]);
+      const result = await endTrip(trip, odometer).catch(() => ({ ok: false as const, error: "failed" as const, message: undefined }));
+      if (!result.ok) return setError(result.message ?? messages.fleet.trips.errors[result.error]);
       setError(null);
-      onEnded();
+      onEnded(result.saved);
     });
   }
 

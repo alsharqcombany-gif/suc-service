@@ -34,8 +34,12 @@ import { faultTone, PRIORITY_TONE, STAGE_TONE } from "./tones";
 import { faultTypeLabel, faultTypeOptions } from "@/features/maintenance/fault-types";
 import { useViewOnly } from "@/components/layout/view-only";
 import { Card } from "@/components/layout/card";
+import { plateKey } from "@/features/vehicles/plate";
 import { LoadMoreButton, REGISTER_PAGE_SIZE, useLoadMore } from "@/components/layout/load-more";
 import { useContentText } from "@/components/i18n/content-text";
+import { OnDevice, OnDeviceRows } from "@/components/offline/on-device";
+import { useOffline } from "@/components/offline/offline-provider";
+import { useLocalCards, useRefresh } from "@/components/offline/use-local";
 
 type Props = Readonly<{
   locale: Locale;
@@ -47,13 +51,18 @@ type Props = Readonly<{
   focusedFault?: FaultReport | null;
 }>;
 
-export function CardsWorkspace({ locale, messages, data, faults, focusedFault = null }: Props) {
+export function CardsWorkspace({ locale, messages, data: serverData, faults, focusedFault = null }: Props) {
   const tx = useContentText();
   // Viewing another account: no "new card" (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
   const copy = messages.fleet;
   const text = copy.cards;
   const router = useRouter();
+  const refresh = useRefresh();
+  const offline = useOffline();
+  const { cards, opened } = useLocalCards(serverData.cards, serverData.centers);
+  // A vehicle has one open card: one opened here counts too.
+  const data = useMemo(() => ({ ...serverData, cards: [...cards], vehicles: opened.length === 0 ? serverData.vehicles : serverData.vehicles.map((item) => (opened.some((card) => plateKey(card.plate) === plateKey(item.plate)) ? { ...item, hasOpenCard: true } : item)) }), [serverData, cards, opened]);
   const toast = useToast();
   const format = formatters(locale);
   const now = Date.parse(data.generatedAt);
@@ -167,7 +176,7 @@ export function CardsWorkspace({ locale, messages, data, faults, focusedFault = 
               {CARD_SORTS.map((value) => <option key={value} value={value}>{text.sorts[value]}</option>)}
             </select>
           </label>
-        </div>{data.cards.length === 0 ? (
+        </div><OnDeviceRows rows={opened.map((card) => ({ id: card.id, title: card.plate, note: card.description, time: format.dateTime(card.createdAt) }))} />{data.cards.length === 0 ? (
           <div className="empty-state centered">
             <strong>{text.emptyTitle}</strong>
             <p>{text.emptyDescription}</p>
@@ -200,6 +209,7 @@ export function CardsWorkspace({ locale, messages, data, faults, focusedFault = 
                               <strong>{card.plate}</strong>
                             </Link>
                             <small>{tx(card.branchName)} · {cardCode(card.number)}</small>
+                            <OnDevice record={card} />
                           </span>
                         </td>
                         <td data-label={text.columns.fault}><span className={`status xs no-dot ${faultTone(card.faultType)}`}>{tx(faultTypeLabel(card.faultType, card.faultTypeNames, locale, copy.faultTypes))}</span></td>
@@ -247,7 +257,7 @@ export function CardsWorkspace({ locale, messages, data, faults, focusedFault = 
         onSaved={(message, cardId) => {
           setCreateOpen(false);
           toast.show(message);
-          router.push(`/maintenance-cards/${cardId}`);
+          if (cardId && !(offline && !offline.state.online)) router.push(`/maintenance-cards/${cardId}`);
         }}
         copy={copy}
           messages={messages}
@@ -283,7 +293,7 @@ export function CardsWorkspace({ locale, messages, data, faults, focusedFault = 
               onDone={(message) => {
                 setQuickCard(null);
                 toast.show(message);
-                router.refresh();
+                refresh(true);
               }}
             />
           </>

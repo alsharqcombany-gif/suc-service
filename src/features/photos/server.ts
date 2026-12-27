@@ -1,5 +1,5 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { fileKey, putFile, syncContext, takeBackFile } from "@/features/offline/context";
 import { serverBranchOf } from "@/features/auth/server-branch";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isInServiceRegion } from "@/features/tracking/geo";
@@ -86,9 +86,16 @@ export async function uploadMaintenancePhoto(input: {
   if (!(await canUseCard(input.cardId, input.userId, input.unrestricted))) return { ok: false, error: "invalidCard" };
 
   const client = createSupabaseAdminClient();
-  const path = `${input.cardId}/${randomUUID()}.${type.extension}`;
-  const upload = await client.storage.from(BUCKET).upload(path, input.bytes, { contentType: type.contentType, upsert: false });
-  if (upload.error) throw new PhotoStoreError("upload", upload.error.name);
+  const path = `${input.cardId}/${fileKey()}.${type.extension}`;
+  if (syncContext()?.replay) {
+    // Stored by an earlier request whose answer was lost.
+    const earlier = await client.from("maintenance_photos").select("id,created_at").eq("storage_path", path).limit(1);
+    if (earlier.error) throw new PhotoStoreError("earlier", earlier.error.code);
+    const found = (earlier.data ?? [])[0] as { id: string; created_at: string } | undefined;
+    if (found) return { ok: true, photo: { id: found.id, createdAt: found.created_at, url: null } };
+  }
+  const failed = await putFile(client, BUCKET, path, input.bytes, type.contentType);
+  if (failed) throw new PhotoStoreError("upload", failed);
 
   const location = input.location && isInServiceRegion(input.location) ? input.location : null;
   const { data, error } = await client
@@ -106,7 +113,7 @@ export async function uploadMaintenancePhoto(input: {
     .single();
   if (error || !data) {
     // Do not leave an orphaned object behind.
-    await client.storage.from(BUCKET).remove([path]);
+    await takeBackFile(client, BUCKET, path);
     throw new PhotoStoreError("record", error?.code);
   }
   const signed = await client.storage.from(BUCKET).createSignedUrl(path, SIGNED_URL_SECONDS);

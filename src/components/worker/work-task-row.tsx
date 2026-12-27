@@ -2,7 +2,6 @@
 
 import { VoiceNote } from "@/components/media/voice-note";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
 import { useToast } from "@/components/fleet/toast";
 import { finishedOnTime, participantNames, taskTypeName, type WorkReport, type WorkStatus } from "@/features/work/model";
@@ -17,6 +16,10 @@ import { HoldDialog } from "./hold-dialog";
 import type { HoldError } from "@/features/work/holds";
 import { AppealLine } from "./appeal-controls";
 import { useContentText } from "@/components/i18n/content-text";
+import { OnDevice } from "@/components/offline/on-device";
+import { useOffline } from "@/components/offline/offline-provider";
+import { useRefresh } from "@/components/offline/use-local";
+import type { LocalReport } from "@/features/offline/overlay";
 
 const STATUS_TONE: Readonly<Record<WorkStatus, string>> = {
   in_progress: "tone-info",
@@ -43,7 +46,8 @@ export function useHoldRefresh(reports: readonly WorkReport[]) {
 export function useTaskActions(messages: Messages, onPaused?: () => void) {
   const copy = messages.monitor.work;
   const holds = messages.operations.hold;
-  const router = useRouter();
+  const refresh = useRefresh();
+  const offline = useOffline();
   const toast = useToast();
   const [finishing, setFinishing] = useState<WorkReport | null>(null);
   const [holding, setHolding] = useState<WorkReport | null>(null);
@@ -60,7 +64,7 @@ export function useTaskActions(messages: Messages, onPaused?: () => void) {
       if (result.ok) setHolding(null);
       if (result.ok && result.outcome === "granted") onPaused?.();
       if (result.ok) toast.show(result.outcome === "requested" ? holds.requested : result.outcome === "granted" ? holds.added : holds.resumed);
-      router.refresh();
+      refresh();
     });
   }
 
@@ -106,10 +110,10 @@ export function useTaskActions(messages: Messages, onPaused?: () => void) {
         messages={messages}
         report={finishing}
         onClose={() => setFinishing(null)}
-        onFinished={(status) => {
+        onFinished={(status, saved) => {
           setFinishing(null);
-          toast.show(status === "recorded" ? copy.recorded : copy.finished);
-          router.refresh();
+          toast.show(saved && offline ? offline.copy.saved.toast : status === "recorded" ? copy.recorded : copy.finished);
+          refresh(true);
         }}
       />
       <HoldDialog open={holding !== null} title={holding?.holds.priorityOpen ? holds.request : holds.add} description={holds.startsNow}
@@ -130,7 +134,7 @@ export function pausedLabel(report: WorkReport, messages: Messages, format: Retu
 }
 
 /** One task: what it was, its details and timing, the reviewer's note, its status, and any actions. */
-export function WorkTaskRow({ report, locale, messages, actions, focused = false }: Readonly<{ report: WorkReport; locale: Locale; messages: Messages; actions?: ReactNode; /** Named by the link that opened the page (`?work=`). */ focused?: boolean }>) {
+export function WorkTaskRow({ report, locale, messages, actions, focused = false }: Readonly<{ report: LocalReport; locale: Locale; messages: Messages; actions?: ReactNode; /** Named by the link that opened the page (`?work=`). */ focused?: boolean }>) {
   const tx = useContentText();
   const copy = messages.monitor.work;
   const format = formatters(locale);
@@ -166,6 +170,7 @@ export function WorkTaskRow({ report, locale, messages, actions, focused = false
         {report.reviewNote ? <small>{fill(copy.reviewNote, { note: tx(report.reviewNote) })}</small> : null}
         {/* The Worker's appeal on the evaluation (2026-12-22): shown only inside AppealsProvider. */}
         <AppealLine report={report} messages={messages} />
+        <OnDevice record={report} />
         {actions}
       </div>
       {active && report.holds.paused

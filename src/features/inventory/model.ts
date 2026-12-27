@@ -39,6 +39,10 @@ export function isLowStock(item: Pick<InventoryItem, "quantity" | "minQuantity">
   return item.minQuantity !== null && item.quantity <= item.minQuantity;
 }
 
+export function isOutOfStock(item: Pick<InventoryItem, "quantity">): boolean {
+  return item.quantity <= 0;
+}
+
 /** Value of the stock held (unknown cost counts as zero). */
 export function stockValue(items: readonly Pick<InventoryItem, "quantity" | "unitCost">[]): number {
   return Math.round(items.reduce((total, item) => total + item.quantity * (item.unitCost ?? 0), 0) * 100) / 100;

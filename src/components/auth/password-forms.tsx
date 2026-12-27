@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
+import { keepForm } from "@/components/layout/keep-form";
 import { updatePassword } from "@/features/auth/actions";
 import { askRecoveryCode, repeatRecoveryRequest, restartRecovery, submitRecoveryCode } from "@/features/auth/recovery-actions";
 import type { Locale } from "@/i18n/config";
@@ -35,7 +36,7 @@ function waitText(template: string, seconds: number, locale: Locale): string {
 
 /** First step of "forgot password": who asks. The Admins are told if the account exists. */
 export function RecoveryAccountForm({ locale, messages, wait }: FormProps & Readonly<{ /** Seconds until this device may ask again. */ wait: number }>) {
-  const [state, action, pending] = useActionState(askRecoveryCode, undefined);
+  const [state, action, pending] = useActionState(keepForm(askRecoveryCode, () => ({ error: "unavailable" as const })), undefined);
   const left = useSecondsLeft(wait);
   const error = state?.error;
 
@@ -57,8 +58,8 @@ export function RecoveryAccountForm({ locale, messages, wait }: FormProps & Read
 
 /** Second step: the one-time code an Admin or the Developer sent. `account` is what the person typed in the first step. */
 export function RecoveryCodeForm({ locale, messages, account, wait }: FormProps & Readonly<{ account: string; wait: number }>) {
-  const [state, action, pending] = useActionState(submitRecoveryCode, undefined);
-  const [repeated, repeat, repeating] = useActionState(repeatRecoveryRequest, undefined);
+  const [state, action, pending] = useActionState(keepForm(submitRecoveryCode, () => ({ error: "unavailable" as const })), undefined);
+  const [repeated, repeat, repeating] = useActionState(keepForm(repeatRecoveryRequest, () => ({ sent: false as const, error: "unavailable" as const })), undefined);
   const left = useSecondsLeft(wait);
   const error = state?.error;
   const copy = messages.recovery;
@@ -96,7 +97,7 @@ export function RecoveryCodeForm({ locale, messages, account, wait }: FormProps 
 }
 
 export function NewPasswordForm({ locale, messages }: FormProps) {
-  const [state, action, pending] = useActionState(updatePassword, undefined);
+  const [state, action, pending] = useActionState(keepForm(updatePassword, () => ({ error: "unavailable" as const })), undefined);
   const error = state?.error;
   const invalid = error === "missingFields" || error === "passwordTooShort" || error === "passwordTooLong" || error === "passwordMismatch" || error === "weakPassword" || error === "samePassword";
 

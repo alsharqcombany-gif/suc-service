@@ -1,5 +1,5 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { fileKey } from "@/features/offline/context";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/read-all";
@@ -70,10 +70,16 @@ export async function loadInventory(branchId: string): Promise<InventoryData> {
 type Result = { ok: true; id: string } | { ok: false; error: InventoryError };
 
 /** Adds an item to the branch (quantity 0; parts come in by movements). */
-export async function createItem(actorId: string, branchId: string, input: ItemInput): Promise<Result> {
+export async function createItem(actorId: string, branchId: string, input: ItemInput, itemId?: string): Promise<Result> {
   const client = createSupabaseAdminClient();
+  if (itemId) {
+    // Recorded on the device: an earlier request may have stored it already.
+    const earlier = await client.from("inventory_items").select("created_by").eq("id", itemId).maybeSingle();
+    if (earlier.error) throw new InventoryStoreError("earlier", earlier.error.code);
+    if (earlier.data) return (earlier.data as { created_by: string | null }).created_by === actorId ? { ok: true, id: itemId } : { ok: false, error: "forbidden" };
+  }
   const { data, error } = await client.from("inventory_items").insert({
-    branch_id: branchId, name: input.name, part_number: input.partNumber, unit: input.unit, unit_cost_sar: input.unitCost, min_quantity: input.minQuantity, created_by: actorId,
+    branch_id: branchId, name: input.name, part_number: input.partNumber, unit: input.unit, unit_cost_sar: input.unitCost, min_quantity: input.minQuantity, created_by: actorId, ...(itemId ? { id: itemId } : {}),
   }).select("id").single();
   if (error) {
     if (error.code === "23505") return { ok: false, error: "duplicateItem" };
@@ -142,10 +148,11 @@ export async function addPartsFromSpending(client: SupabaseClient, input: Readon
   if (!itemId) return false;
   const quantity = Number(input.parts.quantity);
   const { error } = await client.from("inventory_movements").insert({
-    request_id: randomUUID(), item_id: itemId, branch_id: input.branchId, kind: "in", quantity: input.parts.quantity, quantity_after: 0,
+    // The same for the same operation from a device, so the parts are added once.
+    request_id: fileKey("parts"), item_id: itemId, branch_id: input.branchId, kind: "in", quantity: input.parts.quantity, quantity_after: 0,
     unit_cost_sar: quantity > 0 ? (Math.round((input.amount / quantity) * 100) / 100).toFixed(2) : null,
     wallet_entry_id: input.entryId, actor_id: input.actorId,
   });
-  if (error) throw new InventoryStoreError("partsMovement", error.code);
+  if (error && error.code !== "23505") throw new InventoryStoreError("partsMovement", error.code);
   return true;
 }

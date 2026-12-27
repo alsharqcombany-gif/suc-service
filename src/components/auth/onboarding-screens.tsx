@@ -19,6 +19,7 @@ import { ProfileCell, type ProfileCellIcon } from "./profile-cell";
 import { RegistrationDeviceWatcher } from "./registration-device-watcher";
 import { dismissRegistrationNotice } from "@/features/registration/device-actions";
 import type { DeviceRegistrationStatus } from "@/features/registration/device";
+import { PersonIcon } from "@/components/fleet/modal-icons";
 import { Card } from "@/components/layout/card";
 import { AccountLanguageCard } from "@/components/i18n/account-language-card";
 
@@ -91,10 +92,18 @@ type AccountProfileScreenProps = OnboardingScreenProps & Readonly<{
 
 export function AccountProfileScreen({ locale, messages, role, profile, name, email, phone, avatarUrl = null, branchOptions, shiftOptions, shiftName, editing = false, saved = false, branchLocked = false, shiftManagement, presence = null }: AccountProfileScreenProps) {
   const copy = messages.onboarding;
+  const avatar = <Avatar className="account-profile-avatar" url={avatarUrl} fallback={(messages.navigation.roles[role] ?? "?").slice(0, 2)} />;
   if (!profile) {
+    // Optional, and saved as soon as it is chosen, apart from the form (user request 2026-12-27).
+    const picture = (
+      <div className="field account-profile-completion-picture" role="group" aria-labelledby="profile-picture-label">
+        <span className="field-label" id="profile-picture-label"><span className="profile-field-icon" aria-hidden="true"><PersonIcon /></span>{`${copy.picture.label} (${copy.optional})`}</span>
+        <ProfilePictureField messages={messages} hasPicture={Boolean(avatarUrl)} large avatar={avatar} />
+      </div>
+    );
     return (
       <AuthScreen locale={locale} messages={messages} title={copy.profileTitle} description={copy.profileDescription} cardClassName="account-profile-completion-card" afterCard={shiftManagement}>
-        <AccountProfileForm locale={locale} messages={messages} initialPhone={phone} countries={countryChoices(locale)} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} role={role} />
+        <AccountProfileForm locale={locale} messages={messages} initialPhone={phone} picture={picture} countries={countryChoices(locale)} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} role={role} />
       </AuthScreen>
     );
   }
@@ -120,7 +129,6 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
     { ...fixed.role, icon: "role" },
   ];
 
-  const avatar = <Avatar className="account-profile-avatar" url={avatarUrl} fallback={(messages.navigation.roles[role] ?? "?").slice(0, 2)} />;
   const hero = (
     <>
       {presence ? (

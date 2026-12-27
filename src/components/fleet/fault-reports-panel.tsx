@@ -187,7 +187,7 @@ export function FaultReportsPanel({ locale, messages, reports, focused, vehicles
             const report = creating;
             setCreating(null);
             toast.show(message);
-            link(report, cardId, message);
+            if (cardId) link(report, cardId, message);
           }}
           copy={messages.fleet}
           messages={messages}

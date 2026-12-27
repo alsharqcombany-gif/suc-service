@@ -55,7 +55,7 @@ function parseHealth(value: unknown): DeviceHealth | null | undefined {
 }
 
 /** Returns null when the payload is malformed (wrong shape or too many points). */
-export function parseReportPayload(body: unknown, now: number): ReportPayload | null {
+export function parseReportPayload(body: unknown, now: number, maxAgeMs: number = TRACKING_CONFIG.maxPointAgeMs): ReportPayload | null {
   if (!body || typeof body !== "object") return null;
   const record = body as Record<string, unknown>;
   const rawPoints = record.points ?? [];
@@ -77,7 +77,7 @@ export function parseReportPayload(body: unknown, now: number): ReportPayload | 
     const headingDeg = parseHeading(p.headingDeg);
     if (accuracyM === undefined || speedMps === undefined || headingDeg === undefined) return null;
     const recordedAt = Math.trunc(p.recordedAt);
-    const tooOld = recordedAt < now - TRACKING_CONFIG.maxPointAgeMs;
+    const tooOld = recordedAt < now - maxAgeMs;
     const future = recordedAt > now + TRACKING_CONFIG.maxFutureSkewMs;
     const point = { lat: round6(p.lat), lng: round6(p.lng), accuracyM, speedMps, headingDeg, recordedAt };
     if (tooOld || future || !isInServiceRegion(point)) {

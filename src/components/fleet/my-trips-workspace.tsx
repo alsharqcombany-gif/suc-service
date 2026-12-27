@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState, useTransition, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
-import { endOwnTrip, startOwnTrip } from "@/features/trips/actions";
+import { OnDevice } from "@/components/offline/on-device";
+import { useOffline } from "@/components/offline/offline-provider";
+import { FormDraft } from "@/components/offline/form-draft";
+import { useEndTrip, useLocalTrips, useRefresh, useStartTrip } from "@/components/offline/use-local";
+import { tripNumber } from "@/features/offline/overlay";
 import { TRIP_PAGE_SIZE, TRIP_STATUSES, tripStatsOf, type MyTrip } from "@/features/trips/model";
 import type { MyTripsData } from "@/features/trips/server";
 import type { Locale } from "@/i18n/config";
@@ -29,13 +32,17 @@ const REFRESH_MS = 30_000;
 /** The search is sent to the server once typing pauses (the list is read page by page). */
 const SEARCH_DELAY_MS = 300;
 
-export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
+export function MyTripsWorkspace({ locale, messages, data: serverData, canStart }: Props) {
   const tx = useContentText();
   // Viewing another account: no trip start or end (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
   const copy = messages.fleet;
   const text = copy.trips;
-  const router = useRouter();
+  const refresh = useRefresh();
+  const offline = useOffline();
+  const startTrip = useStartTrip();
+  const endTrip = useEndTrip();
+  const data = useLocalTrips(serverData);
   const toast = useToast();
   const access = useFieldAccess();
   const format = formatters(locale);
@@ -66,7 +73,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
   const list = useTripList(data, TRIP_PAGE_SIZE, filters);
   const trips = list.items;
   // Counts over every trip in scope (open trips and the number of ended ones), not only the pages read.
-  const stats = data.stats ?? tripStatsOf(data.open, data.ended);
+  const stats = (data === serverData ? data.stats : null) ?? tripStatsOf(data.open, data.ended);
   const scopeTotal = data.ended + data.open.length;
   // The list's full size where the counts give it exactly (text and branch filters: unknown until read).
   const listTotal = searched.trim() || branchId ? undefined
@@ -94,34 +101,39 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
     const fix = ready.fix;
     const [type, id] = String(values.destination ?? "").split(":");
     startTransition(async () => {
-      const result = await startOwnTrip({
+      const zone = data.start.destinations.find((item) => item.type === type && item.id === id);
+      const result = await startTrip({
         destination: { type, id },
         origin: { lat: fix.lat, lng: fix.lng },
         vehicleId,
         cardId,
         expectedArrival: values.expectedArrival ?? "",
-      }).catch(() => ({ ok: false as const, error: "failed" as const }));
+      }, {
+        plate: data.start.vehicles.find((vehicle) => vehicle.id === vehicleId)?.plate ?? null, vehicleId: vehicleId || null, destination: zone?.name ?? null,
+        cardNumber: data.start.cards.find((card) => card.id === cardId)?.number ?? null,
+      }).catch(() => ({ ok: false as const, error: "failed" as const, message: undefined }));
       if (!result.ok) {
         access?.cancelTripStart();
-        return setError(text.errors[result.error]);
+        return setError(result.message ?? text.errors[result.error]);
       }
       setError(null);
       setVehicleId("");
       setCardId("");
-      toast.show(text.started);
-      router.refresh();
+      toast.show(result.saved && offline ? offline.copy.saved.toast : text.started);
+      refresh(true);
     });
   }
 
   async function end() {
+    if (!activeTrip) return;
     if (!(await confirm({ title: text.end, message: text.endConfirm, confirmLabel: text.end, cancelLabel: messages.fleet.common.cancel, icon: <StopIcon /> }))) return;
     startTransition(async () => {
       // Without a connection the call itself fails: said here, instead of replacing the page (QA 2026-12-24).
-      const result = await endOwnTrip().catch(() => ({ ok: false as const, error: "failed" as const }));
-      if (!result.ok) return setError(text.errors[result.error]);
+      const result = await endTrip(activeTrip).catch(() => ({ ok: false as const, error: "failed" as const, message: undefined }));
+      if (!result.ok) return setError(result.message ?? text.errors[result.error]);
       setError(null);
-      toast.show(text.ended);
-      router.refresh();
+      toast.show(result.saved && offline ? offline.copy.saved.toast : text.ended);
+      refresh(true);
     });
   }
 
@@ -147,7 +159,8 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
   };
 
   const startForm = (
-    <form className="fleet-filters" onSubmit={(event) => void start(event)} aria-busy={pending || undefined}>
+    <form className="fleet-filters" onSubmit={(event) => void start(event)} aria-busy={pending || access?.locating || undefined}>
+      <FormDraft name="trip.start" state={{ vehicleId, cardId }} restore={(draft) => { setVehicleId(draft.vehicleId); setCardId(draft.cardId); }} />
       <label className="field compact">
         {text.destination}
         <select className="select" name="destination" required defaultValue="">
@@ -216,7 +229,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
 
       {canStart && !viewOnly ? (
         <Card as="article" kind="content" span compact title={text.startTitle} description={text.startDescription} actions={activeTrip ? <button type="button" className="btn danger" onClick={() => void end()} disabled={pending}>{text.end}</button> : null}>{activeTrip ? (
-            <p className="notice tone-info fleet-panel-note">{text.activeNote} · TR-{activeTrip.number} → {tx(activeTrip.destination) ?? "—"}</p>
+            <p className="notice tone-info fleet-panel-note">{text.activeNote}{tripNumber(activeTrip)} → {tx(activeTrip.destination) ?? "—"}</p>
           ) : data.start.destinations.length === 0 ? (
             <p className="notice fleet-panel-note">{text.noDestinations}</p>
           ) : startForm}{error ? <p className="notice tone-danger fleet-panel-note" role="alert">{error}</p> : null}</Card>
@@ -267,9 +280,10 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
                     <div className="fleet-trip-vehicle">
                       <span className="icon-tile tone-brand" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 10h18v9H3zM5 10l2-6h10l2 6M6 19v2m12-2v2" /></svg></span>
                       <div>
-                        <strong>{trip.plate ?? text.noVehicle} · {trip.traveler}</strong>
+                        <strong>{[trip.plate ?? text.noVehicle, trip.traveler].filter(Boolean).join(" · ")}</strong>
+                        <OnDevice record={trip} />
                         <small>
-                          {[tx(trip.vehicleDescription), `TR-${trip.number}`, trip.isMine ? text.mine : null].filter(Boolean).join(" · ")}
+                          {[tx(trip.vehicleDescription), trip.number > 0 ? `TR-${trip.number}` : null, trip.isMine ? text.mine : null].filter(Boolean).join(" · ")}
                         </small>
                         <span className="fleet-badges">
                           <span className={`status sm ${TRIP_TONE[trip.status]}`}>{text.statuses[trip.status]}</span>

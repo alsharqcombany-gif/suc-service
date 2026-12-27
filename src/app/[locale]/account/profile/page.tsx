@@ -4,7 +4,7 @@ import { AppShell } from "@/components/layout/page-shell";
 import { requireUser } from "@/features/auth/session";
 import type { ShiftOptionsResult } from "@/components/auth/account-profile-form";
 import { WorkShiftsCard } from "@/components/availability/work-shifts-card";
-import { shiftHours } from "@/features/availability/model";
+import { shiftSummary } from "@/features/availability/model";
 import { listWorkShifts, loadAvailability, loadPersonShift, reportAvailabilityError } from "@/features/availability/server";
 import { getContentText } from "@/features/translation/server";
 import { getLocalizedPath, isLocale, type Locale } from "@/i18n/config";
@@ -20,7 +20,7 @@ async function shiftOptionsFor(locale: Locale, current: ShiftChoice): Promise<Sh
   try {
     const shifts = await listWorkShifts();
     const tx = await getContentText(locale, shifts);
-    return { ok: true, current: current?.id ?? null, options: shifts.map((shift) => ({ id: shift.id, label: `${tx(shift.names[locale])} · ${shiftHours(shift.schedule)}` })) };
+    return { ok: true, current: current?.id ?? null, options: shifts.map((shift) => ({ id: shift.id, label: `${tx(shift.names[locale])} · ${shiftSummary(shift.schedule, locale)}` })) };
   } catch (error) {
     reportAvailabilityError("profileOptions", error);
     return { ok: false };
@@ -45,7 +45,7 @@ export default async function AccountProfilePage({ params, searchParams }: { par
       shiftOptionsFor(localeParam, null),
       canManageShifts ? listWorkShifts().catch((error: unknown) => { reportAvailabilityError("adminShifts", error); return null; }) : Promise.resolve(undefined),
     ]);
-    return <AccountProfileScreen locale={localeParam} messages={messages} role={user.role} profile={null} name={user.name} email={user.email} phone={user.phone} branchOptions={branchOptions.ok ? branchOptions : { ok: false }} shiftOptions={shiftOptions}
+    return <AccountProfileScreen locale={localeParam} messages={messages} role={user.role} profile={null} name={user.name} email={user.email} phone={user.phone} avatarUrl={user.avatarUrl} branchOptions={branchOptions.ok ? branchOptions : { ok: false }} shiftOptions={shiftOptions}
       shiftManagement={workShifts !== undefined ? <WorkShiftsCard locale={localeParam} messages={messages} shifts={workShifts} /> : undefined} />;
   }
 

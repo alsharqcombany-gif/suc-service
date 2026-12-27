@@ -23,6 +23,7 @@ import type { driver as driverSource } from "@/i18n/messages/driver/ar";
 import type { applications as applicationsSource } from "@/i18n/messages/applications/ar";
 import type { viewAs as viewAsSource } from "@/i18n/messages/view-as/ar";
 import type { vault as vaultSource } from "@/i18n/messages/vault/ar";
+import type { offline as offlineSource } from "@/i18n/messages/offline/ar";
 import type { wallet as walletSource } from "@/i18n/messages/wallet/ar";
 import type { delays as delaysSource } from "@/i18n/messages/delays/ar";
 import type { operations as operationsSource } from "@/i18n/messages/operations/ar";
@@ -48,6 +49,8 @@ export type ViewAsMessages = typeof viewAsSource;
 export type VaultMessages = typeof vaultSource;
 /** Supervisor bank account and branch inventory (2026-12-22); the Arabic dictionary defines the keys. */
 export type WalletMessages = typeof walletSource;
+/** Working without a connection (2026-12-27); the Arabic dictionary defines the keys. */
+export type OfflineMessages = typeof offlineSource;
 
 /** Delay monitoring: types come from the Arabic source dictionary. */
 export type DelayMessages = typeof delaysSource;
@@ -90,6 +93,7 @@ export type Messages = {
   viewAs: ViewAsMessages;
   vault: VaultMessages;
   wallet: WalletMessages;
+  offline: OfflineMessages;
   delays: DelayMessages;
   operations: OperationsMessages;
   appeals: AppealMessages;
@@ -412,7 +416,12 @@ export type Messages = {
     profileEmail: string;
     profileRole: string;
     profileNotAdded: string;
-    profileContinue: string;
+    /** First-time form, for people who hardly read (user, 2026-12-27): short everyday words. `missing`: what to do in a detail left empty. */
+    firstTime: Readonly<{
+      finish: string;
+      labels: Readonly<Record<"birthDate" | "phone" | "nationality" | "idNumber" | "branch" | "shift", string>>;
+      missing: Readonly<Record<"birthDate" | "phone" | "nationality" | "idNumber" | "branch" | "shift", string>>;
+    }>;
     allSakakaBranches: string;
     profileBranchReselect: string;
     profileDone: string;
@@ -420,7 +429,7 @@ export type Messages = {
     profileFieldSaved: string;
     profileFieldRequired: string;
     profileSaved: string;
-    picture: Readonly<{ upload: string; change: string; remove: string; saving: string; errors: Readonly<Record<"invalidImage" | "imageTooLarge" | "forbidden" | "failed", string>> }>;
+    picture: Readonly<{ label: string; upload: string; /** Under "upload", in the large box. */ hint: string; change: string; remove: string; saving: string; errors: Readonly<Record<"invalidImage" | "imageTooLarge" | "forbidden" | "failed", string>> }>;
     personalInformation: string;
     age: string;
     birthDate: string;

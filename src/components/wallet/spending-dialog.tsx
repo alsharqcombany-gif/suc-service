@@ -12,6 +12,8 @@ import type { CardChoice } from "@/features/wallet/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { useContentText } from "@/components/i18n/content-text";
+import { FormDraft } from "@/components/offline/form-draft";
+import { useFormError, useRecord } from "@/components/offline/use-local";
 
 const NEW_ITEM = "__new";
 
@@ -28,12 +30,14 @@ export function SpendingDialog({ open, entry, locale, messages, cards, items, on
   cards: readonly CardChoice[];
   items: readonly InventoryItem[];
   onClose: () => void;
-  onSaved: (number: number, warning: WalletError | null) => void;
+  onSaved: (number: number, warning: WalletError | null, /** On this device only, for now. */ saved?: boolean) => void;
 }>) {
   const tx = useContentText();
   const copy = messages.wallet;
   const money = moneyFormatter(locale);
   const manual = entry === null;
+  const formError = useFormError();
+  const record = useRecord();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<WalletError | null>(null);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
@@ -48,6 +52,22 @@ export function SpendingDialog({ open, entry, locale, messages, cards, items, on
   const [itemName, setItemName] = useState("");
   const [unit, setUnit] = useState<InventoryUnit>("piece");
   const [quantity, setQuantity] = useState("1");
+
+  const draft = manual ? "wallet.spend" as const : `wallet.classify:${entry.id}` as const;
+  const state = { amount, date, category, cardId, description, invoice, addParts, itemId, itemName, unit, quantity };
+  function restore(kept: typeof state) {
+    setAmount(kept.amount);
+    setDate(kept.date);
+    setCategory(kept.category);
+    setCardId(cards.some((card) => card.id === kept.cardId) ? kept.cardId : entry?.card?.id ?? "");
+    setDescription(kept.description);
+    setInvoice(kept.invoice);
+    setAddParts(kept.addParts);
+    setItemId(items.some((item) => item.id === kept.itemId) ? kept.itemId : NEW_ITEM);
+    setItemName(kept.itemName);
+    setUnit(kept.unit);
+    setQuantity(kept.quantity);
+  }
 
   function reset() {
     setError(null);
@@ -88,6 +108,19 @@ export function SpendingDialog({ open, entry, locale, messages, cards, items, on
       if (itemId === NEW_ITEM) form.set("partName", itemName);
       else form.set("partItemId", itemId);
     }
+    if (record) {
+      const sent = await record([{
+        kind: manual ? "wallet.spend" : "wallet.classify", entityId: entry?.id ?? null, payload: Object.fromEntries(form.entries()),
+        files: invoice ? [{ field: "invoice", blob: invoice, name: "invoice.jpg" }] : [],
+        label: [money(manual ? Number(amount.replace(",", ".")) || 0 : entry.amount), description].filter(Boolean).join(" · ").slice(0, 80),
+      }], { draft }).catch(() => null);
+      setBusy(false);
+      if (sent?.ok) { reset(); onSaved(typeof sent.result.number === "number" ? sent.result.number : entry?.number ?? 0, null, sent.saved); }
+      // The spending was saved; only the inventory step failed.
+      else if (sent?.error === "invalidItem") { reset(); onSaved(entry?.number ?? 0, "invalidItem"); }
+      else setError(sent && sent.error in copy.errors ? sent.error as WalletError : "failed");
+      return;
+    }
     if (invoice) form.set("invoice", invoice);
     try {
       const response = await fetch(manual ? "/api/wallet/entries" : `/api/wallet/entries/${entry.id}`, { method: "POST", body: form });
@@ -117,6 +150,7 @@ export function SpendingDialog({ open, entry, locale, messages, cards, items, on
       {open ? (
         <form className="fleet-form" onSubmit={submit} aria-busy={busy || undefined}>
           <fieldset className="fleet-fieldset wallet-form" disabled={busy}>
+            <FormDraft name={draft} state={state} restore={restore} />
             {entry ? (
               <p className="notice wallet-span" role="status">
                 <strong dir="ltr">−{money(entry.amount)}</strong>
@@ -205,7 +239,7 @@ export function SpendingDialog({ open, entry, locale, messages, cards, items, on
 
             <InvoiceInput messages={messages} value={invoice} onChange={setInvoice} existing={entry?.invoiceUrl ?? null} invalid={invalid("invoiceRequired", "invalidFile", "tooLarge")} disabled={busy} />
 
-            {error ? <p className="notice tone-danger wallet-span" role="alert">{copy.errors[error]}</p> : null}
+            {error ? <p className="notice tone-danger wallet-span" role="alert">{formError(copy.errors[error])}</p> : null}
             <ModalActions className="wallet-span">
               <button className="btn primary" type="submit" aria-busy={busy || undefined}><SaveIcon />{busy ? copy.form.submitting : copy.form.submit}</button>
               <button className="btn secondary" type="button" onClick={close} disabled={busy}><CancelIcon />{copy.form.cancel}</button>

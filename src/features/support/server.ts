@@ -1,5 +1,5 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { derivedId, fileKey, putFile, syncContext } from "@/features/offline/context";
 import { hasPermission, resolveEffectiveRole } from "@/features/auth/permissions";
 import { detectStoredImage, PHOTO_MAX_BYTES, type PhotoType } from "@/features/photos/model";
 import { isViewingAs } from "@/features/auth/session";
@@ -301,10 +301,10 @@ export async function readAttachments(form: FormData): Promise<{ ok: true; image
 async function storeAttachments(client: Client, input: { ticketId: string; messageId: string | null; userId: string; images: readonly ValidatedImage[] }) {
   const paths: string[] = [];
   try {
-    for (const image of input.images) {
-      const path = `${input.ticketId}/${randomUUID()}.${image.type.extension}`;
-      const upload = await client.storage.from(BUCKET).upload(path, image.bytes, { contentType: image.type.contentType, upsert: false });
-      if (upload.error) throw new SupportStoreError("upload", upload.error.name);
+    for (const [index, image] of input.images.entries()) {
+      const path = `${input.ticketId}/${fileKey(`image-${index}`)}.${image.type.extension}`;
+      const failed = await putFile(client, BUCKET, path, image.bytes, image.type.contentType);
+      if (failed) throw new SupportStoreError("upload", failed);
       paths.push(path);
     }
     if (paths.length === 0) return;
@@ -331,9 +331,12 @@ export type SupportWriteResult = { ok: true; detail: SupportTicketDetail } | { o
 export async function createTicket(actor: SupportActor, input: { subject: string; description: string; images: readonly ValidatedImage[] }): Promise<SupportWriteResult> {
   if (!canCreateTicket(actor)) return { ok: false, error: "forbidden" };
   const client = createSupabaseAdminClient();
+  const id = syncContext()?.opId;
+  // A request that stopped half way left the ticket without its images: start again from nothing.
+  if (id && !(await clearUnfinished(client, "support_tickets", "created_by", id, actor.id, input.images.length))) return finishedTicket(client, actor, id);
   const { data, error } = await client
     .from("support_tickets")
-    .insert({ created_by: actor.id, subject: input.subject, description: input.description, status: "open" })
+    .insert({ ...(id ? { id } : {}), created_by: actor.id, subject: input.subject, description: input.description, status: "open" })
     .select(TICKET_COLUMNS)
     .single();
   if (error || !data) throw new SupportStoreError("create", error?.code);
@@ -387,9 +390,12 @@ export async function replyToTicket(actor: SupportActor, ticketId: string, input
   if (!row || !canViewTicket(actor, access(row))) return { ok: false, error: "notFound" };
   if (!canReply(actor, access(row))) return { ok: false, error: "conflict" };
 
+  const sync = syncContext();
+  const replyId = sync ? derivedId(sync.opId, "reply") : undefined;
+  if (replyId && !(await clearUnfinished(client, "support_ticket_messages", "author_id", replyId, actor.id, input.images.length))) return finishedTicket(client, actor, row.id);
   const { data, error } = await client
     .from("support_ticket_messages")
-    .insert({ ticket_id: row.id, author_id: actor.id, kind: "message", body: input.body })
+    .insert({ ...(replyId ? { id: replyId } : {}), ticket_id: row.id, author_id: actor.id, kind: "message", body: input.body })
     .select("id")
     .single();
   if (error || !data) throw new SupportStoreError("reply", error?.code);
@@ -410,6 +416,28 @@ export async function replyToTicket(actor: SupportActor, ticketId: string, input
   const updated = (await fetchTicket(client, row.id)) ?? row;
   await markRead(client, actor.id, updated);
   return { ok: true, detail: await buildDetail(client, updated, actor, await loadDirectory(client)) };
+}
+
+/**
+ * What an earlier request with the same ticket or reply left: nothing (true), all of it (false: there is nothing
+ * left to do), or a row without all its images, which is removed so it can be written whole (true).
+ */
+async function clearUnfinished(client: Client, table: "support_tickets" | "support_ticket_messages", owner: "created_by" | "author_id", id: string, actorId: string, images: number): Promise<boolean> {
+  if (!syncContext()?.replay) return true;
+  const { data, error } = await client.from(table).select("id").eq("id", id).eq(owner, actorId).maybeSingle();
+  if (error) throw new SupportStoreError("earlier", error.code);
+  if (!data) return true;
+  const stored = await client.from("support_ticket_attachments").select("id", { count: "exact", head: true }).eq(table === "support_tickets" ? "ticket_id" : "message_id", id);
+  if (stored.error) throw new SupportStoreError("earlierImages", stored.error.code);
+  if ((stored.count ?? 0) >= images) return false;
+  const removed = await client.from(table).delete().eq("id", id).eq(owner, actorId);
+  if (removed.error) throw new SupportStoreError("earlierRemove", removed.error.code);
+  return true;
+}
+
+async function finishedTicket(client: Client, actor: SupportActor, id: string): Promise<SupportWriteResult> {
+  const row = await fetchTicket(client, id);
+  return row ? { ok: true, detail: await buildDetail(client, row, actor, await loadDirectory(client)) } : { ok: false, error: "notFound" };
 }
 
 export type TicketChange = Readonly<{ status: SupportStatus }>;

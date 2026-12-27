@@ -6,6 +6,7 @@ import { excellence } from "@/i18n/messages/excellence/ar";
 import { assignments } from "@/i18n/messages/assignments/ar";
 import { viewAs } from "@/i18n/messages/view-as/ar";
 import { vault } from "@/i18n/messages/vault/ar";
+import { offline } from "@/i18n/messages/offline/ar";
 import { wallet } from "@/i18n/messages/wallet/ar";
 import { delays } from "@/i18n/messages/delays/ar";
 import { operations } from "@/i18n/messages/operations/ar";
@@ -27,6 +28,7 @@ export const messages: Messages = {
   viewAs,
   vault,
   wallet,
+  offline,
   delays,
   operations,
   appeals,
@@ -546,8 +548,8 @@ export const messages: Messages = {
     pendingCheckFailed: "تعذّر التحقق من حالة الطلب الآن. سنعيد المحاولة تلقائيًا.",
     pendingContinueToLogin: "الانتقال إلى تسجيل الدخول",
     approvedTitle: "تمت الموافقة على الحساب",
-    profileTitle: "استكمال بيانات الملف الشخصي",
-    profileDescription: "أكمل بياناتك الشخصية المطلوبة لتفعيل حسابك.",
+    profileTitle: "أكمل بياناتك",
+    profileDescription: "خطوتان فقط، ثم تبدأ العمل.",
     profileViewTitle: "الملف الشخصي",
     profileViewDescription: "بيانات ملفك الشخصي المسجلة.",
     settingsTitle: "الإعدادات",
@@ -561,7 +563,11 @@ export const messages: Messages = {
     profileEmail: "البريد الإلكتروني",
     profileRole: "الدور الوظيفي",
     profileNotAdded: "غير مضاف",
-    profileContinue: "أكمل",
+    firstTime: {
+      finish: "تم، احفظ بياناتي",
+      labels: { birthDate: "تاريخ ميلادك", phone: "رقم جوالك", nationality: "بلدك (الجنسية)", idNumber: "رقم الإقامة أو الهوية", branch: "الفرع الذي تعمل فيه", shift: "وقت عملك (الشيفت)" },
+      missing: { birthDate: "اختر اليوم والشهر والسنة.", phone: "اكتب رقم جوالك كاملًا.", nationality: "اضغط هنا واختر بلدك.", idNumber: "اكتب الأرقام العشرة التي على بطاقتك، أو اضغط «تصوير».", branch: "اضغط هنا واختر فرعك.", shift: "اضغط هنا واختر وقت عملك." },
+    },
     allSakakaBranches: "جميع فروع سكاكا",
     profileBranchReselect: "الفرع المحفوظ «{branch}» لم يعد في القائمة. اختر فرعك الحالي.",
     profileDone: "تم",
@@ -569,7 +575,9 @@ export const messages: Messages = {
     profileFieldRequired: "هذه الخانة مطلوبة.",
     profileSaved: "تم حفظ التغييرات على ملفك الشخصي.",
     picture: {
-      upload: "رفع صورة شخصية",
+      label: "الصورة الشخصية",
+      upload: "ارفع صورتك الشخصية",
+      hint: "اضغط هنا واختر صورتك",
       change: "تغيير الصورة",
       remove: "إزالة الصورة",
       saving: "جارٍ الحفظ…",

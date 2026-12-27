@@ -28,6 +28,10 @@ export const branchProfiles: BranchProfileMessages = {
     tasksDescription: "Latest recorded tasks and their ratings.",
     noTasks: "No recorded tasks.",
     taskColumns: { task: "Task", vehicle: "Vehicle", date: "Date", status: "Status", rating: "Rating" },
+    viewTask: "View task →",
+    backToPerson: "Back to employee profile",
+    taskNotFoundTitle: "This task was not found",
+    taskNotFoundDescription: "It may have been removed, or the employee is no longer on this branch's team.",
     notFoundTitle: "This person is not on the branch team",
     manage: {
       actions: "Employee actions",

@@ -37,19 +37,25 @@ export async function loadAvailability(userIds: readonly string[]): Promise<Map<
 // ── Shifts ──────────────────────────────────────────────────────────────────
 
 type Result = { ok: true } | { ok: false; error: ShiftError };
-type ShiftRow = { id: string; names: ShiftNames; work_days: number[]; starts_at: string; ends_at: string; second_starts_at: string | null; second_ends_at: string | null };
+type ShiftRow = { id: string; names: ShiftNames; work_days: number[]; starts_at: string; ends_at: string; second_starts_at: string | null; second_ends_at: string | null; day_hours: Record<string, string[]> };
 
-const scheduleColumns = (shift: ShiftSchedule) => ({ work_days: [...shift.days], starts_at: shift.starts, ends_at: shift.ends, second_starts_at: shift.secondStarts, second_ends_at: shift.secondEnds });
+/** `day_hours`: day → start and end, then those of the second period (migration 20261228100000). */
+const dayHoursColumn = (shift: ShiftSchedule) => Object.fromEntries(Object.entries(shift.dayHours).map(([day, own]) =>
+  [day, own.secondStarts && own.secondEnds ? [own.starts, own.ends, own.secondStarts, own.secondEnds] : [own.starts, own.ends]]));
+const readDayHours = (column: ShiftRow["day_hours"]): ShiftSchedule["dayHours"] => Object.fromEntries(Object.entries(column).map(([day, [starts, ends, secondStarts = null, secondEnds = null]]) =>
+  [day, { starts, ends, secondStarts, secondEnds }]));
+
+const scheduleColumns = (shift: ShiftSchedule) => ({ work_days: [...shift.days], starts_at: shift.starts, ends_at: shift.ends, second_starts_at: shift.secondStarts, second_ends_at: shift.secondEnds, day_hours: dayHoursColumn(shift) });
 
 /** Every shift the Admin defined, oldest first. */
 export async function listWorkShifts(): Promise<WorkShift[]> {
   const { data, error } = await createSupabaseAdminClient().from("work_shifts")
-    .select("id,names,work_days,starts_at,ends_at,second_starts_at,second_ends_at").order("created_at").order("id").limit(500);
+    .select("id,names,work_days,starts_at,ends_at,second_starts_at,second_ends_at,day_hours").order("created_at").order("id").limit(500);
   if (error) throw new AvailabilityStoreError("shifts", error.code);
   const clock = (value: string | null) => value?.slice(0, 5) ?? null;
   return ((data ?? []) as ShiftRow[]).map((row) => ({
     id: row.id, names: row.names,
-    schedule: { days: row.work_days, starts: clock(row.starts_at)!, ends: clock(row.ends_at)!, secondStarts: clock(row.second_starts_at), secondEnds: clock(row.second_ends_at) },
+    schedule: { days: row.work_days, starts: clock(row.starts_at)!, ends: clock(row.ends_at)!, secondStarts: clock(row.second_starts_at), secondEnds: clock(row.second_ends_at), dayHours: readDayHours(row.day_hours) },
   }));
 }
 

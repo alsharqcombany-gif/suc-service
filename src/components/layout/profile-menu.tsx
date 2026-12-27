@@ -6,6 +6,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { GlobalSearch } from "@/components/layout/global-search";
 import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
 import { AccountSwitch } from "@/components/view-as/account-switch";
+import { useOffline, useSignOutGuard } from "@/components/offline/offline-provider";
+import { isUnsent } from "@/features/offline/model";
 import { signOut } from "@/features/auth/actions";
 import type { CurrentUser } from "@/features/auth/session";
 import { fetchProfileMenuContext } from "@/features/header/actions";
@@ -41,6 +43,9 @@ type Props = Readonly<{
  */
 export function ProfileMenu({ locale, messages, user, active, name, detail, onNavigate, variant = "sidebar" }: Props) {
   const menuId = useId();
+  const offline = useOffline();
+  const waiting = offline?.state.ops.filter(isUnsent).length ?? 0;
+  const guard = useSignOutGuard();
   const topbar = variant === "topbar";
   const initial = (user.name ?? user.email ?? "?").charAt(0).toUpperCase();
   const [open, setOpen] = useState(false);
@@ -111,13 +116,21 @@ export function ProfileMenu({ locale, messages, user, active, name, detail, onNa
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
           <span>{messages.onboarding.profileViewTitle}</span>
         </Link>
-        <form className="profile-menu-signout" action={signOut}>
+        {offline ? (
+          <Link className="profile-menu-item" href={getLocalizedPath(locale, "account-sync")} onClick={navigate}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 5v4h4M4 13a8 8 0 0 0 14.9 3M20 19v-4h-4" /></svg>
+            <span>{offline.copy.page.title}</span>
+            {waiting > 0 ? <span className="nav-badge alert">{waiting}</span> : null}
+          </Link>
+        ) : null}
+        <form className="profile-menu-signout" action={signOut} onSubmit={guard.onSubmit}>
           <input type="hidden" name="locale" value={locale} />
           <button className="profile-menu-item danger" type="submit">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4" /></svg>
             <span>{messages.auth.signOut}</span>
           </button>
         </form>
+        {guard.node}
       </div>
       {topbar ? (
         <button

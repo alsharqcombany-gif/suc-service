@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { BackLink } from "@/components/layout/back-link";
 import { addCardTask, completeCardTask, saveCardInspection } from "@/features/maintenance/actions";
 import { cardCode, isPastDue, nextFollowUpAt, stageProgress } from "@/features/maintenance/model";
@@ -26,6 +25,9 @@ import { faultTypeLabel, type FaultCategory } from "@/features/maintenance/fault
 import { useViewOnly } from "@/components/layout/view-only";
 import { Card } from "@/components/layout/card";
 import { useContentText } from "@/components/i18n/content-text";
+import { OnDevice } from "@/components/offline/on-device";
+import { useOffline } from "@/components/offline/offline-provider";
+import { useCardRecord, useLocalCard, useRefresh, type Sent } from "@/components/offline/use-local";
 
 type Props = Readonly<{
   locale: Locale;
@@ -79,7 +81,7 @@ export function CardStatusSummary({ locale, messages, card, generatedAt, action 
   );
 }
 
-export function CardDetailView({ locale, messages, card, centers, faultTypes = [], generatedAt, canUploadPhotos: canUploadProp, view: viewProp = SUPERVISOR_VIEW, actions, notice, statusAction, statusInNotice = false }: Props) {
+export function CardDetailView({ locale, messages, card: serverCard, centers, faultTypes = [], generatedAt, canUploadPhotos: canUploadProp, view: viewProp = SUPERVISOR_VIEW, actions, notice, statusAction, statusInNotice = false }: Props) {
   const tx = useContentText();
   // Viewing another account: the read-only view (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
@@ -87,7 +89,10 @@ export function CardDetailView({ locale, messages, card, centers, faultTypes = [
   const canUploadPhotos = canUploadProp && !viewOnly;
   const copy = messages.fleet;
   const text = copy.detail;
-  const router = useRouter();
+  const refresh = useRefresh();
+  const offline = useOffline();
+  const record = useCardRecord();
+  const card = useLocalCard(serverCard, centers, "");
   const toast = useToast();
   const format = formatters(locale);
   const now = Date.parse(generatedAt);
@@ -107,19 +112,31 @@ export function CardDetailView({ locale, messages, card, centers, faultTypes = [
   const followUp = nextFollowUpAt(card);
   const actualHours = card.closedAt ? (Date.parse(card.closedAt) - Date.parse(card.workshopEntryAt ?? card.openedAt)) / 3_600_000 : null;
 
-  function done(message: string) {
+  function done(message: string, recorded = record !== null) {
     toast.show(message);
-    router.refresh();
+    refresh(recorded);
   }
+  const refusal = (sent: Extract<Sent, { ok: false }>) => sent.message ?? copy.cardErrors[(sent.error in copy.cardErrors ? sent.error : "failed") as keyof typeof copy.cardErrors];
+  /** "Saved on your device…" without a connection, or what is said today. */
+  const doneText = (sent: Extract<Sent, { ok: true }>, message: string) => (sent.saved && offline ? offline.copy.saved.toast : message);
 
   function saveInspection(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget).entries());
     startInspection(async () => {
+      if (record) {
+        const sent = await record(card, "card.inspection", { input: data });
+        if (!sent.ok) {
+          if (sent.error === "stale") refresh();
+          return setInspectionError(refusal(sent));
+        }
+        setInspectionError(null);
+        return done(doneText(sent, text.inspectionSaved));
+      }
       const result = await saveCardInspection(card.id, { ...data, updatedAt: card.updatedAt }).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) {
         // The card changed meanwhile: read it again, so saving once more works; what was typed stays.
-        if (result.error === "stale") router.refresh();
+        if (result.error === "stale") refresh();
         return setInspectionError(copy.cardErrors[result.error]);
       }
       setInspectionError(null);
@@ -132,6 +149,13 @@ export function CardDetailView({ locale, messages, card, centers, faultTypes = [
     const formElement = event.currentTarget;
     const title = new FormData(formElement).get("title");
     startTask(async () => {
+      if (record) {
+        const sent = await record(card, "card.addTask", { title });
+        if (!sent.ok) return setTaskError(refusal(sent));
+        setTaskError(null);
+        formElement.reset();
+        return done(doneText(sent, copy.common.updatedToast));
+      }
       const result = await addCardTask(card.id, title).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setTaskError(copy.cardErrors[result.error]);
       setTaskError(null);
@@ -142,6 +166,12 @@ export function CardDetailView({ locale, messages, card, centers, faultTypes = [
 
   function completeTask(taskId: string) {
     startTask(async () => {
+      if (record) {
+        const sent = await record(card, "card.completeTask", { taskId });
+        if (!sent.ok) return setTaskError(refusal(sent));
+        setTaskError(null);
+        return done(doneText(sent, copy.common.updatedToast));
+      }
       const result = await completeCardTask(card.id, taskId).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setTaskError(copy.cardErrors[result.error]);
       setTaskError(null);
@@ -159,6 +189,13 @@ export function CardDetailView({ locale, messages, card, centers, faultTypes = [
       const files = compressed.filter((file): file is File => file !== null);
       if (files.length < chosen.length) return setPhotoError(text.photoErrors.invalidFile);
       if (files.some((file) => file.size > PHOTO_MAX_BYTES)) return setPhotoError(text.photoErrors.tooLarge);
+      if (record) {
+        // Each photo is safe once it is on the device, and goes by itself: one that fails does not hold the others.
+        const sent = await Promise.all(files.map((file) => record(card, "card.photo", {}, [{ field: "photo", blob: file, name: "photo.jpg" }])));
+        const failed = sent.find((answer) => !answer.ok);
+        if (failed && !failed.ok) return setPhotoError(failed.message ?? text.photoErrors[(failed.error in text.photoErrors ? failed.error : "failed") as PhotoError]);
+        return done(sent.some((answer) => answer.ok && answer.saved) && offline ? offline.copy.saved.photo : text.photoUploaded);
+      }
       for (const file of files) {
         const form = new FormData();
         form.set("cardId", card.id);
@@ -168,7 +205,7 @@ export function CardDetailView({ locale, messages, card, centers, faultTypes = [
           const body = (await response.json().catch(() => ({}))) as { error?: string };
           const key = (body.error && body.error in text.photoErrors ? body.error : "failed") as PhotoError;
           setPhotoError(text.photoErrors[key]);
-          router.refresh();
+          refresh();
           return;
         }
       }
@@ -208,6 +245,7 @@ export function CardDetailView({ locale, messages, card, centers, faultTypes = [
           <small className="eyebrow">{tx(faultTypeLabel(card.faultType, card.faultTypeNames, locale, copy.faultTypes))} · {code}</small>
           <h1 id="fleet-card-title">{paths.vehicle ? <Link href={paths.vehicle(card.vehicleId, card.branchId)}>{card.plate}</Link> : card.plate}</h1>
           <p>{[tx(card.centerName), tx(card.branchName)].filter(Boolean).join(" · ")}</p>
+          <OnDevice record={card} />
         </div>
         <div className="page-heading-actions">
           <span className={`status ${STAGE_TONE[card.stage]}`}>{copy.stages[card.stage]}</span>
@@ -284,7 +322,7 @@ export function CardDetailView({ locale, messages, card, centers, faultTypes = [
                     <strong>{tx(task.title)}</strong>
                     {task.completedAt ? <small>{fill(text.taskDone, { time: format.dateTime(task.completedAt), name: task.completedBy ?? "—" })}</small> : null}
                   </div>
-                  {!task.completedAt && editable ? (
+                  {!task.completedAt && editable && !task.id.startsWith("local:") ? (
                     <button type="button" className="btn sm" disabled={taskPending} onClick={() => completeTask(task.id)}>✓ {text.completeTask}</button>
                   ) : task.completedAt ? <span className="status sm tone-success">{text.completeTask}</span> : null}
                 </li>

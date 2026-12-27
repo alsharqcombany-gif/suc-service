@@ -6,6 +6,7 @@ import { excellence } from "@/i18n/messages/excellence/hi";
 import { assignments } from "@/i18n/messages/assignments/hi";
 import { viewAs } from "@/i18n/messages/view-as/hi";
 import { vault } from "@/i18n/messages/vault/hi";
+import { offline } from "@/i18n/messages/offline/hi";
 import { wallet } from "@/i18n/messages/wallet/hi";
 import { delays } from "@/i18n/messages/delays/hi";
 import { operations } from "@/i18n/messages/operations/hi";
@@ -27,6 +28,7 @@ export const messages: Messages = {
   viewAs,
   vault,
   wallet,
+  offline,
   delays,
   operations,
   appeals,
@@ -546,8 +548,8 @@ export const messages: Messages = {
     pendingCheckFailed: "अभी आपके अनुरोध की जाँच नहीं हो सकी। हम अपने आप फिर कोशिश करेंगे।",
     pendingContinueToLogin: "साइन इन पर जाएँ",
     approvedTitle: "खाता मंज़ूर हुआ",
-    profileTitle: "प्रोफ़ाइल विवरण पूरा करें",
-    profileDescription: "खाता सक्रिय करने के लिए आवश्यक व्यक्तिगत जानकारी भरें।",
+    profileTitle: "अपनी जानकारी भरें",
+    profileDescription: "सिर्फ़ दो कदम, फिर काम शुरू करें।",
     profileViewTitle: "प्रोफ़ाइल",
     profileViewDescription: "आपकी सहेजी गई प्रोफ़ाइल जानकारी।",
     settingsTitle: "सेटिंग्स",
@@ -561,7 +563,11 @@ export const messages: Messages = {
     profileEmail: "ईमेल",
     profileRole: "भूमिका",
     profileNotAdded: "जोड़ा नहीं गया",
-    profileContinue: "आगे बढ़ें",
+    firstTime: {
+      finish: "हो गया, सेव करें",
+      labels: { birthDate: "आपकी जन्म तारीख", phone: "आपका मोबाइल नंबर", nationality: "आपका देश (राष्ट्रीयता)", idNumber: "इक़ामा या पहचान नंबर", branch: "आपकी शाखा (ब्रांच)", shift: "काम का समय (शिफ़्ट)" },
+      missing: { birthDate: "दिन, महीना और साल चुनें।", phone: "अपना पूरा मोबाइल नंबर लिखें।", nationality: "यहाँ दबाएँ और अपना देश चुनें।", idNumber: "कार्ड पर लिखे 10 अंक लिखें, या कैमरा बटन दबाएँ।", branch: "यहाँ दबाएँ और अपनी शाखा चुनें।", shift: "यहाँ दबाएँ और काम का समय चुनें।" },
+    },
     allSakakaBranches: "सकाका की सभी शाखाएँ",
     profileBranchReselect: "आपकी सहेजी गई शाखा “{branch}” अब सूची में नहीं है। अपनी वर्तमान शाखा चुनें।",
     profileDone: "हो गया",
@@ -569,7 +575,9 @@ export const messages: Messages = {
     profileFieldRequired: "यह जानकारी ज़रूरी है।",
     profileSaved: "आपकी प्रोफ़ाइल के बदलाव सहेज लिए गए।",
     picture: {
-      upload: "फ़ोटो अपलोड करें",
+      label: "प्रोफ़ाइल फ़ोटो",
+      upload: "अपनी फ़ोटो लगाएँ",
+      hint: "यहाँ दबाएँ और अपनी फ़ोटो चुनें",
       change: "फ़ोटो बदलें",
       remove: "फ़ोटो हटाएँ",
       saving: "सहेजा जा रहा है…",

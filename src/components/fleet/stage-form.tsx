@@ -6,10 +6,12 @@ import { allowedTransitions, cardCode, HOLD_REASONS, TRANSIT_STAGES, type HoldRe
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import type { FleetMessages } from "@/i18n/types";
 import { fill } from "./format";
+import { useOffline } from "@/components/offline/offline-provider";
+import { useCardRecord } from "@/components/offline/use-local";
 import { ModalActions } from "./modal";
 import { CancelIcon, CheckIcon } from "./modal-icons";
 
-type CardRef = Readonly<{ id: string; number: number; stage: Stage; holdResumeStage: Stage | null; updatedAt: string }>;
+type CardRef = Readonly<{ id: string; plate: string; number: number; stage: Stage; holdResumeStage: Stage | null; updatedAt: string }>;
 
 type Props = Readonly<{
   card: CardRef;
@@ -28,6 +30,8 @@ export function StageForm({ card, copy, onDone, onCancel }: Props) {
   const [pending, startTransition] = useTransition();
   const access = useFieldAccess();
   const form = copy.stageForm;
+  const offline = useOffline();
+  const record = useCardRecord();
 
   if (options.length === 0) return <p className="notice">{form.closedNote}</p>;
 
@@ -37,20 +41,23 @@ export function StageForm({ card, copy, onDone, onCancel }: Props) {
     // A transit stage opens a trip for whoever moves the card: like every trip, it needs Location
     // and Camera first (user decision 2026-12-22).
     const opensTrip = next !== "" && TRANSIT_STAGES.includes(next);
+    // The server opens that trip itself and follows it from then on: it cannot wait on the device.
+    if (opensTrip && record && offline && !offline.state.online) return setError(`${offline.copy.live.title}. ${offline.copy.live.text}`);
     if (opensTrip) {
       setError(null);
       const ready = await access?.prepareTrip();
       if (!ready) return setError(copy.cardErrors.failed);
       if (!ready.ok) return setError(ready.message);
     }
+    const input = { next, holdReason: data.get("holdReason") ?? "", holdNote: data.get("holdNote") ?? "", note: data.get("note") ?? "" };
     startTransition(async () => {
-      const result = await changeCardStage(card.id, {
-        next,
-        holdReason: data.get("holdReason") ?? "",
-        holdNote: data.get("holdNote") ?? "",
-        note: data.get("note") ?? "",
-        updatedAt: card.updatedAt,
-      }).catch(() => ({ ok: false as const, error: "failed" as const }));
+      if (record && offline && !opensTrip) {
+        const sent = await record(card, "card.stage", { input });
+        if (!sent.ok) return setError(sent.message ?? copy.cardErrors[(sent.error in copy.cardErrors ? sent.error : "failed") as keyof typeof copy.cardErrors]);
+        setError(null);
+        return onDone(sent.saved ? offline.copy.saved.toast : fill(form.updated, { code: cardCode(card.number) }));
+      }
+      const result = await changeCardStage(card.id, { ...input, updatedAt: card.updatedAt }).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (result.ok) {
         setError(null);
         if (opensTrip) access?.setTripActive(true);

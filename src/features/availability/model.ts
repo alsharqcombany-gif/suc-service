@@ -16,8 +16,14 @@ export type Availability = Readonly<{
   nextShiftAt: string | null;
 }>;
 
-/** A weekly shift schedule, Saudi time: the days a shift starts on (0 = Sunday) and its hours, "HH:MM". An end before its start is the next day. */
-export type ShiftSchedule = Readonly<{ days: readonly number[]; starts: string; ends: string; secondStarts: string | null; secondEnds: string | null }>;
+/** The hours of a shift on a day, Saudi time, "HH:MM". An end before its start is the next day. */
+export type ShiftHours = Readonly<{ starts: string; ends: string; secondStarts: string | null; secondEnds: string | null }>;
+
+/** A weekly shift schedule: the days a shift starts on (0 = Sunday), its usual hours, and the days with hours of their own. */
+export type ShiftSchedule = ShiftHours & Readonly<{ days: readonly number[]; dayHours: Readonly<Record<number, ShiftHours>> }>;
+
+/** The days the shift form offers their own hours for: Friday and Saturday (user request 2026-12-27). */
+export const OWN_HOURS_DAYS = [5, 6] as const;
 
 export type ShiftNames = Readonly<Record<Locale, string>>;
 
@@ -47,26 +53,66 @@ export function parseShiftNames(raw: unknown): { ok: true; value: ShiftNames } |
 }
 
 /** "08:00–16:00", and the second period after it. */
-export function shiftHours(shift: ShiftSchedule): string {
+export function shiftHours(shift: ShiftHours): string {
   return [`${shift.starts}–${shift.ends}`, shift.secondStarts ? `${shift.secondStarts}–${shift.secondEnds}` : null].filter(Boolean).join(" · ");
+}
+
+/** Weekday names, Sunday first (2026-12-20 is a Sunday). */
+export function weekdayNames(locale: Locale): string[] {
+  const format = new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" });
+  return Array.from({ length: 7 }, (_, day) => format.format(new Date(Date.UTC(2026, 11, 20 + day))));
+}
+
+/** The days with hours of their own, those with the same hours together. */
+export function ownHours(shift: ShiftSchedule): { days: number[]; hours: string }[] {
+  const groups = new Map<string, number[]>();
+  for (const day of shift.days) {
+    const own = shift.dayHours[day];
+    if (own) groups.set(shiftHours(own), [...(groups.get(shiftHours(own)) ?? []), day]);
+  }
+  return [...groups].map(([hours, days]) => ({ days, hours }));
+}
+
+/** A shift's hours in one line of plain text, for a list of choices: the usual ones, then each special day. */
+export function shiftSummary(shift: ShiftSchedule, locale: Locale): string {
+  const names = weekdayNames(locale);
+  // Isolated left-to-right, so a range is not reversed in Arabic and Urdu.
+  const isolate = (hours: string) => `\u2066${hours}\u2069`;
+  return [isolate(shiftHours(shift)), ...ownHours(shift).map(({ days, hours }) => `${days.map((day) => names[day]).join(" · ")}: ${isolate(hours)}`)].join(" | ");
 }
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-/** Validates the Admin's shift form (mirrors the checks of `work_shifts`). The second period is optional, both times or neither. */
+/** The hours of a day; null when they are not valid. The second period is optional, both times or neither. */
+function parseHours(raw: unknown): ShiftHours | null {
+  const source = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const clock = (value: unknown) => (typeof value === "string" && CLOCK.test(value) ? value : null);
+  const starts = clock(source.starts);
+  const ends = clock(source.ends);
+  if (!starts || !ends || starts === ends) return null;
+  const split = Boolean(source.secondStarts || source.secondEnds);
+  const secondStarts = split ? clock(source.secondStarts) : null;
+  const secondEnds = split ? clock(source.secondEnds) : null;
+  if (split && (!secondStarts || !secondEnds || secondStarts === secondEnds)) return null;
+  return { starts, ends, secondStarts, secondEnds };
+}
+
+/** Validates the Admin's shift form (mirrors the checks of `work_shifts`). Hours sent for a day that is not a work day are left out. */
 export function parseShift(raw: unknown): { ok: true; value: ShiftSchedule } | { ok: false; error: ShiftError } {
   const source = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const days = Array.isArray(source.days) ? [...new Set(source.days)].sort() : [];
   if (days.length === 0 || days.some((day) => !Number.isInteger(day) || (day as number) < 0 || (day as number) > 6)) return { ok: false, error: "invalidDays" };
-  const clock = (value: unknown) => (typeof value === "string" && CLOCK.test(value) ? value : null);
-  const starts = clock(source.starts);
-  const ends = clock(source.ends);
-  if (!starts || !ends || starts === ends) return { ok: false, error: "invalidHours" };
-  const split = Boolean(source.secondStarts || source.secondEnds);
-  const secondStarts = split ? clock(source.secondStarts) : null;
-  const secondEnds = split ? clock(source.secondEnds) : null;
-  if (split && (!secondStarts || !secondEnds || secondStarts === secondEnds)) return { ok: false, error: "invalidHours" };
-  return { ok: true, value: { days: days as number[], starts, ends, secondStarts, secondEnds } };
+  const hours = parseHours(source);
+  if (!hours) return { ok: false, error: "invalidHours" };
+  const own = (source.dayHours && typeof source.dayHours === "object" ? source.dayHours : {}) as Record<string, unknown>;
+  const dayHours: Record<number, ShiftHours> = {};
+  for (const day of days as number[]) {
+    if (own[day] === undefined || own[day] === null) continue;
+    const parsed = parseHours(own[day]);
+    if (!parsed) return { ok: false, error: "invalidHours" };
+    dayHours[day] = parsed;
+  }
+  return { ok: true, value: { days: days as number[], ...hours, dayHours } };
 }
 
 /**

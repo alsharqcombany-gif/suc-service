@@ -438,13 +438,43 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .account-profile-details dt { color: var(--suc-color-text-secondary); font-size: var(--suc-text-body); }
 .account-profile-details dd { margin: 0; color: var(--suc-color-text); font-weight: var(--suc-weight-semibold); text-align: end; }
 .suc-ds .account-profile-page { display: grid; gap: var(--suc-layout-stack-gap); }
-/* First-time details: one field under the other (user decision 2026-12-26), spaced so the card and its button show on a
-   desktop screen without scrolling. The size of its text and controls is every auth card's. */
-.auth-card.account-profile-completion-card { width: min(100%, 620px); padding: clamp(22px, 4vw, 28px) clamp(18px, 4vw, 36px); }
+/* First-time details: one field under the other (user decision 2026-12-26), separated by space alone, without lines, and
+   the whole page shows on a desktop screen without scrolling (user decisions 2026-12-27): `--detail-gap`, the space
+   between two details, takes what the screen's height leaves (650px: everything else on the page with the longer of its two
+   parts, once filled). The card stays at the top, so its title does not move when one part is taller
+   than the other (user request 2026-12-27: two parts). The size of its text and controls is every auth card's. */
+.account-profile-completion-card { --detail-gap: 20px; }
+.auth-main:has(> .account-profile-completion-card) { align-items: start; }
+/* Pictures beside the details, for people who hardly read (user, 2026-12-27). */
+.suc-ds .profile-form-part { outline: none; }
+.suc-ds .profile-step-actions { display: flex; gap: 10px; }
+.suc-ds .profile-step-actions .btn { min-height: 46px; font-size: 16px; }
+.suc-ds .profile-step-actions .btn.primary { flex: 1; }
+.suc-ds .account-profile-completion-card .field-label { align-items: center; gap: 8px; font-size: 16px; }
+.suc-ds .account-profile-completion-card .profile-field-icon { flex: none; display: grid; color: var(--suc-color-brand); }
+.suc-ds .account-profile-completion-card .profile-field-icon svg { width: 20px; height: 20px; }
+.suc-ds .account-profile-completion-card .is-missing :is(.input, .icon-select-button) { border-color: var(--suc-tone-danger-text); }
+.suc-ds .account-profile-completion-card .profile-field-missing { color: var(--suc-tone-danger-text); font-size: 15px; font-weight: var(--suc-weight-semibold); }
+.auth-card.account-profile-completion-card { width: min(100%, 620px); padding: 20px clamp(18px, 4vw, 36px) 24px; }
 .auth-card.account-profile-completion-card h1 { margin-top: 0; font-size: clamp(25px, 4vw, 30px); }
-.auth-card.account-profile-completion-card .auth-description { margin-bottom: 16px; }
-.auth-card.account-profile-completion-card .form-stack { gap: 14px; }
+.auth-card.account-profile-completion-card .auth-description { margin-bottom: var(--detail-gap); }
+.auth-card.account-profile-completion-card .form-stack { gap: var(--detail-gap); }
+@media (min-width: 701px) {
+  .auth-main:has(> .account-profile-completion-card) { padding-block: clamp(4px, (100vh - 800px) / 2, 72px) 12px; }
+  .auth-page:has(.account-profile-completion-card) .auth-toolbar { padding-block: 8px; }
+  .account-profile-completion-card { --detail-gap: clamp(12px, (100vh - 650px) / 6, 24px); }
+  /* Urdu's lines are taller. */
+  .auth-page[data-locale="ur"] .account-profile-completion-card { --detail-gap: clamp(12px, (100vh - 680px) / 6, 24px); }
+}
 .account-profile-completion-card .id-guide { font-size: 14px; }
+.account-profile-completion-picture .profile-picture-field { margin-top: 0; }
+/* The app's photo box, the picture inside it once there is one, a little lower so that the step fits the screen (user request 2026-12-27). */
+.profile-picture-field.is-large { display: grid; }
+.suc-ds .profile-picture-field.is-large .account-profile-avatar { width: 120px; height: 120px; font-size: 32px; }
+.suc-ds .profile-picture-actions { grid-area: art; display: grid; gap: 8px; }
+@media (max-width: 720px) { .suc-ds .profile-picture-field.is-large .account-profile-avatar { width: 88px; height: 88px; } .suc-ds .profile-picture-actions { grid-area: auto; grid-auto-flow: column; justify-content: center; } }
+.suc-ds .profile-picture-field.is-large .task-drop { min-height: 0; }
+.suc-ds .profile-picture-field.is-large .task-drop-main strong { font-size: 18px; }
 .suc-ds .account-profile-info { min-width: 0; overflow: hidden; }
 .suc-ds .account-profile-info > summary { display: flex; cursor: pointer; list-style: none; }
 .suc-ds .account-profile-info > summary::-webkit-details-marker { display: none; }
@@ -635,6 +665,9 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 /* Shift form (Admin Settings), the active-task cards, and each hold's line in Follow-up's review (2026-12-20). */
 .suc-ds .shift-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
 .suc-ds .shift-days label, .suc-ds .shift-split { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.suc-ds .shift-days-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+/* Friday and Saturday, each with an option for hours of its own (2026-12-27). */
+.suc-ds .shift-own-hours { display: grid; gap: inherit; padding-block-start: 12px; border-block-start: 1px solid var(--suc-color-border-subtle); }
 .suc-ds .shift-hours { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .suc-ds .active-task-cards { display: grid; gap: var(--suc-layout-stack-gap); }
 /* The active task: the "Add new task" dialog's card, on the page. It grows with its content and the page scrolls:
@@ -1362,6 +1395,8 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .task-drop-art-front { overflow: hidden; inset-inline-start: 22px; top: 20px; background: linear-gradient(#8fc6f4, #cfe6fb); transform: rotate(-4deg); }
 .suc-ds .task-drop-sun { position: absolute; top: 12px; left: 22px; width: 16px; height: 16px; border-radius: 50%; background: #f8cf5a; }
 .suc-ds .task-drop-hill { position: absolute; right: -10px; bottom: -22px; left: -10px; height: 52px; background: #3a72c6; clip-path: polygon(0 100%, 32% 25%, 52% 60%, 72% 10%, 100% 100%); }
+.suc-ds .task-drop-head { position: absolute; top: 12px; left: calc(50% - 13px); width: 26px; height: 26px; border-radius: 50%; background: #fff; }
+.suc-ds .task-drop-shoulders { position: absolute; bottom: -20px; left: calc(50% - 28px); width: 56px; height: 50px; border-radius: 28px; background: #3a72c6; }
 .suc-ds .task-drop-plus { position: absolute; inset-inline-end: 4px; bottom: 0; display: grid; place-items: center; width: 40px; height: 40px; border: 3px solid #fff; border-radius: 50%; background: var(--suc-color-brand); color: #fff; }
 .suc-ds .work-photo-thumb { position: relative; margin: 0; }
 /* A photo that opens large (`PhotoPreview`): the button takes the thumbnail's place, the picture keeps the size its grid gives it. */
@@ -2124,6 +2159,7 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .branch-evaluation-summary { display: grid; gap: 2px; margin: 0; padding-inline-start: 18px; color: var(--suc-color-text-secondary); font-size: 12.5px; }
 .suc-ds .branch-evaluation-criteria { display: grid; gap: 10px; }
 .suc-ds .branch-evaluation-criteria .evaluation-card-hint { margin-top: 4px; }
+.suc-ds .branch-evaluation-rule { display: grid; gap: 4px; margin-block: 12px 4px; font-size: 14px; line-height: 1.7; }
 .suc-ds .branch-evaluation-criterion { display: grid; gap: 12px; margin: 0; padding: 12px 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); background: var(--suc-color-surface); min-width: 0; }
 .suc-ds .branch-evaluation-criterion.is-on { border-color: var(--suc-color-border-accent); background: var(--suc-color-accent-wash); }
 .suc-ds .branch-evaluation-toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
@@ -2131,8 +2167,11 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .branch-evaluation-toggle span { display: grid; gap: 2px; min-width: 0; }
 .suc-ds .branch-evaluation-toggle strong { color: var(--suc-color-text-emphasis); font-size: 14px; }
 .suc-ds .branch-evaluation-toggle small { color: var(--suc-color-text-tertiary); font-size: 12.5px; line-height: 1.6; }
-.suc-ds .branch-evaluation-criterion-body { display: grid; gap: 10px; padding-inline-start: 28px; }
-.suc-ds .branch-evaluation-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px 16px; align-items: end; }
+.suc-ds .branch-evaluation-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding-inline-start: 28px; color: var(--suc-tone-brand-text); font-size: 14px; font-weight: var(--suc-weight-semibold); }
+.suc-ds .branch-evaluation-summary > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.suc-ds .branch-evaluation-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px 16px; align-items: start; }
+.suc-ds .branch-evaluation-row .field-label { font-size: 14px; }
+.suc-ds .branch-evaluation-group { display: grid; gap: 8px; padding-block-end: 14px; border-block-end: 1px solid var(--suc-color-border-subtle); }
 .suc-ds .evaluation-card-form .branch-evaluation-row .field { max-width: none; }
 .suc-ds .branch-evaluation-table-wrap { overflow-x: auto; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); }
 .suc-ds .branch-evaluation-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -2144,7 +2183,7 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .branch-evaluation-workers, .suc-ds .branch-evaluation-history { display: grid; gap: 8px; }
 .suc-ds .branch-evaluation-workers > summary { cursor: pointer; color: var(--suc-color-text-emphasis); font-weight: var(--suc-weight-semibold); font-size: 14px; }
 @media (max-width: 760px) {
-  .suc-ds .branch-evaluation-criterion-body { padding-inline-start: 0; }
+  .suc-ds .branch-evaluation-summary { padding-inline-start: 0; }
 }
 .suc-ds .fault-choose-toggle { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); cursor: pointer; }
 .suc-ds .fault-choose-toggle input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--suc-color-brand); }
@@ -2265,6 +2304,10 @@ form.developer-toolbar { justify-content: flex-start; }
    (QA-UI-01, 2026-12-15). */
 .suc-ds .table-scroll { position: relative; }
 .suc-ds .table-scroll .sr-only { inset-block-start: 0; inset-inline-start: 0; }
+/* A cell with a direction of its own (an amount in an Arabic table) keeps the page's column line and alignment: its own
+   "start" is the other side, which lost the line and pushed the value away from its header (user report 2026-12-27). */
+[dir="rtl"] :where(.suc-ds .table-scroll > table) td + td[dir] { border-inline: 0; border-right: 1px solid var(--suc-color-border-subtle); text-align: right; }
+[dir="ltr"] :where(.suc-ds .table-scroll > table) td + td[dir] { border-inline: 0; border-left: 1px solid var(--suc-color-border-subtle); text-align: left; }
 
 
 /* Urgent item whose alarm still repeats (v3): the item, then a bar to mark it read on its own. */
@@ -2282,7 +2325,10 @@ form.developer-toolbar { justify-content: flex-start; }
 /* Scroll chaining (user report 2026-12-22: the page could not be scrolled with the pointer or finger on a card): a card's
    inner scroll never contains the gesture, so once the card is at its top or bottom the page scrolls on. On touch
    layouts list cards do not scroll inside at all (responsive.css › "Cards on touch layouts"). */
-.suc-ds .panel[data-card="list"] { max-height: var(--suc-panel-max, 640px); overflow-y: auto; scrollbar-gutter: stable; min-height: 0; }
+.suc-ds .panel[data-card="list"] { max-height: var(--suc-panel-max, 640px); overflow-y: auto; min-height: 0; }
+/* Room for the scrollbar is kept only where the content changes in place (more rows, another tab); elsewhere it was an
+   empty strip that cut the card's lines short on one side (user report 2026-12-27). */
+.suc-ds .panel[data-card="list"]:is([data-grows], [data-tabbed], :has(.load-more)) { scrollbar-gutter: stable; }
 .suc-ds .panel[data-card="list"] > .panel-head { position: sticky; top: 0; z-index: 2; background: var(--suc-color-surface); }
 /* A list card with a "Load more" bar lays its content out in a column, so the bar sits at the card's bottom edge and
    lines up with the bar of the card beside it (2026-12-17 rule, now for every list card). */
@@ -2295,7 +2341,7 @@ form.developer-toolbar { justify-content: flex-start; }
 /* Sticky table headers (user request 2026-12-17): in a list card that holds a table, the table's own box scrolls instead
    of the card, so its column headers stay in view under the card title. Desktop only: touch layouts show rows as cards. */
 @media (min-width: 1024px) {
-  .suc-ds .panel[data-card="list"]:has(> .table-scroll) { display: flex; flex-direction: column; overflow: hidden; }
+  .suc-ds .panel[data-card="list"]:has(> .table-scroll) { display: flex; flex-direction: column; overflow: hidden; scrollbar-gutter: auto; }
   .suc-ds .panel[data-card="list"]:has(> .table-scroll) > * { flex-shrink: 0; }
   .suc-ds .panel[data-card="list"]:has(> .table-scroll) > .table-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
   .suc-ds .panel[data-card="list"]:has(> .table-scroll) > .table-scroll > table > thead th { position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px 0 var(--suc-color-border); }
@@ -2587,3 +2633,24 @@ form.developer-toolbar { justify-content: flex-start; }
   [dir="ltr"] .suc-ds .branch-directory-table th:is(:nth-child(12), :nth-child(13)) { width: 5.6%; }
   [dir="ltr"] .suc-ds .branch-directory-table th:nth-child(15) { width: 10%; }
 }
+
+/* Working without a connection (2026-12-27): one line above the page, only when there is something to say. */
+.suc-ds .offline-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-block: 12px var(--suc-layout-grid-gap); padding: 10px 16px; border: 1px solid var(--offline-border); border-radius: 12px; background: var(--offline-bg); color: var(--offline-text); font-size: var(--suc-text-small, 14px); line-height: var(--suc-leading-body); }
+.suc-ds .offline-bar.tone-warning { --offline-border: var(--suc-tone-warning-strong-border); --offline-bg: var(--suc-tone-warning-strong-bg); --offline-text: var(--suc-tone-warning-strong-text); }
+.suc-ds .offline-bar.tone-danger { --offline-border: var(--suc-tone-danger-strong-border); --offline-bg: var(--suc-tone-danger-strong-bg); --offline-text: var(--suc-tone-danger-strong-text); }
+.suc-ds .offline-bar.tone-info { --offline-border: var(--suc-tone-info-strong-border); --offline-bg: var(--suc-tone-info-strong-bg); --offline-text: var(--suc-tone-info-strong-text); }
+.suc-ds .offline-bar.tone-success { --offline-border: var(--suc-tone-success-strong-border); --offline-bg: var(--suc-tone-success-strong-bg); --offline-text: var(--suc-tone-success-strong-text); }
+.suc-ds .on-device { display: inline-flex; align-items: center; gap: 6px; color: var(--suc-tone-warning-strong-text); font-weight: var(--suc-weight-semibold); }
+.suc-ds .on-device::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.suc-ds .draft-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; grid-column: 1 / -1; }
+.suc-ds .draft-notice > span { flex: 1 1 200px; min-width: 0; }
+.offline-bar > i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.offline-bar > span { flex: 1 1 240px; min-width: 0; font-weight: var(--suc-weight-semibold); }
+.offline-bar > :is(a, button) { flex: none; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: var(--suc-weight-bold); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; display: inline-flex; align-items: center; }
+.suc-ds .sync-device-note { margin: 16px; }
+.suc-ds .sync-device-note + .notice { margin: 0 16px 16px; }
+.suc-ds .sync-state, .suc-ds .sync-lists { margin-block-end: var(--suc-layout-grid-gap); }
+.offline-live-toast { max-width: min(520px, calc(100vw - 32px)); }
+/* The browser centres a popover and frames it; this one stays where every message appears. */
+.offline-live-toast[popover] { position: fixed; inset-block: auto 24px; inset-inline: 0; margin: 0 auto; border: 0; }
+.offline-mark { display: inline-flex; align-items: center; gap: 6px; }

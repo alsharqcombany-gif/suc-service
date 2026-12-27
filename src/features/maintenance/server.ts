@@ -1,4 +1,5 @@
 import "server-only";
+import { syncContext } from "@/features/offline/context";
 import { getFaultCategory, listFaultCategories } from "./fault-types-server";
 import type { FaultCategory } from "./fault-types";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -362,6 +363,14 @@ export async function createCard(actor: Actor, input: CardFormValues): Promise<W
   const client = createSupabaseAdminClient();
   // The SQL compares plates as text: give it the registered spelling, so another one does not register a second vehicle.
   const registered = await findVehicleByPlate(client, input.plate, input.branchId, (operation, code) => new MaintenanceStoreError(operation, code));
+  const sync = syncContext();
+  if (sync?.replay && registered) {
+    // Opened by an earlier request whose answer was lost: a vehicle has one open card.
+    const earlier = await client.from("maintenance_cards").select("id").eq("vehicle_id", registered.id).eq("opened_by", actor.id).gte("opened_at", sync.firstAt).order("opened_at").limit(1);
+    if (earlier.error) throw new MaintenanceStoreError("earlier", earlier.error.code);
+    const found = (earlier.data ?? [])[0] as { id: string } | undefined;
+    if (found) return { ok: true, value: found.id };
+  }
   const { data, error } = await client.rpc("maintenance_card_create", {
     p_actor: actor.id,
     p_unrestricted: actor.unrestricted,
@@ -537,7 +546,10 @@ export async function saveInspection(actor: Actor, cardId: string, input: Inspec
 export async function addTask(actor: Actor, cardId: string, title: string): Promise<WriteResult> {
   const client = createSupabaseAdminClient();
   if (!(await cardInScope(client, actor, cardId))) return { ok: false, error: "not_found" };
-  const { error } = await client.from("maintenance_tasks").insert({ card_id: cardId, title });
+  const sync = syncContext();
+  const { error } = await client.from("maintenance_tasks").insert({ ...(sync ? { id: sync.opId } : {}), card_id: cardId, title });
+  // Added by an earlier request whose answer was lost.
+  if (error?.code === "23505" && sync?.replay) return { ok: true, value: undefined };
   if (error) return { ok: false, error: error.code === "23514" ? "closed" : failure("addTask", error) };
   await recordEvent(client, cardId, actor.id, "task_added", title);
   return { ok: true, value: undefined };

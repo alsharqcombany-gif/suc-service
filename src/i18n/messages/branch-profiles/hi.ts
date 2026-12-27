@@ -28,6 +28,10 @@ export const branchProfiles: BranchProfileMessages = {
     tasksDescription: "हाल के दर्ज कार्य और उनकी रेटिंग।",
     noTasks: "कोई दर्ज कार्य नहीं।",
     taskColumns: { task: "कार्य", vehicle: "वाहन", date: "तारीख", status: "स्थिति", rating: "रेटिंग" },
+    viewTask: "कार्य देखें →",
+    backToPerson: "कर्मचारी की प्रोफ़ाइल पर वापस जाएँ",
+    taskNotFoundTitle: "यह कार्य नहीं मिला",
+    taskNotFoundDescription: "हो सकता है इसे हटा दिया गया हो, या कर्मचारी अब इस शाखा की टीम में नहीं है।",
     notFoundTitle: "यह व्यक्ति शाखा टीम में नहीं है",
     manage: {
       actions: "कर्मचारी की कार्रवाइयाँ",

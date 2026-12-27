@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type ChangeEvent } from "react";
-import { useRouter } from "next/navigation";
 import { CameraCapture, cameraSupported } from "@/components/media/camera-capture";
 import { compressImage } from "@/components/media/compress-image";
 import { PhotoPreview } from "@/components/media/photo-preview";
@@ -16,6 +15,8 @@ import { useViewOnly } from "@/components/layout/view-only";
 import { Card } from "@/components/layout/card";
 import { SAUDI_TIME_ZONE } from "@/components/fleet/format";
 import { useContentText } from "@/components/i18n/content-text";
+import { useOffline } from "@/components/offline/offline-provider";
+import { useEndTrip, useLocalFieldTrip, useRecord, useRefresh, useStartTrip } from "@/components/offline/use-local";
 
 type Props = Readonly<{
   locale: Locale;
@@ -28,7 +29,11 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
   const tx = useContentText();
   const copy = messages.fieldPanel;
   const access = useFieldAccess();
-  const router = useRouter();
+  const refresh = useRefresh();
+  const offline = useOffline();
+  const record = useRecord();
+  const startOwn = useStartTrip();
+  const endOwn = useEndTrip();
   const timeFormat = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: SAUDI_TIME_ZONE });
 
   // ── Trip ──
@@ -37,7 +42,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
   const [tripPending, startTripTransition] = useTransition();
   // Viewing another account: no trip start (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
-  const trip = field?.trip ?? null;
+  const trip = useLocalFieldTrip(field?.trip ?? null);
   const setTripActive = access?.setTripActive;
   const setPhotoCameraOpen = access?.setPhotoCameraOpen;
 
@@ -56,10 +61,17 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
     const fix = ready.fix;
     const [type, id] = destination.split(":");
     startTripTransition(async () => {
+      if (record) {
+        const zone = field?.destinations.find((item) => item.type === type && item.id === id);
+        const started = await startOwn({ destination: { type, id }, origin: { lat: fix.lat, lng: fix.lng } }, { destination: zone?.name ?? null });
+        if (started.ok) { setTripError(null); return refresh(true); }
+        access?.cancelTripStart();
+        return setTripError(started.message ?? copy.tripErrors[(started.error in copy.tripErrors ? started.error : "failed") as keyof typeof copy.tripErrors]);
+      }
       const result = await startFieldTrip({ type, id }, { lat: fix.lat, lng: fix.lng }).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (result.ok) {
         setTripError(null);
-        router.refresh();
+        refresh();
       } else {
         access?.cancelTripStart();
         setTripError(copy.tripErrors[result.error]);
@@ -69,10 +81,15 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
 
   function endTrip() {
     startTripTransition(async () => {
+      if (record && trip) {
+        const ended = await endOwn({ id: trip.id, plate: null });
+        if (ended.ok) { setTripError(null); return refresh(true); }
+        return setTripError(ended.message ?? copy.tripErrors[(ended.error in copy.tripErrors ? ended.error : "failed") as keyof typeof copy.tripErrors]);
+      }
       const result = await endFieldTrip().catch(() => ({ ok: false as const, error: "failed" as const }));
       if (result.ok) {
         setTripError(null);
-        router.refresh();
+        refresh();
       } else {
         setTripError(copy.tripErrors[result.error]);
       }
@@ -104,6 +121,15 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
     }
     setUploading(true);
     setPhotoMessage(null);
+    if (record && offline) {
+      const at = access?.fix;
+      const sent = await record([{ kind: "card.photo", payload: { cardId, ...(at ? { location: { lat: at.lat, lng: at.lng } } : {}) }, files: [{ field: "photo", blob, name: "photo.jpg" }], label: cards?.find((card) => card.id === cardId)?.plate ?? null }]).catch(() => null);
+      setUploading(false);
+      if (!sent?.ok) return setPhotoMessage({ tone: "danger", text: sent?.message ?? copy.photoErrors[(sent && sent.error in copy.photoErrors ? sent.error : "failed") as PhotoError] });
+      const photo = sent.result.photo as UploadedPhoto | undefined;
+      if (photo) setPhotos((current) => [photo, ...(current ?? [])].slice(0, 12));
+      return setPhotoMessage({ tone: "success", text: sent.saved ? offline.copy.saved.photo : copy.uploaded });
+    }
     const form = new FormData();
     form.set("cardId", cardId);
     form.set("photo", blob, "photo.jpg");

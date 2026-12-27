@@ -7,14 +7,16 @@ import type { ReactNode } from "react";
 import { fill, formatters } from "@/components/fleet/format";
 import { VehicleDetailView } from "@/components/followup/vehicle-detail";
 import { branchHref, initialsOf } from "@/components/admin/branch-people";
-import { loadBranchPerson, loadBranchVehicle, type BranchPerson } from "@/features/branches/profiles";
+import { loadBranchPerson, loadBranchPersonTask, loadBranchVehicle, type BranchPerson, type BranchPersonTask } from "@/features/branches/profiles";
 import { taskTypeName } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { BackLink as HistoryBackLink } from "@/components/layout/back-link";
 import { Card } from "@/components/layout/card";
-import { shiftHours } from "@/features/availability/model";
+import { LinkRow } from "@/components/layout/link-row";
+import { WorkReportDetails } from "@/components/worker/work-report-details";
+import { shiftSummary } from "@/features/availability/model";
 import { PersonManageControls } from "@/components/admin/person-manage-controls";
 import { loadPersonManagement, type PersonManagement } from "@/features/branches/person-management";
 import { profileBranchRule } from "@/lib/roles";
@@ -31,7 +33,7 @@ type Base = Readonly<{ locale: Locale; messages: Messages; branchId: string }>;
 type Manager = Readonly<{ viewerId: string }>;
 
 const VEHICLE_TONE: Readonly<Record<string, string>> = { operational: "tone-success", in_maintenance: "tone-warning", needs_follow_up: "tone-info" };
-const TASK_TONE: Readonly<Record<string, string>> = { in_progress: "tone-info", pending: "tone-warning", approved: "tone-success", rejected: "tone-danger", cancelled: "tone-neutral" };
+const TASK_TONE: Readonly<Record<string, string>> = { in_progress: "tone-info", pending: "tone-warning", approved: "tone-success", rejected: "tone-danger", recorded: "tone-success", cancelled: "tone-neutral" };
 
 function Message({ title, description, action, alert = false }: Readonly<{ title: string; description?: string; action?: ReactNode; alert?: boolean }>) {
   return (
@@ -81,7 +83,7 @@ async function PersonProfile({ locale, messages, person, management }: Readonly<
   const role = roleLabel(messages, person);
   const missing = copy.notRecorded;
   const isWorker = person.systemRole === "worker";
-  const shiftOptions = person.shifts?.map((shift) => ({ id: shift.id, label: `${tx(shift.names[locale])} · ${shiftHours(shift.schedule)}` })) ?? null;
+  const shiftOptions = person.shifts?.map((shift) => ({ id: shift.id, label: `${tx(shift.names[locale])} · ${shiftSummary(shift.schedule, locale)}` })) ?? null;
   const facts: [string, ReactNode][] = [
     [copy.facts.name, member.name],
     [copy.facts.role, role],
@@ -125,16 +127,18 @@ async function PersonProfile({ locale, messages, person, management }: Readonly<
         <Card span compact title={copy.tasksTitle} description={copy.tasksDescription}>{person.tasks.length === 0 ? <p className="empty-state">{copy.noTasks}</p> : (
             <div className="table-scroll table-cards">
               <table style={{ ["--table-min-width" as string]: "720px" }}>
-                <thead><tr>{Object.values(copy.taskColumns).map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+                <thead><tr>{Object.values(copy.taskColumns).map((label) => <th key={label} scope="col">{label}</th>)}<th scope="col"><span className="sr-only">{copy.viewTask}</span></th></tr></thead>
                 <tbody>
                   {person.tasks.map((task) => (
-                    <tr key={task.id}>
-                      <td><strong>{tx(task.title) ?? (task.taskType ? tx(taskTypeName(task.taskType, task.taskTypeNames, locale, messages.monitor.taskTypes)) : messages.monitor.work.voiceDescription)}</strong></td>
-                      <td data-label={copy.taskColumns.vehicle} dir="auto">{task.plate ?? "—"}</td>
+                    // Opens the task itself, read-only (user request 2026-12-27).
+                    <LinkRow key={task.id} href={personTaskHref(person.branchId, member.id, task.id)}>
+                      <td><Link href={personTaskHref(person.branchId, member.id, task.id)}><strong>{tx(task.title) ?? (task.taskType ? tx(taskTypeName(task.taskType, task.taskTypeNames, locale, messages.monitor.taskTypes)) : messages.monitor.work.voiceDescription)}</strong></Link></td>
+                      <td data-label={copy.taskColumns.vehicle}><bdi>{task.plate ?? "—"}</bdi></td>
                       <td data-label={copy.taskColumns.date}>{format.dateTime(task.completedAt ?? task.createdAt)}</td>
                       <td data-label={copy.taskColumns.status}><span className={`status sm ${TASK_TONE[task.status] ?? "tone-neutral"}`}>{messages.monitor.work.statuses[task.status]}</span></td>
                       <td data-label={copy.taskColumns.rating} className={task.rating === null ? "cell-muted" : "num"}>{task.rating === null ? "—" : `${format.number(task.rating)} / ${format.number(RATING_MAX)}`}</td>
-                    </tr>
+                      <td className="cell-action"><span className="text-link" aria-hidden="true">{copy.viewTask}</span></td>
+                    </LinkRow>
                   ))}
                 </tbody>
               </table>
@@ -174,7 +178,7 @@ async function PersonProfile({ locale, messages, person, management }: Readonly<
                 {person.trips.map((trip) => (
                   <tr key={trip.id}>
                     <td><strong>{trip.number !== null ? `TR-${trip.number}` : "—"}</strong></td>
-                    <td data-label={copy.tripColumns.vehicle} dir="auto">{trip.plate ?? "—"}</td>
+                    <td data-label={copy.tripColumns.vehicle}><bdi>{trip.plate ?? "—"}</bdi></td>
                     <td data-label={copy.tripColumns.destination}>{tx(trip.destination) ?? "—"}</td>
                     <td data-label={copy.tripColumns.time}>{`${format.dateTime(trip.startedAt)}${trip.endedAt ? ` → ${format.dateTime(trip.endedAt)}` : ""}`}</td>
                     <td data-label={copy.tripColumns.status}><span className={`status sm ${trip.endedAt ? "tone-success" : "tone-info"}`}>{trip.endedAt ? copy.tripDone : copy.tripActive}</span></td>
@@ -184,6 +188,42 @@ async function PersonProfile({ locale, messages, person, management }: Readonly<
             </table>
           </div>
         )}</Card>
+    </>
+  );
+}
+
+const personHref = (branchId: string, userId: string) => `/branches/${branchId}/team/${userId}`;
+const personTaskHref = (branchId: string, userId: string, taskId: string) => `${personHref(branchId, userId)}/tasks/${taskId}`;
+
+/** One recorded task of a team member, read-only: the same details Follow-up reviews. */
+export async function BranchPersonTaskPage({ locale, messages, branchId, userId, taskId }: Base & Readonly<{ userId: string; taskId: string }>) {
+  const result = await loadBranchPersonTask(branchId, userId, taskId);
+  if (!result.ok) return <Failure messages={messages} reason={result.reason} href={personTaskHref(branchId, userId, taskId)} />;
+  const copy = messages.branchProfiles.person;
+  if (!result.value) {
+    return <Message title={copy.taskNotFoundTitle} description={copy.taskNotFoundDescription} action={<HistoryBackLink className="back-link branch-detail-back" href={personHref(branchId, userId)} label={copy.backToPerson} backLabel={messages.common.back}><BackIcon /></HistoryBackLink>} />;
+  }
+  return <TranslatedContent locale={locale}><PersonTask locale={locale} messages={messages} task={result.value} now={new Date().getTime()} /></TranslatedContent>;
+}
+
+async function PersonTask({ locale, messages, task, now }: Readonly<{ locale: Locale; messages: Messages; task: BranchPersonTask; now: number }>) {
+  const { branchId, member, report } = task;
+  const tx = await getContentText(locale, report);
+  const copy = messages.branchProfiles.person;
+  const title = report.taskType ? tx(taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes)) : tx(report.title) ?? messages.monitor.work.voiceDescription;
+  return (
+    <>
+      <section className="page-heading fleet-detail-head" aria-labelledby="branch-person-task-title">
+        <div>
+          <HistoryBackLink className="back-link branch-detail-back" href={personHref(branchId, member.id)} label={copy.backToPerson} backLabel={messages.common.back}><BackIcon /></HistoryBackLink>
+          <h1 id="branch-person-task-title">{title}</h1>
+          <p>{member.name}{report.vehicle ? <> · <bdi>{report.vehicle}</bdi></> : null}</p>
+        </div>
+        <span className={`status ${report.transferred ? "tone-warning" : TASK_TONE[report.status] ?? "tone-neutral"}`}>{report.transferred ? messages.faults.transferredStatus : messages.monitor.work.statuses[report.status]}</span>
+      </section>
+      <Card as="article" kind="content" span className="worker-task-card" aria-labelledby="branch-person-task-title">
+        <div className="worker-task-card-body"><WorkReportDetails locale={locale} messages={messages} report={report} now={now} /></div>
+      </Card>
     </>
   );
 }

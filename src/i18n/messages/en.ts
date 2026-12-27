@@ -6,6 +6,7 @@ import { excellence } from "@/i18n/messages/excellence/en";
 import { assignments } from "@/i18n/messages/assignments/en";
 import { viewAs } from "@/i18n/messages/view-as/en";
 import { vault } from "@/i18n/messages/vault/en";
+import { offline } from "@/i18n/messages/offline/en";
 import { wallet } from "@/i18n/messages/wallet/en";
 import { delays } from "@/i18n/messages/delays/en";
 import { operations } from "@/i18n/messages/operations/en";
@@ -27,6 +28,7 @@ export const messages: Messages = {
   viewAs,
   vault,
   wallet,
+  offline,
   delays,
   operations,
   appeals,
@@ -546,8 +548,8 @@ export const messages: Messages = {
     pendingCheckFailed: "We could not check your request right now. We will try again automatically.",
     pendingContinueToLogin: "Continue to sign in",
     approvedTitle: "Account approved",
-    profileTitle: "Complete your profile",
-    profileDescription: "Complete the required personal details to activate your account.",
+    profileTitle: "Fill in your details",
+    profileDescription: "Only two steps, then you can start work.",
     profileViewTitle: "Profile",
     profileViewDescription: "Your saved profile details.",
     settingsTitle: "Settings",
@@ -561,7 +563,11 @@ export const messages: Messages = {
     profileEmail: "Email",
     profileRole: "Role",
     profileNotAdded: "Not added",
-    profileContinue: "Continue",
+    firstTime: {
+      finish: "Done, save my details",
+      labels: { birthDate: "Your date of birth", phone: "Your mobile number", nationality: "Your country (nationality)", idNumber: "Iqama or ID number", branch: "The branch you work in", shift: "Your work time (shift)" },
+      missing: { birthDate: "Choose the day, month and year.", phone: "Type your full mobile number.", nationality: "Press here and choose your country.", idNumber: "Type the 10 numbers on your card, or press the camera button.", branch: "Press here and choose your branch.", shift: "Press here and choose your work time." },
+    },
     allSakakaBranches: "All Sakaka branches",
     profileBranchReselect: "Your saved branch “{branch}” is no longer listed. Choose your current branch.",
     profileDone: "Done",
@@ -569,7 +575,9 @@ export const messages: Messages = {
     profileFieldRequired: "This field is required.",
     profileSaved: "Your profile changes were saved.",
     picture: {
-      upload: "Upload picture",
+      label: "Profile picture",
+      upload: "Upload your picture",
+      hint: "Press here and choose your picture",
       change: "Change picture",
       remove: "Remove picture",
       saving: "Saving…",

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { inventoryErrorFromDb, isLowStock, parseItemInput, parseMovementInput, stockValue } from "./model";
+import { inventoryErrorFromDb, isLowStock, isOutOfStock, parseItemInput, parseMovementInput, stockValue } from "./model";
 
 const ITEM = "0b0f8f3a-8a51-4f0e-9a3b-6f8e2f1d2c3b";
 const REQUEST = "5e3c1a2b-1111-4222-8333-944455556666";
@@ -25,6 +25,8 @@ test("movement input: positive quantity; cost only in; card only out", () => {
 test("low stock, stock value, database errors", () => {
   assert.equal(isLowStock({ quantity: 2, minQuantity: 2 }), true);
   assert.equal(isLowStock({ quantity: 2, minQuantity: null }), false);
+  assert.equal(isOutOfStock({ quantity: 0 }), true);
+  assert.equal(isOutOfStock({ quantity: 1 }), false);
   assert.equal(stockValue([{ quantity: 3, unitCost: 10.5 }, { quantity: 1, unitCost: null }]), 31.5);
   assert.equal(inventoryErrorFromDb("suc:insufficient_stock"), "insufficientStock");
   assert.equal(inventoryErrorFromDb("other"), null);

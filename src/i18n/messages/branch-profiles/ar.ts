@@ -27,6 +27,10 @@ export const branchProfiles = {
     tasksDescription: "أحدث المهام المسجلة وتقييماتها.",
     noTasks: "لا توجد مهام مسجلة.",
     taskColumns: { task: "المهمة", vehicle: "المركبة", date: "التاريخ", status: "الحالة", rating: "التقييم" },
+    viewTask: "عرض العملية ←",
+    backToPerson: "العودة إلى ملف الموظف",
+    taskNotFoundTitle: "هذه العملية غير موجودة",
+    taskNotFoundDescription: "ربما حُذفت، أو لم يعد الموظف ضمن فريق هذا الفرع.",
     notFoundTitle: "هذا الشخص ليس ضمن فريق الفرع",
     manage: {
       actions: "إجراءات الموظف",

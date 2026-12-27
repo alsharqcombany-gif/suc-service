@@ -17,6 +17,7 @@ import type { Refusal } from "@/features/device-access/model";
 import { GpsDiagnosticsPanel } from "./gps-diagnostics-panel";
 import { LiveCameraPublisher } from "./live-camera-publisher";
 import { readTimeout } from "@/lib/http/read-timeout";
+import { activeTripHere, getOfflineState, keepPoints, storeRoute } from "@/features/offline/client/engine";
 
 /**
  * Field access for trips: Location and Camera are requested only when a trip
@@ -51,6 +52,8 @@ type FieldAccess = Readonly<{
   camera: CameraState;
   requestAccess: () => void;
   setTripActive: (active: boolean) => void;
+  /** Before a trip is ended without a connection: the points not sent yet are kept with it. */
+  keepRoute: (tripId: string) => Promise<void>;
   /**
    * The user is starting a trip: asks for Location and Camera from this
    * gesture and starts tracking. Resolves ok with a fresh fix only when both
@@ -205,6 +208,15 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
         const nextStatus = pendingStatus.current;
         const beaconsBefore = beacons.current;
         if (points.length === 0 && nextStatus === null && !(heartbeat && first)) return;
+        // Without a connection (or while the trip itself waits on this device) the route is kept with the trip.
+        if (points.length > 0 && await keepPoints(points)) {
+          const kept = new Set(points);
+          queue.current = queue.current.filter((point) => !kept.has(point));
+          persistQueue();
+          if (getOfflineState().online) continue;
+          setOnline(false);
+          return;
+        }
         let response: Response;
         try {
           response = await fetch("/api/tracking/report", {
@@ -244,6 +256,14 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
       flushing.current = false;
     }
   }, [persistQueue, health]);
+
+  const keepRoute = useCallback(async (tripId: string) => {
+    const points = [...queue.current];
+    if (!(await storeRoute(tripId, points))) return;
+    const kept = new Set(points);
+    queue.current = queue.current.filter((point) => !kept.has(point));
+    persistQueue();
+  }, [persistQueue]);
 
   const report = useCallback((next: DeviceStatus) => {
     if (leaving.current) return;
@@ -905,20 +925,22 @@ export function FieldAccessProvider({ messages, userId, children }: Readonly<{ m
     camera,
     requestAccess: () => setDialogOpen(true),
     setTripActive,
+    keepRoute,
     setPhotoCameraOpen,
     prepareTrip,
     cancelTripStart: () => setTripStarting(false),
     locating,
-  }), [status, fix, camera, setTripActive, prepareTrip, locating]);
+  }), [status, fix, camera, setTripActive, keepRoute, prepareTrip, locating]);
 
   // Pages without the trip panel still need to know about an open trip (live camera, wake lock).
   useEffect(() => {
     let cancelled = false;
-    void fetchOwnTripActive().then((active) => {
+    // A trip started on this device that the server does not know yet counts too; without a connection the device says.
+    void fetchOwnTripActive().then((active) => active || activeTripHere(userId, true), () => activeTripHere(userId, false)).then((active) => {
       if (!cancelled && !tripReported.current) setTripActiveState(active);
-    }).catch(() => undefined);
+    });
     return () => { cancelled = true; };
-  }, []);
+  }, [userId]);
 
   // A lost connection is shown over the GPS state: the server cannot see this device.
   const display: DisplayStatus = !online && (status === "active" || status === "signal_lost") ? "connection_lost"

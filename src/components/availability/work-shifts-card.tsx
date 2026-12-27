@@ -11,18 +11,12 @@ import { Card } from "@/components/layout/card";
 import { MetaIcons } from "@/components/excellence/task-type-icons";
 import { RecordGrid, RecordTile } from "@/components/layout/record-tile";
 import { removeWorkShift, saveWorkShift } from "@/features/availability/actions";
-import { SHIFT_NAME_MAX, shiftHours, type ShiftError, type WorkShift } from "@/features/availability/model";
+import { OWN_HOURS_DAYS, ownHours, SHIFT_NAME_MAX, shiftHours, weekdayNames, type ShiftError, type ShiftHours, type WorkShift } from "@/features/availability/model";
 import { locales, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { useContentText } from "@/components/i18n/content-text";
 
 const DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
-
-/** Weekday names, Sunday first (2026-12-20 is a Sunday). */
-function dayNames(locale: Locale): string[] {
-  const format = new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" });
-  return DAYS.map((day) => format.format(new Date(Date.UTC(2026, 11, 20 + day))));
-}
 
 /**
  * Admin Settings → "Shift schedules" (user request 2026-12-20): the shifts every employee picks from in
@@ -33,7 +27,7 @@ export function WorkShiftsCard({ locale, messages, shifts }: Readonly<{ locale: 
   const tx = useContentText();
   const copy = messages.operations.shifts;
   const router = useRouter();
-  const names = dayNames(locale);
+  const names = weekdayNames(locale);
   const [editing, setEditing] = useState<WorkShift | "new" | null>(null);
   const [error, setError] = useState<ShiftError | null>(null);
   const [pending, startTransition] = useTransition();
@@ -75,6 +69,7 @@ export function WorkShiftsCard({ locale, messages, shifts }: Readonly<{ locale: 
                 meta={[
                   { key: "days", icon: MetaIcons.period, text: shift.schedule.days.length === DAYS.length ? copy.everyDay : shift.schedule.days.map((day) => names[day]).join(" · ") },
                   { key: "hours", icon: MetaIcons.time, text: <bdi dir="ltr">{shiftHours(shift.schedule)}</bdi> },
+                  ...ownHours(shift.schedule).map(({ days, hours }) => ({ key: `own-${days.join("-")}`, icon: MetaIcons.time, text: <>{days.map((day) => names[day]).join(" · ")}: <bdi dir="ltr">{hours}</bdi></> })),
                 ]}
                 actions={<>
                   <button className="btn sm secondary" type="button" onClick={() => open(shift)} disabled={pending}><EditIcon />{copy.edit}</button>
@@ -98,6 +93,31 @@ export function WorkShiftsCard({ locale, messages, shifts }: Readonly<{ locale: 
   );
 }
 
+const HOUR_FIELDS = ["starts", "ends", "secondStarts", "secondEnds"] as const;
+
+/** The hours typed in one `HoursFields`; the server action validates them. */
+function readHours(form: FormData, prefix = "") {
+  return Object.fromEntries(HOUR_FIELDS.map((name) => [name, form.get(`${prefix}${name}`)]));
+}
+
+/** Start and end, and an optional second period on the same day. */
+function HoursFields({ copy, prefix = "", hours, invalid }: Readonly<{ copy: Messages["operations"]["shifts"]; prefix?: string; hours?: Partial<ShiftHours>; invalid: boolean }>) {
+  const [split, setSplit] = useState(Boolean(hours?.secondStarts));
+  const time = (name: (typeof HOUR_FIELDS)[number]) => (
+    <label className="field">
+      <span className="field-label">{copy[name]} <span className="required">*</span></span>
+      <input className="input" type="time" name={`${prefix}${name}`} required defaultValue={hours?.[name] ?? ""} aria-invalid={invalid || undefined} />
+    </label>
+  );
+  return (
+    <>
+      <div className="shift-hours">{time("starts")}{time("ends")}</div>
+      <label className="shift-split"><input type="checkbox" checked={split} onChange={(event) => setSplit(event.currentTarget.checked)} /> {copy.split}</label>
+      {split ? <div className="shift-hours">{time("secondStarts")}{time("secondEnds")}</div> : null}
+    </>
+  );
+}
+
 function ShiftForm({ shift, dayNames: days, locale, messages, pending, error, onCancel, onSubmit }: Readonly<{
   shift: WorkShift | null;
   dayNames: readonly string[];
@@ -110,45 +130,52 @@ function ShiftForm({ shift, dayNames: days, locale, messages, pending, error, on
 }>) {
   const copy = messages.operations.shifts;
   const saved = shift?.schedule;
-  const [split, setSplit] = useState(Boolean(saved?.secondStarts));
+  const [chosen, setChosen] = useState<readonly number[]>(saved?.days ?? []);
+  // The days with hours of their own, each with the hours its fields start from.
+  const [own, setOwn] = useState<Readonly<Record<number, Partial<ShiftHours>>>>(saved?.dayHours ?? {});
+  const wholeWeek = chosen.length === DAYS.length;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     onSubmit(
       Object.fromEntries(locales.map((code) => [code, form.get(`name-${code}`)])),
-      { days: form.getAll("days").map(Number), starts: form.get("starts"), ends: form.get("ends"), secondStarts: form.get("secondStarts"), secondEnds: form.get("secondEnds") },
+      { days: chosen, ...readHours(form), dayHours: Object.fromEntries(chosen.filter((day) => own[day]).map((day) => [day, readHours(form, `day${day}-`)])) },
     );
   }
 
-  const time = (name: string, label: string, value: string | null | undefined) => (
-    <label className="field">
-      <span className="field-label">{label} <span className="required">*</span></span>
-      <input className="input" type="time" name={name} required defaultValue={value ?? ""} aria-invalid={error === "invalidHours" || undefined} />
-    </label>
-  );
+  /** A day's own hours start from what is typed already: another special day's, or the usual ones. */
+  function toggleOwn(day: number, on: boolean, element: HTMLFormElement | null) {
+    const rest = Object.fromEntries(Object.entries(own).filter(([item]) => Number(item) !== day));
+    if (!on || !element) return setOwn(rest);
+    const other = OWN_HOURS_DAYS.find((item) => item !== day && own[item] && chosen.includes(item));
+    setOwn({ ...rest, [day]: readHours(new FormData(element), other === undefined ? "" : `day${other}-`) as Partial<ShiftHours> });
+  }
 
   return (
     <form className="evaluation-card-form" onSubmit={submit} aria-labelledby="work-shift-form-title" aria-busy={pending || undefined}>
       <LocalizedNameFields copy={messages.translation} title={copy.names} labels={messages.excellence.cards.nameIn} values={shift?.names} maxLength={SHIFT_NAME_MAX} focusLocale={locale} disabled={pending} />
       <FormSection title={copy.schedule} hint={copy.endsHint} id="work-shift-hours" disabled={pending}>
         <div className="field">
-          <span className="field-label" id="shift-days-label">{copy.days} <span className="required">*</span></span>
+          <div className="shift-days-head">
+            <span className="field-label" id="shift-days-label">{copy.days} <span className="required">*</span></span>
+            <button className="btn sm secondary" type="button" aria-pressed={wholeWeek} onClick={() => setChosen(wholeWeek ? [] : DAYS)}>{copy.wholeWeek}</button>
+          </div>
           <div className="shift-days" role="group" aria-labelledby="shift-days-label">
-            {DAYS.map((day) => <label key={day}><input type="checkbox" name="days" value={day} defaultChecked={saved?.days.includes(day)} /> {days[day]}</label>)}
+            {DAYS.map((day) => (
+              <label key={day}>
+                <input type="checkbox" checked={chosen.includes(day)} onChange={(event) => setChosen(event.currentTarget.checked ? [...chosen, day] : chosen.filter((item) => item !== day))} /> {days[day]}
+              </label>
+            ))}
           </div>
         </div>
-        <div className="shift-hours">
-          {time("starts", copy.starts, saved?.starts)}
-          {time("ends", copy.ends, saved?.ends)}
-        </div>
-        <label className="shift-split"><input type="checkbox" checked={split} onChange={(event) => setSplit(event.currentTarget.checked)} /> {copy.split}</label>
-        {split ? (
-          <div className="shift-hours">
-            {time("secondStarts", copy.secondStarts, saved?.secondStarts)}
-            {time("secondEnds", copy.secondEnds, saved?.secondEnds)}
+        <HoursFields copy={copy} hours={saved} invalid={error === "invalidHours"} />
+        {OWN_HOURS_DAYS.filter((day) => chosen.includes(day)).map((day) => (
+          <div key={day} className="shift-own-hours" role="group" aria-label={fill(copy.ownHoursTitle, { day: days[day] })}>
+            <label className="shift-split"><input type="checkbox" checked={Boolean(own[day])} onChange={(event) => toggleOwn(day, event.currentTarget.checked, event.currentTarget.form)} /> {fill(copy.ownHours, { day: days[day] })}</label>
+            {own[day] ? <HoursFields copy={copy} prefix={`day${day}-`} hours={own[day]} invalid={error === "invalidHours"} /> : null}
           </div>
-        ) : null}
+        ))}
       </FormSection>
       {error ? <p className="notice tone-danger" role="alert">{copy.errors[error]}</p> : null}
       <ModalActions>

@@ -26,7 +26,11 @@ const nextConfig: NextConfig = {
     root: path.resolve(process.cwd()),
   },
   async headers() {
-    return [{ source: "/(.*)", headers: securityHeaders }];
+    return [
+      { source: "/(.*)", headers: securityHeaders },
+      // The browser asks for a newer service worker every time, so a correction reaches every device at once.
+      { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }] },
+    ];
   },
 };
 

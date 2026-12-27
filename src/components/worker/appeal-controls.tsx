@@ -1,7 +1,6 @@
 "use client";
 
 import { createContext, useContext, useState, useTransition, type FormEvent, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { fill } from "@/components/fleet/format";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
@@ -13,6 +12,11 @@ import { APPEAL_REASON_MAX, APPEAL_REASON_MIN, appealRefusal, latestAppeal, type
 import type { WorkReport } from "@/features/work/model";
 import type { Messages } from "@/i18n/types";
 import { useContentText } from "@/components/i18n/content-text";
+import { OnDevice } from "@/components/offline/on-device";
+import { useOffline } from "@/components/offline/offline-provider";
+import { FormDraft } from "@/components/offline/form-draft";
+import { useRecord, useRefresh } from "@/components/offline/use-local";
+import { isUnsent } from "@/features/offline/model";
 
 type AppealsContext = Readonly<{ state: WorkerAppeals; workerId: string }>;
 
@@ -33,7 +37,9 @@ export function AppealLine({ report, messages }: Readonly<{ report: WorkReport; 
   const tx = useContentText();
   const context = useContext(Context);
   const copy = messages.appeals;
-  const router = useRouter();
+  const refresh = useRefresh();
+  const offline = useOffline();
+  const record = useRecord();
   const toast = useToast();
   const viewOnly = useViewOnly();
   const [open, setOpen] = useState(false);
@@ -42,21 +48,31 @@ export function AppealLine({ report, messages }: Readonly<{ report: WorkReport; 
   const [confirm, confirmNode] = useConfirm();
   if (!context) return null;
   const latest = latestAppeal(context.state, report.id);
-  const refusal = appealRefusal(report, context.state);
+  // One written on this device is on its way: a second one would be refused.
+  const waiting = offline?.state.ops.some((op) => op.kind === "appeal.submit" && op.entityId === report.id && isUnsent(op)) ?? false;
+  const refusal = waiting ? "alreadyAppealed" : appealRefusal(report, context.state);
   // Nothing to say about a task that was never appealed and cannot be.
-  if (!latest && refusal !== "ok") return null;
+  if (!latest && !waiting && refusal !== "ok") return null;
 
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
-    const reason = new FormData(event.currentTarget).get("reason");
+    const reason = String(new FormData(event.currentTarget).get("reason") ?? "");
     startTransition(async () => {
+      if (record && offline) {
+        const sent = await record([{ kind: "appeal.submit", entityId: report.id, payload: { reason }, label: reason.slice(0, 60) }], { draft: `appeal.submit:${report.id}` });
+        if (!sent.ok) return setError(sent.message ?? copy.errors[(sent.error in copy.errors ? sent.error : "failed") as keyof typeof copy.errors]);
+        setError(null);
+        setOpen(false);
+        toast.show(sent.saved ? offline.copy.saved.toast : copy.submitted);
+        return refresh(true);
+      }
       const result = await appealWorkReport(report.id, reason).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setError(copy.errors[result.error]);
       setError(null);
       setOpen(false);
       toast.show(copy.submitted);
-      router.refresh();
+      refresh();
     });
   }
 
@@ -67,7 +83,7 @@ export function AppealLine({ report, messages }: Readonly<{ report: WorkReport; 
       if (!result.ok) return setError(copy.errors[result.error]);
       setError(null);
       toast.show(copy.withdrawn);
-      router.refresh();
+      refresh();
     });
   }
 
@@ -81,6 +97,7 @@ export function AppealLine({ report, messages }: Readonly<{ report: WorkReport; 
           {latest.decisionNote ? <span dir="auto">{fill(copy.decisionLine, { note: tx(latest.decisionNote) })}</span> : null}
         </small>
       ) : null}
+      {waiting ? <OnDevice record={{ onDevice: true }} /> : null}
       {viewOnly ? null : (
         <div className="form-actions">
           {refusal === "ok" ? <button type="button" className="btn compact" onClick={() => { setError(null); setOpen(true); }} disabled={pending}>{copy.appeal}</button> : null}
@@ -92,6 +109,7 @@ export function AppealLine({ report, messages }: Readonly<{ report: WorkReport; 
         <FleetModal open onClose={() => { if (!pending) setOpen(false); }} titleId={`appeal-title-${report.id}`} title={copy.dialogTitle} description={copy.dialogDescription} busy={pending} icon={<WarningIcon />}>
           <form className="fleet-form" onSubmit={send} aria-busy={pending || undefined}>
             <fieldset className="fleet-fieldset" disabled={pending}>
+              <FormDraft name={`appeal.submit:${report.id}`} />
               {report.participants.length > 0 ? <p className="field-hint">{copy.sharedHint}</p> : null}
               <label className="field">
                 <span className="field-label">{copy.reason} <span className="required">*</span></span>

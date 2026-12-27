@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { MyAssignmentsPanel } from "@/components/assignments/assignments";
@@ -20,8 +21,12 @@ import { ActiveReportCard } from "@/components/worker/active-report-card";
 import { useStartTaskDialog, type StartTaskChoices } from "@/components/worker/start-task-dialog";
 import { useTaskActions } from "@/components/worker/work-task-row";
 import type { AssignedTask } from "@/features/assignments/model";
+import { OnDevice } from "@/components/offline/on-device";
+import { useOffline, useSignOutGuard } from "@/components/offline/offline-provider";
+import { useEndTrip, useLocalAssignments, useLocalReports, useLocalTrips, useRefresh } from "@/components/offline/use-local";
+import { isUnsent } from "@/features/offline/model";
+import { tripNumber } from "@/features/offline/overlay";
 import { signOut } from "@/features/auth/actions";
-import { endOwnTrip } from "@/features/trips/actions";
 import type { MyTripsData } from "@/features/trips/server";
 import type { WorkReport } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
@@ -38,7 +43,7 @@ const RETRY_MS = 1_500;
  * and nothing else. The server refuses everything else (`authorize`, `duringTask`), so this is the
  * view of that rule, not the rule. null parts could not be loaded; undefined parts do not apply.
  */
-export function ActiveTaskView({ locale, messages, role, userId, reports, assignments, trips, choices }: Readonly<{
+export function ActiveTaskView({ locale, messages, role, userId, reports: serverReports, assignments: serverAssignments, trips: serverTrips, choices }: Readonly<{
   locale: Locale;
   messages: Messages;
   role: "worker" | "driver";
@@ -51,7 +56,16 @@ export function ActiveTaskView({ locale, messages, role, userId, reports, assign
 }>) {
   const copy = messages.operations.lock;
   const router = useRouter();
+  const refresh = useRefresh();
+  const offline = useOffline();
+  // With what was done on this device: a task finished here is over for the person, sent or not.
+  const localReports = useLocalReports(serverReports);
+  const reports = localReports?.filter((report) => report.status === "in_progress") ?? (serverReports as null | undefined);
+  const localAssignments = useLocalAssignments(serverAssignments);
+  const assignments = localAssignments === serverAssignments ? serverAssignments : localAssignments?.filter((task) => task.status !== "completed");
+  const trips = useLocalTrips(serverTrips);
   const toast = useToast();
+  const signOutGuard = useSignOutGuard();
   const addTask = useStartTaskDialog({ locale, messages, ...choices });
   const taskActions = useTaskActions(messages, addTask.show);
   const setTripActive = useFieldAccess()?.setTripActive;
@@ -64,8 +78,9 @@ export function ActiveTaskView({ locale, messages, role, userId, reports, assign
 
   // Two own tasks at most: the one in hand, and the paused one behind it. Only the one in hand is shown;
   // when its time ran out, the first runs again, so both are.
-  const priority = reports?.find((report) => report.interrupts) ?? null;
-  const first = reports?.find((report) => !report.interrupts) ?? null;
+  // One started here while the first is paused is the higher-priority one: the server says so once it has it.
+  const priority = reports?.find((report) => report.interrupts) ?? (reports && reports.length > 1 ? reports.find((report) => !serverReports?.some((known) => known.id === report.id)) : null) ?? null;
+  const first = reports?.find((report) => report !== priority && !report.interrupts) ?? null;
   const waitsBehind = Boolean(first?.holds.paused && first.holds.priorityOpen);
   const shown = [priority, waitsBehind ? null : first].filter((report) => report !== null);
   // The first task resumes at a known time: show it then, not at the next refresh.
@@ -81,13 +96,16 @@ export function ActiveTaskView({ locale, messages, role, userId, reports, assign
     return () => { stopped = true; window.clearTimeout(timer); };
   }, [resumesAt, router]);
 
-  const unknown = reports === null || assignments === null || trips === null || (!reports?.length && !assignments?.length && !trip);
+  const nothing = !reports?.length && !assignments?.length && !trip;
+  // Everything was finished on this device and waits to be sent: the next one can be started from here.
+  const allDone = nothing && Boolean(offline?.on && (serverReports?.length || serverAssignments?.length || serverTrips?.activeTripId));
+  const unknown = !allDone && (reports === null || assignments === null || trips === null || nothing);
   /** Driver: the trip of the active task starts from its card; any other trip is refused. */
   const startTrip = (task: AssignedTask) => {
     if (!trips || trip || role !== "driver") return null;
     const only: MyTripsData = { ...trips, start: { ...trips.start, assignments: trips.start.assignments.filter((item) => item.taskId === task.id) } };
     return <DriverAddTripButton locale={locale} messages={messages} data={only} initialTaskId={task.id} taskOnly label={messages.assignments.mine.startTrip}
-      onStarted={() => { toast.show(messages.driver.trips.started); router.refresh(); }} />;
+      onStarted={(saved) => { toast.show(saved && offline ? offline.copy.saved.toast : messages.driver.trips.started); refresh(true); }} />;
   };
 
   return (
@@ -95,17 +113,27 @@ export function ActiveTaskView({ locale, messages, role, userId, reports, assign
       <DashboardHeader title={copy.title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false}
         action={(
           <div className="active-task-actions">
-            <form action={signOut}><input type="hidden" name="locale" value={locale} /><button className="btn secondary" type="submit">{messages.auth.signOut}</button></form>
+            <form action={signOut} onSubmit={signOutGuard.onSubmit}><input type="hidden" name="locale" value={locale} /><button className="btn secondary" type="submit">{messages.auth.signOut}</button></form>
           </div>
         )} />
       {unknown ? <p className="notice tone-warning" role="status">{copy.unknown}</p> : null}
+      {allDone && offline ? (
+        <>
+          {offline.state.ops.some(isUnsent) ? <p className="notice tone-success" role="status">{offline.copy.saved.toast} <Link href="/account/sync">{offline.copy.bar.details}</Link></p> : null}
+          <div className="form-actions">
+            {role === "worker" ? addTask.button : trips ? <DriverAddTripButton locale={locale} messages={messages} data={trips}
+              onStarted={(saved) => { toast.show(saved ? offline.copy.saved.toast : messages.driver.trips.started); refresh(true); }} /> : null}
+          </div>
+        </>
+      ) : null}
       <section className="active-task-cards" aria-label={copy.title}>
         {shown.map((report) => (
-          <ActiveReportCard key={report.id} report={report} behind={report === priority ? first : null} locale={locale} messages={messages} actions={taskActions} addTask={addTask.button} />
+          <ActiveReportCard key={`${report.id}:${offline?.state.ready ?? true}`} report={report} behind={report === priority ? first : null} locale={locale} messages={messages} actions={taskActions} addTask={addTask.button} />
         ))}
         {assignments?.length ? <MyAssignmentsPanel tasks={assignments} userId={userId} locale={locale} messages={messages} tripAction={role === "driver" ? startTrip : undefined} /> : null}
-        {trip && trips ? <ActiveTripCard locale={locale} messages={messages} role={role} data={trips} onEnded={(message) => { toast.show(message); router.refresh(); }} /> : null}
+        {trip && trips ? <ActiveTripCard locale={locale} messages={messages} role={role} data={trips} onEnded={(message, saved) => { toast.show(saved && offline ? offline.copy.saved.toast : message); refresh(true); }} /> : null}
       </section>
+      {signOutGuard.node}
       {addTask.node}
       {taskActions.node}
       {toast.node}
@@ -113,7 +141,7 @@ export function ActiveTaskView({ locale, messages, role, userId, reports, assign
   );
 }
 
-function ActiveTripCard({ locale, messages, role, data, onEnded }: Readonly<{ locale: Locale; messages: Messages; role: "worker" | "driver"; data: MyTripsData; onEnded: (message: string) => void }>) {
+function ActiveTripCard({ locale, messages, role, data, onEnded }: Readonly<{ locale: Locale; messages: Messages; role: "worker" | "driver"; data: MyTripsData; onEnded: (message: string, saved: boolean) => void }>) {
   const tx = useContentText();
   const copy = messages.operations.lock;
   const text = messages.fleet.trips;
@@ -125,14 +153,15 @@ function ActiveTripCard({ locale, messages, role, data, onEnded }: Readonly<{ lo
   const [pending, startTransition] = useTransition();
   const [confirm, confirmNode] = useConfirm();
   const endLabel = messages.driver.trips.end;
+  const endTrip = useEndTrip();
 
   /** A Worker's trip has no odometer reading: one confirmation ends it. */
   async function endWorkerTrip() {
     if (!(await confirm({ title: endLabel, message: text.endConfirm, confirmLabel: endLabel, cancelLabel: messages.fleet.common.cancel, icon: <StopIcon /> }))) return;
     startTransition(async () => {
-      const result = await endOwnTrip().catch(() => ({ ok: false as const, error: "failed" as const }));
-      if (!result.ok) return setError(text.errors[result.error]);
-      onEnded(text.ended);
+      const result = await endTrip(trip).catch(() => ({ ok: false as const, error: "failed" as const, message: undefined }));
+      if (!result.ok) return setError(result.message ?? text.errors[result.error]);
+      onEnded(text.ended, result.saved);
     });
   }
 
@@ -142,16 +171,17 @@ function ActiveTripCard({ locale, messages, role, data, onEnded }: Readonly<{ lo
       <div className="row-list">
         <div className="row-item">
           <div className="row-text">
-            <strong>{trip.plate ?? text.noVehicle} · TR-{trip.number}</strong>
+            <strong>{trip.plate ?? text.noVehicle}{tripNumber(trip)}</strong>
             <small>{format.dateTime(trip.startedAt)}</small>
             <TripLines trip={trip} messages={messages} format={format} task={task} compact />
+            <OnDevice record={trip} />
             {error ? <small className="notice tone-danger" role="alert">{error}</small> : null}
           </div>
           <button type="button" className="btn compact primary" onClick={() => (role === "driver" ? setEnding(true) : void endWorkerTrip())} disabled={pending} aria-busy={pending || undefined}>{endLabel}</button>
         </div>
       </div>
       <EndDriverTripDialog open={ending} trip={trip} task={task} locale={locale} messages={messages} onClose={() => setEnding(false)}
-        onEnded={() => { setEnding(false); onEnded(task ? messages.driver.trips.endedTaskOpen : messages.driver.trips.ended); }} />
+        onEnded={(saved) => { setEnding(false); onEnded(task ? messages.driver.trips.endedTaskOpen : messages.driver.trips.ended, saved); }} />
       {confirmNode}
     </Card>
   );

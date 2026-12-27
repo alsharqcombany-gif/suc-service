@@ -7,6 +7,7 @@ import { MAX_PHOTOS, type PhotoPhase, type WorkError, type WorkReport } from "@/
 import { CameraCapture, cameraSupported } from "@/components/media/camera-capture";
 import { compressImage } from "@/components/media/compress-image";
 import { PhotoPreview } from "@/components/media/photo-preview";
+import { useLocalReport, useRecord, type Sent } from "@/components/offline/use-local";
 import type { Messages } from "@/i18n/types";
 import { CameraIcon, CloseIcon, PlusIcon } from "./task-icons";
 
@@ -32,6 +33,9 @@ export async function uploadTaskPhoto(reportId: string, phase: PhotoPhase, photo
  */
 export function useTaskPhotos(report: WorkReport, messages: Messages, setError: (message: string | null) => void) {
   const copy = messages.monitor.work;
+  // With offline work on, a photo is safe once it is on the device, and is shown from there until the server has it.
+  const record = useRecord();
+  const local = useLocalReport(report);
   const [counts, setCounts] = useState<Record<PhotoPhase, number>>({ before: report.beforePhotoUrls.length, after: report.afterPhotoUrls.length });
   const [previews, setPreviews] = useState<Record<PhotoPhase, string[]>>({ before: report.beforePhotoUrls, after: report.afterPhotoUrls });
   const [uploading, setUploading] = useState<{ phase: PhotoPhase; done: number; total: number } | null>(null);
@@ -60,6 +64,12 @@ export function useTaskPhotos(report: WorkReport, messages: Messages, setError: 
     for (const file of files) {
       if (!stopped) {
         const blob = await compressImage(file).catch(() => null);
+        if (record && blob) {
+          await keep(phase, blob);
+          progress.current.done += 1;
+          setUploading({ phase, ...progress.current });
+          continue;
+        }
         const result = blob ? await uploadTaskPhoto(report.id, phase, blob) : { ok: false as const, error: "invalidFile" as const };
         if (blob && result.ok) {
           const url = URL.createObjectURL(blob);
@@ -83,6 +93,30 @@ export function useTaskPhotos(report: WorkReport, messages: Messages, setError: 
     }
   }
 
+  /** Resolves when the photo is on the device; a refusal by the server is shown when it comes. */
+  function keep(phase: PhotoPhase, blob: Blob): Promise<void> {
+    if (blob.size > PHOTO_MAX_BYTES) {
+      taken.current[phase] -= 1;
+      setError(copy.errors.tooLarge);
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      void record!([{ kind: "work.photo", entityId: report.id, payload: { phase }, files: [{ field: "photo", blob, name: "photo.jpg" }], label: report.vehicle }], { onStored: resolve })
+        .catch((): Sent => ({ ok: false, error: "failed", details: null }))
+        .then((sent) => {
+          if (!sent.ok) {
+            taken.current[phase] -= 1;
+            setError(sent.message ?? copy.errors[(sent.error in copy.errors ? sent.error : "failed") as WorkError]);
+          }
+          resolve();
+        });
+    });
+  }
+
+  if (record) {
+    const urls = { before: local.beforePhotoUrls, after: local.afterPhotoUrls };
+    return { counts: { before: urls.before.length, after: urls.after.length }, previews: urls, uploading, addPhotos };
+  }
   return { counts, previews, uploading, addPhotos };
 }
 

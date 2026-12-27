@@ -67,8 +67,12 @@ import { isTaskTypeKey, type TaskType } from "../work/model";
  * the Admin's maximum), worth `hardShare`% after `hardFrom` points. Daily
  * target: points per day reaching it. Follow-up stars: points per star.
  * Time & quality: points per approved task finished on time and per approved
- * task. Competition: the task-type points alone. A branch's points are its
- * active Workers' average.
+ * task. A branch's points are its active Workers' average.
+ *
+ * User decision 2026-12-27: the "competition" criterion (task-type points
+ * alone) was removed: rating everyone against the group's best is how every
+ * evaluation works, over the other four criteria. An evaluation stored with
+ * it is read as task points (`withoutCompetition`).
  */
 
 export const EVALUATION_NAME_MIN = 2;
@@ -108,8 +112,8 @@ export const EVALUATION_AGGREGATES = ["total", "per_worker"] as const;
 export type EvaluationAggregate = (typeof EVALUATION_AGGREGATES)[number];
 
 /**
- * Points of each task type (user decisions 2026-12-22), shared by "task
- * points" and "competition": every approved task of a type earns its points;
+ * Points of each task type (user decisions 2026-12-22), for "task points":
+ * every approved task of a type earns its points;
  * `other` is what a type without its own value earns (and a Driver's trip,
  * which has no type). 0 = earns nothing.
  */
@@ -136,11 +140,9 @@ export type EvaluationCriteria = Readonly<{
   stars: On & Readonly<{ points: number }>;
   /** Points per approved task finished on time, and per approved task (Follow-up accepted it). */
   timeQuality: On & Readonly<{ onTimePoints: number; approvalPoints: number }>;
-  /** Competition: the task-type points alone (no harder tier, no Follow-up points). */
-  comparison: On;
 }>;
 
-export const SCORED_CRITERIA = ["volume", "target", "stars", "timeQuality", "comparison"] as const;
+export const SCORED_CRITERIA = ["volume", "target", "stars", "timeQuality"] as const;
 export type ScoredCriterion = (typeof SCORED_CRITERIA)[number];
 
 export type EvaluationConfig = Readonly<{
@@ -225,7 +227,7 @@ export function parseStarValues(raw: unknown): Parsed<StarValues> {
  * comparison percentages) are read in the new shape with the same meaning.
  */
 export function parseCriteria(raw: unknown): Parsed<EvaluationCriteria> {
-  const source = record(raw);
+  const source = withoutCompetition(record(raw));
   const part = (key: string) => record(source[key]);
   const on = (key: string) => part(key).enabled === true;
   const legacyVolume = part("volume").tasks !== undefined;
@@ -237,7 +239,7 @@ export function parseCriteria(raw: unknown): Parsed<EvaluationCriteria> {
   // Points of each task type (empty and zero values dropped).
   const types: Record<TaskType, number> = {};
   let other = 0;
-  if (on("volume") || on("comparison")) {
+  if (on("volume")) {
     const table = record(source.taskPoints);
     const legacyShares = source.taskPoints === undefined ? record(part("comparison").types) : {};
     for (const [key, value] of Object.entries({ ...Object.fromEntries(Object.entries(legacyShares).map(([type, share]) => [type, Number(share) / 10])), ...record(table.types) })) {
@@ -247,7 +249,7 @@ export function parseCriteria(raw: unknown): Parsed<EvaluationCriteria> {
       if (points === null) return { ok: false, error: "invalidTaskPoints" };
       if (points > 0) types[key] = points;
     }
-    const legacyOther = legacyVolume && on("volume") ? round2(Number(part("volume").points) / Number(part("volume").tasks)) : 0;
+    const legacyOther = legacyVolume ? round2(Number(part("volume").points) / Number(part("volume").tasks)) : 0;
     const parsedOther = table.other === undefined || text(table.other) === "" ? legacyOther : parseDecimal(table.other, 0, POINTS_MAX);
     if (parsedOther === null || !Number.isFinite(parsedOther)) return { ok: false, error: "invalidTaskPoints" };
     other = parsedOther;
@@ -301,9 +303,17 @@ export function parseCriteria(raw: unknown): Parsed<EvaluationCriteria> {
       target: { enabled: on("target"), ...target },
       stars: { enabled: on("stars"), ...stars },
       timeQuality: { enabled: on("timeQuality"), ...timeQuality },
-      comparison: { enabled: on("comparison") },
     },
   };
+}
+
+/**
+ * The "competition" criterion was removed (user decision 2026-12-27). Alone, it is read as task points without a harder
+ * tier or Follow-up points, which score exactly the same; beside task points it counted the same tasks twice, so it is dropped.
+ */
+function withoutCompetition(source: Record<string, unknown>): Record<string, unknown> {
+  if (record(source.comparison).enabled !== true || record(source.volume).enabled === true) return source;
+  return { ...source, volume: { enabled: true, hardFrom: DEFAULT_CRITERIA.volume.hardFrom, hardShare: 100 } };
 }
 
 /** Criteria without the parts that need Follow-up's review, which Drivers' work does not get. */
@@ -340,8 +350,8 @@ export function parseEvaluation(raw: unknown): Parsed<EvaluationConfig> {
   const criteria = parseCriteria(scope === "drivers" ? driverCriteria(source.criteria) : source.criteria);
   if (!criteria.ok) return criteria;
   // Checked here, not in parseCriteria, so an evaluation stored before the points table existed still loads.
-  const { taskPoints, volume, comparison } = criteria.value;
-  if ((volume.enabled || comparison.enabled) && taskPoints.other === 0 && Object.keys(taskPoints.types).length === 0) return { ok: false, error: "invalidTaskPoints" };
+  const { taskPoints, volume } = criteria.value;
+  if (volume.enabled && taskPoints.other === 0 && Object.keys(taskPoints.types).length === 0) return { ok: false, error: "invalidTaskPoints" };
   return { ok: true, value: { name, scope, branchIds, workerIds, period, periodStart, periodEnd, aggregate, criteria: criteria.value } };
 }
 
@@ -451,8 +461,6 @@ export type ScoreFacts = Readonly<{
   dailyAverage: number | null;
   /** Task points criterion (null when off): the period's points (before weight), two decimals; a branch's are its Workers' average. */
   points: number | null;
-  /** Points of approved tasks by the task-type table (task points or competition on; else null), two decimals; a branch's are its Workers' sum. */
-  taskPoints: number | null;
   /** Daily target (null when off): worked days that reached it, and worked days (per Worker and day). */
   targetDays: number | null;
   workedDays: number;
@@ -588,7 +596,6 @@ export function scoreBuckets(buckets: readonly TaskBucket[], criteria: Evaluatio
     .filter((own) => own.some((bucket) => bucket.status !== "pending"))
     .map((own) => pointsFor(criteria.volume, tablePoints(criteria.taskPoints, own), followupPointsOf(criteria.volume, own)));
   const points = workerPoints.length > 0 ? workerPoints.reduce((total, value) => total + value, 0) / workerPoints.length : 0;
-  const ownTable = tablePoints(criteria.taskPoints, buckets);
   const timedCount = sum(done, (bucket) => (bucket.onTime === null ? 0 : bucket.tasks));
   const onTimeRate = timedCount > 0 ? sum(done, (bucket) => (bucket.onTime === true ? bucket.tasks : 0)) / timedCount : null;
   const approvedOnTime = sum(approved, (bucket) => (bucket.onTime === true ? bucket.tasks : 0));
@@ -601,18 +608,15 @@ export function scoreBuckets(buckets: readonly TaskBucket[], criteria: Evaluatio
     target: targetDays * criteria.target.points,
     stars: starsGiven * criteria.stars.points,
     timeQuality: approvedOnTime * onTimePoints + approvedCount * approvalPoints,
-    comparison: ownTable,
   };
   const parts = Object.fromEntries(SCORED_CRITERIA.map((key) => [key, criteria[key].enabled ? round2(raw[key]) : null])) as Record<ScoredCriterion, number | null>;
   const earned = round2(SCORED_CRITERIA.reduce((total, key) => total + (parts[key] ?? 0), 0));
-  const usesTable = criteria.volume.enabled || criteria.comparison.enabled;
   return {
     total: earned > 0 ? STAR_SCALE : 0,
     earned, parts,
     facts: {
       finished: sum(buckets, (bucket) => bucket.tasks), approved: approvedCount, rejected: rejectedCount, averageRating, averageStars, dailyAverage, onTimeRate, approvalRate,
       points: criteria.volume.enabled ? round2(points) : null,
-      taskPoints: usesTable ? round2(ownTable) : null,
       targetDays: criteria.target.enabled ? targetDays : null,
       workedDays: days.length,
     },
@@ -763,7 +767,6 @@ export const DEFAULT_CRITERIA: EvaluationCriteria = {
   target: { enabled: false, tasks: 7, points: 10 },
   timeQuality: { enabled: false, onTimePoints: 0, approvalPoints: 0 },
   stars: { enabled: false, points: 1 },
-  comparison: { enabled: false },
 };
 
 /** What Follow-up must give a task: points (task points with Follow-up points), stars (the stars criterion), both or neither. */

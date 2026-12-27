@@ -8,6 +8,9 @@ import { useToast } from "@/components/fleet/toast";
 import { useViewOnly } from "@/components/layout/view-only";
 import { loadMyNotes, saveMyNote } from "@/features/notes/actions";
 import { NOTE_BODY_MAX, RECENT_NOTES, type NoteError, type PersonalNote } from "@/features/notes/model";
+import { useOffline } from "@/components/offline/offline-provider";
+import { FormDraft } from "@/components/offline/form-draft";
+import { useRecord } from "@/components/offline/use-local";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
@@ -21,6 +24,8 @@ export function useAddNote({ locale, messages }: Readonly<{ locale: Locale; mess
   const format = formatters(locale);
   const toast = useToast();
   const viewOnly = useViewOnly();
+  const offline = useOffline();
+  const record = useRecord();
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState("");
   const [error, setError] = useState<NoteError | null>(null);
@@ -39,6 +44,21 @@ export function useAddNote({ locale, messages }: Readonly<{ locale: Locale; mess
     event.preventDefault();
     if (saving) return;
     startSaving(async () => {
+      if (record && offline) {
+        const text = body.trim();
+        const sent = await record([{ kind: "note.save", payload: { body }, label: text.slice(0, 60) }], { draft: "note.save" }).catch(() => null);
+        if (!sent?.ok) {
+          setError(sent && sent.error in copy.errors ? sent.error as NoteError : "failed");
+          if (sent?.message) toast.show(sent.message);
+          return;
+        }
+        setError(null);
+        setBody("");
+        // Shown at once; from the server the next time the dialog opens.
+        setNotes((current) => [{ id: crypto.randomUUID(), body: text, createdAt: new Date().toISOString() }, ...(current ?? [])].slice(0, RECENT_NOTES));
+        toast.show(sent.saved ? offline.copy.saved.toast : copy.saved);
+        return;
+      }
       const result = await saveMyNote(body).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setError(result.error);
       setError(null);
@@ -56,6 +76,7 @@ export function useAddNote({ locale, messages }: Readonly<{ locale: Locale; mess
         {open ? (
           <form onSubmit={save} aria-busy={saving || undefined}>
             <fieldset className="fleet-fieldset" disabled={saving}>
+              <FormDraft name="note.save" state={{ body }} restore={(draft) => setBody(draft.body)} />
               <label className="field">
                 <span className="field-label">{copy.label} <span className="required">*</span></span>
                 <textarea className="textarea" rows={4} required maxLength={NOTE_BODY_MAX} placeholder={copy.placeholder} value={body} dir="auto" onChange={(event) => setBody(event.currentTarget.value)} aria-invalid={error === "invalid" || undefined} />

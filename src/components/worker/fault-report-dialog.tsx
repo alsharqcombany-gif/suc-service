@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
@@ -18,6 +17,12 @@ import type { Messages } from "@/i18n/types";
 import { ReasonComposer } from "./reason-composer";
 import { TaskPhotoField } from "./task-photos";
 import { useContentText } from "@/components/i18n/content-text";
+import { useOffline } from "@/components/offline/offline-provider";
+import { FormDraft } from "@/components/offline/form-draft";
+import { useRecord, useRefresh } from "@/components/offline/use-local";
+import type { NewOp } from "@/features/offline/client/db";
+import { faultBasicsHere } from "@/features/offline/client/worker";
+import { isUnsent } from "@/features/offline/model";
 
 type Stage = { kind: "closed" } | { kind: "form"; form: FaultForm } | { kind: "notice"; text: string; tone: "warning" | "danger" } | { kind: "sent"; text: string };
 
@@ -52,7 +57,9 @@ export function FaultReportButton({ report, locale, messages, disabled }: Readon
   const tx = useContentText();
   const copy = messages.faults;
   const text = copy.report;
-  const router = useRouter();
+  const refresh = useRefresh();
+  const offline = useOffline();
+  const record = useRecord();
   const format = formatters(locale);
   const titleId = useId();
   const [stage, setStage] = useState<Stage>({ kind: "closed" });
@@ -73,11 +80,23 @@ export function FaultReportButton({ report, locale, messages, disabled }: Readon
 
   if (!report.vehicle) return null;
 
+  /** The dialog's choices: the server's, or those kept on the device without a connection (or for a task that is only here). */
+  async function loadForm(): Promise<{ ok: true; value: FaultForm } | { ok: false; error: FaultError; message?: string }> {
+    const ops = record && offline ? offline.state.ops.filter((op) => op.entityId === report.id && isUnsent(op)) : [];
+    const earlier = ops.find((op) => op.kind === "work.fault");
+    if (offline && record && (!offline.state.online || earlier || ops.some((op) => op.kind === "work.start"))) {
+      const here = await faultBasicsHere(report.taskType);
+      if (!here) return { ok: false, error: "failed", message: `${offline.copy.live.title}. ${offline.copy.live.text}` };
+      return { ok: true, value: { ...here, plate: report.vehicle, reportedAt: earlier ? new Date(earlier.capturedAt).toISOString() : null } };
+    }
+    return loadFaultReportForm(report.id, locale).catch(() => ({ ok: false as const, error: "failed" as const }));
+  }
+
   async function start() {
     setLoading(true);
-    const result = await loadFaultReportForm(report.id, locale).catch(() => ({ ok: false as const, error: "failed" as const }));
+    const result = await loadForm();
     setLoading(false);
-    if (!result.ok) return setStage({ kind: "notice", text: copy.errors[result.error], tone: "danger" });
+    if (!result.ok) return setStage({ kind: "notice", text: ("message" in result && result.message) || copy.errors[result.error], tone: "danger" });
     const loaded = result.value;
     if (loaded.reportedAt) return setStage({ kind: "notice", text: fill(text.alreadyReported, { time: format.time(loaded.reportedAt) }), tone: "warning" });
     if (loaded.categories.length === 0) return setStage({ kind: "notice", text: text.noCategories, tone: "warning" });
@@ -103,7 +122,7 @@ export function FaultReportButton({ report, locale, messages, disabled }: Readon
     const sent = stage.kind === "sent";
     setStage({ kind: "closed" });
     // The task may have ended (transferred): the page shows what is current.
-    if (sent) router.refresh();
+    if (sent) refresh(record !== null);
   }
 
   /** Compressed on the device first (global image rule); photos still too large are left out. */
@@ -126,6 +145,16 @@ export function FaultReportButton({ report, locale, messages, disabled }: Readon
     if (voice) data.set("voice", voice, "voice");
     setSending(true);
     setError(null);
+    if (record && offline) {
+      const id = crypto.randomUUID();
+      const sent = await record([
+        { id, kind: "work.fault", entityId: report.id, payload: { category: categoryId, description: String(fields.get("description") ?? "") }, files: voice ? [{ field: "voice", blob: voice, name: "voice" }] : [], label: report.vehicle, view: { transfer: form.action === "transfer" } },
+        ...photos.map((photo): NewOp => ({ kind: "work.faultPhoto", entityId: report.id, files: [{ field: "photo", blob: photo, name: "photo.jpg" }], label: report.vehicle, needs: [id] })),
+      ], { draft: `work.fault:${report.id}` }).catch(() => null);
+      setSending(false);
+      if (!sent?.ok) return setError(sent?.message ?? copy.errors[(sent && sent.error in copy.errors ? sent.error : "failed") as FaultError]);
+      return setStage({ kind: "sent", text: sent.saved ? offline.copy.saved.toast : sent.result.transferred === true ? text.sentTransfer : text.sentContinue });
+    }
     const created = await postFault(report.id, data);
     if (!created.ok) {
       setSending(false);
@@ -168,6 +197,7 @@ export function FaultReportButton({ report, locale, messages, disabled }: Readon
         ) : form ? (
           <form className="fleet-form" onSubmit={(event) => void submit(event)} aria-busy={sending || undefined}>
             <fieldset className="fleet-fieldset" disabled={sending}>
+              <FormDraft name={`work.fault:${report.id}`} state={{ photos, voice }} restore={(draft) => { setPhotos(draft.photos); recorder.load(draft.voice); }} />
               <label className="field">
                 <span className="field-label">{text.category} <span className="required">*</span></span>
                 <select className="select" name="category" required value={categoryId} onChange={(event) => setCategoryId(event.currentTarget.value)}

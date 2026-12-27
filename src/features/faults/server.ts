@@ -1,5 +1,5 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { eventNow, fileKey, putFile, syncContext, takeBackFile } from "@/features/offline/context";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { inChunks } from "@/lib/supabase/in-chunks";
 import { signFiles } from "@/lib/supabase/signed-files";
@@ -135,6 +135,14 @@ export async function loadFaultForm(workerId: string, reportId: string, locale: 
   };
 }
 
+/** What the fault dialog needs without a connection: the categories, and what a report does to a task of each type. */
+export type FaultBasics = Readonly<{ categories: FaultReportCategory[]; actions: Readonly<Record<string, FaultAction>> }>;
+export async function loadFaultBasics(locale: Locale): Promise<FaultBasics> {
+  const [categories, types] = await Promise.all([listFaultReportCategories(locale, true), createSupabaseAdminClient().from("worker_task_types").select("key,fault_action").limit(500)]);
+  if (types.error) throw new FaultStoreError("basics", types.error.code);
+  return { categories, actions: Object.fromEntries(((types.data ?? []) as { key: string; fault_action: unknown }[]).flatMap((type) => isFaultAction(type.fault_action) ? [[type.key, type.fault_action]] : [])) };
+}
+
 /**
  * Reports a fault on the Worker's own task in progress: stores the recording, then creates the report in one
  * database transaction (which also ends the task when its type says "transfer", and warns the supervisor).
@@ -142,15 +150,22 @@ export async function loadFaultForm(workerId: string, reportId: string, locale: 
  */
 export async function createFaultReport(workerId: string, reportId: string, input: Readonly<{ categoryId: string; description: string; voice: Uint8Array | null }>): Promise<Result<{ faultId: string; transferred: boolean }>> {
   const client = createSupabaseAdminClient();
+  if (syncContext()?.replay) {
+    // Reported by an earlier request whose answer was lost.
+    const earlier = await client.from("vehicle_fault_reports").select("id,transferred").eq("report_id", reportId).eq("reporter_id", workerId).maybeSingle();
+    if (earlier.error) throw new FaultStoreError("earlier", earlier.error.code);
+    const found = earlier.data as { id: string; transferred: boolean } | null;
+    if (found) return { ok: true, value: { faultId: found.id, transferred: found.transferred } };
+  }
   let voice: { path: string; contentType: string; size: number } | null = null;
   if (input.voice) {
     if (input.voice.byteLength === 0) return { ok: false, error: "invalidVoice" };
     if (input.voice.byteLength > VOICE_MAX_BYTES) return { ok: false, error: "voiceTooLarge" };
     const type = detectVoiceType(input.voice);
     if (!type) return { ok: false, error: "invalidVoice" };
-    const path = `${workerId}/faults/${randomUUID()}.${type.extension}`;
-    const upload = await client.storage.from(VOICE_BUCKET).upload(path, input.voice, { contentType: type.contentType, upsert: false });
-    if (upload.error) throw new FaultStoreError("voiceUpload", upload.error.name);
+    const path = `${workerId}/faults/${fileKey()}.${type.extension}`;
+    const failed = await putFile(client, VOICE_BUCKET, path, input.voice, type.contentType);
+    if (failed) throw new FaultStoreError("voiceUpload", failed);
     voice = { path, contentType: type.contentType, size: input.voice.byteLength };
   }
   const { data, error } = await client.rpc("vehicle_fault_report_create", {
@@ -163,7 +178,7 @@ export async function createFaultReport(workerId: string, reportId: string, inpu
     p_voice_size: voice?.size ?? null,
   });
   if (error) {
-    if (voice) await client.storage.from(VOICE_BUCKET).remove([voice.path]);
+    if (voice) await takeBackFile(client, VOICE_BUCKET, voice.path);
     const known = faultErrorOf(error.message);
     if (known) return { ok: false, error: known };
     if (error.code === "23505") return { ok: false, error: "alreadyReported" };
@@ -185,15 +200,21 @@ export async function addFaultPhoto(workerId: string, faultId: string, bytes: Ui
   if (error) throw new FaultStoreError("photoReport", error.code);
   const fault = data as { created_at: string } | null;
   if (!fault) return { ok: false, error: "notFound" };
-  if (Date.now() - Date.parse(fault.created_at) > PHOTO_WINDOW_MS) return { ok: false, error: "notActive" };
+  const path = `${workerId}/faults/${faultId}/${fileKey()}.${type.extension}`;
+  if (syncContext()?.replay) {
+    const earlier = await client.from("vehicle_fault_photos").select("id").eq("fault_id", faultId).eq("path", path).limit(1);
+    if (earlier.error) throw new FaultStoreError("photoEarlier", earlier.error.code);
+    if ((earlier.data ?? []).length > 0) return { ok: true, value: { count: await faultPhotoCount(client, faultId) } };
+  }
+  // Taken within the hour, however long it took to arrive.
+  if (eventNow() - Date.parse(fault.created_at) > PHOTO_WINDOW_MS) return { ok: false, error: "notActive" };
   if (await faultPhotoCount(client, faultId) >= FAULT_PHOTOS_MAX) return { ok: false, error: "tooManyPhotos" };
 
-  const path = `${workerId}/faults/${faultId}/${randomUUID()}.${type.extension}`;
-  const upload = await client.storage.from(PHOTO_BUCKET).upload(path, bytes, { contentType: type.contentType, upsert: false });
-  if (upload.error) throw new FaultStoreError("photoUpload", upload.error.name);
+  const failed = await putFile(client, PHOTO_BUCKET, path, bytes, type.contentType);
+  if (failed) throw new FaultStoreError("photoUpload", failed);
   const inserted = await client.from("vehicle_fault_photos").insert({ fault_id: faultId, path, content_type: type.contentType, size_bytes: bytes.byteLength });
   if (inserted.error) {
-    await client.storage.from(PHOTO_BUCKET).remove([path]);
+    await takeBackFile(client, PHOTO_BUCKET, path);
     if (faultErrorOf(inserted.error.message) === "tooManyPhotos") return { ok: false, error: "tooManyPhotos" };
     throw new FaultStoreError("photoInsert", inserted.error.code);
   }
@@ -323,4 +344,11 @@ export async function isOwnFaultAlarm(readerId: string, notificationId: string):
     .eq("id", notificationId).eq("recipient_id", readerId).eq("entity_type", "vehicle_fault").eq("priority", "urgent").maybeSingle();
   if (error) throw new FaultStoreError("alarm", error.code);
   return data !== null;
+}
+
+/** The account's own report on a task: what a photo taken without a connection belongs to (its id was not known yet). */
+export async function ownFaultOfTask(workerId: string, reportId: string): Promise<string | null> {
+  const { data, error } = await createSupabaseAdminClient().from("vehicle_fault_reports").select("id").eq("report_id", reportId).eq("reporter_id", workerId).maybeSingle();
+  if (error) throw new FaultStoreError("ofTask", error.code);
+  return (data as { id: string } | null)?.id ?? null;
 }

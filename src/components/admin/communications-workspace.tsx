@@ -33,6 +33,12 @@ import { dayLabel, MessageList, QuoteText, summaryOf, type OutgoingMessage } fro
 import { locationMessage } from "@/features/communications/text";
 import { FEED_TIME_ZONE, feedPeriod } from "@/features/notifications/model";
 import { useContentText } from "@/components/i18n/content-text";
+import { useOffline } from "@/components/offline/offline-provider";
+import { FormDraft } from "@/components/offline/form-draft";
+import { useFormError, useRecord } from "@/components/offline/use-local";
+import { discardOperation, onApplied, retryOp } from "@/features/offline/client/engine";
+import { keepThread, threadHere } from "@/features/offline/client/threads";
+import { isUnsent, needsPerson } from "@/features/offline/model";
 
 export type CommunicationsState =
   | { kind: "loading" }
@@ -73,6 +79,7 @@ type Thread =
   | { status: "error" }
   | { status: "ready"; messages: CommunicationMessage[] };
 
+const NO_MESSAGES: readonly CommunicationMessage[] = [];
 const currentTime = () => Date.now();
 
 /** What the reader would notice: new messages, messages the contact has read since, and edits or deletes. */
@@ -120,6 +127,10 @@ function toggleList() {
 export function CommunicationsWorkspace({ messages, locale, state, retryHref, initialContactId }: Props) {
   const tx = useContentText();
   const copy = messages.communicationsPage;
+  const offline = useOffline();
+  const record = useRecord();
+  const formError = useFormError();
+  const online = offline?.state.online ?? true;
   const ready = state.kind === "ready";
   const [contacts, setContacts] = useState<CommunicationContact[]>(ready ? state.contacts : []);
   /** Set while only the opening part of the people was read; the rest are read when asked for (search, filter, "Load more", forward). */
@@ -179,6 +190,8 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   const sendQueue = useRef<Promise<void>>(Promise.resolve());
   /** Messages this tab sent or already shows: a live update about one of them needs no read. */
   const knownMessages = useRef(new Set<string>());
+  /** A conversation this device never read can still be written in without a connection. */
+  const threadOpen = thread?.status === "ready" || (thread?.status === "error" && record !== null && !online);
   const threadRef = useRef(thread);
   useEffect(() => {
     threadRef.current = thread;
@@ -453,7 +466,40 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
 
   /** Text shows in the conversation at once; it is marked as not sent if the server refuses it. */
   function sendText(contactId: string, body: string, replyTo: QuotedMessage | null) {
+    if (record) return recordMessage(contactId, body, null, replyTo);
     deliver({ id: crypto.randomUUID(), contactId, body, createdAt: new Date().toISOString(), replyTo, failed: false });
+  }
+
+  /** With offline work on, a message is kept on the device until the server has it; its bubble comes from there (`waiting`). */
+  function recordMessage(contactId: string, body: string, file: Blob | null, replyTo: QuotedMessage | null, onStored?: () => void) {
+    const chat = chatOf(contactId);
+    void record!([{ kind: "chat.send", payload: { [chat.kind === "group" ? "groupId" : "contactId"]: chat.id, body, replyTo: replyTo?.id ?? null }, files: file ? [{ field: "attachment", blob: file }] : [], label: body.slice(0, 60) || null, view: { replyTo } }], { onStored, ...(body ? { draft: `chat.send:${chat.id}` } : {}) }).then((sent) => {
+      if (sent.ok) return;
+      if (file) return setSendError(sent.error === "forbidden" || sent.error === "invalid" || sent.error === "tooLarge" ? sent.error : "failed");
+      setOutgoing((current) => [...current, { id: crypto.randomUUID(), contactId, body, createdAt: new Date().toISOString(), replyTo, failed: true }]);
+    });
+  }
+  // What was sent from the device is a message like any other now.
+  const addToThreadRef = useRef(addToThread);
+  useEffect(() => { addToThreadRef.current = addToThread; });
+  useEffect(() => onApplied((ops) => {
+    for (const op of ops) {
+      const message = op.kind === "chat.send" ? op.result?.message as CommunicationMessage | undefined : undefined;
+      const chat = op.payload.contactId ?? op.payload.groupId;
+      if (message && typeof chat === "string") addToThreadRef.current(chat, { ...message, replyTo: (op.view?.replyTo as QuotedMessage | null | undefined) ?? message.replyTo });
+    }
+  }), []);
+
+  /** A message that did not go: tried again, or removed. */
+  function retry(message: OutgoingMessage) {
+    if (offline?.state.ops.some((op) => op.id === message.id)) return void retryOp(message.id);
+    if (!record) return deliver(message);
+    discard(message);
+    recordMessage(message.contactId, message.body, null, message.replyTo);
+  }
+  function discard(message: OutgoingMessage) {
+    if (offline?.state.ops.some((op) => op.id === message.id)) return void discardOperation(message.id);
+    setOutgoing((current) => current.filter((entry) => entry.id !== message.id));
   }
 
   function deliver(message: OutgoingMessage) {
@@ -540,25 +586,32 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
       return;
     }
     setThread({ status: "loading" });
+    /** Without a connection: the conversation as this device last read it. */
+    const failed = async () => {
+      const kept = offline ? await threadHere(offline.userId, contactId).catch(() => null) : null;
+      if (request !== requestRef.current) return;
+      setThread(kept ? { status: "ready", messages: [...kept.messages] } : { status: "error" });
+      if (kept) setThreadNames(kept.names);
+    };
     void loadThread(chatOf(contactId)).then(
       (result) => {
         if (request !== requestRef.current) return;
         loadedAtRef.current = Date.now();
-        setThread(result.ok ? { status: "ready", messages: result.messages } : { status: "error" });
+        if (!result.ok) return void failed();
+        setThread({ status: "ready", messages: result.messages });
+        if (offline) void keepThread(offline.userId, contactId, result.messages, result.names).catch(() => {});
         if (result.ok && result.names) { setThreadNames(result.names); learnNames(result.names); }
         // Opening the conversation read its messages (on the server): the badges update now, not at the next pulse.
         if (result.ok) lastSeenRef.current = result.messages[result.messages.length - 1]?.createdAt ?? null;
         if (result.ok && liveState() !== "live" && result.messages.some((message) => message.senderId !== currentUserId)) void pulseNow(["message"]);
       },
-      () => {
-        if (request === requestRef.current) setThread({ status: "error" });
-      },
+      () => void failed(),
     );
   }
 
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected || !canWrite || thread?.status !== "ready" || sending || recorder.state === "recording") return;
+    if (!selected || !canWrite || !threadOpen || sending || recorder.state === "recording") return;
     const body = voice ? "" : draft.trim();
     const file = voice ?? image?.file ?? null;
     if ((!body && !file) || body.length > MESSAGE_MAX_LENGTH) {
@@ -576,6 +629,15 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
       setReply(null);
       sendText(contactId, body, reply);
       return;
+    }
+    if (record) {
+      setSendError(null);
+      return recordMessage(contactId, body, file, reply, () => {
+        if (contactId !== selectedIdRef.current) return;
+        if (!voice) setDraft("");
+        setReply(null);
+        clearAttachments();
+      });
     }
     startSending(async () => {
       const result = await sendAttachment(chatOf(contactId), body, file, reply?.id ?? null);
@@ -720,6 +782,17 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
     await Promise.all([...people.map(refreshContact), people.length < news.size ? refreshGroups() : undefined]);
   }, { enabled: ready, minGapMs: 0 });
 
+  // The connection is back: the conversation as it is now.
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    if (online && !wasOnline.current && selectedIdRef.current) {
+      if (threadRef.current?.status === "ready") void refreshThreadRef.current?.();
+      else openContact(selectedIdRef.current);
+    }
+    wasOnline.current = online;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the connection changes
+  }, [online]);
+
   // Open the requested conversation once, when that person is in the eligible list.
   const openedInitial = useRef(false);
   useEffect(() => {
@@ -730,9 +803,15 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   }, [initialContactId, contacts, groups]);
 
   const features = ready && state.threadFeatures;
-  const waiting = outgoing.filter((message) => message.contactId === selectedId);
+  const waiting: OutgoingMessage[] = [
+    ...(offline?.state.ops ?? []).filter((op) => op.kind === "chat.send" && isUnsent(op) && (op.payload.contactId ?? op.payload.groupId) === selectedId).map((op) => ({
+      id: op.id, contactId: selectedId!, createdAt: new Date(op.capturedAt).toISOString(), replyTo: (op.view?.replyTo as QuotedMessage | null | undefined) ?? null, failed: needsPerson(op),
+      body: String(op.payload.body ?? "") || summaryOf({ body: "", kind: op.files[0]?.type.startsWith("image/") ? "image" : "voice" }, copy),
+    })),
+    ...outgoing.filter((message) => message.contactId === selectedId),
+  ];
   const groupReadOnly = selectedGroup !== null && (selectedGroup.closed || !selectedGroup.isMember);
-  const canWrite = selected !== null && thread?.status === "ready" && !groupReadOnly;
+  const canWrite = selected !== null && threadOpen && !groupReadOnly;
 
   async function join() {
     if (!selectedGroup) return;
@@ -917,7 +996,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                 <button type="button" className="communications-icon-button is-quiet" onClick={() => void toggleArchive()} aria-pressed={selected.archived} aria-label={selected.archived ? copy.groupChat.unarchive : copy.groupChat.archive} title={selected.archived ? copy.groupChat.unarchive : copy.groupChat.archive}><ArchiveIcon /></button>
               ) : null}
             </div>
-          ) : undefined} titleId="communications-thread-title" title={selected ? selected.name : copy.threadTitle} description={selected ? selected.description : copy.threadDescription} aria-labelledby="communications-thread-title">{selected && ready && thread?.status === "ready" && thread.messages.length + waiting.length > 0 ? (
+          ) : undefined} titleId="communications-thread-title" title={selected ? selected.name : copy.threadTitle} description={selected ? selected.description : copy.threadDescription} aria-labelledby="communications-thread-title">{selected && ready && threadOpen && thread && (thread.status === "ready" ? thread.messages.length : 0) + waiting.length > 0 ? (
             <MessageList
               key={selected.id}
               messages={messages}
@@ -928,15 +1007,15 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
               readOnly={groupReadOnly}
               onEdit={isAdmin && !groupReadOnly ? setEditing : undefined}
               onDelete={isAdmin && !groupReadOnly ? (message) => void removeMessage(message) : undefined}
-              thread={thread.messages}
+              thread={thread.status === "ready" ? thread.messages : NO_MESSAGES}
               outgoing={waiting}
               now={now}
               features={features}
               onReply={startReply}
               onForward={(message) => { setForwarding(message); needEveryone(); }}
               onCopy={copyText}
-              onRetry={deliver}
-              onDiscard={(message) => setOutgoing((current) => current.filter((entry) => entry.id !== message.id))}
+              onRetry={retry}
+              onDiscard={discard}
             />
           ) : (
             <div className="communications-thread-empty" role={thread?.status === "error" ? "alert" : "status"} aria-busy={thread?.status === "loading" || undefined}>
@@ -968,7 +1047,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
             <>
               {sendError ? (
                 <p className="communications-send-error" role="alert">
-                  {sendError === "invalid" ? (image || voice ? copy.attachmentInvalid : copy.invalidMessage) : sendError === "tooLarge" ? copy.attachmentTooLarge : sendError === "forbidden" ? copy.forbidden : copy.sendFailed}
+                  {sendError === "invalid" ? (image || voice ? copy.attachmentInvalid : copy.invalidMessage) : sendError === "tooLarge" ? copy.attachmentTooLarge : sendError === "forbidden" ? copy.forbidden : formError(copy.sendFailed)}
                 </p>
               ) : null}
               {image ? (
@@ -989,6 +1068,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                 <VoiceProblem messages={messages} problem={recorder.problem} unsupported={copy.voiceUnsupported} className="communications-send-error" />
               ) : null}
               <form className="communications-composer" role="group" aria-label={copy.composerLabel} onSubmit={send}>
+                <FormDraft quiet name={`chat.send:${selected.id}`} state={{ text: draft }} restore={(kept) => setDraft((current) => current || kept.text)} />
                 {/* WhatsApp style: a rounded field (text, attach) and one round button: mic while empty, send once there is something to send. */}
                 <div className={`communications-composer-field is-${recorder.state}`}>
                   {recorder.state === "recording" ? (

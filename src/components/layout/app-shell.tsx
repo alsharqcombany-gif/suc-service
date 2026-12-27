@@ -62,6 +62,8 @@ import { HeaderInbox, HeaderInboxProvider } from "@/components/layout/header-inb
 import { GlobalSearchProvider } from "@/components/layout/global-search";
 import { MobileTopbarSearch } from "@/components/layout/mobile-topbar-search";
 import type { FeedLinkSection } from "@/components/admin/feed-item-href";
+import { OfflineBar } from "@/components/offline/offline-bar";
+import { OfflineProvider, type OfflineSetup } from "@/components/offline/offline-provider";
 import { ViewOnlyProvider } from "./view-only";
 import { useContentText } from "@/components/i18n/content-text";
 
@@ -85,6 +87,8 @@ type AppShellProps = Readonly<{
   user: CurrentUser;
   /** An active task is open (Worker, Driver): no navigation, search, inbox or pop-ups, only the page. */
   taskOnly?: boolean;
+  /** Offline work for this account (`page-shell.tsx`); null where it is off. */
+  offline?: OfflineSetup | null;
 }>;
 
 function AdminNavigationIcon({ page }: Readonly<{ page: AdminPageKey }>) {
@@ -177,7 +181,12 @@ function NavCount({ value, label }: Readonly<{ value: number | null | undefined;
   return <span className="nav-badge alert" aria-label={label.replace("{count}", String(value))}>{text}</span>;
 }
 
-export function AppShell({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeApplicationsPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeSettings = false, activeFieldPage, user, taskOnly = false }: AppShellProps) {
+/** The frame of a page, with offline work around all of it: the menu, the sign-out and the page itself use it. */
+export function AppShell({ offline = null, ...props }: AppShellProps) {
+  return <OfflineProvider setup={offline} messages={props.messages.offline}><ShellFrame {...props} /></OfflineProvider>;
+}
+
+function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeApplicationsPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeSettings = false, activeFieldPage, user, taskOnly = false }: Omit<AppShellProps, "offline">) {
   const tx = useContentText();
   const currentRole = activeRole ?? user.role ?? "followup";
   // Changes made by others show at once (user request 2026-12-21): the badges, the feed, and the page itself.
@@ -324,7 +333,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
       <div className={`suc-ds locale-${locale} sidebar-closed`}>
         <AuthSessionListener locale={locale} />
         <div className="workspace">
-          <main><FieldAccessProvider messages={messages} userId={user.id}>{children}</FieldAccessProvider></main>
+          <main><OfflineBar /><FieldAccessProvider messages={messages} userId={user.id}>{children}</FieldAccessProvider></main>
         </div>
       </div>
     );
@@ -524,6 +533,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
           </div>
         ) : null}
         <main>
+          <OfflineBar />
           {/* The Developer only looks at the field dashboards (R2, 2026-12-22): the server refuses its field writes, and the pages hide them. */}
           <ViewOnlyProvider value={Boolean(user.viewedBy) || (user.role === "developer" && (currentRole === "supervisor" || currentRole === "worker" || currentRole === "driver" || currentRole === "carwash"))}>
           {/* Field tracking (location and camera) runs on every page of a role that reports its location: Maintenance Supervisor, Worker (2026-12-09), and Driver (2026-12-10). Not for the Developer (its field writes are refused since 2026-12-22), and never while viewing another account ("view as"): the viewer's own device must not report for them. */}

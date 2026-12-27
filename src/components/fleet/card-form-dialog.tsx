@@ -10,6 +10,7 @@ import { compressImage } from "@/components/media/compress-image";
 import type { CardVehicleChoice, CenterOption } from "@/features/maintenance/server";
 import { plateKey } from "@/features/vehicles/plate";
 import { NEW_VEHICLE } from "@/features/work/model";
+import type { NewOp } from "@/features/offline/client/db";
 import type { FleetMessages } from "@/i18n/types";
 import { TaskPhotoField } from "@/components/worker/task-photos";
 import type { Messages } from "@/i18n/types";
@@ -19,6 +20,9 @@ import { PlateInput } from "./plate-input";
 import { CloseIcon } from "@/components/worker/task-icons";
 import { CancelIcon, CarIcon, ClockIcon, EditIcon, NextIcon, PlusIcon, SaveIcon, WrenchIcon } from "./modal-icons";
 import { useContentText } from "@/components/i18n/content-text";
+import { useOffline } from "@/components/offline/offline-provider";
+import { FormDraft } from "@/components/offline/form-draft";
+import { useCardRecord, useRecord, type Sent } from "@/components/offline/use-local";
 
 const MAX_PHOTOS = 6;
 const TABS = ["info", "fault", "estimates"] as const;
@@ -49,7 +53,7 @@ type Props = Readonly<{
   open: boolean;
   onClose: () => void;
   /** Called after a successful save with a confirmation message and the card id. */
-  onSaved: (message: string, cardId: string) => void;
+  onSaved: (message: string, /** null: opened on this device only, for now. */ cardId: string | null) => void;
   copy: FleetMessages;
   /** For the shared photo dropzone's own labels. */
   messages: Messages;
@@ -85,6 +89,11 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
   const tx = useContentText();
   const form = copy.cardForm;
   const editing = card !== undefined;
+  const offline = useOffline();
+  const recordChange = useCardRecord();
+  // A card opened from a fault report is linked to it at once, which needs the server.
+  const recorder = useRecord();
+  const record = prefill ? null : recorder;
   // Categories offered: visible ones, plus the card's own (even if hidden since, or missing from the list).
   const categories = faultTypes.filter((category) => !category.hidden || category.key === card?.faultType);
   const choices: Pick<FaultCategory, "key" | "names">[] = card && !categories.some((category) => category.key === card.faultType)
@@ -110,6 +119,7 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
   }
   // A registered plate, "" (none chosen) or NEW_VEHICLE (its plate typed in place). A report's vehicle comes chosen.
   const [vehicle, setVehicle] = useState(() => (prefill?.plate ? vehicles.find((item) => plateKey(item.plate) === plateKey(prefill.plate ?? ""))?.plate ?? NEW_VEHICLE : ""));
+  const [newPlate, setNewPlate] = useState(prefill?.plate ?? "");
   const [kind, setKind] = useState<"" | "internal" | "external">("");
   const [centerId, setCenterId] = useState(card?.centerId ?? "");
   const [technicians, setTechnicians] = useState((card?.technicians ?? []).join("\n"));
@@ -150,6 +160,22 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
     const fitting = readable.filter((file) => file.size <= PHOTO_MAX_BYTES);
     setFiles((current) => [...current, ...fitting].slice(0, MAX_PHOTOS));
     setError(readable.length < chosen.length ? copy.detail.photoErrors.invalidFile : fitting.length < readable.length ? copy.detail.photoErrors.tooLarge : null);
+  }
+
+  // An edit started on an older version of the card is not put over a newer one.
+  const draft = card ? `card.update:${card.id}:${card.updatedAt}` as const : "card.create" as const;
+  const state = { faultType, days, unit, vehicle, newPlate, kind, centerId, technicians, reached, photos: files };
+  function restore(kept: typeof state) {
+    setFaultType(kept.faultType);
+    setDays(kept.days);
+    setUnit(kept.unit);
+    setVehicle(kept.vehicle === NEW_VEHICLE || vehicles.some((item) => item.plate === kept.vehicle) ? kept.vehicle : "");
+    setNewPlate(kept.newPlate);
+    setKind(kept.kind);
+    setCenterId(kept.centerId);
+    setTechnicians(kept.technicians);
+    setReached(kept.reached);
+    setFiles(kept.photos);
   }
 
   function close() {
@@ -195,6 +221,25 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
     const data = Object.fromEntries(new FormData(event.currentTarget).entries());
     const values = { ...data, faultType, centerId, technicians, ...(editing ? {} : { faultDays: days, faultUnit: hoursAllowed ? unit : "days" }) };
     startTransition(async () => {
+      const refused = (sent: Extract<Sent, { ok: false }>) => setError(sent.message ?? copy.cardErrors[(sent.error in copy.cardErrors ? sent.error : "failed") as keyof typeof copy.cardErrors]);
+      if (editing && recordChange && offline) {
+        const sent = await recordChange(card, "card.update", { input: values }, undefined, { draft });
+        if (!sent.ok) return refused(sent);
+        setError(null);
+        return onSaved(sent.saved ? offline.copy.saved.toast : copy.common.updatedToast, card.id);
+      }
+      if (!editing && record && offline) {
+        const id = crypto.randomUUID();
+        const plate = String(data.plate ?? "");
+        const sent = await record([
+          { id, kind: "card.create", payload: values, label: plate },
+          ...files.map((file): NewOp => ({ kind: "card.photo", payload: { cardOp: id }, files: [{ field: "photo", blob: file, name: "photo.jpg" }], label: plate, needs: [id] })),
+        ], { draft });
+        if (!sent.ok) return refused(sent);
+        setError(null);
+        setFiles([]);
+        return onSaved(sent.saved ? offline.copy.saved.toast : form.created, typeof sent.result.id === "string" ? sent.result.id : null);
+      }
       if (editing) {
         const result = await updateMaintenanceCard(card.id, { ...values, updatedAt: card.updatedAt }).catch(() => ({ ok: false as const, error: "failed" as const }));
         if (!result.ok) return setError(copy.cardErrors[result.error]);
@@ -223,6 +268,7 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
       icon={editing ? <EditIcon /> : <WrenchIcon />}
     >
       <form ref={formRef} className="fleet-form card-form" onSubmit={submit} onInvalidCapture={revealInvalid} aria-busy={pending || undefined}>
+        {prefill ? null : <FormDraft name={draft} state={state} restore={restore} />}
         <div>
           <ModalTabs
             idPrefix="fleet-card"
@@ -249,7 +295,7 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
                 {vehicle === NEW_VEHICLE ? (
                   <>
                     <div className="task-new-vehicle">
-                      <PlateInput id="card-plate" name="plate" label={form.plate} copy={messages.fleet.plateInput} describedBy="card-plate-hint" defaultValue={prefill?.plate ?? ""} autoFocus={!prefill?.plate} />
+                      <PlateInput id="card-plate" name="plate" label={form.plate} copy={messages.fleet.plateInput} describedBy="card-plate-hint" defaultValue={newPlate} onChange={setNewPlate} autoFocus={!newPlate} />
                       <button type="button" className="task-new-vehicle-back" onClick={() => setVehicle("")} aria-label={form.backToVehicles} title={form.backToVehicles}><CloseIcon size={16} /></button>
                     </div>
                     <span className="hint" id="card-plate-hint">{form.plateHint}</span>

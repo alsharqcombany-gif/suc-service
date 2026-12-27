@@ -521,6 +521,7 @@ export const fleet: FleetMessages = {
       forbidden: "You do not have permission for this action.",
       vehicle: "The vehicle is not among the vehicles assigned to you.",
       card: "The card is not available for this trip.",
+      tripClosed: "This trip was already closed before your record arrived, so it was not changed. Check the trip or contact Follow-up.",
       odometerBelowLast: "The departure reading is lower than this vehicle's last recorded reading ({km} km). Check the odometer and enter it again.",
       odometer: "Enter a valid odometer reading (digits only); the arrival reading cannot be lower than the departure reading.",
       task: "This task is no longer available to start a trip.",

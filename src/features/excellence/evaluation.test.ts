@@ -37,7 +37,7 @@ test("every criterion pays points per event, without limit (user decisions 2026-
     target: { enabled: true, tasks: 2, points: 10 },
     stars: { enabled: true, points: 1 },
     timeQuality: { enabled: true, onTimePoints: 2, approvalPoints: 1 },
-    comparison: { enabled: true },
+    volume: { enabled: true, hardFrom: 1000, hardShare: 100 },
   });
   // 10 worked days, 8 reaching 2 approved tasks (18 in all; 16 on time); 2 rejected; Follow-up gave 9 stars on 5 tasks.
   const days = Array.from({ length: 10 }, (_, index) => `2026-12-${String(index + 1).padStart(2, "0")}`);
@@ -47,7 +47,7 @@ test("every criterion pays points per event, without limit (user decisions 2026-
   ];
   const starred = buckets.map((entry, index) => (index === 0 ? { ...entry, followupStars: 9, tasks: 2 } : entry));
   const score = scoreBuckets([...starred, bucket({ workerId: "m", day: days[0], followupStars: 9, tasks: 3 })], criteria);
-  assert.deepEqual(score.parts, { volume: null, target: 80, stars: 45, timeQuality: 16 * 2 + 21, comparison: 42 },
+  assert.deepEqual(score.parts, { volume: 42, target: 80, stars: 45, timeQuality: 16 * 2 + 21 },
     "8 days × 10; 9 stars × 5 tasks; on time 16 × 2 + approved 21 × 1; 21 washes × 2");
   assert.equal(score.earned, 220);
   assert.equal(score.total, 10, "alone, the best of their group");
@@ -112,8 +112,8 @@ test("Follow-up stars: points per star given to approved tasks", () => {
   assert.equal(score.parts.stars, 14, "(8 × 3 + 4) × 0.5");
 });
 
-test("competition: the task-type points alone; the most = 10 stars (user's example)", () => {
-  const criteria = only({ taskPoints: { types: { standard_wash: 2, deep_wash: 5 }, other: 0 }, comparison: { enabled: true } });
+test("everyone is rated against the group's best: the most points = 10 stars (user's example)", () => {
+  const criteria = only({ taskPoints: { types: { standard_wash: 2, deep_wash: 5 }, other: 0 }, volume: { enabled: true, hardFrom: 1000, hardShare: 100 } });
   const workers = [{ id: "m", name: "Mohamed", branchId: BRANCH_A }, { id: "a", name: "Ali", branchId: BRANCH_A }, { id: "s", name: "Sami", branchId: BRANCH_B }];
   // Mohamed: 5 washes at 2 = 10 points; Ali: 3 deep washes at 5 = 15; Sami: 5 washes = 10.
   const buckets = [bucket({ workerId: "m", tasks: 5 }), bucket({ workerId: "a", taskType: "deep_wash", tasks: 3 }), bucket({ workerId: "s", tasks: 5 })];
@@ -121,7 +121,20 @@ test("competition: the task-type points alone; the most = 10 stars (user's examp
   assert.deepEqual(group.map((worker) => [worker.name, worker.rank, worker.score.earned, worker.score.total]), [["Ali", 1, 15, 10], ["Mohamed", 2, 10, 6.67], ["Sami", 2, 10, 6.67]]);
   const branches = buildEvaluationResults({ evaluation: { branchIds: [], aggregate: "total", criteria }, branches: [{ id: BRANCH_A, name: "A" }, { id: BRANCH_B, name: "B" }], workers, buckets, locale: "en" });
   assert.deepEqual(branches.map((row) => [row.branchName, row.rank, row.score.earned, row.score.total]), [["A", 1, 12.5, 10], ["B", 2, 10, 8]], "a branch: its active Workers' average");
-  assert.deepEqual(parseEvaluation({ name: "Compare", period: "month", criteria: { comparison: { enabled: true }, taskPoints: { types: { standard_wash: "0" } } } }), { ok: false, error: "invalidTaskPoints" });
+  assert.deepEqual(parseEvaluation({ name: "Compare", period: "month", criteria: { volume: { enabled: true, hardFrom: "70", hardShare: "50" }, taskPoints: { types: { standard_wash: "0" } } } }), { ok: false, error: "invalidTaskPoints" });
+});
+
+test("competition was removed (2026-12-27): stored alone it scores the same as task points; beside them it is dropped", () => {
+  const taskPoints = { types: { standard_wash: 5 }, other: 0 };
+  const alone = parseCriteria({ taskPoints, comparison: { enabled: true }, volume: { enabled: false, hardFrom: 70, hardShare: 50, followupPoints: false, followupMax: 5 } });
+  assert.ok(alone.ok);
+  assert.equal("comparison" in alone.value, false);
+  const score = scoreBuckets([bucket({ workerId: "w", tasks: 40, followupRating: 10 }), bucket({ workerId: "w", taskType: "deep_wash" })], alone.value);
+  assert.deepEqual([score.parts.volume, score.earned], [200, 200], "40 × 5: past 70 points nothing is taken off, and no Follow-up points are added");
+  const both = parseCriteria({ taskPoints, comparison: { enabled: true }, volume: { enabled: true, hardFrom: 70, hardShare: 50 } });
+  assert.ok(both.ok);
+  assert.deepEqual([both.value.volume.hardFrom, both.value.volume.hardShare], [70, 50], "the Admin's own rule is kept");
+  assert.equal(scoreBuckets([bucket({ workerId: "w", tasks: 10 })], both.value).earned, 50, "counted once");
 });
 
 test("criteria stored before 2026-12-22 still load", () => {
@@ -287,9 +300,9 @@ test("evaluation: scope of chosen branches or chosen Workers", () => {
   const workers = parseEvaluation({ ...base, scope: "workers", workerIds: [worker], branchIds: [BRANCH_A] });
   assert.ok(workers.ok);
   assert.deepEqual([workers.value.scope, workers.value.workerIds, workers.value.branchIds], ["workers", [worker], []]);
-  const drivers = parseEvaluation({ ...base, scope: "drivers", workerIds: [worker], criteria: { ...base.criteria, stars: { enabled: true, weight: 1 }, comparison: { enabled: true, weight: 1 }, taskPoints: { types: {}, other: "1" } } });
+  const drivers = parseEvaluation({ ...base, scope: "drivers", workerIds: [worker], criteria: { ...base.criteria, stars: { enabled: true, weight: 1 }, volume: { enabled: true, hardFrom: "70", hardShare: "50", followupPoints: true }, taskPoints: { types: {}, other: "1" } } });
   assert.ok(drivers.ok);
-  assert.deepEqual([drivers.value.scope, drivers.value.criteria.stars.enabled, drivers.value.criteria.comparison.enabled], ["drivers", false, true], "nobody reviews a Driver's work; competition still applies");
+  assert.deepEqual([drivers.value.scope, drivers.value.criteria.stars.enabled, drivers.value.criteria.volume.enabled, drivers.value.criteria.volume.followupPoints], ["drivers", false, true, false], "nobody reviews a Driver's work; task points still apply");
   assert.deepEqual(parseEvaluation({ ...base, scope: "drivers", workerIds: [] }), { ok: false, error: "invalidWorkers" });
   assert.deepEqual(parseEvaluation({ ...base, scope: "workers", workerIds: [] }), { ok: false, error: "invalidWorkers" });
   assert.deepEqual(parseEvaluation({ ...base, scope: "workers" }), { ok: false, error: "invalidWorkers" });

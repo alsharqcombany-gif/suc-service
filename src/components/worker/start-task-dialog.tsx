@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { fill, formatters } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, ClipboardIcon, PlayIcon, PlusIcon } from "@/components/fleet/modal-icons";
@@ -11,6 +10,7 @@ import { MultiSelect } from "@/components/fleet/multi-select";
 import { PlateInput } from "@/components/fleet/plate-input";
 import { TaskTypeIcon } from "@/components/excellence/task-type-icon";
 import { isHandover, MAX_PARTICIPANTS, MAX_PHOTOS, NEW_VEHICLE, photoRuleText, readingsAsked, taskTypeName, VOICE_MAX_BYTES, type TaskType, type TaskTypeOption, type WorkError } from "@/features/work/model";
+import type { NewOp } from "@/features/offline/client/db";
 import type { Locale } from "@/i18n/config";
 import type { BranchChoice, ParticipantChoice, VehicleChoice } from "@/features/work/server";
 import type { Messages } from "@/i18n/types";
@@ -21,6 +21,9 @@ import { CarIcon, CloseIcon, GearIcon, PeopleIcon } from "./task-icons";
 import { DescriptionComposer } from "./voice-recorder";
 import { useViewOnly } from "@/components/layout/view-only";
 import { useContentText } from "@/components/i18n/content-text";
+import { useOffline } from "@/components/offline/offline-provider";
+import { FormDraft } from "@/components/offline/form-draft";
+import { useRecord, useRefresh } from "@/components/offline/use-local";
 
 /** `taskTypes`: the types the Admin has not hidden (built-in and added ones). */
 export type StartTaskChoices = Readonly<{ vehicles: VehicleChoice[] | null; participants: ParticipantChoice[] | null; branches: BranchChoice[] | null; taskTypes: TaskTypeOption[] | null }>;
@@ -33,7 +36,8 @@ export type StartTaskChoices = Readonly<{ vehicles: VehicleChoice[] | null; part
  * trigger button and the dialog and toast to render.
  */
 export function useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes }: Readonly<{ locale: Locale; messages: Messages } & StartTaskChoices>) {
-  const router = useRouter();
+  const refresh = useRefresh();
+  const offline = useOffline();
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -67,10 +71,10 @@ export function useStartTaskDialog({ locale, messages, vehicles, participants, b
             branches={branches}
             onBusyChange={setBusy}
             onCancel={() => setOpen(false)}
-            onStarted={(missingBefore) => {
+            onStarted={(missingBefore, saved) => {
               setOpen(false);
-              toast.show(missingBefore ? messages.monitor.work.startedMissingBefore : messages.monitor.work.started);
-              router.refresh();
+              toast.show(saved && offline ? offline.copy.saved.toast : missingBefore ? messages.monitor.work.startedMissingBefore : messages.monitor.work.started);
+              refresh(true);
             }}
           />
         ) : null}
@@ -85,17 +89,20 @@ export function useStartTaskDialog({ locale, messages, vehicles, participants, b
   return { button, node, show };
 }
 
-type FormProps = Readonly<{ locale: Locale; messages: Messages; onBusyChange: (busy: boolean) => void; onCancel: () => void; onStarted: (missingBefore: boolean) => void } & StartTaskChoices>;
+type FormProps = Readonly<{ locale: Locale; messages: Messages; onBusyChange: (busy: boolean) => void; onCancel: () => void; onStarted: (missingBefore: boolean, /** On this device only, for now. */ saved?: boolean) => void } & StartTaskChoices>;
 
 function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, branches, onBusyChange, onCancel, onStarted }: FormProps) {
   const tx = useContentText();
   const copy = messages.monitor.work;
+  const record = useRecord();
   const [taskType, setTaskType] = useState<TaskType>("");
   const [voice, setVoice] = useState<Blob | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   // A vehicle id, "" (none chosen) or NEW_VEHICLE (plate and branch typed in place).
   const [vehicle, setVehicle] = useState("");
+  const [newPlate, setNewPlate] = useState("");
   const [before, setBefore] = useState<{ blob: Blob; url: string }[]>([]);
+  const [keptVoice, setKeptVoice] = useState<{ voice: Blob | null } | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -118,6 +125,18 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
   function setBusy(value: boolean) {
     setBusyState(value);
     onBusyChange(value);
+  }
+
+  /** An unfinished task from before: `FormDraft`. */
+  function restore(draft: Readonly<{ taskType: TaskType; vehicle: string; newPlate: string; chosen: string[]; photos: Blob[]; voice: Blob | null }>) {
+    setTaskType(taskTypes?.some((option) => option.key === draft.taskType) ? draft.taskType : "");
+    setVehicle(draft.vehicle === NEW_VEHICLE || vehicles?.some((choice) => choice.id === draft.vehicle) ? draft.vehicle : "");
+    setNewPlate(draft.newPlate);
+    setChosen(draft.chosen.filter((id) => participants?.some((person) => person.id === id)));
+    const photos = draft.photos.map((blob) => ({ blob, url: URL.createObjectURL(blob) }));
+    localUrls.current.push(...photos.map((photo) => photo.url));
+    setBefore(photos);
+    setKeptVoice({ voice: draft.voice });
   }
 
   function removeBefore(index: number) {
@@ -159,6 +178,12 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
     if (min !== null && before.length < min) return setError(copy.errors.beforePhotosRequired);
     setBusy(true);
     setError(null);
+    if (record) {
+      const sent = await record(startOps(data), { draft: "work.start" }).catch(() => null);
+      setBusy(false);
+      if (!sent?.ok) return setError(sent?.message ?? copy.errors[(sent && sent.error in copy.errors ? sent.error : "failed") as WorkError]);
+      return onStarted(false, sent.saved);
+    }
     try {
       const response = await fetch("/api/work-reports", { method: "POST", body: data, credentials: "same-origin" });
       const body = (await response.json().catch(() => ({}))) as { error?: string; id?: string };
@@ -183,9 +208,34 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
     }
   }
 
+  /** The task with its photos, kept on the device together: all of it or nothing. */
+  function startOps(data: FormData): NewOp[] {
+    const id = crypto.randomUUID();
+    const opId = crypto.randomUUID();
+    const value = (name: string) => String(data.get(name) ?? "");
+    const participantIds = data.getAll("participantIds").map(String);
+    const plate = vehicle === NEW_VEHICLE ? value("newPlate") : vehicles?.find((choice) => choice.id === vehicle)?.plate ?? null;
+    return [
+      {
+        id: opId, kind: "work.start", entityId: id, label: [taskTypeName(taskType, chosenType?.names ?? null, locale, messages.monitor.taskTypes), plate].filter(Boolean).join(" · "),
+        payload: {
+          taskType, vehicleId: value("vehicleId"), newPlate: value("newPlate"), newBranchId: value("newBranchId"), title: value("title"), participantIds,
+          readings: Object.fromEntries([...data.entries()].filter(([name]) => name.startsWith("reading-")).map(([name, entry]) => [name.slice(8), entry])),
+        },
+        files: voice ? [{ field: "voice", blob: voice, name: "voice" }] : [],
+        view: {
+          vehicle: plate, minPhotos: minimums, taskTypeNames: chosenType?.names ?? null, allottedMinutes: chosenType?.allottedMinutes ?? null, readingRule: chosenType?.readings,
+          participants: (participants ?? []).filter((person) => participantIds.includes(person.id)).map((person) => person.name),
+        },
+      },
+      ...before.map(({ blob }): NewOp => ({ kind: "work.photo", entityId: id, payload: { phase: "before" }, files: [{ field: "photo", blob, name: "photo.jpg" }], label: plate, needs: [opId] })),
+    ];
+  }
+
   return (
     <form className="fleet-form task-form" onSubmit={submit} aria-busy={busy || undefined}>
       <fieldset className="fleet-fieldset" disabled={busy}>
+        <FormDraft name="work.start" state={{ taskType, vehicle, newPlate, chosen, photos: before.map((photo) => photo.blob), voice }} restore={restore} />
         <div className="task-card-grid">
           <TaskCard icon={<GearIcon />} label={copy.fields.taskType} required htmlFor="task-type">
             <IconSelect
@@ -204,7 +254,7 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
             {vehicle === NEW_VEHICLE ? (
               <div className="task-new-vehicle">
                 <input type="hidden" name="vehicleId" value={NEW_VEHICLE} />
-                <PlateInput id="task-new-plate" name="newPlate" label={copy.newVehicle.plate} copy={messages.fleet.plateInput} autoFocus />
+                <PlateInput id="task-new-plate" name="newPlate" label={copy.newVehicle.plate} copy={messages.fleet.plateInput} defaultValue={newPlate} onChange={setNewPlate} autoFocus={!newPlate} />
                 <button type="button" className="task-new-vehicle-back" onClick={() => setVehicle("")} aria-label={copy.newVehicle.back} title={copy.newVehicle.back}><CloseIcon size={16} /></button>
                 {/* The vehicle joins the account's own branch, so there is nothing to choose (user request 2026-12-23); only a Car Wash has several (Sakaka). The server checks it again. */}
                 {branches?.length === 1 ? <input type="hidden" name="newBranchId" value={branches[0].id} /> : (
@@ -244,7 +294,7 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
 
         <div className="field">
           <span className="field-label task-label" id="work-performed-label">{copy.fields.description}</span>
-          <DescriptionComposer messages={messages} labelId="work-performed-label" required={false} disabled={busy} onVoiceChange={setVoice} />
+          <DescriptionComposer messages={messages} labelId="work-performed-label" required={false} disabled={busy} onVoiceChange={setVoice} restored={keptVoice} />
         </div>
 
         {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}

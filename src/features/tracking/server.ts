@@ -1,6 +1,7 @@
 import type { TripPurpose } from "@/features/trips/model";
 import { isActiveTaskRefusal } from "@/features/availability/server";
 import "server-only";
+import { eventNow, syncContext } from "@/features/offline/context";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { inChunks } from "@/lib/supabase/in-chunks";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -186,13 +187,13 @@ type TripRow = {
 
 export type ActiveTrip = Readonly<{ id: string; destination: string | null; startedAt: string | null; route: PlannedRoute | null }>;
 
-export async function fetchActiveTrip(client: SupabaseClient, userId: string): Promise<ActiveTrip | null> {
-  const { data, error } = await client
+/** The person's open trip, or (`tripId`) the trip of theirs that points recorded without a connection belong to. */
+export async function fetchActiveTrip(client: SupabaseClient, userId: string, tripId?: string): Promise<ActiveTrip | null> {
+  const own = client
     .from("trips")
     .select("id,destination,started_at,origin_latitude,origin_longitude,destination_latitude,destination_longitude")
-    .eq("driver_id", userId)
-    .is("ended_at", null)
-    .maybeSingle();
+    .eq("driver_id", userId);
+  const { data, error } = await (tripId ? own.eq("id", tripId) : own.is("ended_at", null)).maybeSingle();
   if (error) throw new TrackingStoreError("activeTrip", error.code);
   if (!data) return null;
   const row = data as TripRow;
@@ -249,9 +250,9 @@ function eventRow(userId: string, event: TrackingEvent) {
 export type IngestResult = Readonly<{ accepted: number; dropped: number; status: DeviceStatus; events: EventKind[] }>;
 
 /** Stores a device report and runs detection. The caller has authorized `tracking:report` for `userId`. */
-export async function ingestReport(userId: string, payload: ReportPayload, receivedAt: number): Promise<IngestResult> {
+export async function ingestReport(userId: string, payload: ReportPayload, receivedAt: number, tripId?: string): Promise<IngestResult> {
   const client = createSupabaseAdminClient();
-  const [zoneRecords, trip] = await Promise.all([fetchZoneRecords(client), fetchActiveTrip(client, userId)]);
+  const [zoneRecords, trip] = await Promise.all([fetchZoneRecords(client), fetchActiveTrip(client, userId, tripId)]);
   const zones = activeZones(zoneRecords);
 
   if (payload.points.length > 0) {
@@ -310,6 +311,8 @@ export type TripLinks = Readonly<{
   /** Driver trips (2026-12-12): the trip reason, and the written reason for "other". */
   purpose?: string | null;
   purposeNote?: string | null;
+  /** The trip's id when it was started on the device without a connection. */
+  tripId?: string;
 }>;
 
 export async function startTrip(userId: string, destination: TripDestination, origin: LatLng, links?: TripLinks): Promise<{ ok: true; tripNumber: number | null } | { ok: false; error: TripError }> {
@@ -337,10 +340,12 @@ export async function startTrip(userId: string, destination: TripDestination, or
     assigned_task_id: links?.assignedTaskId ?? null,
     // Only sent when set, so non-Driver trips do not depend on the 20261212140000 columns.
     ...(links?.purpose ? { purpose: links.purpose, purpose_note: links.purposeNote ?? null } : {}),
+    ...(links?.tripId ? { id: links.tripId } : {}),
+    ...(syncContext()?.late ? { created_at: new Date(eventNow()).toISOString() } : {}),
     branch_id: target.branchId,
     origin: startZone ? startZone.name.slice(0, 200) : null,
     destination: target.name.slice(0, 200),
-    started_at: new Date().toISOString(),
+    started_at: new Date(eventNow()).toISOString(),
     origin_latitude: Math.round(origin.lat * 1e6) / 1e6,
     origin_longitude: Math.round(origin.lng * 1e6) / 1e6,
     destination_latitude: target.lat,
@@ -500,7 +505,7 @@ export async function loadStaleTrips(scope: TravelerScope, now: number = Date.no
 
 export type SupervisorFieldData = Readonly<{
   destinations: { type: Zone["type"]; id: string; name: string }[];
-  trip: { destination: string | null; startedAt: string | null } | null;
+  trip: { id: string; destination: string | null; startedAt: string | null } | null;
 }>;
 
 export async function loadSupervisorField(userId: string): Promise<SupervisorFieldData> {
@@ -508,7 +513,7 @@ export async function loadSupervisorField(userId: string): Promise<SupervisorFie
   const [zones, trip] = await Promise.all([fetchZoneRecords(client), fetchActiveTrip(client, userId)]);
   return {
     destinations: activeZones(zones).map(({ type, id, name }) => ({ type, id, name })),
-    trip: trip ? { destination: trip.destination, startedAt: trip.startedAt } : null,
+    trip: trip ? { id: trip.id, destination: trip.destination, startedAt: trip.startedAt } : null,
   };
 }
 

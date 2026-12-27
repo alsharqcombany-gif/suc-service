@@ -1,5 +1,9 @@
 "use client";
 
+import { OnDeviceRows } from "@/components/offline/on-device";
+import { useOffline } from "@/components/offline/offline-provider";
+import { useRefresh } from "@/components/offline/use-local";
+import { isUnsent } from "@/features/offline/model";
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
@@ -52,6 +56,10 @@ export function SupervisorAccountWorkspace({ locale, messages, data, items, high
   const toast = useToast();
   const format = formatters(locale);
   const money = moneyFormatter(locale);
+  const refresh = useRefresh();
+  const offline = useOffline();
+  // Not in the balance until they reach the system.
+  const waiting = (offline?.state.ops ?? []).filter((op) => op.kind.startsWith("wallet.") && isUnsent(op)).map((op) => ({ id: op.id, title: op.label ?? "", time: format.dateTime(new Date(op.capturedAt).toISOString()) }));
   const [spending, setSpending] = useState<{ entry: WalletEntry | null } | null>(null);
   const [setup, setSetup] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
@@ -94,6 +102,8 @@ export function SupervisorAccountWorkspace({ locale, messages, data, items, high
         showHeaderImage={false}
         action={showAccount ? <button type="button" className="btn primary" onClick={() => setSpending({ entry: null })}><PlusIcon />{copy.recordCash}</button> : undefined}
       />
+
+      <OnDeviceRows rows={waiting} />
 
       {linked ? null : (
         <section className="content-grid">
@@ -176,10 +186,10 @@ export function SupervisorAccountWorkspace({ locale, messages, data, items, high
           cards={data.cards}
           items={items}
           onClose={() => setSpending(null)}
-          onSaved={(number, warning) => {
+          onSaved={(number, warning, saved) => {
             setSpending(null);
-            toast.show(warning ? copy.errors[warning] : fill(copy.form.done, { code: entryCode(number) }));
-            router.refresh();
+            toast.show(saved && offline ? offline.copy.saved.toast : warning ? copy.errors[warning] : fill(copy.form.done, { code: entryCode(number) }));
+            refresh(warning === null);
           }}
         />
       ) : null}

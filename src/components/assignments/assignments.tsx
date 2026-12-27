@@ -3,7 +3,6 @@
 import type { ContentText } from "@/features/translation/model";
 import { useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { FleetModal, ModalActions, ModalTabPanel, ModalTabs } from "@/components/fleet/modal";
 import { CancelIcon, LocationIcon, NextIcon, SendIcon } from "@/components/fleet/modal-icons";
 import { fill, formatters, toLocalInput } from "@/components/fleet/format";
@@ -29,6 +28,8 @@ import { Card } from "@/components/layout/card";
 import { useClock } from "@/components/layout/use-clock";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { useToast } from "@/components/fleet/toast";
+import { useOffline } from "@/components/offline/offline-provider";
+import { useLocalAssignments, useRecord, useRefresh, useTripTask } from "@/components/offline/use-local";
 import { useContentText } from "@/components/i18n/content-text";
 
 /** Tone per live stage: scheduled is neutral, waiting for a reply is pending (brand), as in the design system's badge mapping. */
@@ -515,7 +516,7 @@ export function BranchAssignmentsList({ tasks, locale, messages }: Readonly<{ ta
  * Complete. The status the person saw is sent, so a task the other person
  * already moved is never moved twice; the page is refreshed either way.
  */
-export function MyAssignmentsPanel({ tasks, userId, locale, messages, className, tripStartPath, activeTripTaskId = null, tripAction }: Readonly<{
+export function MyAssignmentsPanel({ tasks: serverTasks, userId, locale, messages, className, tripStartPath, activeTripTaskId: serverTripTaskId = null, tripAction }: Readonly<{
   tasks: readonly AssignedTask[] | null;
   userId: string;
   locale: Locale;
@@ -535,7 +536,11 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
   const copy = messages.assignments;
   const accept = messages.operations.accept;
   const format = formatters(locale);
-  const router = useRouter();
+  const refresh = useRefresh();
+  const offline = useOffline();
+  const record = useRecord();
+  const tasks = useLocalAssignments(serverTasks);
+  const activeTripTaskId = useTripTask(serverTripTaskId);
   const toast = useToast();
   // While a task waits for this person's acceptance the deadline runs, and the task may go to someone else.
   const offered = (tasks ?? []).some((task) => canAccept(task, userId));
@@ -563,7 +568,7 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
       if (result.ok) toast.show(accept.accepted);
       else setError(result.error);
       refreshNavBadges();
-      router.refresh();
+      refresh();
       setBusyId(null);
     });
   }
@@ -579,7 +584,7 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
         setHolding(null);
         toast.show(result.outcome === "requested" ? messages.operations.hold.requested : result.outcome === "granted" ? copy.hold.added : messages.operations.hold.resumed);
       }
-      router.refresh();
+      refresh();
       setBusyId(null);
     });
   }
@@ -596,11 +601,22 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
     setBusyId(task.id);
     setError(null);
     startTransition(async () => {
+      if (record) {
+        const sent = await record([{ kind: "assigned.advance", entityId: task.id, payload: { from: task.status }, label: task.description.slice(0, 60) }]);
+        if (!sent.ok) {
+          if (sent.message) toast.show(sent.message);
+          else setError((sent.error in copy.errors ? sent.error : "failed") as AssignmentError);
+        } else if (sent.saved && offline) toast.show(offline.copy.saved.toast);
+        else refreshNavBadges();
+        refresh(sent.ok);
+        setBusyId(null);
+        return;
+      }
       const result = await advanceMyTask(task.id, task.status).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) setError(result.error);
       // Starting a task lowers the sidebar's "new tasks" badge.
       else refreshNavBadges();
-      router.refresh();
+      refresh();
       setBusyId(null);
     });
   }

@@ -30,6 +30,12 @@ test("a lost connection never replaces the page", () => {
   assert.deepEqual(files.flatMap((file) => unhandled(readFileSync(file, "utf8")).map((call) => `${file}: ${call.slice(0, 80)}`)), []);
 });
 
+/** The same for the forms React sends itself: "add a branch" offline lost the page and what was typed (2026-12-27). */
+test("a form sent without a connection stays as it was filled in", () => {
+  const found = files.flatMap((file) => [...readFileSync(file, "utf8").matchAll(/ useActionState\(([^,)]{0,60})/g)].map(([, action]) => action).filter((action) => !action.startsWith("keepForm(")).map((action) => `${file}: ${action}`));
+  assert.deepEqual(found, []);
+});
+
 /** The server and the phone write the same time only in a named zone; without one the page was drawn twice (QA 2026-12-24). */
 test("every date is written in a named time zone", () => {
   const device = new Set(["src/components/supervisor/gps-diagnostics-panel.tsx"]);

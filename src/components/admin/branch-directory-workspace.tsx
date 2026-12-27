@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, startTransition, useActionState, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { keepForm } from "@/components/layout/keep-form";
 import type { Locale } from "@/i18n/config";
 import { BRANCH_STATUSES, type BranchDirectoryRow, type BranchSupervisorOption, type MaintenanceCenterOption } from "@/data/branch-directory";
 import { deleteBranch, saveBranch, setBranchActive, type BranchFormState } from "@/features/branches/actions";
@@ -39,6 +40,8 @@ type ProviderProps = Readonly<{
   children: ReactNode;
 }>;
 
+const notSaved = () => ({ error: "failed" as const, nonce: Date.now() });
+
 export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, centers, children }: ProviderProps) {
   const tx = useContentText();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -47,16 +50,16 @@ export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, 
   const activeBranchId = useSearchParams().get("branch");
   const [clientError, setClientError] = useState("");
   // Closes the dialog once the server confirms the save; the action revalidates the page data.
-  const [saveState, saveAction, savePending] = useActionState(async (previous: BranchFormState, formData: FormData) => {
+  const [saveState, saveAction, savePending] = useActionState(keepForm(async (previous: BranchFormState, formData: FormData) => {
     const result = await saveBranch(previous, formData);
     if (result?.done) {
       setDialogOpen(false);
       setEditingBranch(null);
     }
     return result;
-  }, undefined);
-  const [toggleState, toggleAction, togglePending] = useActionState(setBranchActive, undefined);
-  const [deleteState, deleteAction, deletePending] = useActionState(deleteBranch, undefined);
+  }, notSaved), undefined);
+  const [toggleState, toggleAction, togglePending] = useActionState(keepForm(setBranchActive, notSaved), undefined);
+  const [deleteState, deleteAction, deletePending] = useActionState(keepForm(deleteBranch, notSaved), undefined);
   const statusPending = togglePending || deletePending;
   // The row actions share one error line: the latest outcome wins.
   const statusState = (deleteState?.nonce ?? 0) > (toggleState?.nonce ?? 0) ? deleteState : toggleState;

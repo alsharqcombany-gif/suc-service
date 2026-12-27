@@ -24,6 +24,7 @@ export type AppPath =
   | "register-pending"
   | "account-profile"
   | "account-settings"
+  | "account-sync"
   | "notifications"
   | "forgot-password"
   | "reset-password";
@@ -57,6 +58,7 @@ export function getLocalizedPath(_locale: Locale, path: AppPath): string {
     "register-pending": "register/pending",
     "account-profile": "account/profile",
     "account-settings": "account/settings",
+    "account-sync": "account/sync",
   };
   const routePath = routeAliases[path] ?? path;
   return `/${routePath}`;

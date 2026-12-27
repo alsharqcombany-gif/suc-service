@@ -16,6 +16,7 @@ import { getDirection, getLocalizedPath, type Locale } from "@/i18n/config";
 import { STATUS_TEXT } from "@/i18n/status-text";
 import { REGISTRATION_DEVICE_COOKIE } from "@/features/registration/device";
 import { decodeViewAs, isViewReferer, stripViewPrefix, viewAsActive, VIEW_AS_COOKIE, VIEW_AS_HEADER, withViewPrefix } from "@/features/view-as/model";
+import { mayKeepPage, OFFLINE_PAGE_HEADER, offlineRoles } from "@/features/offline/switch";
 import { updateSupabaseSession, withSessionCookies } from "@/lib/supabase/proxy";
 
 /**
@@ -105,6 +106,9 @@ export async function proxy(request: NextRequest) {
   headers.delete(VIEW_AS_HEADER);
   if (inView) headers.set(VIEW_AS_HEADER, "1");
   const response = finish(NextResponse.rewrite(internal, { request: { headers } }));
+
+  // Marks a page the device may keep for opening without a connection (`public/sw.js`), and whose it is.
+  if (session.userId && !inView && offlineRoles(process.env.OFFLINE_MODE)(session.role) && mayKeepPage(pathname)) response.headers.set(OFFLINE_PAGE_HEADER, session.userId);
 
   // Signed in (approval completed, or another account): the device link is obsolete.
   if (waitingDevice && session.userId) response.cookies.delete(REGISTRATION_DEVICE_COOKIE);

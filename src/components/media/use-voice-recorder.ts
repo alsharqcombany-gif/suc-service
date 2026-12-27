@@ -99,5 +99,13 @@ export function useVoiceRecorder({ maxSeconds, onChange }: Readonly<{ maxSeconds
     onChangeRef.current(null);
   }
 
-  return { state, problem, seconds, url, start, stop, remove };
+  /** A recording kept from before (an unfinished form); null: none. */
+  function load(blob: Blob | null) {
+    if (!blob) return remove();
+    setUrl(URL.createObjectURL(blob));
+    setState("done");
+    onChangeRef.current(blob);
+  }
+
+  return { state, problem, seconds, url, start, stop, remove, load };
 }

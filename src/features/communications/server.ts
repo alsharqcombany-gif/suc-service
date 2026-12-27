@@ -1,4 +1,5 @@
 import "server-only";
+import { fileKey, putFile, syncContext } from "@/features/offline/context";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { authorize } from "@/features/auth/session";
@@ -221,10 +222,17 @@ export async function forwardToContacts(senderId: string, from: ChatRef, message
 export async function sendAttachmentMessage(senderId: string, chat: ChatRef, caption: string, bytes: Uint8Array, replyTo: string | null = null): Promise<{ ok: true; message: CommunicationMessage } | { ok: false; error: CommunicationError }> {
   const type = detectAttachment(bytes);
   if (!type.ok) return type;
-  const storage = createSupabaseAdminClient().storage.from(ATTACHMENT_BUCKET);
-  const path = `${senderId}/${randomUUID()}.${type.extension}`;
-  const upload = await storage.upload(path, bytes, { contentType: type.contentType, upsert: false });
-  if (upload.error) throw new CommunicationStoreError("upload", upload.error.name);
+  const admin = createSupabaseAdminClient();
+  const path = `${senderId}/${fileKey()}.${type.extension}`;
+  if (syncContext()?.replay) {
+    // Sent by an earlier request whose answer was lost.
+    const earlier = await admin.from("messages").select("id,sender_id,body,created_at,attachment_kind,attachment_path").eq("sender_id", senderId).eq("attachment_path", path).limit(1);
+    if (earlier.error) throw new CommunicationStoreError("earlier", earlier.error.code);
+    const found = (earlier.data ?? [])[0] as MessageRow | undefined;
+    if (found) return { ok: true, message: (await toMessages([found]))[0] };
+  }
+  const failed = await putFile(admin, ATTACHMENT_BUCKET, path, bytes, type.contentType);
+  if (failed) throw new CommunicationStoreError("upload", failed);
   const client = await createSupabaseServerClient();
   const message = await sendStoredAttachment(client, chat, caption, path, { replyTo });
   const { error: readError } = await markChatRead(client, chat);

@@ -1,5 +1,6 @@
 import "server-only";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { fileKey, putFile, syncContext, takeBackFile } from "@/features/offline/context";
+import { createHash, randomBytes } from "node:crypto";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { loadAccounts } from "@/features/auth/account-directory";
 import { accountLabel } from "@/features/auth/display-name";
@@ -425,9 +426,9 @@ async function uploadInvoice(client: Client, userId: string, bytes: Uint8Array):
   if (bytes.byteLength > PHOTO_MAX_BYTES) return { ok: false, error: "tooLarge" };
   const type = detectStoredImage(bytes);
   if (!type) return { ok: false, error: "invalidFile" };
-  const path = `${userId}/${randomUUID()}.${type.extension}`;
-  const { error } = await client.storage.from(BUCKET).upload(path, bytes, { contentType: type.contentType, upsert: false });
-  if (error) throw new WalletStoreError("upload", (error as { statusCode?: string }).statusCode);
+  const path = `${userId}/${fileKey()}.${type.extension}`;
+  const failed = await putFile(client, BUCKET, path, bytes, type.contentType);
+  if (failed) throw new WalletStoreError("upload", failed);
   return { ok: true, path };
 }
 
@@ -470,11 +471,11 @@ export async function classifyEntry(userId: string, branchId: string | null, ent
     invoice_path: uploaded?.path ?? row.invoice_path,
   }).eq("id", entryId).is("reversed_at", null).select("id");
   if (update.error || (update.data ?? []).length === 0) {
-    await removeInvoice(client, uploaded?.path ?? null);
+    if (uploaded) await takeBackFile(client, BUCKET, uploaded.path);
     if (update.error?.message?.includes("suc:already_reversed") || (!update.error && (update.data ?? []).length === 0)) return { ok: false, error: "reversed" };
     throw new WalletStoreError("classify", update.error?.code);
   }
-  if (uploaded) await removeInvoice(client, row.invoice_path);
+  if (uploaded && uploaded.path !== row.invoice_path) await removeInvoice(client, row.invoice_path);
   if (input.parts && branchId) {
     // The parts are part of the same purchase; a failure here is reported, the entry stays classified.
     const added = await addPartsFromSpending(client, { actorId: userId, branchId, entryId, amount: num(row.amount_sar), parts: input.parts })
@@ -488,9 +489,17 @@ export async function classifyEntry(userId: string, branchId: string | null, ent
 export async function recordManualSpending(userId: string, branchId: string | null, input: ManualInput, invoice: Uint8Array): Promise<WriteResult> {
   const client = createSupabaseAdminClient();
   const dedupe = `manual:${input.requestId}`;
-  const existing = await client.from("supervisor_wallet_entries").select("number").eq("user_id", userId).eq("dedupe_key", dedupe).maybeSingle();
+  const existing = await client.from("supervisor_wallet_entries").select("id,number").eq("user_id", userId).eq("dedupe_key", dedupe).maybeSingle();
   if (existing.error) throw new WalletStoreError("manualExisting", existing.error.code);
-  if (existing.data) return { ok: true, number: num((existing.data as { number: number | string }).number) };
+  if (existing.data) {
+    const earlier = existing.data as { id: string; number: number | string };
+    // From a device: the earlier request may have stopped before the parts reached the inventory (once only, by their request id).
+    if (syncContext()?.replay && input.parts && branchId) {
+      const added = await addPartsFromSpending(client, { actorId: userId, branchId, entryId: earlier.id, amount: Number(input.amount), parts: input.parts });
+      if (!added) return { ok: false, error: "invalidItem" };
+    }
+    return { ok: true, number: num(earlier.number) };
+  }
   if (input.parts && !branchId) return { ok: false, error: "noBranch" };
   const cardError = await checkCard(client, userId, input.cardId);
   if (cardError) return { ok: false, error: cardError };
@@ -511,7 +520,7 @@ export async function recordManualSpending(userId: string, branchId: string | nu
     invoice_path: uploaded.path,
   }).select("id,number").single();
   if (error || !data) {
-    await removeInvoice(client, uploaded.path);
+    await takeBackFile(client, BUCKET, uploaded.path);
     if (error?.code === "23505") {
       const again = await client.from("supervisor_wallet_entries").select("number").eq("user_id", userId).eq("dedupe_key", dedupe).maybeSingle();
       if (again.data) return { ok: true, number: num((again.data as { number: number | string }).number) };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TITLE_MAX, VOICE_MAX_SECONDS } from "@/features/work/model";
 import { fill } from "@/components/fleet/format";
 import { MicIcon, StopIcon, TrashIcon } from "@/components/media/voice-icons";
@@ -24,6 +24,8 @@ type Props = Readonly<{
   onTextChange?: () => void;
   onTextBlur?: () => void;
   onRecordingChange?: (recording: boolean) => void;
+  /** The recording of an unfinished form, given back once. */
+  restored?: Readonly<{ voice: Blob | null }> | null;
 }>;
 
 /**
@@ -34,10 +36,13 @@ type Props = Readonly<{
  * one height in every state so the fields below never move, and the
  * microphone is released as soon as recording stops or the form closes.
  */
-export function DescriptionComposer({ messages, labelId, disabled, onVoiceChange, name = "title", required = true, maxLength = TITLE_MAX, placeholder, initialText = "", savedUrl = null, onTextChange, onTextBlur, onRecordingChange }: Props) {
+export function DescriptionComposer({ messages, labelId, disabled, onVoiceChange, name = "title", required = true, maxLength = TITLE_MAX, placeholder, initialText = "", savedUrl = null, onTextChange, onTextBlur, onRecordingChange, restored = null }: Props) {
   const copy = messages.monitor.work;
   const [text, setText] = useState(initialText);
-  const { state, problem, seconds, url, start, stop, remove } = useVoiceRecorder({ maxSeconds: VOICE_MAX_SECONDS, onChange: onVoiceChange });
+  const { state, problem, seconds, url, start, stop, remove, load } = useVoiceRecorder({ maxSeconds: VOICE_MAX_SECONDS, onChange: onVoiceChange });
+  const loadRef = useRef(load);
+  useEffect(() => { loadRef.current = load; });
+  useEffect(() => { if (restored) loadRef.current(restored.voice); }, [restored]);
   const recording = state === "recording";
   useEffect(() => { onRecordingChange?.(recording); }, [recording, onRecordingChange]);
   const playUrl = url ?? savedUrl;
