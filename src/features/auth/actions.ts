@@ -3,6 +3,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { isLocale, type Locale, defaultLocale } from "@/i18n/config";
+import type { User } from "@supabase/supabase-js";
+import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, LOCALE_PICKED_COOKIE } from "./clean-routes";
 import { REMEMBER_ME_COOKIE } from "@/lib/supabase/cookie-policy";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { mapAuthError, validateNewPassword, type AuthErrorCode } from "./errors";
@@ -30,6 +32,25 @@ function readLocale(formData: FormData): Locale {
 function readString(formData: FormData, name: string): string {
   const value = formData.get(name);
   return typeof value === "string" ? value : "";
+}
+
+/**
+ * The language saved in the account applies on every device it signs in on. A language just chosen on the sign-in
+ * page, or the first one an account uses, is saved in it. Never stops the sign-in.
+ */
+async function applyAccountLocale(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>, user: User, shown: Locale) {
+  try {
+    const store = await cookies();
+    const saved = user.user_metadata?.language;
+    if (typeof saved === "string" && isLocale(saved) && !store.has(LOCALE_PICKED_COOKIE)) {
+      if (saved !== shown) store.set(LOCALE_COOKIE, saved, { path: "/", maxAge: LOCALE_COOKIE_MAX_AGE, sameSite: "lax", secure: process.env.NODE_ENV === "production" });
+      return;
+    }
+    if (saved !== shown) await supabase.auth.updateUser({ data: { language: shown } });
+    store.delete(LOCALE_PICKED_COOKIE);
+  } catch {
+    // The language stays as shown on this device.
+  }
 }
 
 export async function signIn(_state: AuthFormState, formData: FormData): Promise<AuthFormState> {
@@ -94,6 +115,7 @@ export async function signIn(_state: AuthFormState, formData: FormData): Promise
     await rememberChoice(persist);
     // The accounts that manage everyone else must type theirs every time.
     await rememberLogin(email, persist, role === "admin" || role === "developer" ? null : password);
+    await applyAccountLocale(supabase, data.user, locale);
     destination = safeNextPath(formData.get("next")) ?? getRoleHomePath(locale, role);
   } catch {
     return { error: "unavailable", email };

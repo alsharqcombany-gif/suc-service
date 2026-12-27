@@ -10,6 +10,7 @@ import { loadWorkerAppeals, reportAppealError } from "@/features/appeals/server"
 import { AppealsProvider } from "@/components/worker/appeal-controls";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 /** The Worker's appeals (2026-12-22): only for those who may appeal (not Car Wash); null when unavailable. */
 function workerAppeals(userId: string, role: SystemRoleKey | null) {
@@ -39,9 +40,11 @@ export async function WorkerWorkContent({ locale, messages, userId, role, branch
   ]);
 
   return (
-    <AppealsProvider value={appeals ? { state: appeals, workerId: userId } : null}>
-      <MyWork locale={locale} messages={messages} vehicles={vehicles} participants={participants} branches={branches} taskTypes={taskTypes} reports={own?.reports ?? null} hasMore={own?.truncated ?? false} total={total} generatedAt={generatedAt} />
-    </AppealsProvider>
+    <TranslatedContent locale={locale}>
+      <AppealsProvider value={appeals ? { state: appeals, workerId: userId } : null}>
+        <MyWork locale={locale} messages={messages} vehicles={vehicles} participants={participants} branches={branches} taskTypes={taskTypes} reports={own?.reports ?? null} hasMore={own?.truncated ?? false} total={total} generatedAt={generatedAt} />
+      </AppealsProvider>
+    </TranslatedContent>
   );
 }
 
@@ -64,8 +67,10 @@ export async function WorkerDashboardContent({ locale, messages, userId, role, b
 
   const due = assignments ? dueCounts(assignments, Date.parse(generatedAt)) : null;
   return (
-    <AppealsProvider value={appeals ? { state: appeals, workerId: userId } : null}>
-      <WorkerDashboard locale={locale} messages={messages} vehicles={vehicles} participants={participants} branches={branches} taskTypes={taskTypes} data={data} tasks={tasks ? { reports: tasks.reports, hasMore: tasks.truncated } : null} userId={userId} assignments={assignments} due={due} />
-    </AppealsProvider>
+    <TranslatedContent locale={locale}>
+      <AppealsProvider value={appeals ? { state: appeals, workerId: userId } : null}>
+        <WorkerDashboard locale={locale} messages={messages} vehicles={vehicles} participants={participants} branches={branches} taskTypes={taskTypes} data={data} tasks={tasks ? { reports: tasks.reports, hasMore: tasks.truncated } : null} userId={userId} assignments={assignments} due={due} />
+      </AppealsProvider>
+    </TranslatedContent>
   );
 }

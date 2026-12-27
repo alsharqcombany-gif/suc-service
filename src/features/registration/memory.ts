@@ -162,6 +162,8 @@ type FakeUser = { id: string; email: string; passwordHash: string; appMetadata: 
 export class InMemoryAccountGateway implements AccountGateway {
   readonly users = new Map<string, FakeUser>();
   failNextCreate = false;
+  failNextWelcome = false;
+  readonly welcomes: { userId: string; fullName: string }[] = [];
 
   constructor(private readonly verifyPassword: (password: string, hash: string) => boolean) {}
 
@@ -192,6 +194,15 @@ export class InMemoryAccountGateway implements AccountGateway {
     const id = randomUUID();
     this.users.set(id, { id, email: input.authEmail, passwordHash: input.passwordHash, appMetadata: { ...input.appMetadata }, userMetadata: { full_name: input.fullName, locale: input.locale } });
     return { ok: true as const, userId: id };
+  }
+
+  async welcome(userId: string, fullName: string) {
+    await tick();
+    if (this.failNextWelcome) {
+      this.failNextWelcome = false;
+      throw new Error("welcome failed");
+    }
+    this.welcomes.push({ userId, fullName });
   }
 
   /**

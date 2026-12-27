@@ -35,6 +35,7 @@ import { faultTypeLabel, faultTypeOptions } from "@/features/maintenance/fault-t
 import { useViewOnly } from "@/components/layout/view-only";
 import { Card } from "@/components/layout/card";
 import { LoadMoreButton, REGISTER_PAGE_SIZE, useLoadMore } from "@/components/layout/load-more";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Props = Readonly<{
   locale: Locale;
@@ -47,6 +48,7 @@ type Props = Readonly<{
 }>;
 
 export function CardsWorkspace({ locale, messages, data, faults, focusedFault = null }: Props) {
+  const tx = useContentText();
   // Viewing another account: no "new card" (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
   const copy = messages.fleet;
@@ -62,20 +64,20 @@ export function CardsWorkspace({ locale, messages, data, faults, focusedFault = 
   const [quickCard, setQuickCard] = useState<CardSummary | null>(null);
 
   const stats = cardStats(data.cards, now);
-  const filtered = useMemo(() => sortCards(filterCards(data.cards, filters), sort), [data.cards, filters, sort]);
+  const filtered = useMemo(() => sortCards(filterCards(data.cards, filters, tx), sort), [data.cards, filters, sort, tx]);
   // One list with "Load more", like every other register (it had numbered pages); filters and sort restart it.
   const view = useLoadMore(filtered, REGISTER_PAGE_SIZE, `${JSON.stringify(filters)}|${sort}`);
   const usedCenters = useMemo(() => {
     const map = new Map<string, string>();
-    for (const center of data.centers) map.set(center.id, center.name);
-    for (const card of data.cards) if (card.centerId && card.centerName) map.set(card.centerId, card.centerName);
+    for (const center of data.centers) map.set(center.id, tx(center.name));
+    for (const card of data.cards) if (card.centerId && card.centerName) map.set(card.centerId, tx(card.centerName));
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], locale));
-  }, [data.cards, data.centers, locale]);
+  }, [data.cards, data.centers, locale, tx]);
   const usedBranches = useMemo(() => {
     const map = new Map<string, string>();
-    for (const card of data.cards) map.set(card.branchId, card.branchName);
+    for (const card of data.cards) map.set(card.branchId, tx(card.branchName));
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], locale));
-  }, [data.cards, locale]);
+  }, [data.cards, locale, tx]);
   const filtering = Object.values(filters).some(Boolean);
 
   function update<K extends keyof CardFilters>(key: K, value: CardFilters[K]) {
@@ -115,7 +117,7 @@ export function CardsWorkspace({ locale, messages, data, faults, focusedFault = 
       </section>
 
       {faults !== undefined ? (
-        <FaultReportsPanel locale={locale} messages={messages} reports={faults} focused={focusedFault} branches={data.branches} centers={data.centers} faultTypes={data.faultTypes} />
+        <FaultReportsPanel locale={locale} messages={messages} reports={faults} focused={focusedFault} vehicles={data.vehicles} centers={data.centers} faultTypes={data.faultTypes} />
       ) : null}
 
       <Card as="article" kind="page" span className="fleet-register" headClassName="fleet-register-head" title={text.registerTitle} description={fill(text.shown, { count: format.number(filtered.length) })} descriptionLive><div className="fleet-filters">
@@ -134,7 +136,7 @@ export function CardsWorkspace({ locale, messages, data, faults, focusedFault = 
             {text.faultFilter}
             <select className="select" value={filters.faultType} onChange={(event) => update("faultType", event.currentTarget.value)}>
               <option value="">{copy.common.all}</option>
-              {faultTypeOptions(data.cards, locale, copy.faultTypes).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              {faultTypeOptions(data.cards, locale, copy.faultTypes, tx).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </label>
           <label className="field compact">
@@ -197,13 +199,13 @@ export function CardsWorkspace({ locale, messages, data, faults, focusedFault = 
                             <Link href={`/maintenance-cards/${card.id}`} onClick={(event) => event.stopPropagation()} aria-label={fill(text.openCard, { code: cardCode(card.number) })}>
                               <strong>{card.plate}</strong>
                             </Link>
-                            <small>{card.branchName} · {cardCode(card.number)}</small>
+                            <small>{tx(card.branchName)} · {cardCode(card.number)}</small>
                           </span>
                         </td>
-                        <td data-label={text.columns.fault}><span className={`status xs no-dot ${faultTone(card.faultType)}`}>{faultTypeLabel(card.faultType, card.faultTypeNames, locale, copy.faultTypes)}</span></td>
+                        <td data-label={text.columns.fault}><span className={`status xs no-dot ${faultTone(card.faultType)}`}>{tx(faultTypeLabel(card.faultType, card.faultTypeNames, locale, copy.faultTypes))}</span></td>
                         <td data-label={text.columns.workshop}>
                           <span className="cell-primary">
-                            <strong>{card.centerName ?? "—"}</strong>
+                            <strong>{tx(card.centerName) ?? "—"}</strong>
                             {card.centerKind ? <small>{copy.workshopKinds[card.centerKind]}</small> : null}
                           </span>
                         </td>
@@ -249,7 +251,7 @@ export function CardsWorkspace({ locale, messages, data, faults, focusedFault = 
         }}
         copy={copy}
           messages={messages}
-        branches={data.branches}
+        vehicles={data.vehicles}
         centers={data.centers}
         locale={locale}
           faultTypes={data.faultTypes}
@@ -267,10 +269,10 @@ export function CardsWorkspace({ locale, messages, data, faults, focusedFault = 
           <>
             <div className="fleet-quick-vehicle">
               <strong>{quickCard.plate}</strong>
-              <small>{quickCard.branchName} · {quickCard.centerName ?? "—"}</small>
+              <small>{tx(quickCard.branchName)} · {tx(quickCard.centerName) ?? "—"}</small>
             </div>
             <dl className="fleet-quick-meta">
-              <div><dt>{copy.stageForm.faultType}</dt><dd>{faultTypeLabel(quickCard.faultType, quickCard.faultTypeNames, locale, copy.faultTypes)}</dd></div>
+              <div><dt>{copy.stageForm.faultType}</dt><dd>{tx(faultTypeLabel(quickCard.faultType, quickCard.faultTypeNames, locale, copy.faultTypes))}</dd></div>
               <div><dt>{copy.stageForm.current}</dt><dd><span className={`status sm ${STAGE_TONE[quickCard.stage]}`}>{copy.stages[quickCard.stage]}</span></dd></div>
             </dl>
             <StageForm

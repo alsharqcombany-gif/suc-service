@@ -272,6 +272,16 @@ export function isCritical(item: FeedItem): boolean {
   return item.source === "delay" && (item.level === 3 || item.kind === "road");
 }
 
+/**
+ * The welcome a new account finds at its first sign-in (user request 2026-12-27): stored once, when the
+ * registration is approved. A key, written in the reader's language where shown; the body holds the name.
+ */
+export const WELCOME_TITLE = "welcome:new";
+
+export function isWelcome(item: FeedItem): boolean {
+  return item.source === "direct" && item.title === WELCOME_TITLE;
+}
+
 /** How a pop-up behaves: the stored priority (normal, urgent), and critical items apart (user decision 2026-12-17). */
 export type PopupLevel = "normal" | "urgent" | "critical";
 
@@ -344,6 +354,7 @@ export function feedPulse(items: readonly FeedItem[], max = PULSE_MAX): FeedPuls
       urgent: item.priority === "urgent",
       critical: isCritical(item),
       at: Date.parse(item.occurredAt),
+      ...(isWelcome(item) ? { welcome: true } : {}),
     })),
     alarm: items.filter(isAlarming).slice(0, max).map((item) => item.id),
     sources: Object.fromEntries([...new Set(unread.map((item) => item.source))].map((source) => {
@@ -422,7 +433,7 @@ export function urgentRepeatDue(alarm: number, muted: boolean, lastPlayedAt: num
   return lastPlayedAt === null || now - lastPlayedAt >= URGENT_REPEAT_MS - 500 || lastPlayedAt > now;
 }
 
-export type PulseArrival = Readonly<{ id: string; urgent: boolean; critical?: boolean; /** When it happened (ms), to keep the newest first. */ at?: number }>;
+export type PulseArrival = Readonly<{ id: string; urgent: boolean; critical?: boolean; /** When it happened (ms), to keep the newest first. */ at?: number; /** The welcome of a new account (`isWelcome`). */ welcome?: boolean }>;
 
 /**
  * Which alert a new pulse calls for, given the ids already heard in this tab
@@ -430,13 +441,14 @@ export type PulseArrival = Readonly<{ id: string; urgent: boolean; critical?: bo
  * notifications alert (user decision 2026-12-17): the first check of a session
  * and repeated checks are silent and show no pop-up, so refreshes and page
  * changes never repeat a sound. Critical items waiting are not lost: their
- * alarm loop and pop-ups follow `alarm`, not this. An urgent or critical
+ * alarm loop and pop-ups follow `alarm`, not this. The welcome of a new account
+ * is there before its first sign-in, so the first check does show it. An urgent or critical
  * arrival wins the sound over the chime. `fresh`: the items to show as pop-ups
  * (user request 2026-12-14), newest first.
  */
 export function pulseTone(pulse: FeedPulse, seen: ReadonlySet<string> | null): { tone: AlertTone | null; seen: Set<string>; fresh: PulseArrival[] } {
   const next = new Set(seen ?? []);
   for (const item of pulse.items) next.add(item.id);
-  const fresh = seen === null ? [] : pulse.items.filter((item) => !seen.has(item.id));
+  const fresh = pulse.items.filter((item) => (seen === null ? item.welcome === true : !seen.has(item.id)));
   return { tone: fresh.some((item) => item.urgent) ? "urgent" : fresh.length > 0 ? "chime" : null, seen: next, fresh: [...fresh] };
 }

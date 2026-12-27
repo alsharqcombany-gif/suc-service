@@ -4,6 +4,7 @@ import "leaflet/dist/leaflet.css";
 import { useEffect, useRef } from "react";
 import type * as Leaflet from "leaflet";
 import type { LatLng } from "@/features/tracking/geo";
+import { useContentText } from "@/components/i18n/content-text";
 
 export type DestinationZone = Readonly<{ type: "branch" | "center"; id: string; name: string; lat: number; lng: number }>;
 
@@ -37,11 +38,12 @@ function text(value: string): HTMLElement {
  * Admin trip maps. Names are set as text because they are user-supplied.
  */
 export function DestinationMap({ label, attribution, zones, start, destination, onPickPoint, onPickZone, route = true }: Props) {
+  const tx = useContentText();
   const containerRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef<MapState | null>(null);
-  const latest = useRef({ attribution, zones, start, destination, onPickPoint, onPickZone, route });
+  const latest = useRef({ attribution, zones, start, destination, onPickPoint, onPickZone, route, tx });
   useEffect(() => {
-    latest.current = { attribution, zones, start, destination, onPickPoint, onPickZone, route };
+    latest.current = { attribution, zones, start, destination, onPickPoint, onPickZone, route, tx };
   });
 
   const draw = () => {
@@ -52,7 +54,7 @@ export function DestinationMap({ label, attribution, zones, start, destination, 
     layer.clearLayers();
     for (const zone of data.zones) {
       L.circleMarker([zone.lat, zone.lng], { radius: 7, className: "gps-map-destination", weight: 3, bubblingMouseEvents: false })
-        .bindTooltip(text(zone.name), { direction: "top" })
+        .bindTooltip(text(data.tx(zone.name)), { direction: "top" })
         .on("click", () => latest.current.onPickZone(zone))
         .addTo(layer);
     }
@@ -100,7 +102,7 @@ export function DestinationMap({ label, attribution, zones, start, destination, 
 
   useEffect(() => {
     draw();
-  }, [zones, start, destination]);
+  }, [zones, start, destination, tx]);
 
   return <div ref={containerRef} className="driver-destination-map" role="application" aria-label={label} />;
 }

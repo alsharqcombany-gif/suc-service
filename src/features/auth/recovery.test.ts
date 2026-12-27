@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { newRecoveryCode, newRecoveryTicket, parseRecoveryCode, RECOVERY_TICKET_SECONDS, recoveryCodeHash, recoveryCookieOptions, recoveryNumber, recoveryNumberHash, recoveryTicketHash } from "./recovery";
+import { newRecoveryCode, newRecoveryTicket, parseRecoveryCode, RECOVERY_TICKET_SECONDS, recoveryCodeHash, recoveryCookieOptions, recoveryRequests, recoveryRequestsCookie, recoveryTicketHash } from "./recovery";
 
 test("a new code is eight digits and differs from the last", () => {
   const codes = new Set(Array.from({ length: 200 }, newRecoveryCode));
@@ -22,21 +22,6 @@ test("the stored hash is bound to the account and the server's secret", () => {
   assert.throws(() => recoveryCodeHash("", "person@example.com", "12345678"));
 });
 
-test("the number the Admin asks for comes from the device's ticket, and cannot be worked out without the server's secret", () => {
-  const ticket = newRecoveryTicket();
-  const number = recoveryNumber("secret-a", ticket);
-  assert.match(number, /^[0-9]{4}$/);
-  assert.equal(number, recoveryNumber("secret-a", ticket));
-  assert.ok(new Set(Array.from({ length: 200 }, () => recoveryNumber("secret-a", newRecoveryTicket()))).size > 150);
-  assert.throws(() => recoveryNumber("", ticket));
-  const hash = recoveryNumberHash("secret-a", "Person@Example.com ", number);
-  assert.equal(hash, recoveryNumberHash("secret-a", "person@example.com", number));
-  assert.notEqual(hash, recoveryNumberHash("secret-a", "other@example.com", number));
-  assert.notEqual(hash, recoveryCodeHash("secret-a", "person@example.com", number));
-  for (const typed of [number, ` ${number} `, number.replace(/\d/g, (digit) => String.fromCharCode(0x660 + Number(digit)))]) assert.equal(parseRecoveryCode(typed, 4), number);
-  for (const typed of ["", "123", "12345", "12a4"]) assert.equal(parseRecoveryCode(typed, 4), null, typed);
-});
-
 test("a ticket is random and only well-formed ones are hashed", () => {
   const ticket = newRecoveryTicket();
   assert.match(recoveryTicketHash(ticket) ?? "", /^[0-9a-f]{64}$/);
@@ -45,4 +30,17 @@ test("a ticket is random and only well-formed ones are hashed", () => {
 
 test("the ticket cookie cannot be read by scripts or sent from other sites", () => {
   assert.deepEqual(recoveryCookieOptions(true), { httpOnly: true, sameSite: "strict", secure: true, path: "/", maxAge: RECOVERY_TICKET_SECONDS });
+  assert.equal(recoveryCookieOptions(true, 60).maxAge, 60);
+});
+
+test("three requests from a device, then ten minutes from the last one", () => {
+  const now = Date.parse("2026-12-27T12:00:00Z");
+  const after = (count: number, seconds: number) => recoveryRequests(recoveryRequestsCookie(count, now), now + seconds * 1000);
+  assert.deepEqual(recoveryRequests(undefined, now), { count: 0, wait: 0 });
+  assert.deepEqual(after(1, 5), { count: 1, wait: 0 });
+  assert.deepEqual(after(2, 599), { count: 2, wait: 0 });
+  assert.deepEqual(after(3, 0), { count: 3, wait: 600 });
+  assert.deepEqual(after(3, 599), { count: 3, wait: 1 });
+  assert.deepEqual(after(3, 600), { count: 0, wait: 0 });
+  for (const bad of ["", "3", "3.x", "0.1798372800", "-1.1798372800", "3.9999999999"]) assert.deepEqual(recoveryRequests(bad, now), { count: 0, wait: 0 }, bad);
 });

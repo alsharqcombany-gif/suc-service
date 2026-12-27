@@ -17,6 +17,7 @@ import { faultTypeLabel, faultTypeOptions } from "@/features/maintenance/fault-t
 import { Card } from "@/components/layout/card";
 import { TabBar, TabPanel } from "@/components/layout/tabs";
 import { LoadMoreButton, REGISTER_PAGE_SIZE, useLoadMore } from "@/components/layout/load-more";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Tab = "vehicles" | "cards";
 
@@ -26,6 +27,7 @@ const STATUS_TONE: Record<VehicleRow["status"], string> = { operational: "tone-s
 
 /** Follow-up "Vehicles and maintenance": every branch's fleet and cards, read-only, with bookmarks. */
 export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props) {
+  const tx = useContentText();
   const copy = messages.monitor.vehicles;
   // Column labels: table headers on wide screens, card labels on phones (same order as the cells).
   const vehicleColumns = Object.values(copy.columns);
@@ -41,8 +43,8 @@ export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props)
   const savedCards = useMemo(() => new Set(data.savedCards), [data.savedCards]);
 
   const stats = vehicleStats(data.vehicles);
-  const vehicles = useMemo(() => filterVehicles(data.vehicles, filters), [data.vehicles, filters]);
-  const cards = useMemo(() => sortCards(filterCards(data.cards, cardFilters), "updated"), [data.cards, cardFilters]);
+  const vehicles = useMemo(() => filterVehicles(data.vehicles, filters, tx), [data.vehicles, filters, tx]);
+  const cards = useMemo(() => sortCards(filterCards(data.cards, cardFilters, tx), "updated"), [data.cards, cardFilters, tx]);
   const supervisors = useMemo(() => {
     const map = new Map<string, string>();
     for (const row of data.vehicles) if (row.supervisorId && row.supervisorName) map.set(row.supervisorId, row.supervisorName);
@@ -94,7 +96,7 @@ export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props)
                 {copy.branch}
                 <select className="select" value={filters.branchId} onChange={(event) => { const value = event.currentTarget.value; setFilters((current) => ({ ...current, branchId: value })); }}>
                   <option value="">{fleet.common.all}</option>
-                  {data.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                  {data.branches.map((branch) => <option key={branch.id} value={branch.id}>{tx(branch.name)}</option>)}
                 </select>
               </label>
               <label className="field compact">
@@ -116,7 +118,7 @@ export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props)
                 {copy.faultType}
                 <select className="select" value={filters.faultType} onChange={(event) => { const value = event.currentTarget.value as VehicleFilters["faultType"]; setFilters((current) => ({ ...current, faultType: value })); }}>
                   <option value="">{fleet.common.all}</option>
-                  {faultTypeOptions(data.vehicles, locale, fleet.faultTypes).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  {faultTypeOptions(data.vehicles, locale, fleet.faultTypes, tx).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
               </label>
             </div>
@@ -141,16 +143,16 @@ export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props)
                           <td>
                             <span className="cell-primary">
                               <Link href={href} onClick={(event) => event.stopPropagation()} aria-label={fill(copy.openVehicle, { plate: row.plate })}><strong>{row.plate}</strong></Link>
-                              {row.description ? <small>{row.description}</small> : null}
+                              {row.description ? <small>{tx(row.description)}</small> : null}
                             </span>
                           </td>
-                          <td data-label={vehicleColumns[1]}>{row.branchName}</td>
+                          <td data-label={vehicleColumns[1]}>{tx(row.branchName)}</td>
                           <td data-label={vehicleColumns[2]}>{row.supervisorName ?? <span className="cell-muted">{copy.unassigned}</span>}</td>
                           <td data-label={vehicleColumns[3]}>
                             <span className={`status sm ${row.late ? "tone-danger" : STATUS_TONE[row.status]}`}>{row.late ? copy.late : fleet.vehicleStatuses[row.status]}</span>
                           </td>
-                          <td data-label={vehicleColumns[4]}>{row.centerName ?? "—"}</td>
-                          <td data-label={vehicleColumns[5]}>{row.faultType ? <span className={`status xs no-dot ${faultTone(row.faultType)}`}>{faultTypeLabel(row.faultType, row.faultTypeNames, locale, fleet.faultTypes)}</span> : "—"}</td>
+                          <td data-label={vehicleColumns[4]}>{tx(row.centerName) ?? "—"}</td>
+                          <td data-label={vehicleColumns[5]}>{row.faultType ? <span className={`status xs no-dot ${faultTone(row.faultType)}`}>{tx(faultTypeLabel(row.faultType, row.faultTypeNames, locale, fleet.faultTypes))}</span> : "—"}</td>
                           <td className="num" data-label={vehicleColumns[6]}>{format.number(row.cardCount)}</td>
                           <td data-label={vehicleColumns[7]}>{format.date(row.workshopEntryAt)}</td>
                           <td className={row.late ? "cell-overdue" : undefined} data-label={vehicleColumns[8]}>{format.date(row.dueAt)}</td>
@@ -176,14 +178,14 @@ export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props)
                 {copy.branch}
                 <select className="select" value={cardFilters.branchId} onChange={(event) => { const value = event.currentTarget.value; setCardFilters((current) => ({ ...current, branchId: value })); }}>
                   <option value="">{fleet.common.all}</option>
-                  {data.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                  {data.branches.map((branch) => <option key={branch.id} value={branch.id}>{tx(branch.name)}</option>)}
                 </select>
               </label>
               <label className="field compact">
                 {copy.faultType}
                 <select className="select" value={cardFilters.faultType} onChange={(event) => { const value = event.currentTarget.value; setCardFilters((current) => ({ ...current, faultType: value })); }}>
                   <option value="">{fleet.common.all}</option>
-                  {faultTypeOptions(data.cards, locale, fleet.faultTypes).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  {faultTypeOptions(data.cards, locale, fleet.faultTypes, tx).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
               </label>
               <label className="field compact">
@@ -215,8 +217,8 @@ export function VehiclesWorkspace({ locale, messages, data, initialTab }: Props)
                       return (
                         <tr key={card.id} className="is-clickable" onClick={() => router.push(href)}>
                           <td><Link href={href} onClick={(event) => event.stopPropagation()}><strong>{cardCode(card.number)}</strong></Link></td>
-                          <td data-label={cardColumns[1]}><span className="cell-primary"><strong>{card.plate}</strong><small>{card.branchName}</small></span></td>
-                          <td data-label={cardColumns[2]}>{card.centerName ?? "—"}</td>
+                          <td data-label={cardColumns[1]}><span className="cell-primary"><strong>{card.plate}</strong><small>{tx(card.branchName)}</small></span></td>
+                          <td data-label={cardColumns[2]}>{tx(card.centerName) ?? "—"}</td>
                           <td data-label={cardColumns[3]}>
                             <span className={`status sm ${STAGE_TONE[card.stage]}`}>{fleet.stages[card.stage]}</span>
                             {card.stage === "on_hold" && card.holdReason ? <small className="cell-muted fleet-cell-sub">{fleet.holdReasons[card.holdReason]}</small> : null}

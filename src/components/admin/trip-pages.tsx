@@ -9,6 +9,7 @@ import { getCurrentRole } from "@/features/auth/session";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 /**
  * Trip detail and movement history bodies shared by Admin, Follow-up and the
@@ -44,9 +45,9 @@ export async function TripDetailContent({ locale, messages, userId }: Base) {
   }
   const photos = detail ? await listUserPhotos(userId).catch((error: unknown) => { reportPhotoError("detailPhotos", error); return null; }) : null;
   if (!detail) {
-    return <Missing title={failed ? copy.loadError : copy.notFoundTitle} description={copy.notFoundDescription} failed={failed} backHref={tripsPath} backLabel={copy.back} />;
+    return <TranslatedContent locale={locale}><Missing title={failed ? copy.loadError : copy.notFoundTitle} description={copy.notFoundDescription} failed={failed} backHref={tripsPath} backLabel={copy.back} /></TranslatedContent>;
   }
-  return <TripDetailWorkspace locale={locale} messages={messages} userId={userId} initial={detail} photos={photos} tripsPath={tripsPath} canCloseTrip={hasPermission(role, "trips:close")} />;
+  return <TranslatedContent locale={locale}><TripDetailWorkspace locale={locale} messages={messages} userId={userId} initial={detail} photos={photos} tripsPath={tripsPath} canCloseTrip={hasPermission(role, "trips:close")} /></TranslatedContent>;
 }
 
 export async function MovementHistoryContent({ locale, messages, userId, month, trip }: Base & Readonly<{ month: string | undefined; trip: string | undefined }>) {
@@ -61,7 +62,7 @@ export async function MovementHistoryContent({ locale, messages, userId, month, 
     failed = true;
   }
   if (!history) {
-    return <Missing title={failed ? copy.loadError : copy.notFoundTitle} description={copy.notFoundDescription} failed={failed} backHref={`${tripsPath}/${userId}`} backLabel={copy.back} />;
+    return <TranslatedContent locale={locale}><Missing title={failed ? copy.loadError : copy.notFoundTitle} description={copy.notFoundDescription} failed={failed} backHref={`${tripsPath}/${userId}`} backLabel={copy.back} /></TranslatedContent>;
   }
-  return <MovementHistoryWorkspace key={history.month.key} locale={locale} messages={messages} userId={userId} history={history} tripsPath={tripsPath} />;
+  return <TranslatedContent locale={locale}><MovementHistoryWorkspace key={history.month.key} locale={locale} messages={messages} userId={userId} history={history} tripsPath={tripsPath} /></TranslatedContent>;
 }

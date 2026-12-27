@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import { getSupabasePublicEnv, isPrivilegedSupabaseKey, SupabaseConfigError } from "./env";
+import { noticeContentWrites } from "./content-writes";
 import { fetchWithTimeout } from "./timeout";
 
 /**
@@ -24,7 +25,7 @@ export function createSupabaseAdminClient() {
   }
 
   return createClient(url, secretKey, {
-    global: { fetch: fetchWithTimeout() },
+    global: { fetch: noticeContentWrites(fetchWithTimeout()) },
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
 }

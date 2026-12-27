@@ -17,6 +17,7 @@ import { faultTypeLabel } from "@/features/maintenance/fault-types";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Props = Readonly<{
   locale: Locale;
@@ -51,6 +52,7 @@ const ALERT_TONE: Record<CardAlert["kind"], string> = {
 
 /** Maintenance Supervisor dashboard (design: prime-branch-design/Maintenance Officer, #dashboard). Every figure comes from the supervisor's own data. */
 export function SupervisorDashboard({ locale, messages, cards, workshops, generatedAt, assignedPanel }: Props) {
+  const tx = useContentText();
   const copy = messages.supervisor.dashboard;
   const fleet = messages.fleet;
   const router = useRouter();
@@ -72,7 +74,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
 
   const metrics = useMemo(() => (cards ? supervisorMetrics(cards, now) : null), [cards, now]);
   const openCards = useMemo(() => (cards ? dashboardCards(cards, now) : []), [cards, now]);
-  const rows = useMemo(() => filterCards(openCards, { ...EMPTY_FILTERS, query }), [openCards, query]);
+  const rows = useMemo(() => filterCards(openCards, { ...EMPTY_FILTERS, query }, tx), [openCards, query, tx]);
   const alerts = useMemo(() => (cards ? cardAlerts(cards, now) : []), [cards, now]);
   const busy = useMemo(() => (workshops ? busyWorkshops(workshops) : []), [workshops]);
   // A new search starts the table again from its first batch.
@@ -145,7 +147,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
     const values = { code: cardCode(alert.card.number), plate: alert.card.plate };
     switch (alert.kind) {
       case "past_due": return fill(copy.alerts.bodies.past_due, { ...values, days: n(daysPastDue(alert.card, now)) });
-      case "on_hold": return fill(copy.alerts.bodies.on_hold, { ...values, reason: alert.card.holdNote || (alert.card.holdReason ? fleet.holdReasons[alert.card.holdReason] : fleet.stages.on_hold) });
+      case "on_hold": return fill(copy.alerts.bodies.on_hold, { ...values, reason: tx(alert.card.holdNote) || (alert.card.holdReason ? fleet.holdReasons[alert.card.holdReason] : fleet.stages.on_hold) });
       default: return fill(copy.alerts.bodies[alert.kind], values);
     }
   }
@@ -214,15 +216,15 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
                                 {/* The vehicle shares the card's cell (UI review 2026-12-22): as its own column in half the
                                     dashboard, the plate broke one letter per line. */}
                                 <small className="supervisor-plate">{card.plate}</small>
-                                <small>{[card.branchName, format.date(card.openedAt)].filter(Boolean).join(" · ")}</small>
+                                <small>{[tx(card.branchName), format.date(card.openedAt)].filter(Boolean).join(" · ")}</small>
                               </span>
                               {lateDays ? <span className="status xs tone-danger">{fill(copy.table.lateDays, { days: n(lateDays) })}</span> : null}
                             </div>
                           </td>
                           <td data-label={faultHeader}>
                             <span className="supervisor-cell-stack">
-                              <span className={`status xs no-dot ${faultTone(card.faultType)}`}>{faultTypeLabel(card.faultType, card.faultTypeNames, locale, fleet.faultTypes)}</span>
-                              <small>{card.centerName ?? "—"}</small>
+                              <span className={`status xs no-dot ${faultTone(card.faultType)}`}>{tx(faultTypeLabel(card.faultType, card.faultTypeNames, locale, fleet.faultTypes))}</span>
+                              <small>{tx(card.centerName) ?? "—"}</small>
                             </span>
                           </td>
                           <td data-label={statusHeader}>
@@ -277,11 +279,11 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
             <ul className="supervisor-workshops" id="supervisor-workshop-list">
               {workshopsPage.visible.map((workshop) => (
                 <li key={workshop.id}>
-                  <Link className="supervisor-workshop" href={`/workshops/${workshop.id}`} aria-label={fill(copy.workshops.openWorkshop, { name: workshop.name })}>
+                  <Link className="supervisor-workshop" href={`/workshops/${workshop.id}`} aria-label={fill(copy.workshops.openWorkshop, { name: tx(workshop.name) })}>
                     <span className="supervisor-workshop-head">
                       <span>
-                        <strong>{workshop.name}</strong>
-                        <small>{[fleet.workshopKinds[workshop.kind], workshop.branchName].filter(Boolean).join(" · ")}</small>
+                        <strong>{tx(workshop.name)}</strong>
+                        <small>{[fleet.workshopKinds[workshop.kind], tx(workshop.branchName)].filter(Boolean).join(" · ")}</small>
                       </span>
                       <span className={`status xs ${WORKSHOP_STATE_TONE[workshop.state]}`}>{fleet.workshops.states[workshop.state]}</span>
                     </span>

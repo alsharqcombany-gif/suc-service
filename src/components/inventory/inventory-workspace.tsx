@@ -1,5 +1,6 @@
 "use client";
 
+import { inBothLanguages } from "@/features/translation/model";
 import { useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
@@ -13,10 +14,10 @@ import { moneyFormatter, quantityFormatter } from "@/components/wallet/format";
 import { recordInventoryMovementAction, saveInventoryItemAction } from "@/features/inventory/actions";
 import { INVENTORY_UNITS, ITEM_NAME_MAX, NOTE_MAX, PART_NUMBER_MAX, isLowStock, stockValue, type InventoryError, type InventoryItem, type InventoryUnit, type MovementKind } from "@/features/inventory/model";
 import type { InventoryData } from "@/features/inventory/server";
-import { entryCode } from "@/features/wallet/model";
 import type { CardChoice } from "@/features/wallet/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useContentText } from "@/components/i18n/content-text";
 
 const STAT_ICONS = {
   items: "m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3ZM4 7.5l8 4.5 8-4.5M12 12v9",
@@ -31,6 +32,7 @@ export function InventoryWorkspace({ locale, messages, data, title, cards }: Rea
   title: string;
   cards: readonly CardChoice[];
 }>) {
+  const tx = useContentText();
   const copy = messages.wallet.inventory;
   const router = useRouter();
   const toast = useToast();
@@ -43,8 +45,8 @@ export function InventoryWorkspace({ locale, messages, data, title, cards }: Rea
 
   const shown = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return term ? data.items.filter((item) => item.name.toLowerCase().includes(term) || (item.partNumber ?? "").toLowerCase().includes(term)) : data.items;
-  }, [data.items, search]);
+    return term ? data.items.filter((item) => inBothLanguages(item.name, tx).toLowerCase().includes(term) || (item.partNumber ?? "").toLowerCase().includes(term)) : data.items;
+  }, [data.items, search, tx]);
   // A search result (`?item=`) shows that part, highlighted.
   const focusId = useFocusTarget("item", shown);
   const low = data.items.filter(isLowStock).length;
@@ -106,7 +108,7 @@ export function InventoryWorkspace({ locale, messages, data, title, cards }: Rea
                     <tr key={item.id} data-focus={`item:${item.id}`} className={item.id === focusId ? "is-focused" : undefined}>
                       <td className="vehicle-name">
                         <span className="cell-primary">
-                          <strong>{item.name}</strong>
+                          <strong>{tx(item.name)}</strong>
                           {item.partNumber ? <small dir="auto">{fill(copy.items.partNumber, { number: item.partNumber })}</small> : null}
                         </span>
                       </td>
@@ -131,31 +133,6 @@ export function InventoryWorkspace({ locale, messages, data, title, cards }: Rea
                 </tbody>
               </table>
             </div>
-          )}
-        </Card>
-
-        <Card as="article" span title={copy.movements.title}>
-          {data.movements.length === 0 ? (
-            <div className="empty-state centered" role="status"><strong>{copy.movements.empty}</strong></div>
-          ) : (
-            <ul className="wallet-messages">
-              {data.movements.map((movement) => (
-                <li key={movement.id}>
-                  <span className={`status sm ${movement.kind === "in" ? "tone-success" : "tone-info"}`}>{movement.kind === "in" ? copy.movements.in : copy.movements.out}</span>
-                  <strong>{movement.itemName} · {qty(movement.quantity)}</strong>
-                  <small>
-                    {[
-                      fill(copy.movements.after, { quantity: qty(movement.quantityAfter) }),
-                      movement.card ? fill(copy.movements.card, { number: movement.card.number }) : null,
-                      movement.walletEntryNumber ? fill(copy.movements.entry, { code: entryCode(movement.walletEntryNumber) }) : null,
-                      movement.actor,
-                      format.dateTime(movement.createdAt),
-                    ].filter(Boolean).join(" · ")}
-                  </small>
-                  {movement.note ? <p dir="auto">{movement.note}</p> : null}
-                </li>
-              ))}
-            </ul>
           )}
         </Card>
       </section>
@@ -237,6 +214,7 @@ function ItemDialog({ item, messages, onClose, onSaved }: Readonly<{ item: Inven
 function MovementDialog({ item, kind, locale, messages, cards, onClose, onSaved }: Readonly<{
   item: InventoryItem; kind: MovementKind; locale: Locale; messages: Messages; cards: readonly CardChoice[]; onClose: () => void; onSaved: () => void;
 }>) {
+  const tx = useContentText();
   const copy = messages.wallet.inventory;
   const qty = quantityFormatter(locale);
   const [busy, setBusy] = useState(false);
@@ -264,7 +242,7 @@ function MovementDialog({ item, kind, locale, messages, cards, onClose, onSaved 
   }
 
   return (
-    <FleetModal open onClose={() => { if (!busy) onClose(); }} titleId="inventory-move-title" title={fill(kind === "in" ? copy.movement.inTitle : copy.movement.outTitle, { name: item.name })} description={fill(copy.movement.available, { quantity: `${qty(item.quantity)} ${copy.units[item.unit]}` })} busy={busy}>
+    <FleetModal open onClose={() => { if (!busy) onClose(); }} titleId="inventory-move-title" title={fill(kind === "in" ? copy.movement.inTitle : copy.movement.outTitle, { name: tx(item.name) })} description={fill(copy.movement.available, { quantity: `${qty(item.quantity)} ${copy.units[item.unit]}` })} busy={busy}>
       <form className="fleet-form" onSubmit={submit} aria-busy={busy || undefined}>
         <fieldset className="fleet-fieldset wallet-form" disabled={busy}>
           <label className="field">
@@ -281,7 +259,7 @@ function MovementDialog({ item, kind, locale, messages, cards, onClose, onSaved 
               <span className="field-label">{copy.movement.card}</span>
               <select className="select" value={cardId} onChange={(event) => setCardId(event.currentTarget.value)} aria-invalid={error === "invalidCard" || error === "cardOtherBranch" || undefined}>
                 <option value="">{copy.movement.noCard}</option>
-                {cards.map((card) => <option key={card.id} value={card.id}>{`#${card.number} · ${card.plate} · ${card.title}`}</option>)}
+                {cards.map((card) => <option key={card.id} value={card.id}>{`#${card.number} · ${card.plate} · ${tx(card.title)}`}</option>)}
               </select>
             </label>
           )}

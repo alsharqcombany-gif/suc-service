@@ -1,7 +1,8 @@
 import { riyadhDateKey, riyadhDayStart } from "../reports/model";
 import { locales, type Locale } from "../../i18n/config";
-import { isTaskTypeKey, MAX_PHOTOS, TASK_TYPE_NAME_MAX, TASK_TYPE_NAME_MIN, TASK_TYPES, type TaskType, type PhotoMinimums, type TaskTypeNames, type WorkStatus } from "../work/model";
+import { isTaskTypeKey, MAX_PHOTOS, TASK_TYPE_NAME_MAX, TASK_TYPE_NAME_MIN, TASK_TYPES, CUSTOM_READING_ID, CUSTOM_READING_KINDS, CUSTOM_READINGS_MAX, READING_NAME_MAX, READING_TIMINGS, READINGS, type CustomReading, type Reading, type ReadingRule, type ReadingTiming, type TaskType, type PhotoMinimums, type TaskTypeNames, type WorkStatus } from "../work/model";
 import { DEFAULT_FAULT_ACTION, isFaultAction, type FaultAction } from "../faults/model";
+import { fillNames } from "../translation/model";
 
 /**
  * Excellence & evaluation dashboard (لوحة التميز والتقييم) and the task-type
@@ -37,6 +38,8 @@ export type TaskTypeCard = Readonly<{
   minPhotos: PhotoMinimums;
   /** Target time in minutes (null = none); copied onto tasks at start (migration 20261212090000). */
   allottedMinutes: number | null;
+  /** Vehicle readings its Workers give, and when (2026-12-27); a reading left out is not asked. */
+  readings: ReadingRule;
   /** The only branch whose Workers see the type; null = every branch. */
   branchId: string | null;
   /** Signed URL of the image the Admin uploaded; null = the built-in icon. */
@@ -46,7 +49,7 @@ export type TaskTypeCard = Readonly<{
   updatedAt: string;
 }>;
 
-export type RatingError = "invalidTaskType" | "invalidRating" | "invalidFaultAction" | "invalidNames" | "invalidPhotos" | "invalidTime" | "invalidBranch" | "inUse" | "builtin" | "notFound" | "forbidden" | "failed";
+export type RatingError = "invalidTaskType" | "invalidRating" | "invalidFaultAction" | "invalidNames" | "invalidPhotos" | "invalidReadings" | "invalidTime" | "invalidBranch" | "inUse" | "builtin" | "notFound" | "forbidden" | "failed";
 
 /** Image of a task type (user request 2026-12-21): longest side sent by the device, and largest file accepted (mirror of the bucket's limit). */
 export const TASK_TYPE_IMAGE_EDGE = 256;
@@ -57,9 +60,42 @@ export type TaskTypeImageError = "invalidImage" | "imageTooLarge" | "notFound" |
 export const ALLOTTED_MINUTES_MAX = 1440;
 
 /** Allotted time and branch of any type (user decision 2026-12-12). */
-export type TaskTypeSettings = Readonly<{ allottedMinutes: number | null; branchId: string | null; /** 2026-12-22; absent = "continue". */ faultAction: FaultAction }>;
+export type TaskTypeSettings = Readonly<{ allottedMinutes: number | null; branchId: string | null; /** 2026-12-22; absent = "continue". */ faultAction: FaultAction; /** 2026-12-27; absent = none. */ readings: ReadingRule }>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const isTiming = (value: unknown): value is ReadingTiming => (READING_TIMINGS as readonly unknown[]).includes(value);
+
+/** The readings the Admin added: each with its own id, a name, a kind and a timing; no name twice. */
+function parseCustomReadings(raw: unknown): CustomReading[] | null {
+  if (raw == null) return [];
+  if (!Array.isArray(raw) || raw.length > CUSTOM_READINGS_MAX) return null;
+  const custom: CustomReading[] = [];
+  for (const item of raw as unknown[]) {
+    const { id, name: typed, kind, timing } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+    const name = normalizeTaskTypeName(typed);
+    if (typeof id !== "string" || !CUSTOM_READING_ID.test(id) || !isTiming(timing) || !(CUSTOM_READING_KINDS as readonly unknown[]).includes(kind)) return null;
+    if (name.length < 2 || name.length > READING_NAME_MAX || custom.some((other) => other.id === id || other.name === name)) return null;
+    custom.push({ id, name, kind: kind as CustomReading["kind"], timing });
+  }
+  return custom;
+}
+
+/** The readings a type asks for: each "before", "after", "both", or empty / "none" = not asked; and the added ones. */
+function parseReadingRule(raw: unknown): ReadingRule | null {
+  if (raw == null) return {};
+  if (typeof raw !== "object") return null;
+  const source = raw as Record<string, unknown>;
+  const rule: Partial<Record<Reading, ReadingTiming>> = {};
+  for (const reading of READINGS) {
+    const timing = source[reading];
+    if (timing == null || timing === "" || timing === "none") continue;
+    if (!isTiming(timing)) return null;
+    rule[reading] = timing;
+  }
+  const custom = parseCustomReadings(source.custom);
+  return custom && (custom.length > 0 ? { ...rule, custom } : rule);
+}
 
 /**
  * Validates the allotted time (empty = no target, else whole minutes from 1 to
@@ -81,7 +117,9 @@ export function parseTaskTypeSettings(raw: unknown): { ok: true; value: TaskType
   // What a fault report does to the task (2026-12-22): missing (an older form) = continue.
   const faultAction = source.faultAction == null || source.faultAction === "" ? DEFAULT_FAULT_ACTION : source.faultAction;
   if (!isFaultAction(faultAction)) return { ok: false, error: "invalidFaultAction" };
-  return { ok: true, value: { allottedMinutes, branchId: branch === "" ? null : branch.toLowerCase(), faultAction } };
+  const readings = parseReadingRule(source.readings);
+  if (!readings) return { ok: false, error: "invalidReadings" };
+  return { ok: true, value: { allottedMinutes, branchId: branch === "" ? null : branch.toLowerCase(), faultAction, readings } };
 }
 
 /** Whether a Worker of `branchId` may use a type limited to `typeBranchId` (null = all branches). */
@@ -124,8 +162,10 @@ export function normalizeTaskTypeName(value: unknown): string {
 /** Validates the four names of an added type. */
 export function parseTaskTypeNames(raw: Readonly<Record<string, unknown>>): { ok: true; value: TaskTypeNames } | { ok: false; error: RatingError } {
   const names = {} as Record<Locale, string>;
+  // Typed in one language at least; the rest take it and are translated automatically.
+  const filled = fillNames(raw);
   for (const locale of locales) {
-    const name = normalizeTaskTypeName(raw[locale]);
+    const name = normalizeTaskTypeName(filled[locale]);
     if (name.length < TASK_TYPE_NAME_MIN || name.length > TASK_TYPE_NAME_MAX) return { ok: false, error: "invalidNames" };
     names[locale] = name;
   }

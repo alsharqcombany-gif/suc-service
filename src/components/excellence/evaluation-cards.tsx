@@ -9,7 +9,7 @@ import { CancelIcon, ClipboardIcon, EditIcon, EyeIcon, EyeOffIcon, PlusIcon, Sav
 import { addTaskType, removeTaskType, renameAddedTaskType, saveEvaluationCard, setTaskTypeVisibility } from "@/features/excellence/actions";
 import { ALLOTTED_MINUTES_MAX, TASK_EVALUATION_CHOICES, type RatingError, type TaskTypeCard, type TaskTypeImageError } from "@/features/excellence/model";
 import type { BranchChoice } from "@/features/work/server";
-import { MAX_PHOTOS, TASK_TYPE_NAME_MAX, taskTypeName, type PhotoMinimums, type TaskType } from "@/features/work/model";
+import { MAX_PHOTOS, READINGS, TASK_TYPE_NAME_MAX, taskTypeName, type PhotoMinimums, type ReadingRule, type TaskType } from "@/features/work/model";
 import { locales, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { RecordGrid, RecordTile, SectionToolbar } from "@/components/layout/record-tile";
@@ -18,6 +18,8 @@ import { TaskTypeIcon } from "@/components/excellence/task-type-icon";
 import { saveTaskTypeImage, TaskTypeImageField, type TaskTypeImageChange } from "@/components/excellence/task-type-image-field";
 import { FormSection, InputWithUnit, LocalizedNameFields } from "@/components/fleet/form-layout";
 import { DEFAULT_FAULT_ACTION, FAULT_ACTIONS } from "@/features/faults/model";
+import { ReadingRuleFields, readingRuleOf } from "@/components/excellence/reading-rule-fields";
+import { useContentText } from "@/components/i18n/content-text";
 
 
 type Editing = { mode: "new" } | { mode: "edit"; key: TaskType };
@@ -31,10 +33,11 @@ type Result = { ok: true } | { ok: false; error: RatingError | TaskTypeImageErro
  * 0 = optional, an optional allotted time in minutes, and all branches or one
  * branch), edits added types (names, photos), the rating, time and branch of
  * any type, hides or shows any type, and deletes an added type that no task
- * uses. Any type can have an image, shown beside it wherever it is chosen (2026-12-21). Each type also says what a
+ * uses. Any type can ask for vehicle readings (odometer, fuel, oil, and others the Admin names) before, after or both (2026-12-27). Any type can have an image, shown beside it wherever it is chosen (2026-12-21). Each type also says what a
  * fault report does to its tasks: transfer them to maintenance or let them continue (2026-12-22). Server actions authorize `evaluations:manage`.
  */
 export function TaskTypesSection({ locale, messages, types, branches }: Readonly<{ locale: Locale; messages: Messages; types: TaskTypeCard[] | null; branches: BranchChoice[] | null }>) {
+  const tx = useContentText();
   const copy = messages.excellence.cards;
   const faults = messages.faults;
   const router = useRouter();
@@ -45,13 +48,17 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
   const [pending, startTransition] = useTransition();
   const [confirm, confirmNode] = useConfirm();
   const cards = types ?? [];
-  const nameOf = (card: TaskTypeCard) => taskTypeName(card.key, card.names, locale, messages.monitor.taskTypes);
+  const nameOf = (card: TaskTypeCard) => tx(taskTypeName(card.key, card.names, locale, messages.monitor.taskTypes));
   const current = editing?.mode === "edit" ? cards.find((card) => card.key === editing.key) : undefined;
   const askNames = editing?.mode === "new" || (current !== undefined && !current.builtin);
   const photoSummary = (min: PhotoMinimums) => min.before === 0 && min.after === 0
     ? copy.photosNone
     : fill(copy.photosSummary, { before: format.number(min.before), after: format.number(min.after) });
-  const branchName = (id: string | null) => id === null ? copy.allBranches : (branches ?? []).find((branch) => branch.id === id)?.name ?? copy.unknownBranch;
+  const readingsSummary = (rule: ReadingRule) => [
+    ...READINGS.flatMap((reading) => rule[reading] ? [{ name: copy.readingNames[reading], timing: rule[reading] }] : []),
+    ...(rule.custom ?? []).map(({ name, timing }) => ({ name: tx(name), timing })),
+  ].map(({ name, timing }) => `${name} (${copy.readingTimings[timing]})`).join(" · ");
+  const branchName = (id: string | null) => id === null ? copy.allBranches : tx((branches ?? []).find((branch) => branch.id === id)?.name) ?? copy.unknownBranch;
   // A type limited to a branch missing from the list (list failed to load) keeps its value as a choice.
   const branchOptions = (selected: string | null) => {
     const list = branches ?? [];
@@ -86,7 +93,7 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
     // «بتقييم» / «بدون تقييم» (user request 2026-12-19): whether the type's tasks count in evaluations.
     const evaluated = form.get("evaluated");
     // What a fault report does to the type's tasks (2026-12-22).
-    const settings = { allottedMinutes: form.get("allotted-minutes"), branchId: form.get("branch"), faultAction: form.get("fault-action") };
+    const settings = { allottedMinutes: form.get("allotted-minutes"), branchId: form.get("branch"), faultAction: form.get("fault-action"), readings: readingRuleOf(form) };
     if (editing.mode === "new") {
       perform(async () => {
         const added = await addTaskType(names, evaluated, photos, settings);
@@ -146,6 +153,7 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
               </>}
               meta={[
                 { key: "photos", icon: MetaIcons.photos, text: photoSummary(card.minPhotos) },
+                ...(readingsSummary(card.readings) ? [{ key: "readings", icon: MetaIcons.readings, text: readingsSummary(card.readings) }] : []),
                 { key: "time", icon: MetaIcons.time, text: card.allottedMinutes !== null ? fill(copy.allottedSummary, { minutes: format.number(card.allottedMinutes) }) : copy.allottedNone },
                 { key: "branch", icon: MetaIcons.branch, text: branchName(card.branchId) },
                 { key: "rating", icon: MetaIcons.rating, text: card.evaluated ? copy.rated : copy.noRating },
@@ -176,7 +184,7 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
             <TaskTypeImageField messages={messages} type={current?.key ?? ""} imageUrl={current?.imageUrl ?? null} disabled={pending} onChange={setImage} />
             {askNames ? (
               <>
-                <LocalizedNameFields title={copy.names} labels={copy.nameIn} values={current?.names} maxLength={TASK_TYPE_NAME_MAX} focusLocale={locale} disabled={pending} />
+                <LocalizedNameFields copy={messages.translation} title={copy.names} labels={copy.nameIn} values={current?.names} maxLength={TASK_TYPE_NAME_MAX} focusLocale={locale} disabled={pending} />
                 <FormSection title={copy.photos} hint={copy.photosHint} columns={2} id="evaluation-photos" disabled={pending}>
                   {(["before", "after"] as const).map((side) => (
                     <label key={side} className="field">
@@ -199,6 +207,7 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
             ) : current?.builtin ? (
               <p className="evaluation-card-hint">{photoSummary(current.minPhotos)} · {copy.photosBuiltinNote}</p>
             ) : null}
+            <ReadingRuleFields messages={messages} type={current?.key ?? ""} rule={current?.readings} disabled={pending} />
             <FormSection title={copy.settingsTitle} columns={2} disabled={pending}>
               <label className="field">
                 <span className="field-label">{copy.rating}</span>
@@ -242,7 +251,7 @@ export function TaskTypesSection({ locale, messages, types, branches }: Readonly
                   aria-invalid={error === copy.errors.invalidBranch || undefined}
                 >
                   <option value="">{copy.allBranches}</option>
-                  {branchOptions(current?.branchId ?? null).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                  {branchOptions(current?.branchId ?? null).map((branch) => <option key={branch.id} value={branch.id}>{tx(branch.name)}</option>)}
                 </select>
                 <small id="evaluation-branch-hint" className="field-hint">{branches === null ? copy.branchesLoadError : copy.branchHint}</small>
               </label>

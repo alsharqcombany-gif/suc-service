@@ -1,5 +1,6 @@
 "use client";
 
+import type { ContentText } from "@/features/translation/model";
 import { useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -28,6 +29,7 @@ import { Card } from "@/components/layout/card";
 import { useClock } from "@/components/layout/use-clock";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { useToast } from "@/components/fleet/toast";
+import { useContentText } from "@/components/i18n/content-text";
 
 /** Tone per live stage: scheduled is neutral, waiting for a reply is pending (brand), as in the design system's badge mapping. */
 export const STAGE_TONE: Record<TaskStage, string> = { scheduled: "tone-neutral", awaiting_shift: "tone-neutral", awaiting_acceptance: "tone-brand", not_started: "tone-info", in_progress: "tone-warning", on_hold: "tone-violet", completed: "tone-success" };
@@ -36,8 +38,8 @@ export const STAGE_TONE: Record<TaskStage, string> = { scheduled: "tone-neutral"
 const HOLD_REFRESH_MS = 30_000;
 const watchesClock = (task: AssignedTask) => task.hold.paused || task.hold.requested || (task.status === "new" && task.scheduledAt !== null);
 
-function typeLabel(task: AssignedTask, locale: Locale, messages: Messages): string {
-  return task.taskType ? taskTypeName(task.taskType, task.taskTypeNames, locale, messages.monitor.taskTypes) : messages.assignments.noType;
+function typeLabel(task: AssignedTask, locale: Locale, messages: Messages, tx: ContentText): string {
+  return task.taskType ? tx(taskTypeName(task.taskType, task.taskTypeNames, locale, messages.monitor.taskTypes)) : messages.assignments.noType;
 }
 
 /** The vehicle and card a task is about, for its meta line. */
@@ -53,13 +55,13 @@ function startLine(task: AssignedTask, messages: Messages, format: ReturnType<ty
 }
 
 /** The hold of a task in progress: until when (or until resumed), a request waiting or rejected, and the reason; null when none. */
-function holdLine(task: AssignedTask, messages: Messages, format: ReturnType<typeof formatters>): string | null {
+function holdLine(task: AssignedTask, messages: Messages, format: ReturnType<typeof formatters>, tx: ContentText): string | null {
   if (task.status !== "in_progress") return null;
   const copy = messages.assignments.hold;
   const ops = messages.operations.hold;
   const state = task.hold.paused ? (task.hold.until ? fill(copy.onHold, { time: format.time(task.hold.until) }) : copy.onHoldOpen)
     : task.hold.requested ? ops.pending : task.hold.rejected ? ops.rejected : null;
-  const reason = task.hold.paused || task.hold.requested ? fill(ops.reasonLine, { reason: task.hold.entries.at(-1)?.reason ?? "—" }) : null;
+  const reason = task.hold.paused || task.hold.requested ? fill(ops.reasonLine, { reason: tx(task.hold.entries.at(-1)?.reason) ?? "—" }) : null;
   const used = task.hold.count > 0 ? fill(ops.summary, { count: format.number(task.hold.count), minutes: format.number(task.hold.minutes) }) : null;
   return [state, reason, used].filter(Boolean).join(" · ") || null;
 }
@@ -133,6 +135,7 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
   onClose: () => void;
   onAssigned: (name: string) => void;
 }>) {
+  const tx = useContentText();
   const copy = messages.assignments;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<AssignmentError | null>(null);
@@ -325,7 +328,7 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
                       placeholder={copy.form.typeNone}
                       choices={[
                         { id: "", label: copy.form.typeNone, icon: <TagIcon /> },
-                        ...(taskTypes ?? []).map((choice) => ({ id: choice.key, label: taskTypeName(choice.key, choice.names, locale, messages.monitor.taskTypes), icon: <TaskTypeIcon type={choice.key} imageUrl={choice.imageUrl} /> })),
+                        ...(taskTypes ?? []).map((choice) => ({ id: choice.key, label: tx(taskTypeName(choice.key, choice.names, locale, messages.monitor.taskTypes)), icon: <TaskTypeIcon type={choice.key} imageUrl={choice.imageUrl} /> })),
                       ]}
                       onChange={setTaskType}
                       invalid={error === "invalidTaskType"}
@@ -339,7 +342,7 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
                         <CarIcon />
                         <select className="select" name="vehicleId" value={vehicleId} onChange={(event) => setVehicleId(event.currentTarget.value)} aria-describedby="assign-vehicle-hint" aria-invalid={error === "invalidVehicle" || undefined}>
                           <option value="">{copy.form.vehicleNone}</option>
-                          {vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.plate}{vehicle.description ? ` · ${vehicle.description}` : ""}</option>)}
+                          {vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.plate}{vehicle.description ? ` · ${tx(vehicle.description)}` : ""}</option>)}
                         </select>
                       </span>
                       <small id="assign-vehicle-hint" className="field-hint">{copy.form.vehicleHint}</small>
@@ -467,6 +470,7 @@ function StatusCounts({ tasks, now, messages }: Readonly<{ tasks: readonly Assig
 
 /** The branch's assigned tasks with their status (Admin). */
 export function BranchAssignmentsList({ tasks, locale, messages }: Readonly<{ tasks: readonly AssignedTask[]; locale: Locale; messages: Messages }>) {
+  const tx = useContentText();
   const copy = messages.assignments;
   const format = formatters(locale);
   // The stage follows the clock (a start time comes, a 15-minute hold ends); decisions arrive as live updates.
@@ -486,12 +490,12 @@ export function BranchAssignmentsList({ tasks, locale, messages }: Readonly<{ ta
           <li key={task.id} data-focus={`task:${task.id}`} className={task.id === focusId ? "is-focused" : undefined}>
             <span className={`icon-tile ${STAGE_TONE[taskStage(task, now)]}`} aria-hidden="true"><ClipboardIcon /></span>
             <div>
-              <strong className="assignment-description" dir="auto">{task.description}</strong>
-              <small>{[typeLabel(task, locale, messages), task.multiDay ? messages.operations.lock.multiDay : null, minutesLine(task, messages, format), fill(copy.branch.responsible, { name: task.assignee }), task.backup ? fill(copy.branch.backup, { name: task.backup }) : null, vehicleLine(task, messages)].filter(Boolean).join(" · ")}</small>
+              <strong className="assignment-description" dir="auto">{tx(task.description)}</strong>
+              <small>{[typeLabel(task, locale, messages, tx), task.multiDay ? messages.operations.lock.multiDay : null, minutesLine(task, messages, format), fill(copy.branch.responsible, { name: task.assignee }), task.backup ? fill(copy.branch.backup, { name: task.backup }) : null, vehicleLine(task, messages)].filter(Boolean).join(" · ")}</small>
               <small>{[timeline(task, messages, format), startLine(task, messages, format), dueLine(task, messages, format)].filter(Boolean).join(" · ")}</small>
               <TaskLocationLink task={task} messages={messages} />
               {acceptanceLine(task, now, locale, messages, format) ? <small>{acceptanceLine(task, now, locale, messages, format)}</small> : null}
-              {holdLine(task, messages, format) ? <small>{holdLine(task, messages, format)}</small> : null}
+              {holdLine(task, messages, format, tx) ? <small>{holdLine(task, messages, format, tx)}</small> : null}
             </div>
             <span className="assignment-actions">
               <LateBadge task={task} now={now} messages={messages} />
@@ -527,6 +531,7 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
   /** Driver, on the active-task card: starts the trip of a task with a vehicle there, instead of the links to My trips (null: its trip is under way). */
   tripAction?: (task: AssignedTask) => ReactNode;
 }>) {
+  const tx = useContentText();
   const copy = messages.assignments;
   const accept = messages.operations.accept;
   const format = formatters(locale);
@@ -625,12 +630,12 @@ export function MyAssignmentsPanel({ tasks, userId, locale, messages, className,
               <li key={task.id} data-focus={`task:${task.id}`} className={task.id === focusId ? "is-focused" : undefined}>
                 <span className={`icon-tile ${STAGE_TONE[taskStage(task, now)]}`} aria-hidden="true"><ClipboardIcon /></span>
                 <div>
-                  <strong className="assignment-description" dir="auto">{task.description}</strong>
-                  <small>{[typeLabel(task, locale, messages), task.multiDay ? messages.operations.lock.multiDay : null, minutesLine(task, messages, format), task.branch, asBackup ? fill(copy.mine.asBackup, { name: task.assignee }) : task.backup ? fill(copy.mine.backup, { name: task.backup }) : null].filter(Boolean).join(" · ")}</small>
+                  <strong className="assignment-description" dir="auto">{tx(task.description)}</strong>
+                  <small>{[typeLabel(task, locale, messages, tx), task.multiDay ? messages.operations.lock.multiDay : null, minutesLine(task, messages, format), tx(task.branch), asBackup ? fill(copy.mine.asBackup, { name: task.assignee }) : task.backup ? fill(copy.mine.backup, { name: task.backup }) : null].filter(Boolean).join(" · ")}</small>
                   {vehicleLine(task, messages) ? <small>{vehicleLine(task, messages)}</small> : null}
                   <small>{[timeline(task, messages, format), startLine(task, messages, format), dueLine(task, messages, format)].filter(Boolean).join(" · ")}</small>
                   <TaskLocationLink task={task} messages={messages} />
-                  {holdLine(task, messages, format) ? <small role="status">{holdLine(task, messages, format)}</small> : null}
+                  {holdLine(task, messages, format, tx) ? <small role="status">{holdLine(task, messages, format, tx)}</small> : null}
                   {toAccept && task.acceptBy ? <small role="status">{Date.parse(task.acceptBy) > now ? fill(accept.before, { time: format.time(task.acceptBy) }) : accept.late}</small> : null}
                   {waits && !later ? <small role="status">{task.startsAt ? fill(accept.startsAtShift, { time: format.dateTime(task.startsAt) }) : accept.startsNoShift}</small> : null}
                   {tripTask && advances ? <small className="field-hint">{copy.mine.vehicleTaskHint}</small> : null}

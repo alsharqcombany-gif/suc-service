@@ -1,3 +1,4 @@
+import { getContentText } from "@/features/translation/server";
 import { Avatar } from "@/components/people/avatar";
 import { RATING_MAX } from "@/features/excellence/model";
 import "server-only";
@@ -17,6 +18,7 @@ import { shiftHours } from "@/features/availability/model";
 import { PersonManageControls } from "@/components/admin/person-manage-controls";
 import { loadPersonManagement, type PersonManagement } from "@/features/branches/person-management";
 import { profileBranchRule } from "@/lib/roles";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 /**
  * Profile pages opened from the Admin branch page (`/branches/{branch}/team/{user}`
@@ -54,13 +56,13 @@ function BackLink({ messages, branchId }: Readonly<{ messages: Messages; branchI
 
 export async function BranchPersonPage({ locale, messages, branchId, userId, manager }: Base & Readonly<{ userId: string; manager: Manager | null }>) {
   const result = await loadBranchPerson(branchId, userId);
-  if (!result.ok) return <Failure messages={messages} reason={result.reason} href={`/branches/${branchId}/team/${userId}`} />;
+  if (!result.ok) return <TranslatedContent locale={locale}><Failure messages={messages} reason={result.reason} href={`/branches/${branchId}/team/${userId}`} /></TranslatedContent>;
   const copy = messages.branchProfiles.person;
   if (!result.value) {
     return <Message title={copy.notFoundTitle} description={copy.notFoundDescription} action={<BackLink messages={messages} branchId={branchId} />} />;
   }
   const management = manager ? await loadPersonManagement(result.value.branchId, result.value.member.id, result.value.systemRole === "supervisor") : null;
-  return <PersonProfile locale={locale} messages={messages} person={result.value} management={management && manager ? { ...management, viewerId: manager.viewerId } : null} />;
+  return <TranslatedContent locale={locale}><PersonProfile locale={locale} messages={messages} person={result.value} management={management && manager ? { ...management, viewerId: manager.viewerId } : null} /></TranslatedContent>;
 }
 
 function roleLabel(messages: Messages, person: BranchPerson): string {
@@ -70,7 +72,8 @@ function roleLabel(messages: Messages, person: BranchPerson): string {
   return member.branchSupervisor ? directory.teamBranchSupervisor : member.vehicles > 0 ? directory.teamVehicleSupervisor : "—";
 }
 
-function PersonProfile({ locale, messages, person, management }: Readonly<{ locale: Locale; messages: Messages; person: BranchPerson; management: (PersonManagement & Manager) | null }>) {
+async function PersonProfile({ locale, messages, person, management }: Readonly<{ locale: Locale; messages: Messages; person: BranchPerson; management: (PersonManagement & Manager) | null }>) {
+  const tx = await getContentText(locale, person);
   const copy = messages.branchProfiles.person;
   const profiles = messages.branchProfiles;
   const format = formatters(locale);
@@ -78,15 +81,15 @@ function PersonProfile({ locale, messages, person, management }: Readonly<{ loca
   const role = roleLabel(messages, person);
   const missing = copy.notRecorded;
   const isWorker = person.systemRole === "worker";
-  const shiftOptions = person.shifts?.map((shift) => ({ id: shift.id, label: `${shift.names[locale]} · ${shiftHours(shift.schedule)}` })) ?? null;
+  const shiftOptions = person.shifts?.map((shift) => ({ id: shift.id, label: `${tx(shift.names[locale])} · ${shiftHours(shift.schedule)}` })) ?? null;
   const facts: [string, ReactNode][] = [
     [copy.facts.name, member.name],
     [copy.facts.role, role],
-    [copy.facts.branch, person.branchName],
+    [copy.facts.branch, tx(person.branchName)],
     [copy.facts.age, person.age === null ? missing : fill(copy.ageValue, { age: format.number(person.age) })],
     [copy.facts.phone, person.phone ? <span dir="ltr">{person.phone}</span> : missing],
     [copy.facts.email, person.email ? <span dir="ltr">{person.email}</span> : missing],
-    [copy.facts.shift, shiftOptions?.find((shift) => shift.id === person.shiftId)?.label ?? person.shiftNames?.[locale] ?? person.shift ?? missing],
+    [copy.facts.shift, shiftOptions?.find((shift) => shift.id === person.shiftId)?.label ?? tx(tx(person.shiftNames?.[locale]) ?? person.shift) ?? missing],
     ...(isWorker ? [[copy.facts.rating, person.rating ? fill(copy.ratingValue, { value: format.number(Math.round(person.rating.average * 10) / 10), count: format.number(person.rating.count) }) : profiles.noRating] as [string, ReactNode]] : []),
   ];
   const vehicleStatus = (status: string) => messages.fleet.vehicleStatuses[status as keyof typeof messages.fleet.vehicleStatuses] ?? status;
@@ -97,7 +100,7 @@ function PersonProfile({ locale, messages, person, management }: Readonly<{ loca
         <div>
           <BackLink messages={messages} branchId={person.branchId} />
           <h1 id="branch-person-title">{fill(copy.title, { name: member.name })}</h1>
-          <p>{[role, person.branchName].join(" · ")}</p>
+          <p>{[role, tx(person.branchName)].join(" · ")}</p>
         </div>
       </section>
 
@@ -105,7 +108,7 @@ function PersonProfile({ locale, messages, person, management }: Readonly<{ loca
           <Avatar className="avatar branch-profile-avatar" url={member.avatarUrl} fallback={initialsOf(member.name)} />
           <div>
             <h2>{member.name}</h2>
-            <p>{[role, person.branchName].join(" · ")}</p>
+            <p>{[role, tx(person.branchName)].join(" · ")}</p>
           </div>
           {management ? (
             <PersonManageControls locale={locale} messages={messages} branchId={person.branchId} userId={member.id} name={member.name}
@@ -126,7 +129,7 @@ function PersonProfile({ locale, messages, person, management }: Readonly<{ loca
                 <tbody>
                   {person.tasks.map((task) => (
                     <tr key={task.id}>
-                      <td><strong>{task.title ?? (task.taskType ? taskTypeName(task.taskType, task.taskTypeNames, locale, messages.monitor.taskTypes) : messages.monitor.work.voiceDescription)}</strong></td>
+                      <td><strong>{tx(task.title) ?? (task.taskType ? tx(taskTypeName(task.taskType, task.taskTypeNames, locale, messages.monitor.taskTypes)) : messages.monitor.work.voiceDescription)}</strong></td>
                       <td data-label={copy.taskColumns.vehicle} dir="auto">{task.plate ?? "—"}</td>
                       <td data-label={copy.taskColumns.date}>{format.dateTime(task.completedAt ?? task.createdAt)}</td>
                       <td data-label={copy.taskColumns.status}><span className={`status sm ${TASK_TONE[task.status] ?? "tone-neutral"}`}>{messages.monitor.work.statuses[task.status]}</span></td>
@@ -152,8 +155,8 @@ function PersonProfile({ locale, messages, person, management }: Readonly<{ loca
                           ? <Link href={`/branches/${vehicle.branchId}/vehicles/${vehicle.id}`}><strong dir="auto">{vehicle.plate}</strong></Link>
                           : <strong dir="auto">{vehicle.plate}</strong>}
                       </td>
-                      <td data-label={copy.vehicleColumns.description}>{vehicle.description ?? "—"}</td>
-                      <td data-label={copy.vehicleColumns.branch}>{vehicle.branchName ?? "—"}</td>
+                      <td data-label={copy.vehicleColumns.description}>{tx(vehicle.description) ?? "—"}</td>
+                      <td data-label={copy.vehicleColumns.branch}>{tx(vehicle.branchName) ?? "—"}</td>
                       <td data-label={copy.vehicleColumns.status}><span className={`status sm ${VEHICLE_TONE[vehicle.status] ?? "tone-neutral"}`}>{vehicleStatus(vehicle.status)}</span></td>
                     </tr>
                   ))}
@@ -172,7 +175,7 @@ function PersonProfile({ locale, messages, person, management }: Readonly<{ loca
                   <tr key={trip.id}>
                     <td><strong>{trip.number !== null ? `TR-${trip.number}` : "—"}</strong></td>
                     <td data-label={copy.tripColumns.vehicle} dir="auto">{trip.plate ?? "—"}</td>
-                    <td data-label={copy.tripColumns.destination}>{trip.destination ?? "—"}</td>
+                    <td data-label={copy.tripColumns.destination}>{tx(trip.destination) ?? "—"}</td>
                     <td data-label={copy.tripColumns.time}>{`${format.dateTime(trip.startedAt)}${trip.endedAt ? ` → ${format.dateTime(trip.endedAt)}` : ""}`}</td>
                     <td data-label={copy.tripColumns.status}><span className={`status sm ${trip.endedAt ? "tone-success" : "tone-info"}`}>{trip.endedAt ? copy.tripDone : copy.tripActive}</span></td>
                   </tr>
@@ -187,21 +190,23 @@ function PersonProfile({ locale, messages, person, management }: Readonly<{ loca
 
 export async function BranchVehiclePage({ locale, messages, branchId, vehicleId, canSave }: Base & Readonly<{ vehicleId: string; canSave: boolean }>) {
   const result = await loadBranchVehicle(branchId, vehicleId);
-  if (!result.ok) return <Failure messages={messages} reason={result.reason} href={`/branches/${branchId}/vehicles/${vehicleId}`} />;
+  if (!result.ok) return <TranslatedContent locale={locale}><Failure messages={messages} reason={result.reason} href={`/branches/${branchId}/vehicles/${vehicleId}`} /></TranslatedContent>;
   const copy = messages.branchProfiles;
   if (!result.value) {
     return <Message title={copy.vehicleNotFoundTitle} description={copy.vehicleNotFoundDescription} action={<BackLink messages={messages} branchId={branchId} />} />;
   }
   return (
-    <VehicleDetailView
-      locale={locale}
-      messages={messages}
-      detail={result.value.detail}
-      showMoney={result.value.showMoney}
-      back={{ href: branchHref(result.value.branchId), label: copy.backToBranch }}
-      // Each card opens its read-only page (`/cards/{id}`, 2026-12-17).
-      canSave={canSave}
-      canSaveCards={false}
-    />
+    <TranslatedContent locale={locale}>
+      <VehicleDetailView
+        locale={locale}
+        messages={messages}
+        detail={result.value.detail}
+        showMoney={result.value.showMoney}
+        back={{ href: branchHref(result.value.branchId), label: copy.backToBranch }}
+        // Each card opens its read-only page (`/cards/{id}`, 2026-12-17).
+        canSave={canSave}
+        canSaveCards={false}
+      />
+    </TranslatedContent>
   );
 }

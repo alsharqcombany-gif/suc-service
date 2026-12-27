@@ -1,15 +1,17 @@
 import { notFound } from "next/navigation";
 import { AccountProfileScreen } from "@/components/auth/onboarding-screens";
-import { AppShell } from "@/components/layout/app-shell";
+import { AppShell } from "@/components/layout/page-shell";
 import { requireUser } from "@/features/auth/session";
 import type { ShiftOptionsResult } from "@/components/auth/account-profile-form";
 import { WorkShiftsCard } from "@/components/availability/work-shifts-card";
 import { shiftHours } from "@/features/availability/model";
 import { listWorkShifts, loadAvailability, loadPersonShift, reportAvailabilityError } from "@/features/availability/server";
+import { getContentText } from "@/features/translation/server";
 import { getLocalizedPath, isLocale, type Locale } from "@/i18n/config";
 import { getMessages } from "@/i18n/dictionaries";
 import { loadBranchOptions } from "@/features/branches/server";
 import { hasPermission } from "@/features/auth/permissions";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 type ShiftChoice = Awaited<ReturnType<typeof loadPersonShift>>;
 
@@ -17,7 +19,8 @@ type ShiftChoice = Awaited<ReturnType<typeof loadPersonShift>>;
 async function shiftOptionsFor(locale: Locale, current: ShiftChoice): Promise<ShiftOptionsResult> {
   try {
     const shifts = await listWorkShifts();
-    return { ok: true, current: current?.id ?? null, options: shifts.map((shift) => ({ id: shift.id, label: `${shift.names[locale]} · ${shiftHours(shift.schedule)}` })) };
+    const tx = await getContentText(locale, shifts);
+    return { ok: true, current: current?.id ?? null, options: shifts.map((shift) => ({ id: shift.id, label: `${tx(shift.names[locale])} · ${shiftHours(shift.schedule)}` })) };
   } catch (error) {
     reportAvailabilityError("profileOptions", error);
     return { ok: false };
@@ -60,23 +63,25 @@ export default async function AccountProfilePage({ params, searchParams }: { par
 
   return (
     <AppShell locale={localeParam} messages={messages} activeRole={user.role} activeProfile activeAdminPage={null} user={user}>
-      <AccountProfileScreen
-        locale={localeParam}
-        messages={messages}
-        role={user.role}
-        profile={user.profile}
-        name={user.name}
-        email={user.email}
-        phone={user.phone}
-        avatarUrl={user.avatarUrl}
-        editing={editing}
-        saved={query.saved === "1"}
-        branchLocked={branchLocked}
-        branchOptions={branchOptions ? (branchOptions.ok ? branchOptions : { ok: false }) : undefined}
-        shiftOptions={shiftOptions}
-        shiftName={pickedShift?.names[localeParam] ?? null}
-        presence={presence}
-      />
+      <TranslatedContent locale={localeParam}>
+        <AccountProfileScreen
+          locale={localeParam}
+          messages={messages}
+          role={user.role}
+          profile={user.profile}
+          name={user.name}
+          email={user.email}
+          phone={user.phone}
+          avatarUrl={user.avatarUrl}
+          editing={editing}
+          saved={query.saved === "1"}
+          branchLocked={branchLocked}
+          branchOptions={branchOptions ? (branchOptions.ok ? branchOptions : { ok: false }) : undefined}
+          shiftOptions={shiftOptions}
+          shiftName={(await getContentText(localeParam, pickedShift))(pickedShift?.names[localeParam] ?? null)}
+          presence={presence}
+        />
+      </TranslatedContent>
     </AppShell>
   );
 }

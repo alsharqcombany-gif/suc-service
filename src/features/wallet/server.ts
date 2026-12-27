@@ -314,8 +314,6 @@ export type CardChoice = Readonly<{ id: string; number: number; plate: string; t
 export type OwnAccountData = Readonly<{
   link: BankLink | null;
   totals: WalletTotals;
-  month: WalletTotals;
-  monthKey: string;
   /** Spending still waiting for its purpose or invoice (all of them, newest first). */
   open: WalletEntry[];
   entries: EntryPage;
@@ -324,12 +322,11 @@ export type OwnAccountData = Readonly<{
 }>;
 
 /** The supervisor's own account page. */
-export async function loadOwnAccount(userId: string, monthKey: string): Promise<OwnAccountData> {
+export async function loadOwnAccount(userId: string): Promise<OwnAccountData> {
   const client = createSupabaseAdminClient();
-  const [link, totals, month, open, entries, messages, cards] = await Promise.all([
+  const [link, totals, open, entries, messages, cards] = await Promise.all([
     readLink(client, userId),
     totalsBy(client, null, userId),
-    totalsBy(client, monthRange(monthKey), userId),
     loadEntries({ userId, month: null, open: true }, null),
     loadEntries({ userId, month: null }, null),
     client.from("supervisor_bank_messages").select("id,received_at,via,outcome,body,entry:supervisor_wallet_entries(number)").eq("user_id", userId).order("received_at", { ascending: false }).limit(10),
@@ -340,8 +337,6 @@ export async function loadOwnAccount(userId: string, monthKey: string): Promise<
   return {
     link,
     totals: totals.get(userId) ?? EMPTY_TOTALS,
-    month: month.get(userId) ?? EMPTY_TOTALS,
-    monthKey,
     open: open.items,
     entries,
     messages: ((messages.data ?? []) as unknown as MessageRow[]).map((row) => ({ id: row.id, receivedAt: row.received_at, via: row.via, outcome: row.outcome, entryNumber: row.entry ? num(row.entry.number) : null, body: row.body })),

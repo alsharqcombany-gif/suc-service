@@ -2,15 +2,11 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { loadAccounts } from "@/features/auth/account-directory";
-import { accountLabel } from "@/features/auth/display-name";
 import { readAll } from "@/lib/supabase/read-all";
 import {
-  MOVEMENT_LIMIT,
   inventoryErrorFromDb,
   type InventoryError,
   type InventoryItem,
-  type InventoryMovement,
   type InventoryUnit,
   type ItemInput,
   type MovementInput,
@@ -57,37 +53,17 @@ function toItem(row: ItemRow): InventoryItem {
   };
 }
 
-type MovementRow = {
-  id: string; item_id: string; kind: "in" | "out"; quantity: number | string; quantity_after: number | string; unit_cost_sar: number | string | null;
-  maintenance_card_id: string | null; note: string | null; actor_id: string; created_at: string;
-  item: { name: string } | null; card: { card_number: number | string } | null; entry: { number: number | string } | null;
-};
-const MOVEMENT_COLUMNS = "id,item_id,kind,quantity,quantity_after,unit_cost_sar,maintenance_card_id,note,actor_id,created_at,item:inventory_items(name),card:maintenance_cards(card_number),entry:supervisor_wallet_entries(number)";
-
 export type InventoryData = Readonly<{
   items: InventoryItem[];
-  movements: InventoryMovement[];
 }>;
 
-/** Items (by name) and the latest movements of the supervisor's own branch (2026-12-23: no all-branch view). */
+/** Items (by name) of the supervisor's own branch (2026-12-23: no all-branch view). */
 export async function loadInventory(branchId: string): Promise<InventoryData> {
   const client = createSupabaseAdminClient();
-  const [items, movements] = await Promise.all([
-    readAll((from, to) => client.from("inventory_items").select(ITEM_COLUMNS).eq("branch_id", branchId).order("name").order("id").range(from, to)),
-    client.from("inventory_movements").select(MOVEMENT_COLUMNS).eq("branch_id", branchId).order("created_at", { ascending: false }).limit(MOVEMENT_LIMIT),
-  ]);
+  const items = await readAll((from, to) => client.from("inventory_items").select(ITEM_COLUMNS).eq("branch_id", branchId).order("name").order("id").range(from, to));
   if (items.error) throw new InventoryStoreError("items", items.error.code);
-  if (movements.error) throw new InventoryStoreError("movements", movements.error.code);
-  const rows = (movements.data ?? []) as unknown as MovementRow[];
-  const users = rows.length ? await loadAccounts(client, { ids: rows.map((row) => row.actor_id) }).catch((error: { code?: string }) => { throw new InventoryStoreError("names", error.code); }) : [];
-  const names = new Map(users.map((user) => [user.id, accountLabel(user)]));
   return {
     items: ((items.data ?? []) as unknown as ItemRow[]).map(toItem),
-    movements: rows.map((row) => ({
-      id: row.id, itemId: row.item_id, itemName: row.item?.name ?? "—", kind: row.kind, quantity: num(row.quantity), quantityAfter: num(row.quantity_after),
-      unitCost: numOrNull(row.unit_cost_sar), card: row.maintenance_card_id && row.card ? { id: row.maintenance_card_id, number: num(row.card.card_number) } : null,
-      walletEntryNumber: row.entry ? num(row.entry.number) : null, note: row.note, actor: names.get(row.actor_id) ?? "—", createdAt: row.created_at,
-    })),
   };
 }
 

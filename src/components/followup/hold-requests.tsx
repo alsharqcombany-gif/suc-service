@@ -14,6 +14,7 @@ import { decideHoldRequest } from "@/features/work/hold-actions";
 import type { HoldRequest } from "@/features/work/holds";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useContentText } from "@/components/i18n/content-text";
 
 /**
  * Workers' requests to pause their task for one of higher priority (user request 2026-12-20), on the Admin and
@@ -21,6 +22,7 @@ import type { Messages } from "@/i18n/types";
  * there is nothing to decide. `requests` null: they could not be loaded.
  */
 export function HoldRequestsCard({ locale, messages, requests }: Readonly<{ locale: Locale; messages: Messages; requests: HoldRequest[] | null }>) {
+  const tx = useContentText();
   const copy = messages.operations.holdQueue;
   const format = formatters(locale);
   const router = useRouter();
@@ -59,9 +61,9 @@ export function HoldRequestsCard({ locale, messages, requests }: Readonly<{ loca
               <li key={request.id} data-focus={`hold:${request.id}`} className={request.id === focusId ? "is-focused" : undefined}>
                 <div>
                   <strong><bdi>{request.worker}</bdi></strong>
-                  <small>{[request.assigned ? messages.notificationsCenter.categories.tasks : null, request.task, request.vehicle, request.branch].filter(Boolean).join(" · ")}</small>
+                  <small>{[request.assigned ? messages.notificationsCenter.categories.tasks : null, tx(request.task), request.vehicle, tx(request.branch)].filter(Boolean).join(" · ")}</small>
                   <strong>{request.openEnded ? messages.operations.hold.openEnded : messages.operations.hold.quarter}</strong>
-                  <span dir="auto">{fill(messages.operations.hold.reasonLine, { reason: request.reason })}</span>
+                  <span dir="auto">{fill(messages.operations.hold.reasonLine, { reason: tx(request.reason) })}</span>
                   <VoiceNote url={request.voiceUrl} gone={request.voiceGone} label={messages.faults.report.voice} messages={messages} />
                   <small>{fill(copy.requestedAt, { time: format.dateTime(request.requestedAt) })} · {fill(copy.used, { count: format.number(request.count), minutes: format.number(request.minutes) })}</small>
                   {error?.id === request.id ? <small className="notice tone-danger" role="alert">{error.message}</small> : null}

@@ -32,6 +32,7 @@ import { LocationDialog } from "@/components/communications/location-dialog";
 import { dayLabel, MessageList, QuoteText, summaryOf, type OutgoingMessage } from "@/components/communications/message-list";
 import { locationMessage } from "@/features/communications/text";
 import { FEED_TIME_ZONE, feedPeriod } from "@/features/notifications/model";
+import { useContentText } from "@/components/i18n/content-text";
 
 export type CommunicationsState =
   | { kind: "loading" }
@@ -117,6 +118,7 @@ function toggleList() {
 }
 
 export function CommunicationsWorkspace({ messages, locale, state, retryHref, initialContactId }: Props) {
+  const tx = useContentText();
   const copy = messages.communicationsPage;
   const ready = state.kind === "ready";
   const [contacts, setContacts] = useState<CommunicationContact[]>(ready ? state.contacts : []);
@@ -256,8 +258,8 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
 
   const roleLabel = (contact: CommunicationContact) => messages.navigation.roles[contact.role];
   /** Role, then the branch when the contact has one ("Worker · Riyadh"). */
-  const roleWithBranch = (contact: CommunicationContact) => (contact.branchName ? `${roleLabel(contact)} · ${contact.branchName}` : roleLabel(contact));
-  const preview = (contact: CommunicationContact) => (contact.lastMessageDeleted ? copy.groupChat.deletedMessage : summaryOf({ body: contact.lastMessage ?? "", kind: contact.lastMessageKind }, copy));
+  const roleWithBranch = (contact: CommunicationContact) => (contact.branchName ? `${roleLabel(contact)} · ${tx(contact.branchName)}` : roleLabel(contact));
+  const preview = (contact: CommunicationContact) => (contact.lastMessageDeleted ? copy.groupChat.deletedMessage : summaryOf({ body: tx(contact.lastMessage) ?? "", kind: contact.lastMessageKind }, copy));
   const displayName = (contact: CommunicationContact) => contact.name ?? contact.username ?? copy.unnamedContact;
   const allGroups = useMemo(() => [...groups, ...(closedGroups ?? []).filter((closed) => !groups.some((group) => group.id === closed.id))], [groups, closedGroups]);
   const branchMatches = (branchId: string | null) => branchFilter === "all" || (branchFilter === "none" ? branchId === null : branchId === branchFilter);
@@ -268,7 +270,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
       && branchMatches(contact.branchId)
       && matchesContactSearch(contact, messages.navigation.roles[contact.role], query)).map((contact) => ({ kind: "direct", contact }));
     const teams: Entry[] = roleFilter !== "all" ? [] : allGroups.filter((group) => (showArchived ? group.archived || group.closed : !group.archived && !group.closed)
-      && branchMatches(group.branchId) && matchesGroupSearch(group, query)).map((group) => ({ kind: "group", group }));
+      && branchMatches(group.branchId) && matchesGroupSearch(group, query, tx)).map((group) => ({ kind: "group", group }));
     // Stable: people with no messages keep the server's order (by name) after the rest.
     // Pinned chats on top (the latest pinned first), then by activity.
     return pinnedFirst([...teams, ...people].sort((a, b) => activity(b) - activity(a)), (entry) => entryOf(entry).id, pins);
@@ -282,11 +284,11 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
   const availableRoles = useMemo(() => directory?.roles ?? [...new Set(contacts.map((contact) => contact.role))], [contacts, directory]);
   const availableBranches = useMemo(() => {
     const byId = new Map<string, string>();
-    for (const branch of directory?.branches ?? []) byId.set(branch.id, branch.name);
-    for (const contact of contacts) if (contact.branchId && contact.branchName) byId.set(contact.branchId, contact.branchName);
-    for (const group of groups) if (group.branchId && group.branchName) byId.set(group.branchId, group.branchName);
+    for (const branch of directory?.branches ?? []) byId.set(branch.id, tx(branch.name));
+    for (const contact of contacts) if (contact.branchId && contact.branchName) byId.set(contact.branchId, tx(contact.branchName));
+    for (const group of groups) if (group.branchId && group.branchName) byId.set(group.branchId, tx(group.branchName));
     return [...byId].sort((a, b) => a[1].localeCompare(b[1], locale));
-  }, [contacts, directory, groups, locale]);
+  }, [contacts, directory, groups, locale, tx]);
   const hasUnbranched = directory?.unbranched || contacts.some((contact) => contact.branchId === null);
   const conversationCount = contacts.filter((contact) => contact.lastMessageAt !== null).length + groups.filter((group) => group.isMember).length;
   const selectedContact = contacts.find((contact) => contact.id === selectedId) ?? null;
@@ -296,8 +298,8 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
     ? { id: selectedContact.id, name: displayName(selectedContact), avatarUrl: selectedContact.avatarUrl, description: roleWithBranch(selectedContact), archived: selectedContact.archived }
     : selectedGroup
       ? {
-        id: selectedGroup.id, name: selectedGroup.name, avatarUrl: null, archived: selectedGroup.archived,
-        description: [copy.groupChat.groupLabel, selectedGroup.branchName, (selectedGroup.memberCount === 1 ? copy.groupChat.memberCount : copy.groupChat.membersCount).replace("{count}", String(selectedGroup.memberCount)), selectedGroup.closed ? copy.groupChat.closedLabel : null].filter(Boolean).join(" · "),
+        id: selectedGroup.id, name: tx(selectedGroup.name), avatarUrl: null, archived: selectedGroup.archived,
+        description: [copy.groupChat.groupLabel, tx(selectedGroup.branchName), (selectedGroup.memberCount === 1 ? copy.groupChat.memberCount : copy.groupChat.membersCount).replace("{count}", String(selectedGroup.memberCount)), selectedGroup.closed ? copy.groupChat.closedLabel : null].filter(Boolean).join(" · "),
       }
       : null;
   /** An Admin looking at a group it has not joined: name and size only, a Join button instead of the messages. */
@@ -309,9 +311,9 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
     const sender = mine ? copy.you : (group.lastMessageSenderId && contactsById.get(group.lastMessageSenderId) ? displayName(contactsById.get(group.lastMessageSenderId)!) : senderNames[group.lastMessageSenderId ?? ""] ?? null);
     if (group.lastMessageEvent) {
       const key = ({ created: "eventCreated", joined: "eventJoined", added: "eventAdded", removed: "eventRemoved", left: "eventLeft", auto_removed: "eventAutoRemoved", renamed: "eventRenamed", archived: "eventArchived" } as const)[group.lastMessageEvent];
-      return copy.groupChat[key].replace("{actor}", sender ?? copy.groupChat.formerMember).replace(" {target}", "").replace("{target}", "").replace("{name}", group.lastMessage ?? "").trim();
+      return copy.groupChat[key].replace("{actor}", sender ?? copy.groupChat.formerMember).replace(" {target}", "").replace("{target}", "").replace("{name}", tx(group.lastMessage) ?? "").trim();
     }
-    const line = summaryOf({ body: group.lastMessage ?? "", kind: group.lastMessageKind }, copy);
+    const line = summaryOf({ body: tx(group.lastMessage) ?? "", kind: group.lastMessageKind }, copy);
     return sender ? `${sender}: ${line}` : line;
   };
   const timeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: FEED_TIME_ZONE }), [locale]);
@@ -852,7 +854,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                 <li><ListMessage role="status" title={showArchived && !query ? copy.groupChat.archivedEmpty : morePeople ? (directoryRead === "failed" ? copy.loadErrorTitle : copy.loading) : copy.noSearchResults} /></li>
               ) : listPage.visible.map((entry) => {
                 const chat = entryOf(entry);
-                const name = entry.kind === "direct" ? displayName(entry.contact) : entry.group.name;
+                const name = entry.kind === "direct" ? displayName(entry.contact) : tx(entry.group.name);
                 return (
                   <li key={chat.id}>
                     <button
@@ -873,7 +875,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                           {chat.lastMessageAt ? <time dateTime={chat.lastMessageAt} suppressHydrationWarning>{listTime(Date.parse(chat.lastMessageAt))}</time> : null}
                         </span>
                         <span className="communications-contact-role">
-                          {entry.kind === "direct" ? roleWithBranch(entry.contact) : [copy.groupChat.groupLabel, entry.group.branchName, entry.group.closed ? copy.groupChat.closedLabel : null].filter(Boolean).join(" · ")}
+                          {entry.kind === "direct" ? roleWithBranch(entry.contact) : [copy.groupChat.groupLabel, tx(entry.group.branchName), entry.group.closed ? copy.groupChat.closedLabel : null].filter(Boolean).join(" · ")}
                         </span>
                         <span className="communications-contact-line">
                           <span className="communications-contact-preview">

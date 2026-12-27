@@ -18,7 +18,7 @@ export const AUTH_ERROR_CODES = [
   "linkInvalid",
   "recoveryCodeInvalid",
   "recoveryExpired",
-  "recoveryWaiting",
+  "recoveryLimit",
   "noRole",
   "pendingApproval",
   "accountSuspended",

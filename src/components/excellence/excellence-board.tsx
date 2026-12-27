@@ -16,6 +16,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Props = Readonly<{
   locale: Locale;
@@ -73,6 +74,7 @@ function initials(name: string): string {
  * reload, so every Worker in the branch sees the same, current results.
  */
 export function ExcellenceBoard({ locale, messages, branchId, branches, branchName, viewerId, board, updatedAt, monthLabel, dayLabel, tabs }: Props) {
+  const tx = useContentText();
   const copy = messages.excellence.board;
   const router = useRouter();
   const format = formatters(locale);
@@ -157,9 +159,9 @@ export function ExcellenceBoard({ locale, messages, branchId, branches, branchNa
         <select className="input excellence-branch" aria-label={copy.chooseBranch} value={branchId ?? ""} disabled={choosing} aria-busy={choosing || undefined}
           onChange={(event) => { const next = event.currentTarget.value; startChoosing(() => router.push(next ? `/excellence?branch=${next}` : "/excellence", { scroll: false })); }}>
           <option value="">{copy.allBranches}</option>
-          {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+          {branches.map((branch) => <option key={branch.id} value={branch.id}>{tx(branch.name)}</option>)}
         </select>
-      ) : branchName ? <span className="status sm tone-brand no-dot">{fill(copy.branch, { branch: branchName })}</span> : null}
+      ) : branchName ? <span className="status sm tone-brand no-dot">{fill(copy.branch, { branch: tx(branchName) })}</span> : null}
       {branches ? null : <span className={`status sm ${live === "live" ? "tone-success" : "tone-neutral"}`}>{live === "offline" ? copy.reconnecting : copy.live}</span>}
       <span className="status sm tone-neutral no-dot excellence-updated">{fill(copy.updated, { time: format.time(new Date(updatedAt).toISOString()) })}</span>
     </div>
@@ -180,7 +182,7 @@ export function ExcellenceBoard({ locale, messages, branchId, branches, branchNa
         <div className="excellence-row-main">
           <strong>{item.worker.name}{viewer ? <small>{copy.you}</small> : null}</strong>
           <span className="excellence-row-meta">
-            {item.worker.branchName ? <span>{fill(copy.branch, { branch: item.worker.branchName })}</span> : null}
+            {item.worker.branchName ? <span>{fill(copy.branch, { branch: tx(item.worker.branchName) })}</span> : null}
             <span className={item.rating === null ? "is-muted" : undefined}>{copy.columns.rating}: {item.rating === null ? copy.notRated : score(item.rating)}</span>
             <span className={`status sm ${LEVEL_TONE[item.level]}`}>{copy.levels[item.level]}</span>
             <span className={`status sm no-dot ${STATE_TONE[item.state]}`}>{copy.states[item.state]}</span>
@@ -214,7 +216,7 @@ export function ExcellenceBoard({ locale, messages, branchId, branches, branchNa
                 <span className="excellence-leader-place">{fill(copy.rank, { rank: format.number(leader.rank) })}</span>
                 <Avatar className="avatar lg" url={leader.worker.avatarUrl} fallback={initials(leader.worker.name)} />
                 <strong className="excellence-leader-name">{leader.worker.name}{leader.worker.id === viewerId ? <small>{copy.you}</small> : null}</strong>
-                {leader.worker.branchName ? <span className="excellence-leader-branch">{fill(copy.branch, { branch: leader.worker.branchName })}</span> : null}
+                {leader.worker.branchName ? <span className="excellence-leader-branch">{fill(copy.branch, { branch: tx(leader.worker.branchName) })}</span> : null}
               </li>
             ))}
           </ol>

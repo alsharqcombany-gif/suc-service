@@ -9,6 +9,7 @@ import { EXTENSION_REASONS, type Delay, type DelayEvent, type DelayLevel, type E
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 /** What the card page loaded (see `loadCardDelays`); null when it could not be read. */
 export type CardDelayData = Readonly<{
@@ -52,6 +53,7 @@ type Feedback = Readonly<{ tone: "success" | "danger"; text: string }> | null;
  * card (stage, inspection, task), never an action here.
  */
 export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data, viewerId, can, separateExtensions = false, lead }: Props) {
+  const tx = useContentText();
   const copy = messages.delays;
   const format = formatters(locale);
   const router = useRouter();
@@ -154,7 +156,7 @@ export function CardDelayPanel({ locale, messages, cardId, cardOpen, dueAt, data
             <ul className="card-delay-facts">
               <li>{fill(copy.panel.since, { time: format.dateTime(open.clockFrom) })}</li>
               <li>{open.responsible ? fill(copy.panel.responsible, { name: open.responsible }) : copy.panel.noResponsible}</li>
-              <li>{copy.panel.reason}: <span className={open.reason ? undefined : "cell-muted"}>{open.reason ?? copy.panel.noReason}</span></li>
+              <li>{copy.panel.reason}: <span className={open.reason ? undefined : "cell-muted"}>{tx(open.reason) ?? copy.panel.noReason}</span></li>
             </ul>
             {open.paused ? <p className="card-delay-note">{copy.panel.pausedNote}</p> : null}
             {open.type === "on_hold" ? <p className="card-delay-note">{copy.panel.holdNote}</p> : null}
@@ -264,18 +266,19 @@ export function ExtensionRow({ locale, messages, request, pending, canDecide, ca
   /** Dashboards: the card's code and vehicle, linked when given. */
   href?: string | null;
 }>) {
+  const tx = useContentText();
   const copy = messages.delays.extension;
   const format = formatters(locale);
   const [note, setNote] = useState("");
   const noteId = useId();
-  const head = showCard && (request.cardNumber !== null || request.plate) ? [request.cardNumber !== null ? `MC-${request.cardNumber}` : null, request.plate, request.branchName].filter(Boolean).join(" · ") : null;
+  const head = showCard && (request.cardNumber !== null || request.plate) ? [request.cardNumber !== null ? `MC-${request.cardNumber}` : null, request.plate, tx(request.branchName)].filter(Boolean).join(" · ") : null;
   const body = (
     <>
       {head ? <strong><bdi>{head}</bdi></strong> : null}
       <strong>{fill(copy.summary, { name: request.requestedBy, from: format.dateTime(request.currentDueAt), to: format.dateTime(request.requestedDueAt) })}</strong>
-      <small>{copy.reasons[request.reason]}{request.note ? ` — ${request.note}` : ""} · {format.dateTime(request.createdAt)}</small>
+      <small>{copy.reasons[request.reason]}{request.note ? ` — ${tx(request.note)}` : ""} · {format.dateTime(request.createdAt)}</small>
       {request.decidedBy && request.decidedAt ? (
-        <small>{fill(copy.decidedBy, { name: request.decidedBy, time: format.dateTime(request.decidedAt) })}{request.decisionNote ? ` — ${request.decisionNote}` : ""}{request.overridden ? ` · ${copy.overridden}` : ""}</small>
+        <small>{fill(copy.decidedBy, { name: request.decidedBy, time: format.dateTime(request.decidedAt) })}{request.decisionNote ? ` — ${tx(request.decisionNote)}` : ""}{request.overridden ? ` · ${copy.overridden}` : ""}</small>
       ) : null}
     </>
   );
@@ -307,6 +310,7 @@ export function ExtensionRow({ locale, messages, request, pending, canDecide, ca
 function DelayHistory({ locale, messages, title, entries }: Readonly<{
   locale: Locale; messages: Messages; title: string; entries: readonly Readonly<{ delay: Delay; events: readonly DelayEvent[] }>[];
 }>) {
+  const tx = useContentText();
   const copy = messages.delays;
   const format = formatters(locale);
   return (
@@ -323,7 +327,7 @@ function DelayHistory({ locale, messages, title, entries }: Readonly<{
                   {format.dateTime(event.createdAt)} — {event.kind === "escalated" ? fill(copy.events.escalated, { level: format.number(event.level ?? delay.level) }) : copy.events[event.kind]}
                   {event.actor ? ` · ${event.actor}` : ""}
                   {/* A system note is a code (e.g. "extension_requested" on the automatic pause): shown in words. */}
-                  {event.note ? `: ${(messages.fleet.detail.events as Readonly<Record<string, string>>)[event.note] ?? event.note}` : ""}
+                  {event.note ? `: ${(messages.fleet.detail.events as Readonly<Record<string, string>>)[event.note] ?? tx(event.note)}` : ""}
                 </small>
               ))}
             </div>

@@ -22,6 +22,7 @@ import { LoadMoreButton } from "@/components/layout/load-more";
 import { SearchedTripsNotice, useSearchedTrips, useTripList } from "@/components/fleet/trip-list";
 import { TRIP_PAGE_SIZE } from "@/features/trips/model";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 /** Positions and statuses change during a trip; the page refreshes while visible. */
 const REFRESH_MS = 30_000;
@@ -33,6 +34,7 @@ const REFRESH_MS = 30_000;
  * with the arrival odometer. The server enforces every rule again.
  */
 export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<{ locale: Locale; messages: Messages; data: MyTripsData; initialTaskId: string | null }>) {
+  const tx = useContentText();
   const copy = messages.driver.trips;
   const fleet = messages.fleet.trips;
   const router = useRouter();
@@ -58,7 +60,7 @@ export function DriverTrips({ locale, messages, data, initialTaskId }: Readonly<
   // Never while offline: a failed refresh would navigate away and stop tracking (QA-GPS-01).
   useSafeRefresh(REFRESH_MS, { live: data.activeTripId === null });
 
-  const activeTask = active?.assignedTaskId ? data.start.assignments.find((task) => task.taskId === active.assignedTaskId)?.description ?? null : null;
+  const activeTask = active?.assignedTaskId ? tx(data.start.assignments.find((task) => task.taskId === active.assignedTaskId)?.description) ?? null : null;
 
   return (
     <>
@@ -176,14 +178,15 @@ export function TripLines({ trip, messages, format, task, compact }: Readonly<{
   task: string | null;
   compact?: boolean;
 }>) {
+  const tx = useContentText();
   const copy = messages.driver.trips;
   const distance = tripDistanceKm(trip);
   const odometer = trip.startOdometerKm === null ? null
     : trip.endOdometerKm === null ? fill(copy.odometerOpen, { start: format.number(trip.startOdometerKm) })
       : fill(copy.odometer, { start: format.number(trip.startOdometerKm), end: format.number(trip.endOdometerKm) });
-  const reason = trip.purpose === "other" ? trip.purposeNote : trip.purpose ? copy.purposes[trip.purpose] : null;
+  const reason = trip.purpose === "other" ? tx(trip.purposeNote) : trip.purpose ? copy.purposes[trip.purpose] : null;
   const lines = [
-    fill(copy.route, { from: trip.origin ?? copy.startPoint, to: trip.destination ?? "—" }),
+    fill(copy.route, { from: tx(trip.origin) ?? copy.startPoint, to: tx(trip.destination) ?? "—" }),
     reason ? fill(copy.purposeLine, { reason }) : null,
     [odometer, distance !== null ? fill(copy.distance, { km: format.number(distance) }) : null].filter(Boolean).join(" · ") || null,
     trip.cardNumber !== null ? fill(copy.card, { number: String(trip.cardNumber) }) : null,

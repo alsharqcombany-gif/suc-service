@@ -26,6 +26,7 @@ import type { MyTripsData } from "@/features/trips/server";
 import type { WorkReport } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useContentText } from "@/components/i18n/content-text";
 
 /** The task may be finished elsewhere (the backup person, Follow-up closing a trip, a hold decided): checked this often. */
 const REFRESH_MS = 30_000;
@@ -113,11 +114,12 @@ export function ActiveTaskView({ locale, messages, role, userId, reports, assign
 }
 
 function ActiveTripCard({ locale, messages, role, data, onEnded }: Readonly<{ locale: Locale; messages: Messages; role: "worker" | "driver"; data: MyTripsData; onEnded: (message: string) => void }>) {
+  const tx = useContentText();
   const copy = messages.operations.lock;
   const text = messages.fleet.trips;
   const format = formatters(locale);
   const trip = data.open.find((item) => item.id === data.activeTripId)!;
-  const task = trip.assignedTaskId ? data.start.assignments.find((item) => item.taskId === trip.assignedTaskId)?.description ?? null : null;
+  const task = trip.assignedTaskId ? tx(data.start.assignments.find((item) => item.taskId === trip.assignedTaskId)?.description) ?? null : null;
   const [ending, setEnding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();

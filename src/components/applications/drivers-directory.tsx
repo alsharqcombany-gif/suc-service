@@ -9,17 +9,19 @@ import { LoadMoreButton, REGISTER_PAGE_SIZE, useLoadMore } from "@/components/la
 import { DRIVER_STATUS_TONE, filterDrivers, type DriverStatus, type DriverSummary } from "@/features/drivers/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useContentText } from "@/components/i18n/content-text";
 
 const STATUSES: readonly DriverStatus[] = ["onTrip", "available", "suspended"];
 
 /** Applications Department › Drivers (2026-12-22): every Driver of every branch; each row opens that Driver's profile. */
 export function DriversDirectory({ locale, messages, drivers }: Readonly<{ locale: Locale; messages: Messages; drivers: readonly DriverSummary[] }>) {
+  const tx = useContentText();
   const copy = messages.applications.drivers;
   const format = formatters(locale);
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<DriverStatus | "">("");
-  const rows = useMemo(() => filterDrivers(drivers, query, status), [drivers, query, status]);
+  const rows = useMemo(() => filterDrivers(drivers, query, status, tx), [drivers, query, status, tx]);
   const page = useLoadMore(rows, REGISTER_PAGE_SIZE, `${query}|${status}`);
   const columns = [copy.columns.driver, copy.columns.branch, copy.columns.status, copy.columns.current, copy.columns.today, copy.columns.lastTrip];
 
@@ -54,11 +56,11 @@ export function DriversDirectory({ locale, messages, drivers }: Readonly<{ local
                           {driver.phone ? <small dir="ltr">{driver.phone}</small> : null}
                         </span>
                       </td>
-                      <td data-label={columns[1]}>{driver.branch ?? copy.none}</td>
+                      <td data-label={columns[1]}>{tx(driver.branch) ?? copy.none}</td>
                       <td data-label={columns[2]}><span className={`status sm ${DRIVER_STATUS_TONE[driver.status]}`}>{copy.statuses[driver.status]}</span></td>
                       <td data-label={columns[3]}>{driver.currentTrip ? (
                         <span className="cell-primary">
-                          <Link href={`/trips/${driver.id}`} onClick={(event) => event.stopPropagation()}><bdi>{driver.currentTrip.destination ?? copy.none}</bdi></Link>
+                          <Link href={`/trips/${driver.id}`} onClick={(event) => event.stopPropagation()}><bdi>{tx(driver.currentTrip.destination) ?? copy.none}</bdi></Link>
                           <small>{[driver.currentTrip.vehicle, format.time(driver.currentTrip.startedAt)].filter(Boolean).join(" · ")}</small>
                         </span>
                       ) : <span className="cell-muted">{copy.none}</span>}</td>

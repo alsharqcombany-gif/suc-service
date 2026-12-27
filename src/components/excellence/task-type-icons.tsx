@@ -22,6 +22,7 @@ export function taskTypeIcon(key: TaskType): ReactNode {
 
 export const MetaIcons = {
   photos: <svg {...svg}><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.2" /></svg>,
+  readings: <svg {...svg}><path d="M4.5 18a9 9 0 1 1 15 0" /><path d="m12 14 4-4.5" /><circle cx="12" cy="14" r="1.2" /></svg>,
   time: <svg {...svg}><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>,
   branch: <svg {...svg}><path d="M4 21V5h10v16M14 9h6v12M3 21h18M7 8.5h1M10 8.5h1M7 12h1M10 12h1M7 15.5h1M10 15.5h1M17 12.5h.5M17 16h.5" /></svg>,
   rating: <svg {...svg}><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z" /></svg>,

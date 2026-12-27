@@ -30,6 +30,7 @@ import { HoldRequestsCard } from "./hold-requests";
 import { listHoldRequests, reportHoldError } from "@/features/work/holds-server";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { Card } from "@/components/layout/card";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 /**
  * Server entry points for the Follow-up pages (user decisions 2026-12-07):
@@ -113,26 +114,28 @@ export async function FollowupDashboardPage({ locale, messages, user, branch, pe
   // "Support requests": the late cards Follow-up must act on; fails on its own (the card shows an error).
   const queue = await loadFollowupQueue(viewerOf(user)).catch((error: unknown) => { reportMonitorError("followup-queue", error); return null; });
   return (
-    <FollowupDashboard
-      locale={locale}
-      messages={messages}
-      data={result.value}
-      queue={queue}
-      activity={activity}
-      activityFilter={activityFilter}
-      decisions={{ viewerId: user.id, canDecide: allowed(user, "maintenance:extension-decide") }}
-      feed={feed}
-      holdRequests={holds === undefined ? null : <HoldRequestsCard locale={locale} messages={messages} requests={holds} />}
-      initialBranch={branch ?? ""}
-      initialPeriod={parsePeriod(period)}
-      links={{
-        vehicles: `/vehicles`,
-        cards: `/vehicles?view=cards`,
-        centers: `/maintenance-centers`,
-        trips: allowed(user, "tracking:manage") ? `/trips` : undefined,
-        notifications: canNotify ? `/notifications` : undefined,
-      }}
-    />
+    <TranslatedContent locale={locale}>
+      <FollowupDashboard
+        locale={locale}
+        messages={messages}
+        data={result.value}
+        queue={queue}
+        activity={activity}
+        activityFilter={activityFilter}
+        decisions={{ viewerId: user.id, canDecide: allowed(user, "maintenance:extension-decide") }}
+        feed={feed}
+        holdRequests={holds === undefined ? null : <HoldRequestsCard locale={locale} messages={messages} requests={holds} />}
+        initialBranch={branch ?? ""}
+        initialPeriod={parsePeriod(period)}
+        links={{
+          vehicles: `/vehicles`,
+          cards: `/vehicles?view=cards`,
+          centers: `/maintenance-centers`,
+          trips: allowed(user, "tracking:manage") ? `/trips` : undefined,
+          notifications: canNotify ? `/notifications` : undefined,
+        }}
+      />
+    </TranslatedContent>
   );
 }
 
@@ -140,7 +143,7 @@ export async function VehiclesPage({ locale, messages, user, view }: Base & Read
   if (!allowed(user, "fleet:view")) return <Forbidden messages={messages} />;
   const result = await attempt((error) => reportMonitorError("vehicles", error), () => loadVehiclesWorkspace(viewerOf(user)));
   if (!result) return <LoadError messages={messages} href={`/vehicles`} />;
-  return <VehiclesWorkspace locale={locale} messages={messages} data={result.value} initialTab={view === "cards" ? "cards" : "vehicles"} />;
+  return <TranslatedContent locale={locale}><VehiclesWorkspace locale={locale} messages={messages} data={result.value} initialTab={view === "cards" ? "cards" : "vehicles"} /></TranslatedContent>;
 }
 
 export async function VehicleDetailPage({ locale, messages, user, vehicleId }: Base & Readonly<{ vehicleId: string }>) {
@@ -151,7 +154,7 @@ export async function VehicleDetailPage({ locale, messages, user, vehicleId }: B
   if (!result.value) {
     return <Message title={copy.notFoundTitle} description={copy.notFoundDescription} action={<Link className="btn" href={`/vehicles`}><BackIcon />{copy.back}</Link>} />;
   }
-  return <VehicleDetailView locale={locale} messages={messages} detail={result.value} showMoney={viewerOf(user).showMoney} />;
+  return <TranslatedContent locale={locale}><VehicleDetailView locale={locale} messages={messages} detail={result.value} showMoney={viewerOf(user).showMoney} /></TranslatedContent>;
 }
 
 /**
@@ -172,56 +175,57 @@ export async function MonitorCardPage({ locale, messages, user, cardId }: Base &
       />
     );
   }
-  const { card, saved, branches, centers, generatedAt, delays } = result.value;
+  const { card, saved, centers, generatedAt, delays } = result.value;
   // Acknowledge and notes need the reader to hear the delay at its level (Follow-up from level 2); the server checks again.
   const hears = delays?.open ? hearsDelay(user.id, user.role, delays.open) : false;
   return (
-    <CardDetailView
-      locale={locale}
-      messages={messages}
-      card={card}
-      branches={branches}
-      centers={centers}
-      generatedAt={generatedAt}
-      canUploadPhotos={false}
-      view={fleet ? fleetViewOf(user) : { ...fleetViewOf(user), section: "admin" }}
-      actions={allowed(user, "saved:use") ? <SaveToggle key="saved" kind="maintenance_card" id={card.id} initial={saved} messages={messages} /> : null}
-      // The status and the delay are one card (user request 2026-12-17); the extension requests sit beside it.
-      statusInNotice
-      notice={(
-        <Fragment key="notice">
-          <CardDelayPanel
-            separateExtensions
-            lead={{
-              title: messages.fleet.detail.statusTitle,
-              content: (
-                <CardStatusSummary
-                  locale={locale}
-                  messages={messages}
-                  card={card}
-                  generatedAt={generatedAt}
-                  action={allowed(user, "maintenance:request-update") ? <RequestUpdate locale={locale} messages={messages} cardId={card.id} stage={card.stage} /> : null}
-                />
-              ),
-            }}
-            locale={locale}
-            messages={messages}
-            cardId={card.id}
-            cardOpen={card.stage !== "closed"}
-            dueAt={card.dueAt}
-            data={delays}
-            viewerId={user.id}
-            can={{
-              requestExtension: false,
-              decide: allowed(user, "maintenance:extension-decide"),
-              override: allowed(user, "maintenance:extension-override"),
-              acknowledge: hears && allowed(user, "notifications:operational"),
-              note: hears,
-            }}
-          />
-        </Fragment>
-      )}
-    />
+    <TranslatedContent locale={locale}>
+      <CardDetailView
+        locale={locale}
+        messages={messages}
+        card={card}
+        centers={centers}
+        generatedAt={generatedAt}
+        canUploadPhotos={false}
+        view={fleet ? fleetViewOf(user) : { ...fleetViewOf(user), section: "admin" }}
+        actions={allowed(user, "saved:use") ? <SaveToggle key="saved" kind="maintenance_card" id={card.id} initial={saved} messages={messages} /> : null}
+        // The status and the delay are one card (user request 2026-12-17); the extension requests sit beside it.
+        statusInNotice
+        notice={(
+          <Fragment key="notice">
+            <CardDelayPanel
+              separateExtensions
+              lead={{
+                title: messages.fleet.detail.statusTitle,
+                content: (
+                  <CardStatusSummary
+                    locale={locale}
+                    messages={messages}
+                    card={card}
+                    generatedAt={generatedAt}
+                    action={allowed(user, "maintenance:request-update") ? <RequestUpdate locale={locale} messages={messages} cardId={card.id} stage={card.stage} /> : null}
+                  />
+                ),
+              }}
+              locale={locale}
+              messages={messages}
+              cardId={card.id}
+              cardOpen={card.stage !== "closed"}
+              dueAt={card.dueAt}
+              data={delays}
+              viewerId={user.id}
+              can={{
+                requestExtension: false,
+                decide: allowed(user, "maintenance:extension-decide"),
+                override: allowed(user, "maintenance:extension-override"),
+                acknowledge: hears && allowed(user, "notifications:operational"),
+                note: hears,
+              }}
+            />
+          </Fragment>
+        )}
+      />
+    </TranslatedContent>
   );
 }
 
@@ -230,13 +234,15 @@ export async function CentersPage({ locale, messages, user }: Base) {
   const result = await attempt((error) => reportMonitorError("centers", error), () => loadMonitorWorkshops(viewerOf(user)));
   if (!result) return <LoadError messages={messages} href={`/maintenance-centers`} />;
   return (
-    <WorkshopsWorkspace
-      locale={locale}
-      messages={messages}
-      data={result.value}
-      view={fleetViewOf(user)}
-      title={messages.navigation.followupPages["maintenance-centers"]}
-    />
+    <TranslatedContent locale={locale}>
+      <WorkshopsWorkspace
+        locale={locale}
+        messages={messages}
+        data={result.value}
+        view={fleetViewOf(user)}
+        title={messages.navigation.followupPages["maintenance-centers"]}
+      />
+    </TranslatedContent>
   );
 }
 
@@ -254,21 +260,21 @@ export async function CenterDetailPage({ locale, messages, user, centerId }: Bas
       />
     );
   }
-  return <WorkshopDetailView locale={locale} messages={messages} detail={detail} generatedAt={generatedAt} view={fleetViewOf(user)} />;
+  return <TranslatedContent locale={locale}><WorkshopDetailView locale={locale} messages={messages} detail={detail} generatedAt={generatedAt} view={fleetViewOf(user)} /></TranslatedContent>;
 }
 
 export async function SavedPage({ locale, messages, user, variant = "followup" }: Base & Readonly<{ variant?: SavedVariant }>) {
   if (!allowed(user, "saved:use")) return <Forbidden messages={messages} />;
   const result = await attempt((error) => reportSavedError("page", error), () => listSaved(user.id));
   if (!result) return <LoadError messages={messages} href={`/saved`} />;
-  return <SavedWorkspace locale={locale} messages={messages} entries={result.value} generatedAt={new Date().toISOString()} variant={variant} />;
+  return <TranslatedContent locale={locale}><SavedWorkspace locale={locale} messages={messages} entries={result.value} generatedAt={new Date().toISOString()} variant={variant} /></TranslatedContent>;
 }
 
 export async function WorkerReviewPage({ locale, messages, user }: Base) {
   if (!allowed(user, "work:review")) return <Forbidden messages={messages} />;
   const result = await attempt((error) => reportWorkError("directory", error), () => listWorkers());
   if (!result) return <LoadError messages={messages} href={`/worker-evaluation`} />;
-  return <WorkerDirectory locale={locale} messages={messages} workers={result.value} />;
+  return <TranslatedContent locale={locale}><WorkerDirectory locale={locale} messages={messages} workers={result.value} /></TranslatedContent>;
 }
 
 export async function WorkerJobsPage({ locale, messages, user, workerId }: Base & Readonly<{ workerId: string }>) {
@@ -283,5 +289,5 @@ export async function WorkerJobsPage({ locale, messages, user, workerId }: Base 
   const pendingIds = result.value.reports.filter((report) => report.status === "pending").map((report) => report.id);
   const inputs = await attempt((error) => reportWorkError("jobs", error), async () => Object.fromEntries(await loadFollowupInputs(await creditedWorkerIds(pendingIds))));
   if (!inputs) return <LoadError messages={messages} href={`/worker-evaluation/${workerId}`} />;
-  return <WorkerJobs locale={locale} messages={messages} data={result.value} inputs={inputs.value} generatedAt={new Date().toISOString()} />;
+  return <TranslatedContent locale={locale}><WorkerJobs locale={locale} messages={messages} data={result.value} inputs={inputs.value} generatedAt={new Date().toISOString()} /></TranslatedContent>;
 }

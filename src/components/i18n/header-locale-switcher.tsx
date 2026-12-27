@@ -21,7 +21,7 @@ export function HeaderLocaleSwitcher({ label, locale: localeProp }: HeaderLocale
       <select
         value={locale}
         aria-label={label}
-        onChange={(event) => saveLocaleAndReload(event.currentTarget.value as Locale)}
+        onChange={(event) => void saveLocaleAndReload(event.currentTarget.value as Locale)}
       >
         {locales.map((code) => <option key={code} value={code} lang={code}>{localeLabels[code]}</option>)}
       </select>

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { AccountRequestsPanel } from "@/components/admin/account-requests-panel";
 import { RecoveryRequests } from "@/components/admin/recovery-requests";
-import { AppShell } from "@/components/layout/app-shell";
+import { AppShell } from "@/components/layout/page-shell";
 import { Card } from "@/components/layout/card";
 import { DeveloperUsers } from "@/components/developer/developer-workspace";
 import { listRecoveryRequests } from "@/features/auth/recovery-server";
@@ -10,6 +10,7 @@ import { isDeveloperAccountRoleFilter, loadDeveloperAccounts } from "@/features/
 import { listRegistrationRequests } from "@/features/registration/server";
 import { getMessages } from "@/i18n/dictionaries";
 import { isLocale } from "@/i18n/config";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 export default async function DeveloperUsersPage({ params, searchParams }: {
   params: Promise<{ locale: string }>;
@@ -38,13 +39,15 @@ export default async function DeveloperUsersPage({ params, searchParams }: {
   ]);
   return (
     <AppShell locale={locale} messages={messages} activeRole="developer" activeDeveloperPage="users" user={user}>
-      {/* The account requests: the Developer has no Notifications page (user decision 2026-12-26). Nothing shows while nobody waits. */}
-      <DeveloperUsers requests={<>
-        <RecoveryRequests locale={locale} messages={messages} requests={recoveryRequests} pollMs={20_000} />
-        {registrations.ok && registrations.requests.length === 0 ? null : (
-          <Card titleId="developer-requests-title" title={messages.accountReview.title} aria-labelledby="developer-requests-title"><AccountRequestsPanel locale={locale} messages={messages} result={registrations} /></Card>
-        )}
-      </>} locale={locale} messages={messages} page={result?.page ?? 1} pages={result?.pages ?? null} accounts={result?.accounts ?? []} hasNext={result?.hasNext ?? false} totals={result?.totals ?? null} search={search} role={role ?? null} unavailable={!result} />
+      <TranslatedContent locale={localeParam}>
+        {/* The account requests: the Developer has no Notifications page (user decision 2026-12-26). Nothing shows while nobody waits. */}
+        <DeveloperUsers requests={<>
+          <RecoveryRequests locale={locale} messages={messages} requests={recoveryRequests} pollMs={20_000} />
+          {registrations.ok && registrations.requests.length === 0 ? null : (
+            <Card titleId="developer-requests-title" title={messages.accountReview.title} aria-labelledby="developer-requests-title"><AccountRequestsPanel locale={locale} messages={messages} result={registrations} /></Card>
+          )}
+        </>} locale={locale} messages={messages} page={result?.page ?? 1} pages={result?.pages ?? null} accounts={result?.accounts ?? []} hasNext={result?.hasNext ?? false} totals={result?.totals ?? null} search={search} role={role ?? null} unavailable={!result} />
+      </TranslatedContent>
     </AppShell>
   );
 }

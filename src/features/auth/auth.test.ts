@@ -40,7 +40,7 @@ describe("roles and permissions", () => {
   });
 
   it("limits every business role to its own dashboard (existing five roles unchanged)", () => {
-    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "tracking:geofences", "trips:monitor-drivers", "trips:monitor-staff", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide", "wallet:review", "appeals:decide", "accounts:manage", "excellence:view-all"]);
+    assert.deepEqual(ROLE_PERMISSIONS.admin, ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "tracking:geofences", "trips:monitor-drivers", "trips:monitor-staff", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide", "wallet:review", "appeals:decide", "accounts:manage", "excellence:view-all", "announcements:send"]);
     // 2026-12-22: supervisor bank account review + read-only branch inventory (user request); appeals (M3).
     for (const role of DASHBOARD_KEYS) {
       assert.deepEqual(accessibleDashboards(role), [role]);
@@ -48,6 +48,10 @@ describe("roles and permissions", () => {
         assert.equal(hasPermission(role, dashboardPermission(other)), role === other, `${role} → ${other}`);
       }
     }
+  });
+
+  it("lets only the Admin send announcements (2026-12-27)", () => {
+    for (const role of ROLE_KEYS) assert.equal(hasPermission(role, "announcements:send"), role === "admin", role);
   });
 
   it("lets Workers appeal and only the Admin decide appeals; the Developer gets neither (M3, 2026-12-22)", () => {

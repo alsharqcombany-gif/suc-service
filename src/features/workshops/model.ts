@@ -2,6 +2,7 @@
  * Workshops (maintenance centers): form parsing and derived values (pure).
  * Fields follow the Maintenance Officer prototype (user request, 2026-12-06).
  */
+import { AS_TYPED, inBothLanguages, type ContentText } from "../translation/model";
 import { formatPhone, matchesPhone } from "../../lib/phone";
 
 export const WORKSHOP_KINDS = ["internal", "external"] as const;
@@ -114,10 +115,10 @@ export type WorkshopSummary = Readonly<{
   myRating: Rating | null;
 }>;
 
-export function searchWorkshops(workshops: readonly WorkshopSummary[], query: string, kind: string, state: string): WorkshopSummary[] {
+export function searchWorkshops(workshops: readonly WorkshopSummary[], query: string, kind: string, state: string, tx: ContentText = AS_TYPED): WorkshopSummary[] {
   const needle = query.trim().toLowerCase();
   return workshops.filter((workshop) =>
-    (!needle || [workshop.name, workshop.branchName, workshop.address, workshop.contactName, workshop.contactPhone].filter(Boolean).join(" ").toLowerCase().includes(needle) || matchesPhone(needle, workshop.contactPhone))
+    (!needle || [inBothLanguages(workshop.name, tx), inBothLanguages(workshop.branchName, tx), inBothLanguages(workshop.address, tx), workshop.contactName, workshop.contactPhone].filter(Boolean).join(" ").toLowerCase().includes(needle) || matchesPhone(needle, workshop.contactPhone))
     && (!kind || workshop.kind === kind)
     && (!state || workshop.state === state));
 }

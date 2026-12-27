@@ -22,18 +22,19 @@ test("task type evaluation: «بتقييم» or «بدون تقييم» for a kn
   assert.deepEqual(parseTaskEvaluation({ taskType: custom, evaluated: "unrated" }), { ok: true, value: { taskType: custom, evaluated: false } }, "added types may be without evaluation");
 });
 
-test("new task types: four names (trimmed, single-spaced, 2–60 characters) and «بتقييم» or not", () => {
+test("new task types: a name in at least one language (trimmed, single-spaced, 2–60 characters) and «بتقييم» or not", () => {
   const names = { ar: "  تلميع   السيارة ", en: "Polishing", hi: "पॉलिशिंग", ur: "پالش" };
   const settings = { allottedMinutes: "", branchId: "" };
-  assert.deepEqual(parseNewTaskType({ names, evaluated: "rated", photos: { before: "3", after: 0 }, settings }), { ok: true, value: { names: { ar: "تلميع السيارة", en: "Polishing", hi: "पॉलिशिंग", ur: "پالش" }, evaluated: true, photos: { before: 3, after: 0 }, settings: { allottedMinutes: null, branchId: null, faultAction: "continue" } } });
+  assert.deepEqual(parseNewTaskType({ names, evaluated: "rated", photos: { before: "3", after: 0 }, settings }), { ok: true, value: { names: { ar: "تلميع السيارة", en: "Polishing", hi: "पॉलिशिंग", ur: "پالش" }, evaluated: true, photos: { before: 3, after: 0 }, settings: { allottedMinutes: null, branchId: null, faultAction: "continue", readings: {} } } });
   assert.deepEqual(parseNewTaskType({ names, evaluated: "", photos: { before: 0, after: 0 }, settings }), { ok: false, error: "invalidRating" }, "a new type needs the choice");
   assert.deepEqual(parseNewTaskType({ names, evaluated: "rated", photos: { before: 0, after: 0 }, settings: { allottedMinutes: "0", branchId: "" } }), { ok: false, error: "invalidTime" });
   for (const locale of ["ar", "en", "hi", "ur"]) {
-    assert.deepEqual(parseTaskTypeNames({ ...names, [locale]: "" }), { ok: false, error: "invalidNames" }, locale);
+    assert.equal(parseTaskTypeNames({ ...names, [locale]: "" }).ok, true, `${locale} is translated automatically`);
     assert.deepEqual(parseTaskTypeNames({ ...names, [locale]: "x" }), { ok: false, error: "invalidNames" }, locale);
     assert.deepEqual(parseTaskTypeNames({ ...names, [locale]: "x".repeat(61) }), { ok: false, error: "invalidNames" }, locale);
   }
-  assert.deepEqual(parseTaskTypeNames({ ...names, en: 5 }), { ok: false, error: "invalidNames" });
+  assert.deepEqual(parseTaskTypeNames({ en: 5, hi: " पॉलिशिंग " }), { ok: true, value: { ar: "पॉलिशिंग", en: "पॉलिशिंग", hi: "पॉलिशिंग", ur: "पॉलिशिंग" } }, "one language is enough");
+  assert.deepEqual(parseTaskTypeNames({ ar: "", en: 5 }), { ok: false, error: "invalidNames" }, "none is not");
 });
 
 test("photo minimums: 0 to 20 on each side; 0 makes a side optional", () => {
@@ -156,13 +157,26 @@ test("monthly top 3: empty when nothing was approved; levels follow the rating b
 
 test("task type settings: allotted time 1–1440 minutes or none; branch id or all branches", () => {
   const branch = "0F8B6C2A-1D3E-4F50-9A7B-112233445566";
-  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: "", branchId: "" }), { ok: true, value: { allottedMinutes: null, branchId: null, faultAction: "continue" } }, "no target, all branches; no fault choice = continue");
-  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: null, branchId: null }), { ok: true, value: { allottedMinutes: null, branchId: null, faultAction: "continue" } });
-  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: " 45 ", branchId: branch }), { ok: true, value: { allottedMinutes: 45, branchId: branch.toLowerCase(), faultAction: "continue" } });
-  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: 1440, branchId: "" }), { ok: true, value: { allottedMinutes: 1440, branchId: null, faultAction: "continue" } });
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: "", branchId: "" }), { ok: true, value: { allottedMinutes: null, branchId: null, faultAction: "continue", readings: {} } }, "no target, all branches; no fault choice = continue");
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: null, branchId: null }), { ok: true, value: { allottedMinutes: null, branchId: null, faultAction: "continue", readings: {} } });
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: " 45 ", branchId: branch }), { ok: true, value: { allottedMinutes: 45, branchId: branch.toLowerCase(), faultAction: "continue", readings: {} } });
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: 1440, branchId: "" }), { ok: true, value: { allottedMinutes: 1440, branchId: null, faultAction: "continue", readings: {} } });
   // What a fault report does to the type's tasks (2026-12-22).
-  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: "", branchId: "", faultAction: "transfer" }), { ok: true, value: { allottedMinutes: null, branchId: null, faultAction: "transfer" } });
+  assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: "", branchId: "", faultAction: "transfer" }), { ok: true, value: { allottedMinutes: null, branchId: null, faultAction: "transfer", readings: {} } });
   assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: "", branchId: "", faultAction: "stop" }), { ok: false, error: "invalidFaultAction" });
+  // Vehicle readings (2026-12-27): optional, each before, after or both.
+  const rule = (readings: unknown) => { const result = parseTaskTypeSettings({ allottedMinutes: "", branchId: "", readings }); return result.ok ? result.value.readings : result.error; };
+  assert.deepEqual(rule({ odometer: "both", fuel: "before", oil: "" }), { odometer: "both", fuel: "before" });
+  assert.deepEqual(rule({ odometer: "none", fuel: null, tires: "both" }), {}, "not asked, and unknown readings are ignored");
+  assert.equal(rule({ oil: "during" }), "invalidReadings");
+  assert.equal(rule("both"), "invalidReadings");
+  // Readings the Admin adds: a name, a number or a level, and when.
+  const pressure = { id: "custom_0a1b2c3d", name: "  ضغط   الإطارات ", kind: "number", timing: "both" };
+  assert.deepEqual(rule({ fuel: "after", custom: [pressure] }), { fuel: "after", custom: [{ ...pressure, name: "ضغط الإطارات" }] });
+  assert.deepEqual(rule({ custom: [] }), {});
+  for (const patch of [{ id: "odometer" }, { name: "x" }, { name: "x".repeat(61) }, { kind: "text" }, { timing: "" }]) assert.equal(rule({ custom: [{ ...pressure, ...patch }] }), "invalidReadings", JSON.stringify(patch));
+  assert.equal(rule({ custom: [pressure, { ...pressure, id: "custom_ffffffff" }] }), "invalidReadings", "the same name twice");
+  assert.equal(rule({ custom: Array.from({ length: 11 }, (_, index) => ({ ...pressure, id: `custom_0000000${index.toString(16)}`, name: `قراءة ${index}` })) }), "invalidReadings", "at most ten");
   for (const bad of ["0", "1441", "1.5", "-3", "abc", "99999"]) {
     assert.deepEqual(parseTaskTypeSettings({ allottedMinutes: bad, branchId: "" }), { ok: false, error: "invalidTime" }, bad);
   }

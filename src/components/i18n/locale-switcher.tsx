@@ -19,7 +19,7 @@ export function LocaleSwitcher({ locale, label }: LocaleSwitcherProps) {
         value={locale}
         dir="auto"
         aria-label={label}
-        onChange={(event) => saveLocaleAndReload(event.currentTarget.value as Locale)}
+        onChange={(event) => void saveLocaleAndReload(event.currentTarget.value as Locale)}
       >
         {locales.map((code) => <option key={code} value={code}>{localeLabels[code]}</option>)}
       </select>

@@ -1,3 +1,4 @@
+import { AS_TYPED, inBothLanguages, type ContentText } from "../translation/model";
 import { isSakakaBranchName, isSystemRoleKey, type SystemRoleKey } from "../../lib/roles";
 
 /**
@@ -297,9 +298,9 @@ export function hideDeletedQuotes(current: CommunicationMessage[]): Communicatio
 }
 
 /** Matches a group by its name or branch. */
-export function matchesGroupSearch(group: Pick<CommunicationGroup, "name" | "branchName">, query: string): boolean {
+export function matchesGroupSearch(group: Pick<CommunicationGroup, "name" | "branchName">, query: string, tx: ContentText = AS_TYPED): boolean {
   const needle = normalizeSearch(query);
-  return !needle || [group.name, group.branchName].some((field) => field !== null && normalizeSearch(field).includes(needle));
+  return !needle || [group.name, group.branchName].some((field) => field !== null && normalizeSearch(inBothLanguages(field, tx)).includes(needle));
 }
 
 /** A group's name, trimmed, or null when empty or too long. */

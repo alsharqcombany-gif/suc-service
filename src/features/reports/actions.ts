@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { getContentText } from "@/features/translation/server";
 import { currentReportDocument } from "@/components/admin/reports-columns";
 import { authorize } from "@/features/auth/session";
 import type { ExportDocument } from "@/features/reports/export";
@@ -30,7 +31,7 @@ export async function downloadCurrentReport(raw: Readonly<{ locale?: unknown; ta
 
   const result = await loadMonthReport({ range, branch: input.branch }, locale, now);
   if (!result.ok) return { ok: false, error: result.reason === "forbidden" ? "forbidden" : "failed" };
-  const report = currentReportDocument({ messages: await getMessages(locale), locale, tab, month, role, now, data: result.data });
+  const report = currentReportDocument({ messages: await getMessages(locale), locale, tab, month, role, now, data: result.data, tx: await getContentText(locale, result.data) });
 
   const saved = await recordReportDownload(auth.user.id, {
     tab,

@@ -14,6 +14,7 @@ import { TaskDescription } from "./task-description";
 import { TaskPhotoField, useTaskPhotos } from "./task-photos";
 import { DescriptionComposer } from "./voice-recorder";
 import { pausedLabel, type useTaskActions } from "./work-task-row";
+import { useContentText } from "@/components/i18n/content-text";
 
 /** Typing is saved after this pause (and when the field is left); a failed save is tried again after the longer one. */
 const SAVE_DELAY_MS = 800;
@@ -48,6 +49,7 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
   actions: ReturnType<typeof useTaskActions>;
   addTask: ReactNode;
 }>) {
+  const tx = useContentText();
   const copy = messages.monitor.work;
   const holds = messages.operations.hold;
   const format = formatters(locale);
@@ -66,7 +68,7 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
   const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => () => window.clearTimeout(saveTimer.current), []);
   const photos = useTaskPhotos(report, messages, setError);
-  const nameOf = (task: WorkReport) => task.taskType ? taskTypeName(task.taskType, task.taskTypeNames, locale, messages.monitor.taskTypes) : task.title ?? copy.voiceDescription;
+  const nameOf = (task: WorkReport) => task.taskType ? tx(taskTypeName(task.taskType, task.taskTypeNames, locale, messages.monitor.taskTypes)) : tx(task.title) ?? copy.voiceDescription;
   const people = participantNames(report, copy.carWashChip);
   const titleId = `active-task-${report.id}`;
   const busy = finishing || savingVoice || actions.pending || photos.uploading !== null;
@@ -186,9 +188,9 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
             {fill(behind.holds.paused ? holds.behind : holds.over, { task: nameOf(behind) })}{behind.holds.paused ? ` ${pausedLabel(behind, messages, format)}.` : ""}
           </p>
         ) : null}
-        {asks.holds.requested ? <p className="notice tone-warning" role="status">{holds.pending} · {fill(holds.reasonLine, { reason: asks.holds.entries.at(-1)?.reason ?? "—" })}</p>
+        {asks.holds.requested ? <p className="notice tone-warning" role="status">{holds.pending} · {fill(holds.reasonLine, { reason: tx(asks.holds.entries.at(-1)?.reason) ?? "—" })}</p>
           : asks.holds.rejected ? <p className="notice tone-danger" role="status">{holds.rejected}</p> : null}
-        <TaskDescription label={copy.fields.description} text={report.title} voiceUrl={report.voiceUrl} voiceGone={report.voiceGone} messages={messages} />
+        <TaskDescription label={copy.fields.description} text={tx(report.title)} voiceUrl={report.voiceUrl} voiceGone={report.voiceGone} messages={messages} />
         {report.holds.paused ? (
           <>
             <p className="notice tone-warning" role="status">{holds.locked} · {pausedLabel(report, messages, format)}. {holds.lockedHint}</p>

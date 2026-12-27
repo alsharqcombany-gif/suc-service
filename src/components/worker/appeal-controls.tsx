@@ -12,6 +12,7 @@ import { appealWorkReport, withdrawWorkAppeal } from "@/features/appeals/actions
 import { APPEAL_REASON_MAX, APPEAL_REASON_MIN, appealRefusal, latestAppeal, type ReportAppeal, type WorkerAppeals } from "@/features/appeals/model";
 import type { WorkReport } from "@/features/work/model";
 import type { Messages } from "@/i18n/types";
+import { useContentText } from "@/components/i18n/content-text";
 
 type AppealsContext = Readonly<{ state: WorkerAppeals; workerId: string }>;
 
@@ -29,6 +30,7 @@ function stateLabel(appeal: ReportAppeal, messages: Messages): string {
 
 /** A task's appeal: its state and the Admin's reason, or the Appeal button when the task may be appealed now. */
 export function AppealLine({ report, messages }: Readonly<{ report: WorkReport; messages: Messages }>) {
+  const tx = useContentText();
   const context = useContext(Context);
   const copy = messages.appeals;
   const router = useRouter();
@@ -75,8 +77,8 @@ export function AppealLine({ report, messages }: Readonly<{ report: WorkReport; 
       {latest ? (
         <small className="work-appeal">
           <span className={`status sm no-dot ${latest.status === "open" ? "tone-warning" : latest.status === "modified" ? "tone-success" : "tone-neutral"}`}>{stateLabel(latest, messages)}</span>
-          {latest.status === "open" ? <span dir="auto">{fill(copy.reasonLine, { reason: latest.reason })}</span> : null}
-          {latest.decisionNote ? <span dir="auto">{fill(copy.decisionLine, { note: latest.decisionNote })}</span> : null}
+          {latest.status === "open" ? <span dir="auto">{fill(copy.reasonLine, { reason: tx(latest.reason) })}</span> : null}
+          {latest.decisionNote ? <span dir="auto">{fill(copy.decisionLine, { note: tx(latest.decisionNote) })}</span> : null}
         </small>
       ) : null}
       {viewOnly ? null : (

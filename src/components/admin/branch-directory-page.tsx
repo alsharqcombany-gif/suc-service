@@ -6,6 +6,7 @@ import { loadBranchDirectory } from "@/features/branches/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 type Props = Readonly<{ locale: Locale; messages: Messages }>;
 
@@ -15,20 +16,24 @@ export async function BranchDirectoryPage({ locale, messages }: Props) {
   if (!result.ok) {
     const copy = messages.branchDirectory;
     return (
-      <BranchDirectoryStateShell messages={messages}>
-        <div className="empty-state centered branch-empty-state" role="alert">
-          <strong>{result.reason === "forbidden" ? copy.formErrors.forbidden : copy.loadErrorTitle}</strong>
-          {result.reason === "forbidden" ? null : <p>{result.reason === "notConfigured" ? copy.notConfiguredDescription : copy.loadErrorDescription}</p>}
-          {result.reason === "unavailable" ? <a className="btn secondary" href={`/branches`}>{copy.retry}</a> : null}
-        </div>
-      </BranchDirectoryStateShell>
+      <TranslatedContent locale={locale}>
+        <BranchDirectoryStateShell messages={messages}>
+          <div className="empty-state centered branch-empty-state" role="alert">
+            <strong>{result.reason === "forbidden" ? copy.formErrors.forbidden : copy.loadErrorTitle}</strong>
+            {result.reason === "forbidden" ? null : <p>{result.reason === "notConfigured" ? copy.notConfiguredDescription : copy.loadErrorDescription}</p>}
+            {result.reason === "unavailable" ? <a className="btn secondary" href={`/branches`}>{copy.retry}</a> : null}
+          </div>
+        </BranchDirectoryStateShell>
+      </TranslatedContent>
     );
   }
 
   return (
-    <BranchDirectoryWorkspace messages={messages} locale={locale} rows={result.data.rows} supervisors={result.data.supervisors} centers={result.data.centers}>
-      <BranchDirectory locale={locale} messages={messages} />
-    </BranchDirectoryWorkspace>
+    <TranslatedContent locale={locale}>
+      <BranchDirectoryWorkspace messages={messages} locale={locale} rows={result.data.rows} supervisors={result.data.supervisors} centers={result.data.centers}>
+        <BranchDirectory locale={locale} messages={messages} />
+      </BranchDirectoryWorkspace>
+    </TranslatedContent>
   );
 }
 

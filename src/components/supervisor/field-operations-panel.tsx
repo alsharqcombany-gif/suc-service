@@ -15,6 +15,7 @@ import type { Messages } from "@/i18n/types";
 import { useViewOnly } from "@/components/layout/view-only";
 import { Card } from "@/components/layout/card";
 import { SAUDI_TIME_ZONE } from "@/components/fleet/format";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Props = Readonly<{
   locale: Locale;
@@ -24,6 +25,7 @@ type Props = Readonly<{
 }>;
 
 export function FieldOperationsPanel({ locale, messages, field, cards }: Props) {
+  const tx = useContentText();
   const copy = messages.fieldPanel;
   const access = useFieldAccess();
   const router = useRouter();
@@ -180,7 +182,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
           <h3 id="field-trip-title">{copy.tripTitle}</h3>
           {trip ? (
             <>
-              <p><strong>{copy.tripActive.replace("{destination}", trip.destination ?? "—")}</strong></p>
+              <p><strong>{copy.tripActive.replace("{destination}", tx(trip.destination) ?? "—")}</strong></p>
               {trip.startedAt ? <p>{copy.tripStartedAt.replace("{time}", timeFormat.format(new Date(trip.startedAt)))}</p> : null}
               <button className="btn secondary" type="button" onClick={endTrip} disabled={tripPending} aria-busy={tripPending || undefined}>{copy.endTrip}</button>
             </>
@@ -195,7 +197,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
                   <option value="" disabled>{copy.chooseDestination}</option>
                   {field?.destinations.map((zone) => (
                     <option key={`${zone.type}:${zone.id}`} value={`${zone.type}:${zone.id}`}>
-                      {zone.name} · {messages.gpsTrackingLive[zone.type]}
+                      {tx(zone.name)} · {messages.gpsTrackingLive[zone.type]}
                     </option>
                   ))}
                 </select>
@@ -218,7 +220,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
                 <select className="select" value={cardId} onChange={(event) => { setPhotos(null); setPhotoMessage(null); setCardId(event.target.value); }}>
                   <option value="" disabled>{copy.chooseCard}</option>
                   {cards?.map((card) => (
-                    <option key={card.id} value={card.id}>{[card.title, card.plate, card.branch].filter(Boolean).join(" · ")}</option>
+                    <option key={card.id} value={card.id}>{[tx(card.title), card.plate, tx(card.branch)].filter(Boolean).join(" · ")}</option>
                   ))}
                 </select>
               </label>

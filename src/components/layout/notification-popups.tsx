@@ -9,6 +9,7 @@ import { POPUP_MS, pulseItemId, sortFeed, type FeedItem, type PopupLevel, type P
 import { pulseNow, stopAlertSound } from "./notification-pulse";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useContentText } from "@/components/i18n/content-text";
 
 /**
  * Pop-ups for notifications (user requests 2026-12-14, 2026-12-17), fed by the
@@ -254,6 +255,7 @@ function PopupCard({ popup, locale, messages, onOpen, onDismiss, onAcknowledge }
   onDismiss: (popup: Popup) => void;
   onAcknowledge: (popup: Popup) => void;
 }>) {
+  const tx = useContentText();
   const controls = messages.headerControls;
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -274,7 +276,7 @@ function PopupCard({ popup, locale, messages, onOpen, onDismiss, onAcknowledge }
 
   const count = new Intl.NumberFormat(locale).format(popup.count);
   const { title, description } = popup.item
-    ? describe(popup.item, messages, locale)
+    ? describe(popup.item, messages, locale, tx)
     : { title: (popup.more ? controls.popupMore : controls.popupNew).replace("{count}", count), description: "" };
   const urgentLabel = messages.notificationsCenter.urgentLabel;
   const alarm = messages.notificationsCenter.alarm;

@@ -12,7 +12,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 const ATTEMPT_LIMIT = 10;
 const WINDOW_SECONDS = 15 * 60;
 
-type ThrottlePurpose = "login" | "recovery";
+type ThrottlePurpose = "login" | "recovery" | "recovery-request";
 
 export class LoginThrottleUnavailable extends Error {}
 

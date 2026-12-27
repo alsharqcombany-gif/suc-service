@@ -14,6 +14,8 @@ import { isInternalEmail } from "@/features/registration/model";
 import { supportActorOf } from "@/features/support/server";
 import { transactionCode } from "@/features/vault/model";
 import { entryCode } from "@/features/wallet/model";
+import { originalsMatching } from "@/features/translation/server";
+import type { Locale } from "@/i18n/config";
 import type { TaskType, TaskTypeNames } from "@/features/work/model";
 import type { SystemRoleKey } from "@/lib/roles";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -70,6 +72,8 @@ type Context = Readonly<{
   client: SupabaseClient;
   query: string;
   pattern: string;
+  /** Originals whose translation in the reader's language matches. */
+  texts: readonly string[];
   code: RecordCode | null;
   /** Accounts whose name matches, to find their records. Used only inside a kind's own scope. */
   people: () => Promise<string[]>;
@@ -89,6 +93,17 @@ function rowsOf<T>(kind: string, result: { data: unknown; error: DbError }): T[]
 }
 
 const like = (column: string, pattern: string) => `${column}.ilike."${pattern}"`;
+/** Longest original, and most characters of originals, one condition may carry: they travel in the request's address. */
+const ORIGINAL_MAX = 80;
+const ORIGINALS_MAX = 500;
+/** Records are also found by what the reader sees: a text whose translation matches (`texts`, their originals). */
+const typed = (column: string, { pattern, texts }: Readonly<{ pattern: string; texts: readonly string[] }>) =>
+  [like(column, pattern), ...(texts.length > 0 ? [`${column}.in.(${texts.map((text) => `"${text.replace(/[\\"]/g, "\\$&")}"`).join(",")})`] : [])];
+
+async function translatedAs(locale: Locale, pattern: string): Promise<string[]> {
+  let room = ORIGINALS_MAX;
+  return (await originalsMatching(locale, pattern)).filter((text) => text.length <= ORIGINAL_MAX && (room -= text.length) >= 0);
+}
 const anyOf = (column: string, ids: readonly string[]) => (ids.length > 0 ? [`${column}.in.(${ids.join(",")})`] : []);
 const details = (...parts: (string | null | undefined)[]) => parts.filter((part): part is string => Boolean(part?.trim()));
 
@@ -96,7 +111,7 @@ type VehicleRow = { id: string; plate_number: string; description: string | null
 const VEHICLE_COLUMNS = "id,plate_number,description,branch_id,supervisor_id,branch:branches(name)";
 
 /** Vehicles by plate (any spelling, digits or letters first) or description, and by `supervisors` when given. */
-async function findVehicles(client: SupabaseClient, query: string, supervisors: readonly string[], limit: number): Promise<VehicleRow[]> {
+async function findVehicles(client: SupabaseClient, query: string, texts: readonly string[], supervisors: readonly string[], limit: number): Promise<VehicleRow[]> {
   const plate = plateQuery(query);
   const base = () => client.from("vehicles").select(VEHICLE_COLUMNS).order("plate_number").order("id");
   const [byPlate, byText] = await Promise.all([
@@ -107,7 +122,7 @@ async function findVehicles(client: SupabaseClient, query: string, supervisors: 
       if (plate.letters) read = read.ilike("plate_number", plateLettersPattern(plate.letters));
       return read.limit(200);
     })() : Promise.resolve({ data: [], error: null }),
-    base().or([like("description", likePattern(query)), ...anyOf("supervisor_id", supervisors)].join(",")).limit(limit),
+    base().or([...typed("description", { pattern: likePattern(query), texts }), ...anyOf("supervisor_id", supervisors)].join(",")).limit(limit),
   ]);
   const found = new Map<string, VehicleRow>();
   for (const row of rowsOf<VehicleRow>("vehicles", byPlate)) if (plate && plateMatches(row.plate_number, plate)) found.set(row.id, row);
@@ -165,13 +180,13 @@ const findPeople: Finder = async ({ user, client, query }) => {
   });
 };
 
-const findBranches: Finder = async ({ client, pattern }) => {
-  const rows = rowsOf<{ id: string; name: string }>("branch", await client.from("branches").select("id,name").ilike("name", pattern).order("name").limit(READ));
+const findBranches: Finder = async ({ client, pattern, texts }) => {
+  const rows = rowsOf<{ id: string; name: string }>("branch", await client.from("branches").select("id,name").or(typed("name", { pattern, texts }).join(",")).order("name").limit(READ));
   return rows.map((row) => ({ kind: "branch", id: row.id, title: row.name, details: [], href: `/branches?branch=${row.id}` }));
 };
 
-const findFleet: Finder = async ({ user, client, query, people, names }) => {
-  const rows = await findVehicles(client, query, await people(), READ);
+const findFleet: Finder = async ({ user, client, query, texts, people, names }) => {
+  const rows = await findVehicles(client, query, texts, await people(), READ);
   const supervisors = await names(rows.map((row) => row.supervisor_id));
   return rows.map((row) => ({
     kind: "vehicle", id: row.id, title: row.plate_number,
@@ -180,18 +195,18 @@ const findFleet: Finder = async ({ user, client, query, people, names }) => {
   }));
 };
 
-const findCards: Finder = async ({ user, client, pattern, code, vehicles }) => {
+const findCards: Finder = async ({ user, client, pattern, texts, code, vehicles }) => {
   const everyBranch = hasPermission(user.role, "branches:manage") || hasPermission(user.role, "fleet:view");
   const actor: Actor = { id: user.id, unrestricted: everyBranch };
   const [scope, vehicleIds, centers] = await Promise.all([
     loadScope(client, actor).then((value) => scopeConditions(value)),
     vehicles(),
-    client.from("maintenance_centers").select("id").ilike("name", pattern).limit(LINKED_MAX),
+    client.from("maintenance_centers").select("id").or(typed("name", { pattern, texts }).join(",")).limit(LINKED_MAX),
   ]);
   if (scope === null) return [];
   const centerIds = rowsOf<{ id: string }>("cardCenters", centers).map((row) => row.id);
   let read = client.from("maintenance_cards").select(`id,card_number,title,stage,vehicle:vehicles(plate_number),branch:branches(name),${SCOPE_VEHICLE}`)
-    .or([like("title", pattern), ...(code ? [`card_number.eq.${code.number}`] : []), ...anyOf("vehicle_id", vehicleIds), ...anyOf("maintenance_center_id", centerIds)].join(","));
+    .or([...typed("title", { pattern, texts }), ...(code ? [`card_number.eq.${code.number}`] : []), ...anyOf("vehicle_id", vehicleIds), ...anyOf("maintenance_center_id", centerIds)].join(","));
   if (scope !== "all") read = withScope(read, scope);
   type Row = { id: string; card_number: number; title: string; stage: Stage; vehicle: { plate_number: string } | null; branch: { name: string } | null };
   const rows = rowsOf<Row>("card", await read.order("updated_at", { ascending: false }).limit(READ));
@@ -202,14 +217,14 @@ const findCards: Finder = async ({ user, client, pattern, code, vehicles }) => {
   }));
 };
 
-const findWorkshops: Finder = async ({ user, client, pattern }) => {
+const findWorkshops: Finder = async ({ user, client, pattern, texts }) => {
   const rows = rowsOf<{ id: string; name: string; address: string | null }>("workshop", await client.from("maintenance_centers").select("id,name,address")
-    .or([like("name", pattern), like("address", pattern), like("contact_name", pattern)].join(",")).order("name").limit(READ));
+    .or([...typed("name", { pattern, texts }), ...typed("address", { pattern, texts }), like("contact_name", pattern)].join(",")).order("name").limit(READ));
   const base = hasPermission(user.role, "fleet:view") ? "/maintenance-centers" : "/workshops";
   return rows.map((row) => ({ kind: "workshop", id: row.id, title: row.name, details: details(row.address), href: `${base}/${row.id}` }));
 };
 
-const findTrips: Finder = async ({ user, client, pattern, code, people, vehicles, names }) => {
+const findTrips: Finder = async ({ user, client, pattern, texts, code, people, vehicles, names }) => {
   const monitors = hasPermission(user.role, "tracking:manage");
   const travelers = travelerRolesFor(user.role);
   if (monitors && travelers.length === 0) return [];
@@ -220,7 +235,7 @@ const findTrips: Finder = async ({ user, client, pattern, code, people, vehicles
   ]);
   let read = client.from("trips").select(`id,trip_number,driver_id,origin,destination,ended_at,vehicle:vehicles!vehicle_id(plate_number),${SCOPE_VEHICLE}`)
     .not("started_at", "is", null)
-    .or([like("destination", pattern), like("origin", pattern), ...(code ? [`trip_number.eq.${code.number}`] : []), ...anyOf("vehicle_id", vehicleIds), ...anyOf("driver_id", peopleIds)].join(","));
+    .or([...typed("destination", { pattern, texts }), ...typed("origin", { pattern, texts }), ...(code ? [`trip_number.eq.${code.number}`] : []), ...anyOf("vehicle_id", vehicleIds), ...anyOf("driver_id", peopleIds)].join(","));
   if (monitors) read = read.in("traveler_role", [...travelers]);
   else if (supervised !== "all") read = withScope(read, ownOrSupervised(user.id, supervised));
   type Row = { id: string; trip_number: number | null; driver_id: string; origin: string | null; destination: string | null; ended_at: string | null; vehicle: { plate_number: string } | null };
@@ -236,11 +251,11 @@ const findTrips: Finder = async ({ user, client, pattern, code, people, vehicles
   });
 };
 
-const findTasks: Finder = async ({ user, client, pattern, people, vehicles, names }) => {
+const findTasks: Finder = async ({ user, client, pattern, texts, people, vehicles, names }) => {
   const assigns = hasPermission(user.role, "tasks:assign");
   const [vehicleIds, peopleIds] = await Promise.all([vehicles(), assigns ? people() : []]);
   let read = client.from("assigned_tasks").select("id,branch_id,task_type,task_type_names,description,assignee_id,branch:branches(name),vehicle:vehicles(plate_number)")
-    .or([like("description", pattern), ...anyOf("vehicle_id", vehicleIds), ...anyOf("assignee_id", peopleIds)].join(","));
+    .or([...typed("description", { pattern, texts }), ...anyOf("vehicle_id", vehicleIds), ...anyOf("assignee_id", peopleIds)].join(","));
   if (!assigns) {
     const since = new Date(Date.now() - OWN_TASK_DAYS * 86_400_000).toISOString();
     read = read.or(`assignee_id.eq.${user.id},backup_id.eq.${user.id}`).or(`status.neq.completed,completed_at.gte."${since}"`);
@@ -255,10 +270,10 @@ const findTasks: Finder = async ({ user, client, pattern, people, vehicles, name
   }));
 };
 
-const findOwnWork: Finder = async ({ user, client, pattern, vehicles }) => {
+const findOwnWork: Finder = async ({ user, client, pattern, texts, vehicles }) => {
   type Row = { id: string; title: string | null; task_type: TaskType | null; task_type_names: TaskTypeNames | null; vehicle: { plate_number: string } | null };
   const rows = rowsOf<Row>("work", await client.from("worker_work_reports").select("id,title,task_type,task_type_names,vehicle:vehicles(plate_number)")
-    .eq("worker_id", user.id).or([like("title", pattern), like("notes", pattern), ...anyOf("vehicle_id", await vehicles())].join(","))
+    .eq("worker_id", user.id).or([...typed("title", { pattern, texts }), ...typed("notes", { pattern, texts }), ...anyOf("vehicle_id", await vehicles())].join(","))
     .order("created_at", { ascending: false }).limit(READ));
   return rows.map((row) => ({
     kind: "work", id: row.id, title: row.title, taskType: row.task_type, taskTypeNames: row.task_type_names,
@@ -266,10 +281,10 @@ const findOwnWork: Finder = async ({ user, client, pattern, vehicles }) => {
   }));
 };
 
-const findVault: Finder = async ({ client, pattern, code, people }) => {
+const findVault: Finder = async ({ client, pattern, texts, code, people }) => {
   type Row = { id: string; number: number; kind: string; occurred_on: string; source: string; purpose: string };
   const rows = rowsOf<Row>("vault", await client.from("vault_transactions").select("id,number,kind,occurred_on,source,purpose")
-    .or([like("source", pattern), like("purpose", pattern), like("reference", pattern), ...(code ? [`number.eq.${code.number}`] : []), ...anyOf("recipient_user_id", await people())].join(","))
+    .or([...typed("source", { pattern, texts }), ...typed("purpose", { pattern, texts }), like("reference", pattern), ...(code ? [`number.eq.${code.number}`] : []), ...anyOf("recipient_user_id", await people())].join(","))
     .order("number", { ascending: false }).limit(READ));
   return rows.map((row) => ({
     kind: "vault", id: row.id, title: transactionCode(Number(row.number)), details: details(row.purpose, row.source),
@@ -277,10 +292,10 @@ const findVault: Finder = async ({ client, pattern, code, people }) => {
   }));
 };
 
-const findWallet: Finder = async ({ user, client, pattern, code, people, names }) => {
+const findWallet: Finder = async ({ user, client, pattern, texts, code, people, names }) => {
   const reviews = hasPermission(user.role, "wallet:review");
   let read = client.from("supervisor_wallet_entries").select("id,number,user_id,occurred_at,counterparty,description")
-    .or([like("counterparty", pattern), like("description", pattern), like("bank_reference", pattern), ...(code ? [`number.eq.${code.number}`] : []), ...anyOf("user_id", reviews ? await people() : [])].join(","));
+    .or([like("counterparty", pattern), ...typed("description", { pattern, texts }), like("bank_reference", pattern), ...(code ? [`number.eq.${code.number}`] : []), ...anyOf("user_id", reviews ? await people() : [])].join(","));
   if (!reviews) read = read.eq("user_id", user.id);
   type Row = { id: string; number: number; user_id: string; occurred_at: string; counterparty: string | null; description: string | null };
   const rows = rowsOf<Row>("wallet", await read.order("number", { ascending: false }).limit(READ));
@@ -295,17 +310,17 @@ const findWallet: Finder = async ({ user, client, pattern, code, people, names }
   });
 };
 
-const findParts: Finder = async ({ user, client, pattern }) => {
+const findParts: Finder = async ({ user, client, pattern, texts }) => {
   if (!user.branchId) return [];
   const rows = rowsOf<{ id: string; name: string; part_number: string | null }>("part", await client.from("inventory_items").select("id,name,part_number")
-    .eq("branch_id", user.branchId).or([like("name", pattern), like("part_number", pattern)].join(",")).order("name").limit(READ));
+    .eq("branch_id", user.branchId).or([...typed("name", { pattern, texts }), like("part_number", pattern)].join(",")).order("name").limit(READ));
   return rows.map((row) => ({ kind: "part", id: row.id, title: row.name, details: details(row.part_number), href: `/inventory?item=${row.id}` }));
 };
 
-const findTickets: Finder = async ({ user, client, pattern, code }) => {
+const findTickets: Finder = async ({ user, client, pattern, texts, code }) => {
   const actor = supportActorOf(user);
   let read = client.from("support_tickets").select("id,ticket_number,subject")
-    .or([like("subject", pattern), like("description", pattern), ...(code ? [`ticket_number.eq.${code.number}`] : [])].join(","));
+    .or([...typed("subject", { pattern, texts }), ...typed("description", { pattern, texts }), ...(code ? [`ticket_number.eq.${code.number}`] : [])].join(","));
   if (!actor.manage) read = read.eq("created_by", actor.id);
   const rows = rowsOf<{ id: string; ticket_number: number; subject: string }>("ticket", await read.order("updated_at", { ascending: false }).limit(READ));
   return rows.map((row) => ({ kind: "ticket", id: row.id, title: row.subject, details: [`#${row.ticket_number}`], href: `/support?ticket=${row.id}` }));
@@ -317,16 +332,18 @@ const FINDERS: Readonly<Record<SearchKind, Finder>> = {
 };
 
 /** Searches every kind of the reader's role together; a kind that fails is reported and the others still answer. */
-export async function runSearch(user: Reader, query: string): Promise<SearchResults> {
+export async function runSearch(user: Reader, query: string, locale: Locale): Promise<SearchResults> {
   const client = createSupabaseAdminClient();
   const code = parseRecordCode(query);
   const people = once(async () => (await directory(client)).filter((account) => matchesText(query, [accountLabel(account)])).slice(0, LINKED_MAX).map((account) => account.id));
+  const pattern = likePattern(query);
+  const texts = await translatedAs(locale, pattern);
   const context: Context = {
-    user, client, query, pattern: likePattern(query), code, people,
+    user, client, query, pattern, texts, code, people,
     // By supervisor too ("plate or supervisor name"), where the reader sees whose vehicle it is.
     vehicles: once(async () => {
       const supervisors = hasPermission(user.role, "branches:manage") || hasPermission(user.role, "fleet:view") ? await people() : [];
-      return (await findVehicles(client, query, supervisors, LINKED_MAX)).map((row) => row.id);
+      return (await findVehicles(client, query, texts, supervisors, LINKED_MAX)).map((row) => row.id);
     }),
     names: async (ids) => {
       const wanted = new Set(ids);

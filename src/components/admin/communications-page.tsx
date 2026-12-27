@@ -2,6 +2,7 @@ import { CommunicationsWorkspace } from "@/components/admin/communications-works
 import { loadCommunications } from "@/features/communications/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 type Props = Readonly<{ locale: Locale; messages: Messages; retryHref?: string; initialContactId?: string }>;
 
@@ -9,13 +10,15 @@ type Props = Readonly<{ locale: Locale; messages: Messages; retryHref?: string; 
 export async function CommunicationsPage({ locale, messages, retryHref, initialContactId }: Props) {
   const result = await loadCommunications({ opening: true, keep: initialContactId });
   return (
-    <CommunicationsWorkspace
-      locale={locale}
-      messages={messages}
-      retryHref={retryHref ?? `/communications`}
-      initialContactId={initialContactId}
-      state={result.ok ? { kind: "ready", currentUserId: result.data.currentUserId, contacts: result.data.contacts, directory: result.data.directory, groups: result.data.groups, pins: result.data.pins, isAdmin: result.data.isAdmin, threadFeatures: result.data.threadFeatures } : { kind: "error", reason: result.reason }}
-    />
+    <TranslatedContent locale={locale}>
+      <CommunicationsWorkspace
+        locale={locale}
+        messages={messages}
+        retryHref={retryHref ?? `/communications`}
+        initialContactId={initialContactId}
+        state={result.ok ? { kind: "ready", currentUserId: result.data.currentUserId, contacts: result.data.contacts, directory: result.data.directory, groups: result.data.groups, pins: result.data.pins, isAdmin: result.data.isAdmin, threadFeatures: result.data.threadFeatures } : { kind: "error", reason: result.reason }}
+      />
+    </TranslatedContent>
   );
 }
 

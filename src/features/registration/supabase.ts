@@ -4,6 +4,7 @@ import { isLocale } from "@/i18n/config";
 import { loadAccounts } from "@/features/auth/account-directory";
 import { isRequestableRole } from "@/features/auth/accounts";
 import { loginEmailByName } from "@/features/auth/login-name";
+import { WELCOME_TITLE } from "@/features/notifications/model";
 import type { AccountGateway, ClaimedRegistrationRequest, RegistrationRepository, StoredRegistrationRequest } from "./service";
 
 /**
@@ -209,6 +210,13 @@ export function createSupabaseAccountGateway(client: SupabaseClient): AccountGat
       });
       if (error) return { ok: false, reason: error.code === "email_exists" || error.code === "user_already_exists" ? "exists" : "failed" };
       return data.user ? { ok: true, userId: data.user.id } : { ok: false, reason: "failed" };
+    },
+
+    async welcome(userId, fullName) {
+      const { error } = await client.from("notifications").insert({
+        recipient_id: userId, category: "approvals", priority: "normal", title: WELCOME_TITLE, body: JSON.stringify({ name: fullName }),
+      });
+      if (error) throw new StoreError("welcome", error.code);
     },
   };
 }

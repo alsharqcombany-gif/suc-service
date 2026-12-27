@@ -33,6 +33,7 @@ import type { SystemRoleKey } from "@/lib/roles";
 import { useViewOnly } from "@/components/layout/view-only";
 import { Card } from "@/components/layout/card";
 import { SAUDI_TIME_ZONE } from "@/components/fleet/format";
+import { TranslatedMessage, useContentText } from "@/components/i18n/content-text";
 
 export type SupportState =
   | { kind: "error"; reason: "forbidden" | "notConfigured" | "unavailable" }
@@ -119,6 +120,7 @@ function summaryOf(detail: SupportTicketDetail): SupportTicketSummary {
 }
 
 export function SupportWorkspace({ locale, messages, title, currentUserId, canManage, state, initialTicketId }: Props) {
+  const tx = useContentText();
   const copy = messages.supportPage;
   const ready = state.kind === "ready";
   const [tickets, setTickets] = useState<SupportTicketSummary[]>(ready ? state.tickets : []);
@@ -142,8 +144,8 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
   // One support person: no "assigned to me" / "unassigned" filters.
   const filters: TicketFilter[] = canManage ? ["active", "finished", "all"] : ["all", "active", "finished"];
   const visible = useMemo(
-    () => tickets.filter((ticket) => matchesTicketFilter(ticket, filter) && matchesTicketSearch(ticket, query)),
-    [tickets, filter, query],
+    () => tickets.filter((ticket) => matchesTicketFilter(ticket, filter) && matchesTicketSearch(ticket, query, tx)),
+    [tickets, filter, query, tx],
   );
   const unreadCount = tickets.filter((ticket) => ticket.unread).length;
   const ticketCounts = {
@@ -302,7 +304,7 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
                   <button type="button" className={`communications-contact support-ticket${ticket.unread ? " is-unread" : ""}`} aria-current={ticket.id === selectedId ? "true" : undefined} onClick={() => openTicket(ticket.id)}>
                     <span className="communications-contact-body">
                       <span className="communications-contact-line">
-                        <strong>{ticket.subject}</strong>
+                        <strong>{tx(ticket.subject)}</strong>
                         <time dateTime={ticket.activityAt} suppressHydrationWarning>{dateFormat.format(new Date(ticket.activityAt))}</time>
                       </span>
                       <span className="support-ticket-meta">
@@ -516,6 +518,7 @@ function TicketDetail({ locale, messages, data, currentUserId, canManage, dateFo
   errorText: (error: SupportError) => string;
   onUpdated: (detail: SupportTicketDetail) => void;
 }>) {
+  const tx = useContentText();
   const copy = messages.supportPage;
   const { ticket, timeline, attachments } = data;
   const actor = { id: currentUserId, manage: canManage };
@@ -582,7 +585,7 @@ function TicketDetail({ locale, messages, data, currentUserId, canManage, dateFo
     <>
       <header className="panel-head communications-thread-head support-detail-head">
         <div className="panel-title">
-          <h2 id="support-detail-title">{ticket.subject}</h2>
+          <h2 id="support-detail-title">{tx(ticket.subject)}</h2>
           <p className="support-detail-meta">
             <span>{ticketNumber(ticket.number)}</span>
             <span>{copy.requester}: {nameOf(ticket.createdBy, ticket.createdByName)}{roleLabel(ticket.createdByRole) ? ` · ${roleLabel(ticket.createdByRole)}` : ""}</span>
@@ -623,7 +626,7 @@ function TicketDetail({ locale, messages, data, currentUserId, canManage, dateFo
       <div className="communications-messages support-timeline" role="log" aria-live="polite" aria-labelledby="support-detail-title" lang={locale}>
         <article className={`communications-message support-message${owner ? " is-mine" : ""}`}>
           <span className="support-message-author">{nameOf(ticket.createdBy, ticket.createdByName)}</span>
-          <p>{ticket.description}</p>
+          <p><TranslatedMessage text={ticket.description} label={messages.translation.messageLabel}>{ticket.description}</TranslatedMessage></p>
           <AttachmentGrid attachments={byMessage(null)} messages={messages} />
           <time dateTime={ticket.createdAt} suppressHydrationWarning>{dateFormat.format(new Date(ticket.createdAt))}</time>
         </article>
@@ -635,7 +638,7 @@ function TicketDetail({ locale, messages, data, currentUserId, canManage, dateFo
                   {nameOf(entry.authorId, entry.authorName)}
                   {entry.authorIsSupport ? <span className="status sm no-dot tone-brand">{copy.supportTeam}</span> : null}
                 </span>
-                <p>{entry.body}</p>
+                <p><TranslatedMessage text={entry.body} label={messages.translation.messageLabel}>{entry.body}</TranslatedMessage></p>
                 <AttachmentGrid attachments={byMessage(entry.id)} messages={messages} />
                 <time dateTime={entry.createdAt} suppressHydrationWarning>{dateFormat.format(new Date(entry.createdAt))}</time>
               </article>

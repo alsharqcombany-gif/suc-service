@@ -14,6 +14,7 @@ import type { Messages } from "@/i18n/types";
 import { ExcellenceBoard } from "./excellence-board";
 import { ExcellenceTabs } from "./excellence-tabs";
 import { Card } from "@/components/layout/card";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 /**
  * Loads the excellence dashboard for the signed-in Worker's own branch. The
@@ -22,8 +23,8 @@ import { Card } from "@/components/layout/card";
  */
 export async function ExcellencePage({ locale, messages, user }: Readonly<{ locale: Locale; messages: Messages; user: CurrentUser }>) {
   const copy = messages.excellence.board;
-  if (!user.branchId) return <ExcellenceMessage messages={messages} title={copy.noBranchTitle} description={copy.noBranchDescription} />;
-  return <LoadedBoard locale={locale} messages={messages} viewerId={user.id} branchId={user.branchId} />;
+  if (!user.branchId) return <TranslatedContent locale={locale}><ExcellenceMessage messages={messages} title={copy.noBranchTitle} description={copy.noBranchDescription} /></TranslatedContent>;
+  return <TranslatedContent locale={locale}><LoadedBoard locale={locale} messages={messages} viewerId={user.id} branchId={user.branchId} /></TranslatedContent>;
 }
 
 /** The page's address: its tab, and the board's branch. */
@@ -42,19 +43,21 @@ export async function AdminExcellencePage({ locale, messages, user, query }: Rea
   if (active === "requests") {
     const { description, loading } = messages.appeals.queue;
     return (
-      <>
-        <DashboardHeader title={copy.title} description={description} messages={messages} showControls={false} showHeaderImage={false} />
-        {tabs}
-        <Suspense fallback={<Card as="article" span aria-busy="true"><div className="empty-state centered" role="status"><strong>{loading}</strong></div></Card>}>
-          <OpenRequests locale={locale} messages={messages} />
-        </Suspense>
-      </>
+      <TranslatedContent locale={locale}>
+        <>
+          <DashboardHeader title={copy.title} description={description} messages={messages} showControls={false} showHeaderImage={false} />
+          {tabs}
+          <Suspense fallback={<Card as="article" span aria-busy="true"><div className="empty-state centered" role="status"><strong>{loading}</strong></div></Card>}>
+            <OpenRequests locale={locale} messages={messages} />
+          </Suspense>
+        </>
+      </TranslatedContent>
     );
   }
   const branches = await loadBranchOptions();
-  if (!branches.ok) return <ExcellenceMessage messages={messages} title={copy.title} description={copy.loadError} tabs={tabs} />;
+  if (!branches.ok) return <TranslatedContent locale={locale}><ExcellenceMessage messages={messages} title={copy.title} description={copy.loadError} tabs={tabs} /></TranslatedContent>;
   const branchId = branches.options.find((option) => option.id === query.branch)?.id ?? null;
-  return <LoadedBoard locale={locale} messages={messages} viewerId={user.id} branchId={branchId} branches={branches.options} tabs={tabs} />;
+  return <TranslatedContent locale={locale}><LoadedBoard locale={locale} messages={messages} viewerId={user.id} branchId={branchId} branches={branches.options} tabs={tabs} /></TranslatedContent>;
 }
 
 async function OpenRequests({ locale, messages }: Readonly<{ locale: Locale; messages: Messages }>) {

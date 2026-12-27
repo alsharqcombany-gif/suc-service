@@ -1,5 +1,6 @@
 "use client";
 
+import type { ContentText } from "@/features/translation/model";
 import { useEffect, useState } from "react";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, CheckIcon, EditIcon, PlusIcon, SaveIcon, TrashIcon } from "@/components/fleet/modal-icons";
@@ -15,6 +16,7 @@ import {
 import { isSystemRoleKey } from "@/lib/roles";
 import type { Messages } from "@/i18n/types";
 import { GroupIcon } from "./chat-icons";
+import { useContentText } from "@/components/i18n/content-text";
 
 /**
  * Group chat dialogs (2026-12-22): making a group (Admin), its members (everyone in it; Admin adds, removes,
@@ -27,12 +29,13 @@ const roleName = (messages: Messages, role: string | null) => (role && isSystemR
 const personName = (copy: Copy, person: Readonly<{ name: string | null; username: string | null }>) => person.name ?? person.username ?? copy.unnamedContact;
 
 /** Role, then the branch when the person has one: people of different branches may share a name. */
-const personDetail = (messages: Messages, person: Readonly<{ role: string | null; branchName: string | null }>) => [roleName(messages, person.role), person.branchName].filter(Boolean).join(" · ");
+const personDetail = (tx: ContentText, messages: Messages, person: Readonly<{ role: string | null; branchName: string | null }>) => [roleName(messages, person.role), tx(person.branchName)].filter(Boolean).join(" · ");
 
 /** People to tick, searched by name or role and filtered by role and branch. `chosen` is kept by the caller, whatever the filters show. */
 function PeoplePicker({ messages, people, chosen, onToggle, max, busy }: Readonly<{
   messages: Messages; people: readonly GroupCandidate[] | null; chosen: readonly string[]; onToggle: (id: string) => void; max: number; busy: boolean;
 }>) {
+  const tx = useContentText();
   const copy = messages.communicationsPage;
   const [query, setQuery] = useState("");
   const [role, setRole] = useState("all");
@@ -41,7 +44,7 @@ function PeoplePicker({ messages, people, chosen, onToggle, max, busy }: Readonl
   const visible = people.filter((person) => (role === "all" || person.role === role) && (branch === "all" || (person.branchId ?? "none") === branch) && matchesContactSearch(person, roleName(messages, person.role), query));
   const full = chosen.length >= max;
   const roles = [...new Set(people.map((person) => person.role))].filter((value) => value !== null);
-  const branches = [...new Map(people.flatMap((person) => (person.branchId && person.branchName ? [[person.branchId, person.branchName] as const] : [])))].sort((a, b) => a[1].localeCompare(b[1]));
+  const branches = [...new Map(people.flatMap((person) => (person.branchId && person.branchName ? [[person.branchId, tx(person.branchName)] as const] : [])))].sort((a, b) => a[1].localeCompare(b[1]));
   return (
     <>
       <label className="search-control">
@@ -68,7 +71,7 @@ function PeoplePicker({ messages, people, chosen, onToggle, max, busy }: Readonl
               <li key={person.id}>
                 <label className="chat-forward-contact">
                   <input type="checkbox" checked={checked} disabled={busy || (!checked && full)} onChange={() => onToggle(person.id)} />
-                  <span><strong>{personName(copy, person)}</strong><small>{personDetail(messages, person)}</small></span>
+                  <span><strong>{personName(copy, person)}</strong><small>{personDetail(tx, messages, person)}</small></span>
                 </label>
               </li>
             );
@@ -150,11 +153,12 @@ export function MembersDialog({ group, messages, currentUserId, isAdmin, onClose
   group: CommunicationGroup | null; messages: Messages; currentUserId: string; isAdmin: boolean;
   onClose: () => void; onChanged: () => void; onGone: () => void; notify: (text: string) => void;
 }>) {
+  const tx = useContentText();
   const copy = messages.communicationsPage;
   const [busy, setBusy] = useState(false);
   return (
-    <FleetModal open={group !== null} onClose={onClose} busy={busy} titleId="chat-group-members-title" title={group?.name ?? copy.groupChat.membersTitle}
-      description={group ? [group.branchName, copy.groupChat.membersTitle].filter(Boolean).join(" · ") : undefined} icon={<GroupIcon />}>
+    <FleetModal open={group !== null} onClose={onClose} busy={busy} titleId="chat-group-members-title" title={tx(group?.name) ?? copy.groupChat.membersTitle}
+      description={group ? [tx(group.branchName), copy.groupChat.membersTitle].filter(Boolean).join(" · ") : undefined} icon={<GroupIcon />}>
       {group ? <MembersPanel key={group.id} {...{ group, messages, currentUserId, isAdmin, onClose, onChanged, onGone, notify, busy, setBusy }} /> : null}
     </FleetModal>
   );
@@ -164,6 +168,7 @@ function MembersPanel({ group, messages, currentUserId, isAdmin, onClose, onChan
   group: CommunicationGroup; messages: Messages; currentUserId: string; isAdmin: boolean;
   onClose: () => void; onChanged: () => void; onGone: () => void; notify: (text: string) => void; busy: boolean; setBusy: (busy: boolean) => void;
 }>) {
+  const tx = useContentText();
   const copy = messages.communicationsPage;
   const text = copy.groupChat;
   const [members, setMembers] = useState<GroupMember[] | null>(null);
@@ -226,7 +231,7 @@ function MembersPanel({ group, messages, currentUserId, isAdmin, onClose, onChan
         <ul className="chat-forward-list chat-group-members">
           {members.map((member) => (
             <li key={member.id} className="chat-forward-contact">
-              <span><strong>{member.id === currentUserId ? text.youMember : personName(copy, member)}</strong><small>{personDetail(messages, member)}</small></span>
+              <span><strong>{member.id === currentUserId ? text.youMember : personName(copy, member)}</strong><small>{personDetail(tx, messages, member)}</small></span>
               {manage && member.id !== currentUserId ? (
                 <button type="button" className="communications-icon-button is-quiet" disabled={busy} onClick={() => void remove(member)} aria-label={`${text.remove} ${personName(copy, member)}`} title={text.remove}><TrashIcon /></button>
               ) : null}

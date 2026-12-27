@@ -4,6 +4,7 @@ import "leaflet/dist/leaflet.css";
 import { useCallback, useEffect, useRef } from "react";
 import type * as Leaflet from "leaflet";
 import type { LivePerson, ZoneRecord } from "@/features/tracking/server";
+import { useContentText } from "@/components/i18n/content-text";
 
 /**
  * Interactive Admin Trips map (Leaflet + OpenStreetMap tiles): pan, zoom,
@@ -55,6 +56,7 @@ function locatedBounds(L: typeof Leaflet, people: readonly LivePerson[]): Leafle
 }
 
 export function GpsLiveMap({ people, zones, selectedId, focusKey, onSelect, label, fitAllLabel, attribution, describe, tone }: Props) {
+  const tx = useContentText();
   const containerRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef<MapState | null>(null);
   const latest = useRef({ people, zones, selectedId, onSelect, describe, tone, attribution });
@@ -98,7 +100,7 @@ export function GpsLiveMap({ people, zones, selectedId, focusKey, onSelect, labe
     for (const zone of currentZones) {
       if (!zone.active || zone.lat === null || zone.lng === null || zone.radiusM === null) continue;
       L.circle([zone.lat, zone.lng], { radius: zone.radiusM, className: "gps-map-geofence", weight: 2, dashArray: "5 5" })
-        .bindTooltip(textElement(zone.name, ""), { direction: "top" })
+        .bindTooltip(textElement(tx(zone.name), ""), { direction: "top" })
         .addTo(layer);
     }
 
@@ -107,7 +109,7 @@ export function GpsLiveMap({ people, zones, selectedId, focusKey, onSelect, labe
         const { start, end } = person.tripRoute;
         L.polyline([[start.lat, start.lng], [end.lat, end.lng]], { className: `gps-map-route ${latest.current.tone(person)}`, weight: 4, dashArray: "8 8" }).addTo(layer);
         L.circleMarker([end.lat, end.lng], { radius: 6, className: "gps-map-destination", weight: 3 })
-          .bindTooltip(textElement(person.tripDestination ?? "", ""), { direction: "top" })
+          .bindTooltip(textElement(tx(person.tripDestination) ?? "", ""), { direction: "top" })
           .addTo(layer);
       }
       if (person.lat === null || person.lng === null) continue;
@@ -137,7 +139,7 @@ export function GpsLiveMap({ people, zones, selectedId, focusKey, onSelect, labe
     }
 
     if (state.pendingFocus && focusSelected()) state.pendingFocus = false;
-  }, [focusSelected]);
+  }, [focusSelected, tx]);
 
   // Create the map once.
   useEffect(() => {

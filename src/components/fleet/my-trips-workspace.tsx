@@ -20,6 +20,7 @@ import { useViewOnly } from "@/components/layout/view-only";
 import { LoadMoreButton } from "@/components/layout/load-more";
 import { useSearchedTrips, useTripList } from "./trip-list";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Props = Readonly<{ locale: Locale; messages: Messages; data: MyTripsData; canStart: boolean }>;
 
@@ -29,6 +30,7 @@ const REFRESH_MS = 30_000;
 const SEARCH_DELAY_MS = 300;
 
 export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
+  const tx = useContentText();
   // Viewing another account: no trip start or end (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
   const copy = messages.fleet;
@@ -151,10 +153,10 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
         <select className="select" name="destination" required defaultValue="">
           <option value="" disabled>{text.chooseDestination}</option>
           <optgroup label={text.branchGroup}>
-            {data.start.destinations.filter((zone) => zone.type === "branch").map((zone) => <option key={zone.id} value={`branch:${zone.id}`}>{zone.name}</option>)}
+            {data.start.destinations.filter((zone) => zone.type === "branch").map((zone) => <option key={zone.id} value={`branch:${zone.id}`}>{tx(zone.name)}</option>)}
           </optgroup>
           <optgroup label={text.centerGroup}>
-            {data.start.destinations.filter((zone) => zone.type === "center").map((zone) => <option key={zone.id} value={`center:${zone.id}`}>{zone.name}</option>)}
+            {data.start.destinations.filter((zone) => zone.type === "center").map((zone) => <option key={zone.id} value={`center:${zone.id}`}>{tx(zone.name)}</option>)}
           </optgroup>
         </select>
       </label>
@@ -162,7 +164,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
         {text.vehicle}
         <select className="select" value={vehicleId} onChange={(event) => { setVehicleId(event.currentTarget.value); setCardId(""); }}>
           <option value="">{text.noVehicle}</option>
-          {data.start.vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.plate}{vehicle.description ? ` · ${vehicle.description}` : ""}</option>)}
+          {data.start.vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.plate}{vehicle.description ? ` · ${tx(vehicle.description)}` : ""}</option>)}
         </select>
       </label>
       <label className="field compact">
@@ -214,7 +216,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
 
       {canStart && !viewOnly ? (
         <Card as="article" kind="content" span compact title={text.startTitle} description={text.startDescription} actions={activeTrip ? <button type="button" className="btn danger" onClick={() => void end()} disabled={pending}>{text.end}</button> : null}>{activeTrip ? (
-            <p className="notice tone-info fleet-panel-note">{text.activeNote} · TR-{activeTrip.number} → {activeTrip.destination ?? "—"}</p>
+            <p className="notice tone-info fleet-panel-note">{text.activeNote} · TR-{activeTrip.number} → {tx(activeTrip.destination) ?? "—"}</p>
           ) : data.start.destinations.length === 0 ? (
             <p className="notice fleet-panel-note">{text.noDestinations}</p>
           ) : startForm}{error ? <p className="notice tone-danger fleet-panel-note" role="alert">{error}</p> : null}</Card>
@@ -236,7 +238,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
             {text.branchFilter}
             <select className="select" value={branchId} onChange={(event) => setBranchId(event.currentTarget.value)}>
               <option value="">{copy.common.all}</option>
-              {data.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+              {data.branches.map((branch) => <option key={branch.id} value={branch.id}>{tx(branch.name)}</option>)}
             </select>
           </label>
           <span className="fleet-result-count" aria-live="polite">{fill(text.shown, { count: format.number(trips.length) })}</span>
@@ -267,7 +269,7 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
                       <div>
                         <strong>{trip.plate ?? text.noVehicle} · {trip.traveler}</strong>
                         <small>
-                          {[trip.vehicleDescription, `TR-${trip.number}`, trip.isMine ? text.mine : null].filter(Boolean).join(" · ")}
+                          {[tx(trip.vehicleDescription), `TR-${trip.number}`, trip.isMine ? text.mine : null].filter(Boolean).join(" · ")}
                         </small>
                         <span className="fleet-badges">
                           <span className={`status sm ${TRIP_TONE[trip.status]}`}>{text.statuses[trip.status]}</span>
@@ -278,9 +280,9 @@ export function MyTripsWorkspace({ locale, messages, data, canStart }: Props) {
                       </div>
                     </div>
                     <div className="fleet-trip-route">
-                      <span>{trip.origin ?? text.startPoint}</span>
+                      <span>{tx(trip.origin) ?? text.startPoint}</span>
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7" /></svg>
-                      <span>{trip.destination ?? "—"}</span>
+                      <span>{tx(trip.destination) ?? "—"}</span>
                     </div>
                     <dl className="fleet-trip-details">
                       <div><dt>{text.remaining}</dt><dd>{trip.remainingM !== null ? fill(text.kmValue, { value: format.number(Math.round(trip.remainingM / 100) / 10) }) : "—"}</dd></div>

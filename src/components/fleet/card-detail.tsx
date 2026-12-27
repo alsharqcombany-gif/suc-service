@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { BackLink } from "@/components/layout/back-link";
 import { addCardTask, completeCardTask, saveCardInspection } from "@/features/maintenance/actions";
 import { cardCode, isPastDue, nextFollowUpAt, stageProgress } from "@/features/maintenance/model";
-import type { BranchOption, CardDetail, CenterOption } from "@/features/maintenance/server";
+import type { CardDetail, CenterOption } from "@/features/maintenance/server";
 import { PHOTO_MAX_BYTES } from "@/features/photos/model";
 import { compressImage } from "@/components/media/compress-image";
 import { PhotoPreview } from "@/components/media/photo-preview";
@@ -25,12 +25,12 @@ import { ModalTabPanel, ModalTabs } from "@/components/fleet/modal";
 import { faultTypeLabel, type FaultCategory } from "@/features/maintenance/fault-types";
 import { useViewOnly } from "@/components/layout/view-only";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Props = Readonly<{
   locale: Locale;
   messages: Messages;
   card: CardDetail;
-  branches: readonly BranchOption[];
   centers: readonly CenterOption[];
   /** Fault categories for the edit form (Supervisor page); other views leave it out. */
   faultTypes?: readonly FaultCategory[];
@@ -79,7 +79,8 @@ export function CardStatusSummary({ locale, messages, card, generatedAt, action 
   );
 }
 
-export function CardDetailView({ locale, messages, card, branches, centers, faultTypes = [], generatedAt, canUploadPhotos: canUploadProp, view: viewProp = SUPERVISOR_VIEW, actions, notice, statusAction, statusInNotice = false }: Props) {
+export function CardDetailView({ locale, messages, card, centers, faultTypes = [], generatedAt, canUploadPhotos: canUploadProp, view: viewProp = SUPERVISOR_VIEW, actions, notice, statusAction, statusInNotice = false }: Props) {
+  const tx = useContentText();
   // Viewing another account: the read-only view (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
   const view: FleetView = viewOnly ? { ...viewProp, readOnly: true } : viewProp;
@@ -180,9 +181,9 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
   }
 
   const info: [string, string][] = [
-    [text.info.faultType, faultTypeLabel(card.faultType, card.faultTypeNames, locale, copy.faultTypes)],
-    [text.info.workshop, card.centerName ? `${card.centerName} ${card.centerKind ? fill(text.workshopKindSuffix, { kind: copy.workshopKinds[card.centerKind] }) : ""}` : "—"],
-    [text.info.branch, card.branchName],
+    [text.info.faultType, tx(faultTypeLabel(card.faultType, card.faultTypeNames, locale, copy.faultTypes))],
+    [text.info.workshop, card.centerName ? `${tx(card.centerName)} ${card.centerKind ? fill(text.workshopKindSuffix, { kind: copy.workshopKinds[card.centerKind] }) : ""}` : "—"],
+    [text.info.branch, tx(card.branchName)],
     [text.info.vehicleStatus, card.vehicleStatus && card.vehicleStatus in copy.vehicleStatuses ? copy.vehicleStatuses[card.vehicleStatus as keyof typeof copy.vehicleStatuses] : "—"],
     [text.info.transport, card.transportBy ? copy.transport[card.transportBy] : "—"],
     [text.info.duration, card.expectedDurationHours !== null ? fill(copy.common.hoursValue, { value: format.number(card.expectedDurationHours) }) : "—"],
@@ -194,7 +195,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
     [text.info.openedAt, format.dateTime(card.openedAt)],
     ...(card.technicians.length ? [[text.info.technicians, card.technicians.join("، ")] as [string, string]] : []),
     ...(card.stage === "on_hold" && card.holdReason
-      ? [[text.info.holdReason, card.holdReason === "other" && card.holdNote ? card.holdNote : copy.holdReasons[card.holdReason]] as [string, string]]
+      ? [[text.info.holdReason, card.holdReason === "other" && card.holdNote ? tx(card.holdNote) : copy.holdReasons[card.holdReason]] as [string, string]]
       : []),
     ...(card.closedBy ? [[text.info.closedBy, `${card.closedBy} · ${format.dateTime(card.closedAt)}`] as [string, string]] : []),
   ];
@@ -204,9 +205,9 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
       <section className="page-heading fleet-detail-head" aria-labelledby="fleet-card-title">
         <div>
           <BackLink href={paths.cards} label={text.back} backLabel={messages.common.back}><BackIcon /></BackLink>
-          <small className="eyebrow">{faultTypeLabel(card.faultType, card.faultTypeNames, locale, copy.faultTypes)} · {code}</small>
+          <small className="eyebrow">{tx(faultTypeLabel(card.faultType, card.faultTypeNames, locale, copy.faultTypes))} · {code}</small>
           <h1 id="fleet-card-title">{paths.vehicle ? <Link href={paths.vehicle(card.vehicleId, card.branchId)}>{card.plate}</Link> : card.plate}</h1>
-          <p>{[card.centerName, card.branchName].filter(Boolean).join(" · ")}</p>
+          <p>{[tx(card.centerName), tx(card.branchName)].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="page-heading-actions">
           <span className={`status ${STAGE_TONE[card.stage]}`}>{copy.stages[card.stage]}</span>
@@ -242,11 +243,11 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
           <div className={`fleet-note-pair${view.showMoney ? " has-cost" : ""}`}>
             <div className="fleet-note-box">
               <b>{text.faultDescription}</b>
-              <p>{card.description ?? card.title}</p>
+              <p>{tx(card.description) ?? tx(card.title)}</p>
             </div>
             <div className="fleet-note-box">
               <b>{text.notesTitle}</b>
-              <p className={card.notes ? undefined : "cell-muted"}>{card.notes ?? text.noNotes}</p>
+              <p className={card.notes ? undefined : "cell-muted"}>{tx(card.notes) ?? text.noNotes}</p>
             </div>
             {view.showMoney ? (
               <div className="fleet-note-box fleet-cost-box">
@@ -280,7 +281,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
               {card.tasks.map((task) => (
                 <li key={task.id} className={task.completedAt ? "is-done" : undefined}>
                   <div>
-                    <strong>{task.title}</strong>
+                    <strong>{tx(task.title)}</strong>
                     {task.completedAt ? <small>{fill(text.taskDone, { time: format.dateTime(task.completedAt), name: task.completedBy ?? "—" })}</small> : null}
                   </div>
                   {!task.completedAt && editable ? (
@@ -380,7 +381,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
                     <strong>
                       {view.section !== "supervisor" && trip.travelerId
                         ? <Link href={tripHref(trip.travelerId, trip.id, trip.endedAt !== null)}>TR-{trip.number}</Link>
-                        : <>TR-{trip.number}</>} · {trip.destination ?? "—"}
+                        : <>TR-{trip.number}</>} · {tx(trip.destination) ?? "—"}
                     </strong>
                     <small>{trip.traveler} · {format.dateTime(trip.startedAt)}{trip.endedAt ? ` → ${format.dateTime(trip.endedAt)}` : ""}</small>
                   </div>
@@ -402,7 +403,7 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
                       : text.events[event.kind as keyof typeof text.events] ?? event.kind}
                   </strong>
                   {event.holdReason ? <small>{copy.holdReasons[event.holdReason]}</small> : null}
-                  {event.note ? <small>{event.note}</small> : null}
+                  {event.note ? <small>{tx(event.note)}</small> : null}
                   <small>{fill(text.eventBy, { name: event.actor, time: format.dateTime(event.createdAt) })}</small>
                 </div>
               </div>
@@ -419,7 +420,6 @@ export function CardDetailView({ locale, messages, card, branches, centers, faul
           onSaved={(message) => { setEditOpen(false); done(message); }}
           copy={copy}
           messages={messages}
-          branches={branches}
           centers={centers}
           locale={locale}
           faultTypes={faultTypes}

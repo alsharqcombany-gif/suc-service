@@ -1,10 +1,11 @@
 import { notFound } from "next/navigation";
 import { MovementHistoryContent } from "@/components/admin/trip-pages";
-import { AppShell } from "@/components/layout/app-shell";
+import { AppShell } from "@/components/layout/page-shell";
 import { requireUser } from "@/features/auth/session";
 import { isUuid } from "@/features/tracking/model";
 import { getMessages } from "@/i18n/dictionaries";
 import { isLocale } from "@/i18n/config";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -25,7 +26,9 @@ export default async function AdminMovementHistoryRoute({ params, searchParams }
 
   return (
     <AppShell locale={localeParam} messages={messages} activeRole="admin" activeAdminPage="trips" user={user}>
-      <MovementHistoryContent locale={localeParam} messages={messages} userId={id} month={first(query.month)} trip={first(query.trip)} />
+      <TranslatedContent locale={localeParam}>
+        <MovementHistoryContent locale={localeParam} messages={messages} userId={id} month={first(query.month)} trip={first(query.trip)} />
+      </TranslatedContent>
     </AppShell>
   );
 }

@@ -17,6 +17,7 @@ import { fleetPaths, SUPERVISOR_VIEW, type FleetView } from "./view";
 import { useViewOnly } from "@/components/layout/view-only";
 import { Card } from "@/components/layout/card";
 import { LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
+import { useContentText } from "@/components/i18n/content-text";
 
 /** Workshop cards per batch: four rows of the three-column grid. */
 const WORKSHOP_BATCH = 12;
@@ -26,6 +27,7 @@ type Props = Readonly<{ locale: Locale; messages: Messages; data: WorkshopsData;
 const STATES: WorkshopState[] = ["active", "late", "inactive"];
 
 export function WorkshopsWorkspace({ locale, messages, data, view: viewProp = SUPERVISOR_VIEW, title, description }: Props) {
+  const tx = useContentText();
   // Viewing another account: the read-only view (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
   const view: FleetView = viewOnly ? { ...viewProp, readOnly: true } : viewProp;
@@ -41,7 +43,7 @@ export function WorkshopsWorkspace({ locale, messages, data, view: viewProp = SU
   const [formOpen, setFormOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
 
-  const list = useMemo(() => searchWorkshops(data.workshops, query, kind, state), [data.workshops, query, kind, state]);
+  const list = useMemo(() => searchWorkshops(data.workshops, query, kind, state, tx), [data.workshops, query, kind, state, tx]);
   const page = useLoadMore(list, WORKSHOP_BATCH, `${query}|${kind}|${state}`);
   const active = data.workshops.filter((workshop) => workshop.status === "active");
   const ratedAverages = data.workshops.map((workshop) => workshop.ratingAverage).filter((value): value is number => value !== null);
@@ -105,8 +107,8 @@ export function WorkshopsWorkspace({ locale, messages, data, view: viewProp = SU
                     <svg viewBox="0 0 24 24"><path d="M3 10h18v10H3zM5 10l2-6h10l2 6M7 14h3M14 14h3M7 20v2M17 20v2" /></svg>
                   </span>
                   <div>
-                    <h2>{workshop.name}</h2>
-                    <p>{[workshop.branchName, workshop.address].filter(Boolean).join(" · ") || copy.workshopKinds[workshop.kind]}</p>
+                    <h2>{tx(workshop.name)}</h2>
+                    <p>{[tx(workshop.branchName), tx(workshop.address)].filter(Boolean).join(" · ") || copy.workshopKinds[workshop.kind]}</p>
                   </div>
                   <span className="fleet-badges">
                     {workshop.kind === "internal" ? <span className="status sm no-dot tone-violet">{text.ownedBadge}</span> : null}

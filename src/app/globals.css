@@ -508,7 +508,7 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .account-profile-rating { min-width: 100px; display: grid; justify-items: center; padding: 12px 18px; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-card); background: var(--suc-color-surface); }
 .account-profile-rating strong { color: var(--suc-color-brand); font: var(--suc-weight-black) var(--suc-text-stat-value-lg) var(--suc-font-display); }
 .account-profile-rating span { color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); }
-.account-profile-grid { display: grid; grid-template-columns: minmax(0, 2.5fr) minmax(260px, 1fr); align-items: start; gap: var(--suc-layout-stack-gap); direction: rtl; }
+.account-profile-grid { display: grid; grid-template-columns: minmax(0, 2.5fr) minmax(260px, 1fr); align-items: start; gap: var(--suc-layout-stack-gap); }
 .account-profile-grid--single { grid-template-columns: minmax(0, 1fr); }
 .account-profile-info .panel-head, .account-profile-performance .panel-head { justify-content: flex-start; }
 .account-profile-info dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; padding: 4px 20px 14px; }
@@ -617,8 +617,10 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .branch-vehicle-facts strong { color: var(--suc-color-text-emphasis); font-size: 13px; font-weight: var(--suc-weight-bold); overflow-wrap: anywhere; }
 /* Team member profile page (prototype #branch-person/…). */
 .suc-ds .branch-profile-overview { margin-block-end: var(--suc-layout-stack-gap); }
-.suc-ds .branch-profile-hero { display: flex; align-items: center; gap: 16px; padding: 20px 24px 0; }
-.suc-ds .branch-profile-hero > div { flex: 1; min-width: 0; }
+.suc-ds .branch-profile-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 20px 24px 0; }
+.suc-ds .branch-profile-hero > div { flex: 1 1 180px; min-width: 0; }
+/* The buttons keep one row: they take the width they need, and go under the name when it does not fit. */
+.suc-ds .branch-profile-hero > .branch-profile-actions { flex: 0 1 auto; }
 .suc-ds .branch-profile-hero h2 { margin: 0; color: var(--suc-color-text-emphasis); font: var(--suc-weight-extrabold) 22px var(--suc-font-display); }
 .suc-ds .branch-profile-hero p { margin: 4px 0 0; color: var(--suc-color-text-secondary); font-size: 12px; }
 .suc-ds .branch-profile-avatar { width: 60px; height: 60px; background: var(--suc-color-accent-soft); color: var(--suc-color-brand); font-size: 18px; }
@@ -646,6 +648,10 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
   .suc-ds .assignment-list .assignment-actions { grid-column: 1 / -1; }
 }
 /* The two lengths of a hold, side by side. */
+/* Announcement form (2026-12-27): who receives it, and an announcement's whole text in the feed. */
+.suc-ds .announcement-audience { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.suc-ds .announcement-audience > .is-everyone { grid-column: 1 / -1; padding-block-end: 12px; border-block-end: 1px solid var(--suc-color-border); }
+.suc-ds .notification-item.announcement .notification-copy small { white-space: pre-line; overflow-wrap: anywhere; }
 .suc-ds .hold-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .suc-ds .hold-entry { display: block; color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); overflow-wrap: anywhere; }
 /* A task's appeal (2026-12-22): its state chip, then the reasons. */
@@ -678,7 +684,7 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds .assign-select .select { width: 100%; min-height: 54px; padding-inline-start: 50px; border-radius: 14px; font-size: max(15px, var(--suc-text-control)); }
 .suc-ds .assign-task-count { display: inline-flex; align-items: center; gap: 6px; justify-self: end; color: var(--suc-color-text-secondary); font-size: 14px; direction: ltr; }
 .suc-ds .assign-task-count svg { width: 18px; height: 18px; }
-.communications-layout { display: grid; grid-template-columns: minmax(300px, 0.92fr) minmax(0, 1.75fr); gap: var(--suc-layout-stack-gap); height: calc(100dvh - 180px); min-height: 460px; direction: rtl; }
+.communications-layout { display: grid; grid-template-columns: minmax(300px, 0.92fr) minmax(0, 1.75fr); gap: var(--suc-layout-stack-gap); height: calc(100dvh - 180px); min-height: 460px; }
 .communications-list-panel, .communications-thread-panel { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .communications-count { flex: none; }
 .communications-layout.chat-layout { transition: grid-template-columns .2s ease; }
@@ -888,7 +894,7 @@ button.chat-quote:focus-visible { outline: 2px solid var(--suc-color-focus-borde
 .support-stat { min-width: 0; min-height: 88px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: var(--suc-layout-grid-gap); }
 .support-stat strong { color: var(--suc-color-text); font: var(--suc-weight-bold) var(--suc-text-page-title) / var(--suc-leading-title) var(--suc-font-display); }
 .communications-layout.support-layout { height: auto; min-height: 520px; grid-template-columns: minmax(0, 1.75fr) minmax(300px, .92fr); direction: ltr; }
-.support-layout > .panel { direction: rtl; }
+[dir="rtl"] .support-layout > .panel { direction: rtl; }
 .support-detail-panel .support-new-form { overflow: visible; }
 /* Developer console (redesigned 2026-12-16): glance row, problem-first check tiles, detail tabs,
    filterable account and activity tables with paging above and below. */
@@ -946,6 +952,9 @@ button.chat-quote:focus-visible { outline: 2px solid var(--suc-color-focus-borde
 [dir="rtl"] .developer-table tbody tr.is-failure > td:first-child { box-shadow: inset -3px 0 0 var(--suc-color-danger); }
 .developer-table tbody tr:last-child > * { border-bottom: 0; }
 .developer-table code { direction: ltr; unicode-bidi: isolate; }
+/* A person in a table: the picture beside the name, not above it. */
+.excellence-person { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.excellence-person > .avatar { flex: none; }
 .developer-recent-panel { min-height: 280px; }
 .developer-activity-list { display: grid; padding: 0 var(--suc-layout-grid-gap); }
 .developer-activity-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--suc-color-border-subtle); }
@@ -1020,7 +1029,7 @@ form.developer-toolbar { justify-content: flex-start; }
 @media (max-width: 1100px) {
   .suc-ds .branch-directory-panel .table-scroll { overflow: visible; }
 }
-.gps-tracking-layout { display: grid; grid-template-columns: minmax(300px, 390px) minmax(0, 1fr); gap: var(--suc-layout-stack-gap); height: calc(100dvh - 28px); min-height: 360px; direction: rtl; }
+.gps-tracking-layout { display: grid; grid-template-columns: minmax(300px, 390px) minmax(0, 1fr); gap: var(--suc-layout-stack-gap); height: calc(100dvh - 28px); min-height: 360px; }
 .gps-people-panel { min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
 .gps-people-panel .panel-head { align-items: center; }
 .gps-people-empty { flex: 1; align-content: center; padding: 24px; }
@@ -1052,7 +1061,8 @@ form.developer-toolbar { justify-content: flex-start; }
 .gps-map-panel .gps-map-status { z-index: 500; }
 .gps-map-fit { position: absolute; z-index: 500; inset-block-end: 28px; inset-inline-start: 14px; box-shadow: var(--suc-shadow-panel); }
 .gps-leaflet .leaflet-control-attribution { font-size: var(--suc-text-caption); }
-.gps-map-tooltip { display: grid; gap: 2px; direction: rtl; text-align: start; }
+.gps-map-tooltip { display: grid; gap: 2px; text-align: start; }
+[dir="rtl"] .gps-map-tooltip { direction: rtl; }
 .gps-map-tooltip strong { color: var(--suc-color-text); }
 .gps-map-tooltip span { color: var(--suc-color-text-secondary); font-size: var(--suc-text-small); }
 .gps-map-tooltip span:empty { display: none; }
@@ -1462,6 +1472,16 @@ form.developer-toolbar { justify-content: flex-start; }
 .field-photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; }
 .field-photo-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; border: 1px solid var(--suc-color-border-subtle); }
 .suc-ds .fleet-modal.field-camera-dialog { width: min(640px, 100%); }
+/* The capture buttons are always in view: the live picture gives up height first, and where even that is not enough
+   (a phone held sideways) the content scrolls behind them. */
+.suc-ds .fleet-modal.field-camera-dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
+.suc-ds .field-camera-dialog > .modal-head { flex: none; }
+.suc-ds .fleet-modal.field-camera-dialog > .modal-body { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; outline: none; }
+.suc-ds .field-camera-dialog > .modal-body > * { flex: none; }
+.suc-ds .field-camera-dialog > .modal-body > .field-camera-video { flex: 0 1 auto; min-height: 140px; }
+/* The 4:3 ID card frame narrows with the height left over (about 320px goes to the header, hint and buttons). */
+.suc-ds .field-camera-dialog > .modal-body > .camera-framed { align-self: center; width: clamp(200px, calc((92dvh - 320px) * 4 / 3), 100%); }
+.suc-ds .field-camera-dialog > .modal-body > .modal-footer { position: sticky; z-index: 1; bottom: 0; margin-bottom: 0; background: var(--suc-color-surface); }
 /* ID card scan: the preview is cropped to 4:3 (video and frame alike) so the card frame is large on a phone. */
 .camera-framed { position: relative; overflow: hidden; aspect-ratio: 4 / 3; border-radius: 10px; background: #000; }
 .camera-framed .field-camera-video { height: 100%; max-height: none; object-fit: cover; }
@@ -1686,6 +1706,8 @@ form.developer-toolbar { justify-content: flex-start; }
    no corner × (Cancel, Escape and the backdrop close it). Markup: FleetModal,
    ModalHeader and ModalActions in components/fleet/modal.tsx. */
 .suc-ds .fleet-modal { --modal-tint: color-mix(in srgb, var(--suc-color-brand) 9%, var(--suc-color-surface)); width: min(560px, 100%); max-height: min(92dvh, 900px); overflow-y: auto; padding: 0; border-radius: 22px; }
+/* A dialog opened from a table cell is inside that cell: it must not take the cell's one-line text, or it is cut off. */
+.suc-ds dialog.fleet-modal { white-space: normal; text-align: start; }
 .suc-ds .fleet-modal-wide { width: min(820px, 100%); }
 .suc-ds .fleet-modal.confirm { width: min(460px, 100%); text-align: start; }
 .suc-ds .fleet-modal .modal-head { display: flex; align-items: center; gap: 16px; padding: 22px 26px 20px; border-bottom: 1px solid var(--suc-color-border-subtle); background: linear-gradient(180deg, var(--modal-tint), color-mix(in srgb, var(--suc-color-brand) 4%, var(--suc-color-surface))); }
@@ -2164,29 +2186,40 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .wallet-address { display: flex; gap: 8px; }
 .suc-ds .wallet-address .input { flex: 1; min-width: 0; font-family: var(--suc-font-mono, monospace); font-size: 13px; }
 .suc-ds .wallet-setup { display: grid; gap: 14px; }
+.suc-ds .wallet-paste { display: grid; gap: 12px; justify-items: start; }
+.suc-ds .wallet-paste > :is(.textarea, .notice) { width: 100%; }
+.suc-ds .wallet-paste > .hint { margin: 0; }
+.suc-ds .wallet-connect .icon-tile { margin: 0 auto 12px; }
+.suc-ds .wallet-connect p { text-wrap: balance; }
+.suc-ds .content-grid:has(.wallet-connect) + .stat-grid { margin-top: var(--suc-layout-stack-gap); }
 /* One-time password recovery code (2026-12-24): the Admin's and Developer's dialog and the "forgot password" page. */
 .suc-ds .recovery-code { display: grid; gap: 14px; }
 .suc-ds .recovery-code-value { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 20px; padding: 18px; border: 1px solid var(--suc-color-border); border-radius: 12px; background: var(--suc-color-surface-sunken); }
 .suc-ds .recovery-code-value output { font-family: var(--suc-font-mono, monospace); font-size: 34px; font-weight: 700; letter-spacing: .08em; color: var(--suc-color-text-emphasis); user-select: all; }
 .suc-ds .recovery-code-value.is-over output { opacity: .4; text-decoration: line-through; }
 .suc-ds .recovery-code ol { list-style: decimal; margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; color: var(--suc-color-text-secondary); }
-.recovery-code-left { margin: 0; text-align: center; color: var(--suc-color-text-secondary); font-variant-numeric: tabular-nums; }
-.suc-ds .recovery-spoke { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
-.suc-ds .recovery-spoke input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--suc-color-brand); }
-/* Account requests: finding who needs a code, and people waiting for a confirmation call. */
+.suc-ds .recovery-code > p { margin: 0; }
+.recovery-account { margin: 0 0 18px; color: var(--suc-color-text-secondary); overflow-wrap: anywhere; }
+.recovery-account bdi { color: var(--suc-color-text-emphasis); font-weight: var(--suc-weight-semibold); }
+.recovery-restart { display: grid; gap: 10px; margin: 16px 0 0; color: var(--suc-color-text-secondary); }
+.recovery-restart > p { margin: 0; }
+.recovery-link { min-height: 32px; padding: 0; border: 0; background: none; color: var(--suc-color-accent); font: inherit; font-weight: var(--suc-weight-semibold); cursor: pointer; }
+.recovery-link:hover { text-decoration: underline; }
+.recovery-link:disabled { color: inherit; cursor: default; text-decoration: none; }
+.recovery-account .recovery-link { margin-inline-start: 10px; }
+/* Account requests: people who ask for a code. */
 .suc-ds .recovery-requests { display: grid; gap: 10px; margin-bottom: 20px; padding: 16px; border: 1px solid var(--suc-color-border); border-radius: 12px; background: var(--suc-color-surface-sunken); }
 .suc-ds .recovery-requests > :is(h2, p) { margin: 0; }
 /* The Developer's Users page: people waiting, above the accounts. */
 .developer-requests:not(:empty) { display: grid; gap: var(--suc-layout-stack-gap); margin-block-end: var(--suc-layout-stack-gap); }
 .suc-ds .developer-requests > .recovery-requests { margin-bottom: 0; }
-.suc-ds .recovery-search { display: flex; flex-wrap: wrap; gap: 8px; }
-.suc-ds .recovery-search .input { flex: 1 1 220px; min-width: 0; }
 .suc-ds .recovery-requests > h2 { font-size: 16px; }
 .suc-ds .recovery-requests > ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .suc-ds .recovery-requests > ul > li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 12px 14px; border: 1px solid var(--suc-color-border); border-radius: 10px; background: var(--suc-color-surface); }
 .suc-ds .recovery-requests > ul > li.is-wanted { border-color: var(--suc-color-brand); }
-.suc-ds .recovery-requests > ul > li > div { display: grid; gap: 2px; flex: 1 1 220px; min-width: 0; }
+.suc-ds .recovery-requests > ul > li > div:first-child { display: grid; gap: 2px; flex: 1 1 220px; min-width: 0; }
 .suc-ds .recovery-requests > ul > li small { color: var(--suc-color-text-secondary); }
+.suc-ds .recovery-requests-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .suc-ds .wallet-setup-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .suc-ds .wallet-setup-steps h3 { margin: 0 0 6px; font-size: 15px; color: var(--suc-color-text-emphasis); }
 .suc-ds .wallet-setup-steps ol { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; color: var(--suc-color-text-secondary); }
@@ -2379,6 +2412,10 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .form-section-grid[data-cols="4"] { --form-cols: 4; }
 .suc-ds .form-section-grid > .field { max-width: none; margin: 0; min-width: 0; }
 .suc-ds .form-section-grid > .span-all { grid-column: 1 / -1; }
+/* A reading the Admin adds to a task type (2026-12-27): name, kind, timing and "remove" in one row. */
+.suc-ds .reading-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.suc-ds .reading-row .field { max-width: none; margin: 0; min-width: 0; }
+@media (max-width: 760px) { .suc-ds .reading-row { grid-template-columns: 1fr; padding-block-end: 12px; border-block-end: 1px solid var(--suc-color-border-faint); } }
 .suc-ds .form-section :is(.input, .select) { background-color: var(--suc-color-surface); }
 .suc-ds .form-section-hint, .suc-ds .form-section .field-hint { display: block; font-weight: var(--suc-weight-regular); margin: 0; color: var(--suc-color-text-tertiary); font-size: 12.5px; line-height: 1.6; }
 @media (max-width: 1023px) { .suc-ds .form-section-grid[data-cols="3"], .suc-ds .form-section-grid[data-cols="4"] { --form-cols: 2; } }
@@ -2491,6 +2528,8 @@ form.developer-toolbar { justify-content: flex-start; }
    ("2,342,000.00 ر.س.") wraps at its space inside the tile instead of running past the tile's edge. */
 .suc-ds .stat-card.with-icon { grid-template-columns: 28px minmax(0, 1fr); }
 .suc-ds .stat-card :is(.stat-value, .stat-label) { min-width: 0; overflow-wrap: break-word; }
+/* An amount written left to right still starts under its label in Arabic and Urdu (every stat card, 2026-12-27). */
+[dir="rtl"] .suc-ds .stat-card .stat-value[dir="ltr"] { text-align: right; }
 /* Narrow tiles (two per row on a phone): the icon sits beside the label and the amount takes the tile's full width,
    so "2,342,000.00 ر.س." fits on one line instead of breaking inside the currency. */
 @media (max-width: 480px) {
@@ -2520,3 +2559,31 @@ form.developer-toolbar { justify-content: flex-start; }
 
 /* Dashboard header filters: the control fills its 36px box, so a click anywhere in it opens the list. */
 .suc-ds :is(.intro-filter-select select, .intro-search-box input) { min-height: 34px; }
+
+/* Automatic translation (2026-12-27): a message's translation under its original, the account's
+   language, and the Admin's review card. */
+.message-original { display: block; }
+.message-translation { display: block; margin-block-start: 6px; padding-block-start: 6px; border-block-start: 1px solid var(--suc-color-border-subtle); overflow-wrap: anywhere; white-space: pre-wrap; }
+.message-translation-label { display: block; color: var(--suc-color-text-secondary); font-size: 11px; line-height: 1.6; }
+.account-language-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; padding: 16px; }
+.account-language-choices label { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: 12px; background: var(--suc-color-surface); font-weight: 600; cursor: pointer; }
+.account-language-choices label.is-chosen { border-color: var(--suc-color-accent); background: var(--suc-color-accent-soft); }
+.account-language-choices label:has(input:focus-visible) { outline: 2px solid var(--suc-color-focus-border); outline-offset: 2px; }
+.account-language-choices + .notice { margin: 0 16px 16px; }
+
+/* Every language (user report 2026-12-27): the design system was drawn in Arabic and fixes some text and borders to the
+   right or left. They follow the page's direction here; Arabic and Urdu look as before. */
+.suc-ds .table-scroll > table, .suc-ds .intro-search-box input { text-align: start; }
+.suc-ds .metric-unit { margin-inline: 4px 0; }
+[dir="ltr"] .suc-ds .intro-search .global-search-wrap, [dir="ltr"] .suc-ds .intro-icon-group > :is(a, button):not(:last-child) { border-right: 1px solid #dce3ef; border-left: 0; }
+/* Longer words than Arabic in the headers: "Operational", "maintenance". */
+@media (min-width: 1024px) {
+  [dir="ltr"] .suc-ds .branch-directory-table th:nth-child(3) { width: 7.5%; }
+  [dir="ltr"] .suc-ds .branch-directory-table th:is(:nth-child(4), :nth-child(5), :nth-child(8)) { width: 5.2%; }
+  [dir="ltr"] .suc-ds .branch-directory-table th:is(:nth-child(6), :nth-child(7)) { width: 7.2%; }
+  [dir="ltr"] .suc-ds .branch-directory-table th:nth-child(9) { width: 4%; }
+  [dir="ltr"] .suc-ds .branch-directory-table th:nth-child(10) { width: 7.2%; }
+  [dir="ltr"] .suc-ds .branch-directory-table th:nth-child(11) { width: 6.6%; }
+  [dir="ltr"] .suc-ds .branch-directory-table th:is(:nth-child(12), :nth-child(13)) { width: 5.6%; }
+  [dir="ltr"] .suc-ds .branch-directory-table th:nth-child(15) { width: 10%; }
+}

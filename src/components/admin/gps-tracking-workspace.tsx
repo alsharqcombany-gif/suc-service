@@ -1,5 +1,6 @@
 "use client";
 
+import { inBothLanguages } from "@/features/translation/model";
 import { useLiveUpdates } from "@/components/layout/live-updates";
 import { DEFAULT_DELAY_SETTINGS } from "@/features/delays/model";
 import { speedVerdict } from "@/features/tracking/speed-limits";
@@ -13,6 +14,7 @@ import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
 import { SAUDI_TIME_ZONE } from "@/components/fleet/format";
 import { TabBar } from "@/components/layout/tabs";
+import { useContentText } from "@/components/i18n/content-text";
 
 /** Speed display thresholds (the stored road settings apply to incidents; the display uses the defaults). */
 const ROAD = DEFAULT_DELAY_SETTINGS.road;
@@ -37,6 +39,7 @@ function tripProgress(person: LivePerson, now: number): Progress | null {
 }
 
 export function GpsTrackingWorkspace({ messages, locale, initial, canView, tripsPath, canEditZones = false }: Props) {
+  const tx = useContentText();
   const copy = messages.gpsTracking;
   const live = messages.gpsTrackingLive;
   const [data, setData] = useState<LiveTracking | null>(initial);
@@ -81,7 +84,7 @@ export function GpsTrackingWorkspace({ messages, locale, initial, canView, trips
   const needle = query.trim().toLocaleLowerCase();
   const visible = people.filter((person) => (!statusFilter || person.status === statusFilter)
     && (!branchFilter || person.branch === branchFilter)
-    && (!needle || [person.name, person.branch, person.tripDestination, person.role ? messages.navigation.roles[person.role] : null].some((field) => field?.toLocaleLowerCase().includes(needle))));
+    && (!needle || [person.name, inBothLanguages(person.branch, tx), inBothLanguages(person.tripDestination, tx), person.role ? messages.navigation.roles[person.role] : null].some((field) => field?.toLocaleLowerCase().includes(needle))));
   const tone = (status: string) => status === "active" || status === "stationary" ? "tone-success" : status === "signal_lost" || status === "gps_off" || status === "connection_lost" ? "tone-warning" : status === "denied" ? "tone-danger" : "tone-neutral";
   const personTone = (person: LivePerson) => person.deviated ? "tone-danger" : tone(person.status);
   const describe = (person: LivePerson) => [
@@ -132,7 +135,7 @@ export function GpsTrackingWorkspace({ messages, locale, initial, canView, trips
                 </select>
                 <select className="input" aria-label={live.branchFilter} value={branchFilter} onChange={(event) => setBranchFilter(event.target.value)}>
                   <option value="">{live.allBranches}</option>
-                  {branches.map((branch) => <option key={branch} value={branch}>{branch}</option>)}
+                  {branches.map((branch) => <option key={branch} value={branch}>{tx(branch)}</option>)}
                 </select>
               </div>
             </div>
@@ -174,9 +177,9 @@ export function GpsTrackingWorkspace({ messages, locale, initial, canView, trips
                               <svg viewBox="0 0 24 24"><path d="M3 10h18v10H3zM5 10l2-6h10l2 6M7 14h3M14 14h3M7 20v2M17 20v2" /></svg>
                             </span>
                             <span className="trip-live-copy">
-                              <strong>{person.branch ? `${person.name} · ${person.branch}` : person.name}</strong>
+                              <strong>{person.branch ? `${person.name} · ${tx(person.branch)}` : person.name}</strong>
                               {person.role ? <small>{messages.navigation.roles[person.role]}</small> : null}
-                              <small>{person.tripDestination ? `${live.tripStart} ← ${person.tripDestination}` : live.noTrip}</small>
+                              <small>{person.tripDestination ? `${live.tripStart} ← ${tx(person.tripDestination)}` : live.noTrip}</small>
                             </span>
                             <span className={`status ${personTone(person)}`}>{person.deviated ? live.deviated : live.statuses[person.status]}</span>
                             {person.tripDestination ? <span className="status tone-success">{live.onTrip}</span> : null}
@@ -208,7 +211,7 @@ export function GpsTrackingWorkspace({ messages, locale, initial, canView, trips
                           {person.stopDurationS !== null || person.insideZones.length > 0 || (person.lat !== null && person.lng !== null) ? (
                             <div className="trip-live-meta">
                               {person.stopDurationS !== null ? <span className="status tone-warning">{live.stopFor.replace("{duration}", duration(person.stopDurationS))}</span> : null}
-                              {person.insideZones.length > 0 ? <span>{live.inZone.replace("{zones}", person.insideZones.join("، "))}</span> : null}
+                              {person.insideZones.length > 0 ? <span>{live.inZone.replace("{zones}", person.insideZones.map((zone) => tx(zone)).join("، "))}</span> : null}
                               {person.lat !== null && person.lng !== null ? (
                                 <span>
                                   {live.position.split("{coords}")[0]}
@@ -266,6 +269,7 @@ function ZoneEditor({ messages, zones, onSaved }: Readonly<{ messages: Messages;
 }
 
 function ZoneRow({ messages, zone, onSaved }: Readonly<{ messages: Messages; zone: ZoneRecord; onSaved: (zone: ZoneRecord) => void }>) {
+  const tx = useContentText();
   const live = messages.gpsTrackingLive;
   const [lat, setLat] = useState(zone.lat?.toString() ?? "");
   const [lng, setLng] = useState(zone.lng?.toString() ?? "");
@@ -293,7 +297,7 @@ function ZoneRow({ messages, zone, onSaved }: Readonly<{ messages: Messages; zon
   return (
     <li className="gps-zone" data-unsaved={changed || undefined}>
       <div className="gps-person-head">
-        <strong>{zone.name}</strong>
+        <strong>{tx(zone.name)}</strong>
         <span className="status tone-neutral">{live[zone.type]}</span>
       </div>
       <div className="gps-zone-fields">

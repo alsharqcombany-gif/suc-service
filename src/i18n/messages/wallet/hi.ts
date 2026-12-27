@@ -1,8 +1,9 @@
 import type { WalletMessages } from "@/i18n/types";
 
 export const wallet: WalletMessages = {
-  description: "अपना बैंक खाता जोड़ें ताकि हर आने और खर्च होने वाली राशि तुरंत दर्ज हो, और हर खर्च के साथ बिल की फ़ोटो और उद्देश्य जोड़ें।",
-  recordCash: "नकद खर्च दर्ज करें",
+  description: "अपना शेष और लेन-देन देखने के लिए अपना बैंक खाता जोड़ें",
+  overview: "आपके खाते और लेन-देन की एक झलक",
+  recordCash: "खर्च दर्ज करें",
   loadError: "खाता लोड नहीं हो सका। बाद में फिर कोशिश करें।",
   stats: {
     balance: "मौजूदा शेष",
@@ -13,6 +14,17 @@ export const wallet: WalletMessages = {
     needsInvoiceNote: "बिना बिल या उद्देश्य के खर्च",
     month: "इस महीने: आया {in} · गया {out}",
     allTime: "शुरुआत से",
+  },
+  connect: {
+    title: "अपना बैंक खाता जोड़ें",
+    description: "अपना बैंक खाता जोड़ें ताकि शेष, ट्रांसफ़र और खर्च आसानी से देख सकें।",
+    action: "बैंक खाता जोड़ें",
+  },
+  manage: {
+    title: "जोड़ का प्रबंधन",
+    description: "जोड़ की स्थिति, फ़ोन से न आया संदेश चिपकाना, और आख़िरी मिले संदेश।",
+    tabs: { link: "जोड़", paste: "संदेश चिपकाएँ", messages: "आख़िरी संदेश" },
+    close: "बंद करें",
   },
   link: {
     title: "बैंक खाता जोड़ें",
@@ -56,7 +68,7 @@ export const wallet: WalletMessages = {
       "“Get Contents of URL” क्रिया जोड़ें और अपना निजी पता चिपकाएँ।",
       "तरीका POST और Request Body = संदेश की सामग्री रखें, फिर सहेजें।",
     ],
-    testHint: "जाँचने के लिए: बैंक के अगले संदेश की प्रतीक्षा करें, या कोई पुराना संदेश “बैंक संदेश चिपकाएँ” में डालें।",
+    testHint: "जाँचने के लिए: बैंक के अगले संदेश की प्रतीक्षा करें, या “जोड़ का प्रबंधन” › “संदेश चिपकाएँ” खोलकर कोई पुराना संदेश डालें।",
     done: "हो गया",
   },
   paste: {
@@ -80,8 +92,8 @@ export const wallet: WalletMessages = {
   },
   history: {
     title: "खाता इतिहास",
-    description: "हर प्राप्त या खर्च हुई राशि, नई पहले।",
-    empty: "अभी कोई लेन-देन नहीं।",
+    description: "सभी लेन-देन समय के क्रम में",
+    empty: "दिखाने के लिए कोई लेन-देन नहीं",
     columns: { code: "लेन-देन", date: "तारीख़", amount: "राशि", details: "विवरण", purpose: "उद्देश्य", invoice: "बिल", actions: "कार्रवाई" },
     viewInvoice: "बिल देखें",
     noInvoice: "बिल नहीं",
@@ -237,15 +249,6 @@ export const wallet: WalletMessages = {
       edit: "संपादित करें",
     },
     units: { piece: "नग", set: "सेट", liter: "लीटर", box: "डिब्बा", meter: "मीटर", kg: "किग्रा" },
-    movements: {
-      title: "हाल की गतिविधि",
-      empty: "अभी कोई गतिविधि नहीं।",
-      in: "आया",
-      out: "इस्तेमाल",
-      card: "कार्ड #{number}",
-      entry: "खर्च {code} से",
-      after: "बाक़ी: {quantity}",
-    },
     form: {
       newTitle: "नया पुर्ज़ा",
       editTitle: "पुर्ज़ा संपादित करें",

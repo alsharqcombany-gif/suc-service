@@ -19,6 +19,7 @@ import { BranchCompletionTrend, signedChange } from "@/components/admin/branch-c
 import { FleetStatusPanel } from "@/components/dashboard/admin-dashboard-charts";
 import { useCardTabs } from "@/components/layout/card-tabs";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 const STATUS_REFRESH_MS = 60_000;
 const STATUS_LIVE_MS = 180_000;
@@ -31,6 +32,7 @@ type Props = Readonly<{
 }>;
 
 export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Props) {
+  const tx = useContentText();
   const copy = messages.branchDirectory;
   const format = formatters(locale);
   // null = loading, "error" = failed; reloaded whenever another branch (or a refreshed row) is shown.
@@ -114,7 +116,7 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
         <BackIcon />{copy.back}
       </button>
       <DashboardHeader
-        title={branch.name}
+        title={tx(branch.name)}
         description={description}
         messages={messages}
         showControls={false}

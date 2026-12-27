@@ -18,6 +18,7 @@ import { LoadMoreButton } from "@/components/layout/load-more";
 import { SearchedTripsNotice, useSearchedTrips, useTripList } from "@/components/fleet/trip-list";
 import { TRIP_PAGE_SIZE } from "@/features/trips/model";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 /** Positions and statuses change during a trip; the list refreshes while visible. */
 const REFRESH_MS = 30_000;
@@ -28,6 +29,7 @@ const REFRESH_MS = 30_000;
  * trip can be ended here. Trips come from the `trips` table (`trips:own`).
  */
 export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Locale; messages: Messages; data: MyTripsData }>) {
+  const tx = useContentText();
   const copy = messages.monitor.workerTrips;
   const text = messages.fleet.trips;
   const router = useRouter();
@@ -75,7 +77,7 @@ export function WorkerTrips({ locale, messages, data }: Readonly<{ locale: Local
                   <div className="row-text">
                     <strong>{trip.plate ?? text.noVehicle} · TR-{trip.number}</strong>
                     <small>{format.dateTime(trip.startedAt)}</small>
-                    <small>{[fill(copy.from, { place: trip.origin ?? "—" }), fill(copy.to, { place: trip.destination ?? "—" }), trip.endedAt ? fill(text.completedAt, { time: format.time(trip.endedAt) }) : null].filter(Boolean).join(" · ")}</small>
+                    <small>{[fill(copy.from, { place: tx(trip.origin) ?? "—" }), fill(copy.to, { place: tx(trip.destination) ?? "—" }), trip.endedAt ? fill(text.completedAt, { time: format.time(trip.endedAt) }) : null].filter(Boolean).join(" · ")}</small>
                     {trip.id === data.activeTripId
                       ? <div className="form-actions"><button type="button" className="btn primary compact" onClick={() => void end()} disabled={pending} aria-busy={pending || undefined}>{copy.end}</button></div>
                       : null}

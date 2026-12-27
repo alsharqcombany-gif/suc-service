@@ -26,13 +26,15 @@ export function feedItemHref(item: FeedItem, linkSection: FeedLinkSection): stri
     case "ticket":
       return `/support?ticket=${encodeURIComponent(item.ticketId)}`;
     case "direct":
+      // An Admin's announcement (2026-12-27) is read where it is listed.
+      if (item.category === "announcement") return null;
       if (item.entityType === "assigned_task" && item.entityId) return taskHref(item.entityId);
       if (item.entityType === "wallet_entry" && item.entityId) return walletEntryHref(item.entityId, linkSection);
       // A fault report (2026-12-22) opens on the Supervisor's maintenance cards page.
       if (item.entityType === "vehicle_fault" && item.entityId) return linkSection === "supervisor" ? `/maintenance-cards?fault=${encodeURIComponent(item.entityId)}` : null;
       if (item.entityType === "inventory_item") return linkSection === "supervisor" ? "/inventory" : null;
-      // A password recovery waiting for a confirmation (2026-12-24) opens that request.
-      if (item.title === "recovery:confirm") return linkSection === "admin" ? recoveryHref(item.body) : null;
+      // Someone asks for a password recovery code (2026-12-27; "confirm" until then): the request.
+      if (item.title === "recovery:request" || item.title === "recovery:confirm") return linkSection === "admin" ? recoveryHref(item.body) : null;
       if (item.category === "tasks") return "/";
       return item.entityType === "maintenance_card" && item.entityId ? cardHref(item.entityId, linkSection) : null;
     case "support": {

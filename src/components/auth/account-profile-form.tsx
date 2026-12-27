@@ -11,7 +11,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { BranchOption } from "@/data/branch-directory";
 import { formatPhone, isCompleteSaudiPhone, SAUDI_DIAL_CODE } from "@/lib/phone";
-import { profileBranchRule, profileRequiresIdNumber, SAKAKA_ALL_BRANCHES_LABEL, type SystemRoleKey } from "@/lib/roles";
+import { profileBranchRule, profileRequiresIdNumber, type SystemRoleKey } from "@/lib/roles";
 import type { Country } from "@/features/auth/countries";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { IconSelect, type IconSelectChoice } from "@/components/fleet/icon-select";
@@ -22,6 +22,7 @@ import { AuthNotice } from "./auth-notice";
 import { BirthDateSelect } from "./birth-date-select";
 import { IdNumberGuide, IdNumberScanner } from "./id-number-scanner";
 import { ProfileCell, type ProfileCellIcon } from "./profile-cell";
+import { useContentText } from "@/components/i18n/content-text";
 
 /** Active branches loaded on the server, or a load failure. */
 export type BranchOptionsResult = Readonly<{ ok: true; options: readonly BranchOption[] } | { ok: false }>;
@@ -59,6 +60,7 @@ function initialBranchId(profile: AccountProfile | undefined, branchOptions: Bra
 }
 
 export function AccountProfileForm({ locale, messages, initialPhone, countries, branchOptions, shiftOptions, edit, role }: Props) {
+  const tx = useContentText();
   const copy = messages.onboarding;
   const id = useId();
   const saved = edit?.profile;
@@ -122,7 +124,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, countries, 
   async function chooseBranch(value: string) {
     // Every role except Admin keeps the first branch it chooses, so a slip of the finger is not saved for good.
     if (edit && branchRule === "required" && value) {
-      const name = branchOptions.ok ? branchOptions.options.find((option) => option.id === value)?.name : undefined;
+      const name = branchOptions.ok ? tx(branchOptions.options.find((option) => option.id === value)?.name) : undefined;
       if (!(await confirm({ title: `${copy.branch}: ${name ?? ""}`, message: copy.profileBranchLocked, confirmLabel: messages.fleet.common.save, cancelLabel: messages.fleet.common.cancel, tone: "brand" }))) return;
     }
     setBranch(value);
@@ -151,7 +153,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, countries, 
     (!needsIdNumber || isValidIdNumber(idNumber.replace(/\s/g, "")));
   const wrongIdStart = /^[^12]/.test(idNumber);
   const optionalLabel = (label: string) => `${label} (${copy.optional})`;
-  const continueLabel = locale === "ar" ? "أكمل" : locale === "hi" ? "आगे बढ़ें" : locale === "ur" ? "جاری رکھیں" : "Continue";
+  const continueLabel = copy.profileContinue;
 
   /** `grouped`: the control holds its own buttons, so the label names the input instead of wrapping it all. */
   const allFields: readonly ({ key: ProfileField; icon: ProfileCellIcon; label: string; control: ReactNode; grouped?: boolean } | null | undefined)[] = [
@@ -185,18 +187,18 @@ export function AccountProfileForm({ locale, messages, initialPhone, countries, 
       <>
         {allSakakaBranches ? (
           <>
-            <input id={`${id}-branch`} className="input" type="text" value={SAKAKA_ALL_BRANCHES_LABEL} readOnly aria-describedby="profile-branch-all-sakaka" />
+            <input id={`${id}-branch`} className="input" type="text" value={copy.allSakakaBranches} readOnly aria-describedby="profile-branch-all-sakaka" />
             <span className="hint" id="profile-branch-all-sakaka">{copy.profileBranchAllSakaka}</span>
           </>
         ) : locked && saved?.branch ? (
           <>
-            <input id={`${id}-branch`} className="input" type="text" value={saved.branch} readOnly aria-describedby="profile-branch-locked" />
+            <input id={`${id}-branch`} className="input" type="text" value={tx(saved.branch)} readOnly aria-describedby="profile-branch-locked" />
             <span className="hint" id="profile-branch-locked">{copy.profileBranchLocked}</span>
           </>
         ) : <select id={`${id}-branch`} className="input" name="branch" value={branch} onChange={(event) => void chooseBranch(event.currentTarget.value)} required={branchRule === "required"} disabled={!hasBranchOptions} aria-describedby={[branchNotice && "profile-branch-notice", staleBranch && !branch && "profile-branch-reselect"].filter(Boolean).join(" ") || undefined}>
           {/* Admin (`optional`): the empty choice means no branch. */}
           <option value="" disabled={branchRule === "required"}>{copy.branchPlaceholder}</option>
-          {branchOptions.ok ? branchOptions.options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>) : null}
+          {branchOptions.ok ? branchOptions.options.map((option) => <option key={option.id} value={option.id}>{tx(option.name)}</option>) : null}
         </select>}
         {staleBranch && !branch ? <span className="hint" id="profile-branch-reselect">{copy.profileBranchReselect.replace("{branch}", staleBranch)}</span> : null}
       </>
@@ -204,7 +206,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, countries, 
     { key: "shift", icon: "briefcase", label: copy.shift, control: (
         <select id={`${id}-shift`} className="input" name="shift" value={shift} onChange={(event) => { setShift(event.currentTarget.value); changed("shift", event.currentTarget.value, true); }} required disabled={!shiftChoices.length && !savedShiftChoice}>
           <option value="" disabled>{copy.shiftPlaceholder}</option>
-          {savedShiftChoice ? <option value={savedShiftChoice}>{savedShiftChoice}</option> : null}
+          {savedShiftChoice ? <option value={savedShiftChoice}>{tx(savedShiftChoice)}</option> : null}
           {shiftChoices.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
         </select>
     ) },

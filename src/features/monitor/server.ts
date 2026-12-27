@@ -169,7 +169,6 @@ export async function loadVehicleDetail(viewer: Viewer, vehicleId: string, now: 
 export type MonitorCard = Readonly<{
   card: CardDetail;
   saved: boolean;
-  branches: BranchOption[];
   centers: CenterOption[];
   generatedAt: string;
   /** The card's delay monitoring (open delay, history, extension requests); null when it could not be read. */
@@ -178,10 +177,9 @@ export type MonitorCard = Readonly<{
 
 export async function loadMonitorCard(viewer: Viewer, cardId: string): Promise<MonitorCard | null> {
   const client = createSupabaseAdminClient();
-  const [card, saved, branches, centers, delays] = await Promise.all([
+  const [card, saved, centers, delays] = await Promise.all([
     loadCardDetail(actorOf(viewer), cardId, viewer.travelers),
     savedIds(viewer.id, "maintenance_card"),
-    listBranchOptions(client),
     listCenterOptions(client),
     loadCardDelays(cardId).catch((error: unknown) => { reportDelayError("card", error); return null; }),
   ]);
@@ -189,7 +187,7 @@ export async function loadMonitorCard(viewer: Viewer, cardId: string): Promise<M
   const visible: CardDetail = viewer.showMoney ? card : { ...withoutMoney(card), paid: 0 };
   const now = Date.now();
   return {
-    card: visible, saved: saved.has(cardId), branches, centers, generatedAt: new Date(now).toISOString(),
+    card: visible, saved: saved.has(cardId), centers, generatedAt: new Date(now).toISOString(),
     delays,
   };
 }

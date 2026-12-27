@@ -3,21 +3,22 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { getAuditLogger, getAuditRequestContext } from "@/features/audit/server";
 import type { AuditEventInput } from "@/features/audit/types";
-import { isInternalEmail, MAX_PASSWORD_BYTES, normalizePhone, parseLoginIdentifier } from "@/features/registration/model";
+import { clientIp } from "@/features/registration/server";
+import { MAX_PASSWORD_BYTES, normalizePhone, parseLoginIdentifier } from "@/features/registration/model";
 import { lookupLoginEmail } from "@/features/registration/supabase";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { formatPhone } from "@/lib/phone";
 import { ROLE_BY_KEY, type SystemRoleKey } from "@/lib/roles";
-import { loadAccounts } from "./account-directory";
 import { accountDisplayName, accountLabel } from "./display-name";
 import { mapAuthError, validateNewPassword, type AuthErrorCode } from "./errors";
-import { newRecoveryCode, newRecoveryTicket, parseRecoveryCode, RECOVERY_COOKIE, RECOVERY_NUMBER_DIGITS, recoveryCodeHash, recoveryCookieOptions, recoveryNumber, recoveryNumberHash, recoveryTicketHash, type RecoveryConfirmResult, type RecoveryCreateResult, type RecoverySearch, type RecoveryState } from "./recovery";
+import { newRecoveryCode, newRecoveryTicket, parseRecoveryCode, RECOVERY_ACCOUNT_COOKIE, RECOVERY_ACCOUNT_SECONDS, RECOVERY_COOKIE, RECOVERY_REQUESTS_COOKIE, RECOVERY_REQUESTS_WAIT_SECONDS, recoveryCodeHash, recoveryCookieOptions, recoveryRequests, recoveryRequestsCookie, recoveryTicketHash, type RecoveryCreateResult, type RecoveryRefuseResult } from "./recovery";
 import { effectiveRoleOf, getSignedInUser, isViewTabRequest } from "./session";
 import { attemptAllowed, throttleBucket } from "./throttle";
 
-/** Database calls of password recovery (migrations 20261224210000 and 20261226120000). No code or password is ever logged. */
+/** Database calls of password recovery (migrations 20261224210000, 20261226120000, 20261227150000 and 20261227170000). No code or password is ever logged. */
 
+const production = () => process.env.NODE_ENV === "production";
 const secret = () => process.env.SUPABASE_SECRET_KEY ?? "";
 
 function report(step: string, code: string | undefined) {
@@ -38,31 +39,6 @@ async function recoveryManager() {
   const user = await getSignedInUser().catch(() => null);
   if (!user || (user.role !== "admin" && user.role !== "developer") || (await isViewTabRequest())) return null;
   return { id: user.id, actor: { type: "user", userId: user.id, role: ROLE_BY_KEY[user.role] } as const };
-}
-
-/** At most this many accounts are shown for a search. */
-const SEARCH_LIMIT = 8;
-
-/** Accounts a manager can make a code for: active, with a role, not their own and not the Developer's (checked again by the database). */
-export async function searchRecoveryAccounts(typed: string): Promise<RecoverySearch> {
-  const manager = await recoveryManager();
-  const query = typed.trim().toLowerCase().slice(0, 100);
-  if (!manager || !query) return { accounts: [], more: false };
-  const admin = createSupabaseAdminClient();
-  // The directory holds no phone numbers: a whole number is looked up as at sign-in.
-  const phone = normalizePhone(query);
-  const [rows, phoneEmail] = await Promise.all([loadAccounts(admin), phone ? lookupLoginEmail(admin, phone, phone) : null]);
-  const found = rows.flatMap((row) => {
-    const role = effectiveRoleOf(row);
-    if (!role || role === "developer" || row.id === manager.id || (row.banned_until && Date.parse(row.banned_until) > Date.now())) return [];
-    const text = (value: unknown) => (typeof value === "string" ? value : "");
-    const email = isInternalEmail(row.email) ? "" : row.email ?? "";
-    const username = text(row.app_metadata.username);
-    const name = accountLabel(row, email || "—");
-    const matches = [name, username, email].some((value) => value.toLowerCase().includes(query)) || (phoneEmail && row.email === phoneEmail);
-    return matches ? [{ id: row.id, name, identifier: username || email || "—", role }] : [];
-  }).sort((a, b) => a.name.localeCompare(b.name, "ar"));
-  return { accounts: found.slice(0, SEARCH_LIMIT), more: found.length > SEARCH_LIMIT };
 }
 
 /** Makes a code for an account; refused unless it is recorded. */
@@ -97,8 +73,67 @@ export async function createRecoveryCode(userId: string): Promise<RecoveryCreate
   }
 }
 
+/** What the person typed on this device to ask for a code; null: nothing, or its time is over. */
+export async function recoveryAccount(): Promise<string | null> {
+  return (await cookies()).get(RECOVERY_ACCOUNT_COOKIE)?.value || null;
+}
+
+/** Seconds until this device may ask for a code again; 0: now. */
+export async function recoveryRequestWait(): Promise<number> {
+  return recoveryRequests((await cookies()).get(RECOVERY_REQUESTS_COOKIE)?.value, Date.now()).wait;
+}
+
+/** Back to the first step: another account, or a new code. */
+export async function forgetRecoveryAccount(): Promise<void> {
+  (await cookies()).delete(RECOVERY_ACCOUNT_COOKIE);
+}
+
 /**
- * Checks a code typed on the sign-in side. "ok": this device now shows its number and waits for the manager's call. An unknown
+ * "Forgot password": tells the Admins that this person asks for a code, if the account exists. "ok" says only that this
+ * device goes on to the code step: whether the account exists is never told. Three requests
+ * from a device, then ten minutes; also limited per typed identifier and per address, for whoever deletes the cookie.
+ */
+export async function requestRecovery(typedIdentifier: string): Promise<"ok" | AuthErrorCode> {
+  const identifier = parseLoginIdentifier(typedIdentifier);
+  if (!identifier) return "missingFields";
+  const asked = (user: string | null, failureReason?: "rate_limited" | "unknown_account") =>
+    audit({ action: "auth.password.reset_requested", actor: { type: "anonymous", attemptedIdentifier: identifier.identifier }, ...(user ? { entity: { type: "user", id: user } } : {}), ...(failureReason ? { outcome: "failure", failureReason } : { outcome: "success" }) });
+  try {
+    const store = await cookies();
+    const requests = recoveryRequests(store.get(RECOVERY_REQUESTS_COOKIE)?.value, Date.now());
+    if (requests.wait > 0) {
+      await asked(null, "rate_limited");
+      return "recoveryLimit";
+    }
+    const admin = createSupabaseAdminClient();
+    const ip = await clientIp();
+    if (!(await attemptAllowed(admin, "recovery-request", identifier.phone ?? identifier.identifier)) || (ip && !(await attemptAllowed(admin, "recovery-request", `ip:${ip}`)))) {
+      await asked(null, "rate_limited");
+      return "rateLimited";
+    }
+    // An unknown account goes through the same steps.
+    const email = (await lookupLoginEmail(admin, identifier.identifier, identifier.phone)) ?? "unknown@invalid";
+    const { data, error } = await admin.rpc("password_recovery_request", { p_email: email });
+    if (error) {
+      report("request", error.code);
+      return "unavailable";
+    }
+    const { result, user } = data as { result: "sent" | "none"; user: string | null };
+    await asked(user, result === "none" ? "unknown_account" : undefined);
+    // An older recovery of this browser, perhaps of another account, must not take over.
+    store.delete(RECOVERY_COOKIE);
+    store.set(RECOVERY_ACCOUNT_COOKIE, typedIdentifier.trim(), recoveryCookieOptions(production(), RECOVERY_ACCOUNT_SECONDS));
+    // Counted whether or not the account exists.
+    store.set(RECOVERY_REQUESTS_COOKIE, recoveryRequestsCookie(requests.count + 1, Date.now()), recoveryCookieOptions(production(), RECOVERY_REQUESTS_WAIT_SECONDS));
+    return "ok";
+  } catch (error) {
+    report("request", error instanceof Error ? error.name : undefined);
+    return "unavailable";
+  }
+}
+
+/**
+ * Checks the code for the account this device asked with. "ok": this device may set a new password now. An unknown
  * account and a wrong, used or expired code get the same answer; tries are limited per typed identifier and per account.
  */
 export async function acceptRecoveryCode(typedIdentifier: string, typedCode: string): Promise<"ok" | AuthErrorCode> {
@@ -119,7 +154,7 @@ export async function acceptRecoveryCode(typedIdentifier: string, typedCode: str
     // An unknown account goes through the same steps.
     const email = (await lookupLoginEmail(admin, identifier.identifier, identifier.phone)) ?? "unknown@invalid";
     const ticket = newRecoveryTicket();
-    const checked = await admin.rpc("password_recovery_verify", { p_email: email, p_code_hash: recoveryCodeHash(secret(), email, code), p_ticket_hash: recoveryTicketHash(ticket), p_confirm_hash: recoveryNumberHash(secret(), email, recoveryNumber(secret(), ticket)) });
+    const checked = await admin.rpc("password_recovery_redeem", { p_email: email, p_code_hash: recoveryCodeHash(secret(), email, code), p_ticket_hash: recoveryTicketHash(ticket) });
     if (checked.error) {
       report("verify", checked.error.code);
       return "unavailable";
@@ -133,7 +168,10 @@ export async function acceptRecoveryCode(typedIdentifier: string, typedCode: str
       await admin.rpc("password_recovery_revoke", { p_user: user });
       return "unavailable";
     }
-    (await cookies()).set(RECOVERY_COOKIE, ticket, recoveryCookieOptions(process.env.NODE_ENV === "production"));
+    const store = await cookies();
+    store.set(RECOVERY_COOKIE, ticket, recoveryCookieOptions(production()));
+    store.delete(RECOVERY_ACCOUNT_COOKIE);
+    store.delete(RECOVERY_REQUESTS_COOKIE);
     return "ok";
   } catch (error) {
     report("verify", error instanceof Error ? error.name : undefined);
@@ -143,76 +181,55 @@ export async function acceptRecoveryCode(typedIdentifier: string, typedCode: str
 
 const ticketOfDevice = async () => recoveryTicketHash((await cookies()).get(RECOVERY_COOKIE)?.value);
 
-/** What this device's ticket can do now; null: no ticket, or it is over, refused or already used. */
-export async function deviceRecovery(): Promise<RecoveryState | null> {
-  const ticket = (await cookies()).get(RECOVERY_COOKIE)?.value;
-  const hash = recoveryTicketHash(ticket);
-  if (!ticket || !hash) return null;
+/** Whether this device may set a new password now: false without a ticket, or when it is over or already used. */
+export async function deviceRecovery(): Promise<boolean> {
+  const hash = await ticketOfDevice();
+  if (!hash) return false;
   const { data, error } = await createSupabaseAdminClient().rpc("password_recovery_state", { p_ticket_hash: hash });
   if (error) report("state", error.code);
-  const row = (data as { state: string; expires_at: string }[] | null)?.[0];
-  if (!row) return null;
-  if (row.state === "open") return { state: "open" };
-  return { state: "waiting", number: recoveryNumber(secret(), ticket), seconds: Math.max(0, Math.round((Date.parse(row.expires_at) - Date.now()) / 1000)) };
+  return (data as { state: string }[] | null)?.[0]?.state === "open";
 }
 
-/** A person whose device waits for a manager's call. `phone` is the registered one, held by the server: the owner of an account cannot change it alone. */
-export type RecoveryRequest = Readonly<{ id: string; name: string; username: string | null; phone: string | null; role: SystemRoleKey | null; askedAt: string }>;
+/** Someone who asks for a code. `phone` is the registered one, held by the server: the owner of an account cannot change it alone. */
+export type RecoveryRequest = Readonly<{ id: string; userId: string; name: string; username: string | null; phone: string | null; role: SystemRoleKey | null; askedAt: string; /** A code is already made and works until then. */ codeUntil: string | null }>;
 
-/** Requests the signed-in manager can confirm now; null when they cannot be read. Never the number: it must come from the person. */
+/** Requests the signed-in manager can answer now; null when they cannot be read. */
 export async function listRecoveryRequests(): Promise<readonly RecoveryRequest[] | null> {
   const manager = await recoveryManager();
   if (!manager) return [];
   const admin = createSupabaseAdminClient();
-  const { data, error } = await admin.rpc("password_recovery_waiting", { p_actor: manager.id });
-  if (error) { report("waiting", error.code); return null; }
-  const people = await Promise.all((data as { id: string; user_id: string; asked_at: string }[]).map(async (row): Promise<RecoveryRequest | null> => {
+  const { data, error } = await admin.rpc("password_recovery_open_requests", { p_actor: manager.id });
+  if (error) { report("requests", error.code); return null; }
+  const people = await Promise.all((data as { id: string; user_id: string; asked_at: string; code_until: string | null }[]).map(async (row): Promise<RecoveryRequest | null> => {
     const user = (await admin.auth.admin.getUserById(row.user_id)).data.user;
     if (!user) return null;
     const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
     const phone = text(user.app_metadata.contact_phone) ?? (user.phone ? `+${user.phone.replace(/^\+/, "")}` : null);
     return {
-      id: row.id, name: accountLabel(user), username: text(user.app_metadata.username), role: effectiveRoleOf(user), askedAt: row.asked_at,
+      id: row.id, userId: row.user_id, name: accountLabel(user), username: text(user.app_metadata.username), role: effectiveRoleOf(user), askedAt: row.asked_at, codeUntil: row.code_until,
       phone: phone ? formatPhone(phone) : null,
     };
   }));
   return people.filter((person) => person !== null);
 }
 
-/** A manager's answer to a request: the number the person read out, or null to refuse it (not them). */
-export async function confirmRecovery(id: string, typedNumber: string | null): Promise<RecoveryConfirmResult> {
+/** A manager refuses a request (it was not them): it ends, with any code made for it. */
+export async function refuseRecovery(id: string): Promise<RecoveryRefuseResult> {
   const manager = await recoveryManager();
   if (!manager) return "forbidden";
   if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return "none";
-  const number = typedNumber === null ? null : parseRecoveryCode(typedNumber, RECOVERY_NUMBER_DIGITS);
-  if (typedNumber !== null && !number) return "wrong"; // not four digits: nothing was tried
   try {
-    const admin = createSupabaseAdminClient();
-    const waiting = await admin.rpc("password_recovery_waiting", { p_actor: manager.id });
-    if (waiting.error) { report("waiting", waiting.error.code); return "failed"; }
-    const request = (waiting.data as { id: string; user_id: string }[]).find((row) => row.id === id);
-    const email = request ? (await admin.auth.admin.getUserById(request.user_id)).data.user?.email : null;
-    if (!request || !email) return "none";
-    const answered = await admin.rpc("password_recovery_confirm", { p_id: id, p_actor: manager.id, p_confirm_hash: number === null ? null : recoveryNumberHash(secret(), email, number) });
-    if (answered.error) {
-      if (answered.error.message.includes("suc:recovery_forbidden")) return "forbidden";
-      report("confirm", answered.error.code);
+    const { data, error } = await createSupabaseAdminClient().rpc("password_recovery_refuse", { p_id: id, p_actor: manager.id });
+    if (error) {
+      if (error.message.includes("suc:recovery_forbidden")) return "forbidden";
+      report("refuse", error.code);
       return "failed";
     }
-    const { result } = answered.data as { result: "ok" | "wrong" | "locked" | "denied" | "none" };
-    if (result === "none") return "none";
-    const recorded = await audit({
-      action: "auth.password.recovery_confirmed", actor: manager.actor, entity: { type: "user", id: request.user_id },
-      ...(result === "ok" ? { outcome: "success" } : { outcome: "failure", failureReason: result === "denied" ? "forbidden" : result === "locked" ? "account_locked" : "invalid_credentials" }),
-    });
-    if (!recorded && result === "ok") {
-      // Not recorded: it must not count.
-      await admin.rpc("password_recovery_revoke", { p_user: request.user_id });
-      return "failed";
-    }
-    return result;
+    if (typeof data !== "string") return "none";
+    await audit({ action: "auth.password.recovery_refused", actor: manager.actor, entity: { type: "user", id: data }, outcome: "success" });
+    return "refused";
   } catch (error) {
-    report("confirm", error instanceof Error ? error.name : undefined);
+    report("refuse", error instanceof Error ? error.name : undefined);
     return "failed";
   }
 }
@@ -236,9 +253,7 @@ export async function setRecoveredPassword(password: string, confirmation: strin
   const invalid = validateNewPassword(password, confirmation) ?? (Buffer.byteLength(password, "utf8") > MAX_PASSWORD_BYTES ? "passwordTooLong" as const : null);
   try {
     const admin = createSupabaseAdminClient();
-    const recovery = ticket ? await deviceRecovery() : null;
-    if (recovery?.state === "waiting") return "recoveryWaiting";
-    if (!ticket || !recovery) {
+    if (!ticket || !(await deviceRecovery())) {
       store.delete(RECOVERY_COOKIE);
       return "recoveryExpired";
     }

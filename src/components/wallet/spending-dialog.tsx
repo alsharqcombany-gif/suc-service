@@ -11,6 +11,7 @@ import { DESCRIPTION_MAX, WALLET_CATEGORIES, entryCode, riyadhToday, type Wallet
 import type { CardChoice } from "@/features/wallet/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useContentText } from "@/components/i18n/content-text";
 
 const NEW_ITEM = "__new";
 
@@ -29,6 +30,7 @@ export function SpendingDialog({ open, entry, locale, messages, cards, items, on
   onClose: () => void;
   onSaved: (number: number, warning: WalletError | null) => void;
 }>) {
+  const tx = useContentText();
   const copy = messages.wallet;
   const money = moneyFormatter(locale);
   const manual = entry === null;
@@ -151,7 +153,7 @@ export function SpendingDialog({ open, entry, locale, messages, cards, items, on
                 {cards.length === 0 ? <span className="fleet-static">{copy.form.noCards}</span> : (
                   <select className="select" required value={cardId} onChange={(event) => setCardId(event.currentTarget.value)} aria-invalid={invalid("invalidCard", "cardNotFound")}>
                     <option value="" disabled>{copy.form.chooseCard}</option>
-                    {cards.map((card) => <option key={card.id} value={card.id}>{`#${card.number} · ${card.plate} · ${card.title}`}</option>)}
+                    {cards.map((card) => <option key={card.id} value={card.id}>{`#${card.number} · ${card.plate} · ${tx(card.title)}`}</option>)}
                   </select>
                 )}
                 <span className="hint">{copy.form.cardHint}</span>
@@ -174,7 +176,7 @@ export function SpendingDialog({ open, entry, locale, messages, cards, items, on
                     <label className="field">
                       <span className="field-label">{copy.form.item}</span>
                       <select className="select" value={itemId} onChange={(event) => setItemId(event.currentTarget.value)}>
-                        {items.map((item) => <option key={item.id} value={item.id}>{item.partNumber ? `${item.name} · ${item.partNumber}` : item.name}</option>)}
+                        {items.map((item) => <option key={item.id} value={item.id}>{item.partNumber ? `${tx(item.name)} · ${item.partNumber}` : tx(item.name)}</option>)}
                         <option value={NEW_ITEM}>{copy.form.newItem}</option>
                       </select>
                     </label>

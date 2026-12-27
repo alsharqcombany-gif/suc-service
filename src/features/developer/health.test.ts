@@ -22,7 +22,7 @@ const base = (): SystemMetrics => ({
   open_trips: { total: 2, older_than_12h: 0 },
   growth: [],
 });
-const run = (metrics: SystemMetrics | null) => evaluateHealth(metrics, { latencyMs: metrics ? 200 : null, error: metrics ? null : "fetch", limits: PLAN_LIMITS.free, now });
+const run = (metrics: SystemMetrics | null) => evaluateHealth(metrics, { latencyMs: metrics ? 200 : null, error: metrics ? null : "fetch", limits: PLAN_LIMITS.free, now, translation: true });
 const check = (metrics: SystemMetrics, key: string) => run(metrics).checks.find((entry) => entry.key === key)!.status;
 
 test("every check verified and within limits: healthy", () => {
@@ -74,6 +74,13 @@ test("delay monitor: no run for 5 minutes is critical; failures in 24 h are a wa
 
 test("open trips older than 12 h are a warning", () => {
   assert.equal(check({ ...base(), open_trips: { total: 4, older_than_12h: 4 } }, "staleTrips"), "warning");
+});
+
+test("Google Translation is connected or not; not connected is a warning, never an outage", () => {
+  const health = (translation: boolean) => evaluateHealth(base(), { latencyMs: 200, error: null, limits: PLAN_LIMITS.free, now, translation });
+  assert.deepEqual(health(true).checks.at(-1), { key: "translation", status: "healthy", values: {} });
+  assert.equal(health(false).checks.at(-1)!.status, "warning");
+  assert.equal(health(false).status, "warning");
 });
 
 test("overall status precedence and byte formatting", () => {

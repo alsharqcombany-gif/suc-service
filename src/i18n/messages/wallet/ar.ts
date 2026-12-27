@@ -3,8 +3,11 @@ import type { InventoryError, InventoryUnit } from "@/features/inventory/model";
 
 /** Supervisor bank account (حسابي البنكي) and branch inventory (المخزون), 2026-12-22. Source of the `WalletMessages` type. */
 export const wallet = {
-  description: "اربط حسابك البنكي فيُسجَّل كل مبلغ يصلك أو يُصرف منه فورًا، وأرفق صورة الفاتورة والغرض لكل مصروف.",
-  recordCash: "تسجيل مصروف نقدي",
+  /** Under the page title before the account is linked. */
+  description: "اربط حسابك البنكي لمتابعة رصيدك وحركاتك المالية",
+  /** Under the page title once it is linked. */
+  overview: "نظرة عامة على حسابك وحركاتك المالية",
+  recordCash: "تسجيل مصروف",
   loadError: "تعذّر تحميل الحساب. حاول مرة أخرى لاحقًا.",
   stats: {
     balance: "الرصيد الحالي",
@@ -15,6 +18,17 @@ export const wallet = {
     needsInvoiceNote: "مصروفات بلا فاتورة أو غرض",
     month: "هذا الشهر: وارد {in} · مصروف {out}",
     allTime: "منذ البداية",
+  },
+  connect: {
+    title: "اربط حسابك البنكي",
+    description: "اربط حسابك البنكي لتتمكن من متابعة رصيدك والحوالات والمصروفات بسهولة.",
+    action: "ربط الحساب البنكي",
+  },
+  manage: {
+    title: "إدارة الربط",
+    description: "حالة الربط، ولصق رسالة لم يرسلها الهاتف، وآخر الرسائل المستلمة.",
+    tabs: { link: "الربط", paste: "لصق رسالة", messages: "آخر الرسائل" },
+    close: "إغلاق",
   },
   link: {
     title: "ربط الحساب البنكي",
@@ -58,7 +72,7 @@ export const wallet = {
       "أضف إجراء «الحصول على محتويات URL» والصق عنوانك الخاص.",
       "اختر الطريقة POST، والنص (Request Body) = «الرسالة» (محتوى الرسالة)، ثم احفظ.",
     ],
-    testHint: "للتجربة: انتظر أول رسالة من البنك، أو الصق رسالة قديمة في خانة «لصق رسالة البنك».",
+    testHint: "للتجربة: انتظر أول رسالة من البنك، أو افتح «إدارة الربط» ثم «لصق رسالة» والصق رسالة قديمة.",
     done: "تم",
   },
   paste: {
@@ -82,8 +96,8 @@ export const wallet = {
   },
   history: {
     title: "سجل الحساب",
-    description: "كل مبلغ وصل أو صُرف، الأحدث أولًا.",
-    empty: "لا توجد عمليات بعد.",
+    description: "جميع الحركات المالية مرتبة زمنيًا",
+    empty: "لا توجد حركات مالية لعرضها",
     columns: { code: "العملية", date: "التاريخ", amount: "المبلغ", details: "التفاصيل", purpose: "الغرض", invoice: "الفاتورة", actions: "إجراء" },
     viewInvoice: "عرض الفاتورة",
     noInvoice: "بلا فاتورة",
@@ -239,15 +253,6 @@ export const wallet = {
       edit: "تعديل",
     },
     units: { piece: "قطعة", set: "طقم", liter: "لتر", box: "علبة", meter: "متر", kg: "كجم" } satisfies Record<InventoryUnit, string>,
-    movements: {
-      title: "آخر الحركات",
-      empty: "لا توجد حركات بعد.",
-      in: "إدخال",
-      out: "صرف",
-      card: "بطاقة #{number}",
-      entry: "من المصروف {code}",
-      after: "المتبقي: {quantity}",
-    },
     form: {
       newTitle: "قطعة جديدة",
       editTitle: "تعديل القطعة",

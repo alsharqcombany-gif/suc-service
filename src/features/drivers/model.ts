@@ -3,6 +3,7 @@
  * 2026-12-22). Pure: no I/O. The server module reads Driver accounts and their trips (only trips
  * whose `traveler_role` is `driver`) and summarizes them here.
  */
+import { AS_TYPED, inBothLanguages, type ContentText } from "../translation/model";
 import { matchesPhone } from "../../lib/phone";
 
 export type DriverTrip = Readonly<{
@@ -99,9 +100,9 @@ export function driverActivity(trips: readonly DriverTrip[], limit: number): Dri
 }
 
 /** Matches a directory search (name, branch, phone) and status filter. */
-export function filterDrivers(drivers: readonly DriverSummary[], query: string, status: DriverStatus | ""): DriverSummary[] {
+export function filterDrivers(drivers: readonly DriverSummary[], query: string, status: DriverStatus | "", tx: ContentText = AS_TYPED): DriverSummary[] {
   const needle = query.trim().toLowerCase();
   return drivers.filter((driver) => (!status || driver.status === status)
-    && (!needle || [driver.name, driver.branch, driver.phone].some((value) => value?.toLowerCase().includes(needle))
+    && (!needle || [driver.name, inBothLanguages(driver.branch, tx), driver.phone].some((value) => value?.toLowerCase().includes(needle))
       || matchesPhone(needle, driver.phone)));
 }

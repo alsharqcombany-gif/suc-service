@@ -7,6 +7,7 @@ import { fill } from "@/components/fleet/format";
 import { startViewAs } from "@/features/view-as/actions";
 import type { ViewAsCandidate, ViewAsRole } from "@/features/view-as/model";
 import type { Messages } from "@/i18n/types";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Branch = Readonly<{ id: string; name: string }>;
 
@@ -40,6 +41,7 @@ const SwitchIcon = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1
  * only. The server re-checks the permission and the account (`startViewAs`).
  */
 export function AccountSwitch({ messages, options }: Props) {
+  const tx = useContentText();
   const copy = messages.viewAs;
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -172,7 +174,7 @@ export function AccountSwitch({ messages, options }: Props) {
                           }}
                         >
                           <option value="">{copy.chooseBranch}</option>
-                          {branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                          {branches.map((item) => <option key={item.id} value={item.id}>{tx(item.name)}</option>)}
                         </select>
                         {personSelect}
                       </div>

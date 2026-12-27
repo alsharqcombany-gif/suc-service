@@ -5,9 +5,10 @@ import { fill } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, FlagIcon } from "@/components/fleet/modal-icons";
 import { finishWorkTask } from "@/features/work/actions";
-import { CONDITION_ITEMS, DAMAGE_NOTES_MAX, FUEL_LEVELS, isHandover, NOTES_MAX, photoRuleText, ODOMETER_MAX, PHOTO_PHASES, type WorkReport } from "@/features/work/model";
+import { CONDITION_ITEMS, DAMAGE_NOTES_MAX, finishReadingsAsked, FUEL_LEVELS, isHandover, NOTES_MAX, photoRuleText, ODOMETER_MAX, PHOTO_PHASES, type WorkReport } from "@/features/work/model";
 import type { Messages } from "@/i18n/types";
 import { TaskDescription } from "./task-description";
+import { ReadingFields } from "./reading-fields";
 import { TaskPhotoField, useTaskPhotos } from "./task-photos";
 
 type Props = Readonly<{ messages: Messages; report: WorkReport | null; onClose: () => void; onFinished: (status: "pending" | "recorded") => void }>;
@@ -15,7 +16,7 @@ type Props = Readonly<{ messages: Messages; report: WorkReport | null; onClose: 
 /**
  * "Finish task": the "after" photos, plus any "before" photos still missing
  * (each uploaded as soon as it is chosen, so a closed dialog loses nothing),
- * the inspection for handover types, and notes. Both sides must reach the
+ * the readings the type asks for after the work, the inspection for handover types, and notes. Both sides must reach the
  * type's minimum; the server checks again and records the finish time and
  * the duration.
  */
@@ -63,6 +64,7 @@ function FinishTaskForm({ messages, report, onBusyChange, onFinished, onCancel }
       odometerKm: data.get("odometerKm") ?? "",
       fuelLevel: data.get("fuelLevel") ?? "",
       damageNotes: data.get("damageNotes") ?? "",
+      readings: Object.fromEntries([...data.entries()].filter(([name]) => name.startsWith("reading-")).map(([name, value]) => [name.slice(8), value])),
       condition: Object.fromEntries(CONDITION_ITEMS.map((item) => [item, data.get(`condition-${item}`) ?? ""])),
     };
     setSaving(true);
@@ -91,13 +93,15 @@ function FinishTaskForm({ messages, report, onBusyChange, onFinished, onCancel }
           />
         ))}
 
+        <ReadingFields messages={messages} phase="after" asked={finishReadingsAsked(report.readingRule, report.taskType)} before={report.readings?.before} />
+
         {handover ? (
           <fieldset className="work-inspection">
             <legend>{inspection.title}</legend>
             <div className="form-row">
               <label className="field">
                 <span className="field-label">{inspection.odometer} <span className="required">*</span></span>
-                <input className="input" name="odometerKm" type="number" inputMode="numeric" min={0} max={ODOMETER_MAX} step={1} required />
+                <input className="input" name="odometerKm" type="number" inputMode="numeric" min={Number(report.readings?.before?.odometer ?? 0)} max={ODOMETER_MAX} step={1} required />
               </label>
               <label className="field">
                 <span className="field-label">{inspection.fuel} <span className="required">*</span></span>

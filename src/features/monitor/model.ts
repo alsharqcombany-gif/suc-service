@@ -1,3 +1,4 @@
+import { AS_TYPED, inBothLanguages, type ContentText } from "../translation/model";
 import { AT_WORKSHOP_STAGES, isPastDue, type CardSummary, type FaultType, type FaultTypeNames, type Stage } from "../maintenance/model";
 
 /**
@@ -80,7 +81,7 @@ export type VehicleFilters = Readonly<{ query: string; branchId: string; supervi
 
 export const EMPTY_VEHICLE_FILTERS: VehicleFilters = { query: "", branchId: "", supervisorId: "", status: "", faultType: "" };
 
-export function filterVehicles(rows: readonly VehicleRow[], filters: VehicleFilters): VehicleRow[] {
+export function filterVehicles(rows: readonly VehicleRow[], filters: VehicleFilters, tx: ContentText = AS_TYPED): VehicleRow[] {
   const query = filters.query.trim().toLocaleLowerCase();
   return rows.filter((row) => {
     if (filters.branchId && row.branchId !== filters.branchId) return false;
@@ -88,7 +89,7 @@ export function filterVehicles(rows: readonly VehicleRow[], filters: VehicleFilt
     if (filters.status === "late" ? !row.late : filters.status && row.status !== filters.status) return false;
     if (filters.faultType && row.faultType !== filters.faultType) return false;
     if (!query) return true;
-    return [row.plate, row.description, row.branchName, row.supervisorName, row.centerName]
+    return [row.plate, inBothLanguages(row.description, tx), inBothLanguages(row.branchName, tx), row.supervisorName, inBothLanguages(row.centerName, tx)]
       .some((value) => value?.toLocaleLowerCase().includes(query));
   });
 }

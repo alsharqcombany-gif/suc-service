@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { fill } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, CheckIcon, PlusIcon } from "@/components/fleet/modal-icons";
@@ -9,13 +9,14 @@ import { createRecoveryCodeAction } from "@/features/auth/recovery-actions";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
-type Props = Readonly<{ locale: Locale; messages: Messages; account: Readonly<{ id: string; name: string; identifier: string }> }>;
+type Props = Readonly<{ locale: Locale; messages: Messages; account: Readonly<{ id: string; name: string; identifier: string; /** The registered number to send it to, where it is known. */ phone?: string | null }>; /** The button's own text and icon, where it is not under a "recovery" heading (a request). */ label?: ReactNode; className?: string; disabled?: boolean; onClosed?: () => void }>;
 
 /**
- * Admin (account requests) or Developer (Users page): makes a one-time password recovery code for one
- * account and shows it once, with the time left and what the person does with it. Nobody else sees or sets the password.
+ * Admin (a request) or Developer (a request, or the Users page): one press makes a one-time
+ * password recovery code for one account and shows it once (user decision 2026-12-27: no steps in between), with the time
+ * left and what to do with it. Nobody else sees or sets the password.
  */
-export function RecoveryCodeButton({ locale, messages, account }: Props) {
+export function RecoveryCodeButton({ locale, messages, account, label, className = "btn secondary sm", disabled = false, onClosed }: Props) {
   const copy = messages.developerPage.recovery;
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -36,6 +37,7 @@ export function RecoveryCodeButton({ locale, messages, account }: Props) {
     setOpen(false);
     setIssued(null);
     setError(null);
+    onClosed?.();
   }
 
   async function create() {
@@ -56,7 +58,7 @@ export function RecoveryCodeButton({ locale, messages, account }: Props) {
 
   return (
     <>
-      <button type="button" className="btn secondary sm" onClick={() => setOpen(true)}>{copy.button}</button>
+      <button type="button" className={className} onClick={() => { setOpen(true); void create(); }} disabled={disabled}>{label ?? copy.button}</button>
       <FleetModal open={open} onClose={close} titleId={titleId} title={copy.title} description={fill(copy.description, { name: account.name, identifier: account.identifier })} busy={busy}>
         <div className="recovery-code">
           {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
@@ -67,10 +69,11 @@ export function RecoveryCodeButton({ locale, messages, account }: Props) {
                 <button type="button" className="btn secondary compact" disabled={over} onClick={() => { void navigator.clipboard?.writeText(issued.code).then(() => toast.show(copy.copied), () => undefined); }}>{copy.copy}</button>
               </div>
               <p className={`notice ${over ? "tone-danger" : ""}`} role={over ? "alert" : undefined}>{over ? copy.expired : fill(copy.expiresIn, { time: `${time.format(Math.floor(left / 60))}:${time.format(left % 60)}` })}</p>
+              {account.phone ? <p>{copy.sendTo} <a dir="ltr" className="num" href={`tel:${account.phone}`}>{account.phone}</a></p> : null}
               <ol>{copy.steps.map((step) => <li key={step}>{step}</li>)}</ol>
               <p className="notice tone-warning" role="note">{copy.warning}</p>
             </>
-          ) : <p className="notice tone-warning" role="note">{copy.confirm}</p>}
+          ) : busy ? <p className="notice" role="status">{copy.creating}</p> : null}
           <ModalActions>
             {!issued || over ? <button type="button" className="btn primary" onClick={() => void create()} disabled={busy} aria-busy={busy || undefined}><PlusIcon />{busy ? copy.creating : copy.create}</button> : null}
             <button type="button" className="btn secondary" onClick={close} disabled={busy}>{issued ? <CheckIcon /> : <CancelIcon />}{issued ? copy.close : copy.cancel}</button>

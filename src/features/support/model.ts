@@ -1,3 +1,4 @@
+import { AS_TYPED, inBothLanguages, type ContentText } from "../translation/model";
 /**
  * Technical Support rules (pure, no I/O), shared by the server code and the page.
  *
@@ -165,10 +166,10 @@ export function isUnread(
 }
 
 /** Case-insensitive search on subject, number ("#12" or "12"), and requester name. */
-export function matchesTicketSearch(ticket: Pick<SupportTicketSummary, "subject" | "number" | "createdByName">, query: string): boolean {
+export function matchesTicketSearch(ticket: Pick<SupportTicketSummary, "subject" | "number" | "createdByName">, query: string, tx: ContentText = AS_TYPED): boolean {
   const needle = query.normalize("NFKC").toLocaleLowerCase().replace(/\s+/g, " ").trim().replace(/^#/, "");
   if (!needle) return true;
-  return [ticket.subject, ticket.createdByName, String(ticket.number)].some((field) => field.normalize("NFKC").toLocaleLowerCase().includes(needle));
+  return [inBothLanguages(ticket.subject, tx), ticket.createdByName, String(ticket.number)].some((field) => field.normalize("NFKC").toLocaleLowerCase().includes(needle));
 }
 
 export type TicketFilter = "all" | "active" | "finished";

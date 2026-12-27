@@ -2,6 +2,7 @@
 
 import type { Messages } from "@/i18n/types";
 import { EMPLOYEE_ROLES, type EmployeeRole, type ReportBranch, type ReportFocus, type ReportTab } from "@/features/reports/model";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Copy = Messages["reportsPage"];
 
@@ -21,6 +22,7 @@ type Props = Readonly<{
 
 /** Branch, report focus (Overview) and role (Employees) filters within the selected month; submitted as a GET form. */
 export function ReportsFilters({ action, tab, month, branchId, branches, focus, role, roleLabels, copy }: Props) {
+  const tx = useContentText();
   return (
     <div className="reports-toolbar">
       <form className="reports-filters" method="get" action={action} aria-label={copy.filtersLabel} onChange={(event) => event.currentTarget.requestSubmit()}>
@@ -30,7 +32,7 @@ export function ReportsFilters({ action, tab, month, branchId, branches, focus, 
           <span className="field-label">{copy.branchLabel}</span>
           <select name="branch" defaultValue={branchId ?? ""}>
             <option value="">{copy.allBranches}</option>
-            {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+            {branches.map((branch) => <option key={branch.id} value={branch.id}>{tx(branch.name)}</option>)}
           </select>
         </label>
         {focus ? (

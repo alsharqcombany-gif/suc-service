@@ -13,6 +13,7 @@ import { tripHref } from "@/components/admin/feed-item-href";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { ExtensionRow, LEVEL_TONE } from "./card-delay-panel";
+import { useContentText } from "@/components/i18n/content-text";
 
 /**
  * Whose dashboard (Admin or Follow-up): both open the exact record (user request 2026-12-17): a maintenance delay
@@ -36,6 +37,7 @@ export function DelayList({ locale, messages, delays, now, links, id, pageSize }
   /** Show this many, then "Load more" adds as many again (2026-12-16); omitted: all. */
   pageSize?: number;
 }>) {
+  const tx = useContentText();
   const copy = messages.delays;
   const format = formatters(locale);
   const page = useLoadMore(delays, pageSize ?? Number.POSITIVE_INFINITY);
@@ -49,9 +51,9 @@ export function DelayList({ locale, messages, delays, now, links, id, pageSize }
           <>
             <strong>{code ? <><bdi>{code}</bdi> · </> : null}<bdi>{delay.plate ?? "—"}</bdi> — {copy.types[delay.type]}</strong>
             <small>
-              {[delay.branchName, delay.responsible ? fill(copy.panel.responsible, { name: delay.responsible }) : copy.panel.noResponsible].filter(Boolean).join(" · ")}
+              {[tx(delay.branchName), delay.responsible ? fill(copy.panel.responsible, { name: delay.responsible }) : copy.panel.noResponsible].filter(Boolean).join(" · ")}
             </small>
-            <small>{copy.panel.reason}: {delay.reason ?? copy.panel.noReason}{delay.paused ? ` · ${copy.dashboard.extensionAwaiting}` : ""}</small>
+            <small>{copy.panel.reason}: {tx(delay.reason) ?? copy.panel.noReason}{delay.paused ? ` · ${copy.dashboard.extensionAwaiting}` : ""}</small>
           </>
         );
         return (

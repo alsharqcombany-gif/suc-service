@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type InvalidEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type FormEvent, type InvalidEvent, type ReactNode } from "react";
+import { automaticNames } from "@/features/translation/model";
 import { locales, type Locale } from "@/i18n/config";
 
 /**
@@ -36,11 +37,15 @@ export function FormSection({ title, hint, icon, columns = 1, id, className, dis
 
 const RTL_LOCALES: readonly Locale[] = ["ar", "ur"];
 
-/** The four-language name of a record (task type, fault category…): `name-ar`, `name-en`, `name-hi`, `name-ur`. */
-export function LocalizedNameFields({ title, labels, values, maxLength, focusLocale, disabled, icon }: Readonly<{
+/**
+ * The four-language name of a record (task type, fault category…): `name-ar`, `name-en`, `name-hi`, `name-ur`.
+ * One language is enough: the empty ones are translated automatically (`fillNames` on the server, 2026-12-27).
+ */
+export function LocalizedNameFields({ title, labels, copy, values, maxLength, focusLocale, disabled, icon }: Readonly<{
   title: ReactNode;
   /** The label of each language's field. */
   labels: Readonly<Record<Locale, string>>;
+  copy: Readonly<{ namesHint: string; namesAutomatic: string }>;
   values?: Partial<Record<Locale, string>> | null;
   maxLength: number;
   /** The language field focused when the dialog opens (the viewer's language). */
@@ -48,20 +53,29 @@ export function LocalizedNameFields({ title, labels, values, maxLength, focusLoc
   disabled?: boolean;
   icon?: ReactNode;
 }>) {
+  const automatic = automaticNames(values);
+  const initial = (code: Locale) => (automatic.has(code) ? "" : values?.[code] ?? "");
+  const [typed, setTyped] = useState(() => new Set(locales.filter((code) => initial(code) !== "")));
+  const hintId = useId();
   return (
-    <FormSection title={title} columns={4} disabled={disabled} icon={icon}>
+    <FormSection title={title} columns={4} disabled={disabled} icon={icon} id={hintId} hint={copy.namesHint}>
       {locales.map((code) => (
         <label key={code} className="field">
           <span className="field-label">{labels[code]}</span>
           <input
             className="input"
             name={`name-${code}`}
-            required
+            required={typed.size === 0 && code === (focusLocale ?? locales[0])}
             minLength={2}
             maxLength={maxLength}
             lang={code}
             dir={RTL_LOCALES.includes(code) ? "rtl" : "ltr"}
-            defaultValue={values?.[code] ?? ""}
+            defaultValue={initial(code)}
+            placeholder={copy.namesAutomatic}
+            onChange={(event) => {
+              const filled = event.currentTarget.value.trim() !== "";
+              if (filled !== typed.has(code)) setTyped((shown) => { const next = new Set(shown); if (filled) next.add(code); else next.delete(code); return next; });
+            }}
             autoComplete="off"
             autoFocus={code === focusLocale}
           />

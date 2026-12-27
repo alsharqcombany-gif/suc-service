@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { AppShell } from "@/components/layout/app-shell";
+import { AppShell } from "@/components/layout/page-shell";
 import { DeveloperActivity } from "@/components/developer/developer-workspace";
 import { requireDeveloper } from "@/features/developer/access";
 import type { AuditPage } from "@/features/audit/store";
@@ -8,6 +8,7 @@ import { isSystemRoleKey, type SystemRoleKey } from "@/lib/roles";
 import type { DeveloperActivityFilter } from "@/features/developer/server";
 import { getMessages } from "@/i18n/dictionaries";
 import { isLocale } from "@/i18n/config";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 export default async function DeveloperActivityPage({ params, searchParams }: {
   params: Promise<{ locale: string }>;
@@ -38,7 +39,9 @@ export default async function DeveloperActivityPage({ params, searchParams }: {
   }
   return (
     <AppShell locale={locale} messages={messages} activeRole="developer" activeDeveloperPage="activity" user={user}>
-      <DeveloperActivity locale={locale} messages={messages} page={page} filter={filter} role={role} data={data} actorNames={actorNames} unavailable={unavailable} notConfigured={notConfigured} />
+      <TranslatedContent locale={localeParam}>
+        <DeveloperActivity locale={locale} messages={messages} page={page} filter={filter} role={role} data={data} actorNames={actorNames} unavailable={unavailable} notConfigured={notConfigured} />
+      </TranslatedContent>
     </AppShell>
   );
 }

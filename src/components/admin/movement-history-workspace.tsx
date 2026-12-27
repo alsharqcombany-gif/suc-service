@@ -13,6 +13,7 @@ import type { Messages } from "@/i18n/types";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { TRIP_PURPOSES, type TripPurpose } from "@/features/trips/model";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 /**
  * Admin movement history for one person: recorded trips of a month grouped by
@@ -39,9 +40,10 @@ const fill = (template: string, values: Record<string, string | number>) =>
   Object.entries(values).reduce((text, [key, value]) => text.replace(`{${key}}`, String(value)), template);
 
 export function MovementHistoryWorkspace({ messages, locale, userId, history, tripsPath }: Props) {
+  const tx = useContentText();
   const copy = messages.movementHistory;
   // Trip reason (Driver trips, 2026-12-12) in the viewer's language; "other" shows the written reason.
-  const reasonOf = (trip: HistoryTrip): string | null => trip.purpose === "other" ? trip.purposeNote
+  const reasonOf = (trip: HistoryTrip): string | null => trip.purpose === "other" ? tx(trip.purposeNote)
     : (TRIP_PURPOSES as readonly string[]).includes(trip.purpose ?? "") ? messages.driver.trips.purposes[trip.purpose as TripPurpose] : null;
   const durationCopy = messages.gpsDiagnostics.duration;
   const router = useRouter();
@@ -115,7 +117,7 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
         <Card as="aside" kind="content" className="movement-history-sidebar" aria-labelledby="movement-history-title" aria-busy={navigating || undefined}><header className="movement-history-head">
             <div>
               <h2 id="movement-history-title">{copy.title}</h2>
-              <p>{history.person.branch ? `${history.person.name} · ${history.person.branch}` : history.person.name}</p>
+              <p>{history.person.branch ? `${history.person.name} · ${tx(history.person.branch)}` : history.person.name}</p>
             </div>
             <span className="status tone-brand">{fill(copy.tripsCount, { count: history.trips.length })}</span>
           </header><nav className="movement-history-month" aria-label={copy.monthLabel}>
@@ -162,8 +164,8 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
                                 {trip.endedAt ? null : <span className="status tone-success sm">{copy.inProgress}</span>}
                               </span>
                               <span className="movement-history-card-route">
-                                <span>{copy.from} <b>{trip.origin ?? copy.unknownPlace}</b></span>
-                                <span>{copy.to} <b>{trip.destination ?? copy.unknownPlace}</b></span>
+                                <span>{copy.from} <b>{tx(trip.origin) ?? copy.unknownPlace}</b></span>
+                                <span>{copy.to} <b>{tx(trip.destination) ?? copy.unknownPlace}</b></span>
                                 {reasonOf(trip) ? <span>{messages.driver.trips.purpose}: <b>{reasonOf(trip)}</b></span> : null}
                               </span>
                               <span className="movement-history-card-stats">

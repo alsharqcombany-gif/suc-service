@@ -1,8 +1,9 @@
 import type { WalletMessages } from "@/i18n/types";
 
 export const wallet: WalletMessages = {
-  description: "اپنا بینک اکاؤنٹ جوڑیں تاکہ آنے اور خرچ ہونے والی ہر رقم فوراً درج ہو، اور ہر خرچ کے ساتھ رسید کی تصویر اور مقصد لگائیں۔",
-  recordCash: "نقد خرچ درج کریں",
+  description: "اپنا بیلنس اور لین دین دیکھنے کے لیے اپنا بینک اکاؤنٹ جوڑیں",
+  overview: "آپ کے اکاؤنٹ اور لین دین کا عمومی جائزہ",
+  recordCash: "خرچ درج کریں",
   loadError: "اکاؤنٹ لوڈ نہیں ہو سکا۔ بعد میں دوبارہ کوشش کریں۔",
   stats: {
     balance: "موجودہ بیلنس",
@@ -13,6 +14,17 @@ export const wallet: WalletMessages = {
     needsInvoiceNote: "بغیر رسید یا مقصد کے اخراجات",
     month: "اس مہینے: آمد {in} · خرچ {out}",
     allTime: "شروع سے",
+  },
+  connect: {
+    title: "اپنا بینک اکاؤنٹ جوڑیں",
+    description: "اپنا بینک اکاؤنٹ جوڑیں تاکہ بیلنس، ٹرانسفر اور اخراجات آسانی سے دیکھ سکیں۔",
+    action: "بینک اکاؤنٹ جوڑیں",
+  },
+  manage: {
+    title: "ربط کا انتظام",
+    description: "ربط کی حالت، فون سے نہ آنے والا پیغام چسپاں کرنا، اور آخری موصول پیغامات۔",
+    tabs: { link: "ربط", paste: "پیغام چسپاں کریں", messages: "آخری پیغامات" },
+    close: "بند کریں",
   },
   link: {
     title: "بینک اکاؤنٹ جوڑیں",
@@ -56,7 +68,7 @@ export const wallet: WalletMessages = {
       "“Get Contents of URL” عمل شامل کریں اور اپنا نجی پتہ چسپاں کریں۔",
       "طریقہ POST اور Request Body = پیغام کا مواد رکھیں، پھر محفوظ کریں۔",
     ],
-    testHint: "آزمانے کے لیے: بینک کے اگلے پیغام کا انتظار کریں، یا کوئی پرانا پیغام “بینک کا پیغام چسپاں کریں” میں ڈالیں۔",
+    testHint: "آزمانے کے لیے: بینک کے اگلے پیغام کا انتظار کریں، یا “ربط کا انتظام” › “پیغام چسپاں کریں” کھول کر کوئی پرانا پیغام ڈالیں۔",
     done: "ہو گیا",
   },
   paste: {
@@ -80,8 +92,8 @@ export const wallet: WalletMessages = {
   },
   history: {
     title: "اکاؤنٹ کی تاریخ",
-    description: "ہر موصول یا خرچ ہونے والی رقم، نئی پہلے۔",
-    empty: "ابھی کوئی لین دین نہیں۔",
+    description: "تمام مالی لین دین وقت کی ترتیب سے",
+    empty: "دکھانے کے لیے کوئی لین دین نہیں",
     columns: { code: "لین دین", date: "تاریخ", amount: "رقم", details: "تفصیل", purpose: "مقصد", invoice: "رسید", actions: "عمل" },
     viewInvoice: "رسید دیکھیں",
     noInvoice: "رسید نہیں",
@@ -237,15 +249,6 @@ export const wallet: WalletMessages = {
       edit: "ترمیم",
     },
     units: { piece: "عدد", set: "سیٹ", liter: "لیٹر", box: "ڈبہ", meter: "میٹر", kg: "کلو" },
-    movements: {
-      title: "حالیہ نقل و حرکت",
-      empty: "ابھی کوئی نقل و حرکت نہیں۔",
-      in: "آمد",
-      out: "استعمال",
-      card: "کارڈ #{number}",
-      entry: "خرچ {code} سے",
-      after: "باقی: {quantity}",
-    },
     form: {
       newTitle: "نیا پرزہ",
       editTitle: "پرزے میں ترمیم",

@@ -25,6 +25,7 @@ import {
 import { loadMonthReport, loadReportHistory, resolveReportPeriod, type ReportHistoryResult, type ReportLoadFailure } from "@/features/reports/server";
 import { getDirection, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 import { Card } from "@/components/layout/card";
 
 export type ReportsQuery = Readonly<{ tab?: string; month?: string; branch?: string; focus?: string; role?: string }>;
@@ -69,7 +70,7 @@ export async function ReportsPage({ locale, messages, query }: Props) {
         ? <div className="reports-header-actions">{monthBar}<ReportsDownloadMenu copy={copy.monthly} locale={locale} dir={dir} request={{ tab, month, branch: branchId, role }} /></div>
         : monthBar}
       tabs={<ReportsTabs copy={copy.monthly} active={tab} month={month} />}>
-      {children}
+      <TranslatedContent locale={locale}>{children}</TranslatedContent>
     </ReportsShell>
   );
 

@@ -1,4 +1,5 @@
 import { locales, type Locale } from "../../i18n/config";
+import { fillNames } from "../translation/model";
 
 /**
  * Two automatic statuses of every branch-team member (user request 2026-12-20, adjusted the same day):
@@ -33,7 +34,8 @@ export const SHIFT_NAME_MAX = 60;
 
 /** The four names of a shift: trimmed, single-spaced, 2–60 characters (mirror of SQL `worker_task_type_names_valid`). */
 export function parseShiftNames(raw: unknown): { ok: true; value: ShiftNames } | { ok: false; error: ShiftError } {
-  const source = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  // Typed in one language at least; the rest take it and are translated automatically.
+  const source: Record<string, unknown> = fillNames((raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>);
   const names = {} as Record<Locale, string>;
   for (const locale of locales) {
     const value = source[locale];

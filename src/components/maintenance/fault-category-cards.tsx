@@ -13,6 +13,7 @@ import type { Messages } from "@/i18n/types";
 import { FormSection, LocalizedNameFields } from "@/components/fleet/form-layout";
 import { RecordGrid, RecordTile, SectionToolbar } from "@/components/layout/record-tile";
 import { MetaIcons } from "@/components/excellence/task-type-icons";
+import { useContentText } from "@/components/i18n/content-text";
 
 
 type Editing = { mode: "new" } | { mode: "edit"; key: FaultType };
@@ -28,6 +29,7 @@ type Result = { ok: true } | { ok: false; error: FaultTypeError };
  * `fault-types:manage`. Same layout as "Tasks and Evaluations".
  */
 export function FaultCategoriesSection({ locale, messages, categories }: Readonly<{ locale: Locale; messages: Messages; categories: FaultCategory[] | null }>) {
+  const tx = useContentText();
   const copy = messages.fleet.faultCategories;
   const nameIn = messages.excellence.cards.nameIn;
   const router = useRouter();
@@ -39,7 +41,7 @@ export function FaultCategoriesSection({ locale, messages, categories }: Readonl
   const [pending, startTransition] = useTransition();
   const [confirm, confirmNode] = useConfirm();
   const list = categories ?? [];
-  const nameOf = (category: FaultCategory) => faultTypeLabel(category.key, category.names, locale, messages.fleet.faultTypes);
+  const nameOf = (category: FaultCategory) => tx(faultTypeLabel(category.key, category.names, locale, messages.fleet.faultTypes));
   const current = editing?.mode === "edit" ? list.find((category) => category.key === editing.key) : undefined;
   const askNames = editing?.mode === "new" || (current !== undefined && !current.builtin);
 
@@ -140,7 +142,7 @@ export function FaultCategoriesSection({ locale, messages, categories }: Readonl
         {editing && (editing.mode === "new" || current) ? (
           <form key={editing.mode === "edit" ? editing.key : "new"} className="evaluation-card-form" onSubmit={submit} aria-labelledby="fault-category-form-title">
             {askNames ? (
-              <LocalizedNameFields title={copy.names} labels={nameIn} values={current?.names} maxLength={FAULT_TYPE_NAME_MAX} focusLocale={locale} disabled={pending} />
+              <LocalizedNameFields copy={messages.translation} title={copy.names} labels={nameIn} values={current?.names} maxLength={FAULT_TYPE_NAME_MAX} focusLocale={locale} disabled={pending} />
             ) : null}
             <FormSection title={copy.durationsTitle} hint={copy.daysHint} id="fault-days" columns={3} disabled={pending}>
               <div className="field">

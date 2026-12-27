@@ -1,3 +1,4 @@
+import { AS_TYPED, inBothLanguages, type ContentText } from "../translation/model";
 import { AT_WORKSHOP_STAGES, isPastDue, nextFollowUpAt, type FaultType, type FaultTypeNames, type HoldReason, type Priority, type Stage } from "../maintenance/model";
 import type { VehicleStatus } from "./model";
 
@@ -176,10 +177,10 @@ export function followUpRows(vehicles: readonly DashboardVehicle[], cards: reado
     || Date.parse(b.lastActivityAt) - Date.parse(a.lastActivityAt) || a.plate.localeCompare(b.plate));
 }
 
-export function searchRows(rows: readonly FollowUpRow[], query: string): FollowUpRow[] {
+export function searchRows(rows: readonly FollowUpRow[], query: string, tx: ContentText = AS_TYPED): FollowUpRow[] {
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return [...rows];
-  return rows.filter((row) => [row.plate, row.description, row.branchName, row.supervisorName, row.centerName]
+  return rows.filter((row) => [row.plate, inBothLanguages(row.description, tx), inBothLanguages(row.branchName, tx), row.supervisorName, inBothLanguages(row.centerName, tx)]
     .some((value) => value?.toLocaleLowerCase().includes(needle)));
 }
 
@@ -213,14 +214,14 @@ export function rowOptions(rows: readonly FollowUpRow[], pick: (row: FollowUpRow
 }
 
 /** First vehicle, then maintenance center, whose plate/description/supervisor or name matches. */
-export function findSearchTarget(vehicles: readonly DashboardVehicle[], centers: readonly DashboardCenter[], query: string): { kind: "vehicle" | "center"; id: string } | null {
+export function findSearchTarget(vehicles: readonly DashboardVehicle[], centers: readonly DashboardCenter[], query: string, tx: ContentText = AS_TYPED): { kind: "vehicle" | "center"; id: string } | null {
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return null;
   const exact = vehicles.find((vehicle) => vehicle.plate.toLocaleLowerCase() === needle);
-  const vehicle = exact ?? vehicles.find((item) => [item.plate, item.description, item.supervisorName]
+  const vehicle = exact ?? vehicles.find((item) => [item.plate, inBothLanguages(item.description, tx), item.supervisorName]
     .some((value) => value?.toLocaleLowerCase().includes(needle)));
   if (vehicle) return { kind: "vehicle", id: vehicle.id };
-  const center = centers.find((item) => item.name.toLocaleLowerCase().includes(needle));
+  const center = centers.find((item) => inBothLanguages(item.name, tx).toLocaleLowerCase().includes(needle));
   return center ? { kind: "center", id: center.id } : null;
 }
 

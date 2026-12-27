@@ -35,6 +35,7 @@ import { faultTypeLabel } from "@/features/maintenance/fault-types";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 /** Unread operational notifications of the viewer (all branches); null when they could not be loaded. */
 export type FeedSummary = Readonly<{ unread: number; urgent: number; stalled: number }>;
@@ -73,6 +74,7 @@ type Metric = Readonly<{ key: string; label: string; value: ReactNode; notes: [s
 
 /** Follow-up dashboard (design: prime-branch-design/new dash, #dashboard-view). Every figure comes from `data`; no costs are received. */
 export function FollowupDashboard({ locale, messages, data, queue, activity, activityFilter, decisions, feed, initialBranch, initialPeriod, links, holdRequests = null }: Props) {
+  const tx = useContentText();
   const copy = messages.monitor.dashboard;
   const fleet = messages.fleet;
   const router = useRouter();
@@ -103,20 +105,20 @@ export function FollowupDashboard({ locale, messages, data, queue, activity, act
     window.history.replaceState(null, "", url);
   }
 
-  const branchName = useMemo(() => new Map(data.branches.map((branch) => [branch.id, branch.name])), [data.branches]);
+  const branchName = useMemo(() => new Map(data.branches.map((branch) => [branch.id, tx(branch.name)])), [data.branches, tx]);
   const scopedVehicles = useMemo(() => data.vehicles.filter((vehicle) => !branchId || vehicle.branchId === branchId), [data.vehicles, branchId]);
   const scopedCards = useMemo(() => data.cards.filter((card) => !branchId || card.branchId === branchId), [data.cards, branchId]);
   const metrics = useMemo(() => dashboardMetrics(data.vehicles, data.cards, data.centers, { branchId, period }, generatedAt), [data, branchId, period, generatedAt]);
   const allRows = useMemo(() => followUpRows(scopedVehicles, scopedCards, generatedAt), [scopedVehicles, scopedCards, generatedAt]);
-  const rows = useMemo(() => filterRows(searchRows(allRows, query), rowFilters), [allRows, query, rowFilters]);
+  const rows = useMemo(() => filterRows(searchRows(allRows, query, tx), rowFilters), [allRows, query, rowFilters, tx]);
   const filtering = Object.values(rowFilters).some(Boolean);
   // Options come from the rows of the chosen branch, so every choice matches at least one vehicle.
   const filterOptions = useMemo(() => ({
     centers: rowOptions(allRows, (row) => row.centerName),
     supervisors: rowOptions(allRows, (row) => row.supervisorName),
-    faultTypes: [...new Map(allRows.filter((row) => row.faultType).map((row) => [row.faultType!, faultTypeLabel(row.faultType!, row.faultTypeNames, locale, fleet.faultTypes)])).entries()]
+    faultTypes: [...new Map(allRows.filter((row) => row.faultType).map((row) => [row.faultType!, tx(faultTypeLabel(row.faultType!, row.faultTypeNames, locale, fleet.faultTypes))])).entries()]
       .sort((a, b) => a[1].localeCompare(b[1])),
-  }), [allRows, locale, fleet.faultTypes]);
+  }), [allRows, locale, fleet.faultTypes, tx]);
   const statusLabel: Record<RowStatusFilter, string> = {
     on_road: copy.table.onRoad, flagged: copy.table.flagged, late: copy.table.late,
     delayed: copy.table.delayed, in_workshop: copy.table.inWorkshop, no_card: copy.table.noCard,
@@ -135,7 +137,7 @@ export function FollowupDashboard({ locale, messages, data, queue, activity, act
   const pendingExtensions = visibleExtensions.filter((request) => request.status === "pending").length;
 
   function runSearch() {
-    const target = findSearchTarget(scopedVehicles, data.centers, query);
+    const target = findSearchTarget(scopedVehicles, data.centers, query, tx);
     if (!target) { toast.show(copy.notFound); return; }
     if (target.kind === "vehicle" && links.vehicles) router.push(`${links.vehicles}/${target.id}`);
     else if (target.kind === "center" && links.centers) router.push(`${links.centers}/${target.id}`);
@@ -175,7 +177,7 @@ export function FollowupDashboard({ locale, messages, data, queue, activity, act
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h1M14 10h1M9 14h1M14 14h1M10 21v-4h4v4" /></svg>
         <select aria-label={copy.branch} value={branchId} onChange={(event) => { const value = event.currentTarget.value; setBranchId(value); setRowFilters(EMPTY_ROW_FILTERS); updateUrl(value, period); }}>
           <option value="">{copy.allBranches}</option>
-          {data.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+          {data.branches.map((branch) => <option key={branch.id} value={branch.id}>{tx(branch.name)}</option>)}
         </select>
       </label>
       <label className={`intro-filter-select${period !== DEFAULT_PERIOD ? " is-filtered" : ""}`}>
@@ -266,7 +268,7 @@ export function FollowupDashboard({ locale, messages, data, queue, activity, act
                   </select>
                   <select className={`select${rowFilters.center ? " is-filtered" : ""}`} aria-label={copy.table.filters.center} value={rowFilters.center} onChange={setRowFilter("center")} aria-controls="followup-vehicles-body">
                     <option value="">{copy.table.filters.allCenters}</option>
-                    {filterOptions.centers.map((value) => <option key={value} value={value}>{value}</option>)}
+                    {filterOptions.centers.map((value) => <option key={value} value={value}>{tx(value)}</option>)}
                   </select>
                   <select className={`select${rowFilters.faultType ? " is-filtered" : ""}`} aria-label={copy.table.filters.faultType} value={rowFilters.faultType} onChange={setRowFilter("faultType")} aria-controls="followup-vehicles-body">
                     <option value="">{copy.table.filters.allFaultTypes}</option>
@@ -322,11 +324,11 @@ export function FollowupDashboard({ locale, messages, data, queue, activity, act
                               {href
                                 ? <Link href={href} onClick={(event) => event.stopPropagation()} aria-label={fill(copy.table.openVehicle, { plate: row.plate })}><strong>{row.plate}</strong></Link>
                                 : <strong>{row.plate}</strong>}
-                              <small>{[row.description, row.branchName].filter(Boolean).join(" · ")}</small>
+                              <small>{[tx(row.description), tx(row.branchName)].filter(Boolean).join(" · ")}</small>
                             </span>
                           </td>
-                          <td data-label={copy.table.columns.center}>{row.centerName ?? "—"}</td>
-                          <td data-label={copy.table.columns.faultType}>{row.faultType ? <span className={`status xs no-dot ${faultTone(row.faultType)}`}>{faultTypeLabel(row.faultType, row.faultTypeNames, locale, fleet.faultTypes)}</span> : "—"}</td>
+                          <td data-label={copy.table.columns.center}>{tx(row.centerName) ?? "—"}</td>
+                          <td data-label={copy.table.columns.faultType}>{row.faultType ? <span className={`status xs no-dot ${faultTone(row.faultType)}`}>{tx(faultTypeLabel(row.faultType, row.faultTypeNames, locale, fleet.faultTypes))}</span> : "—"}</td>
                           <td data-label={copy.table.columns.supervisor}>{row.supervisorName ?? <span className="cell-muted">{messages.monitor.vehicles.unassigned}</span>}</td>
                           <td data-label={copy.table.columns.status}>{statusBadge(row)}</td>
                           <td className="num" data-label={copy.table.columns.cards}>{n(row.cardCount)}</td>

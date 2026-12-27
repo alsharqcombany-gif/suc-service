@@ -14,6 +14,7 @@ import { removeWorkShift, saveWorkShift } from "@/features/availability/actions"
 import { SHIFT_NAME_MAX, shiftHours, type ShiftError, type WorkShift } from "@/features/availability/model";
 import { locales, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useContentText } from "@/components/i18n/content-text";
 
 const DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
 
@@ -29,6 +30,7 @@ function dayNames(locale: Locale): string[] {
  * `branches:manage`. Same layout as "Fault categories".
  */
 export function WorkShiftsCard({ locale, messages, shifts }: Readonly<{ locale: Locale; messages: Messages; shifts: WorkShift[] | null }>) {
+  const tx = useContentText();
   const copy = messages.operations.shifts;
   const router = useRouter();
   const names = dayNames(locale);
@@ -54,7 +56,7 @@ export function WorkShiftsCard({ locale, messages, shifts }: Readonly<{ locale: 
   }
 
   async function remove(shift: WorkShift) {
-    if (!(await confirm({ title: copy.delete, message: fill(copy.confirmDelete, { name: shift.names[locale] }), confirmLabel: copy.delete, cancelLabel: copy.cancel }))) return;
+    if (!(await confirm({ title: copy.delete, message: fill(copy.confirmDelete, { name: tx(shift.names[locale]) }), confirmLabel: copy.delete, cancelLabel: copy.cancel }))) return;
     perform(() => removeWorkShift(shift.id));
   }
 
@@ -69,7 +71,7 @@ export function WorkShiftsCard({ locale, messages, shifts }: Readonly<{ locale: 
               <RecordTile
                 key={shift.id}
                 icon={<ClockIcon />}
-                title={shift.names[locale]}
+                title={tx(shift.names[locale])}
                 meta={[
                   { key: "days", icon: MetaIcons.period, text: shift.schedule.days.length === DAYS.length ? copy.everyDay : shift.schedule.days.map((day) => names[day]).join(" · ") },
                   { key: "hours", icon: MetaIcons.time, text: <bdi dir="ltr">{shiftHours(shift.schedule)}</bdi> },
@@ -85,7 +87,7 @@ export function WorkShiftsCard({ locale, messages, shifts }: Readonly<{ locale: 
         <p className="evaluation-cards-note">{copy.note}</p>
       </div>
       <FleetModal open={editing !== null} onClose={() => setEditing(null)} titleId="work-shift-form-title" wide busy={pending} className="evaluation-card-dialog"
-        title={current ? fill(copy.editTitle, { name: current.names[locale] }) : copy.newTitle} icon={current ? <EditIcon /> : <ClockIcon />}>
+        title={current ? fill(copy.editTitle, { name: tx(current.names[locale]) }) : copy.newTitle} icon={current ? <EditIcon /> : <ClockIcon />}>
         {editing ? (
           <ShiftForm key={current?.id ?? "new"} shift={current} dayNames={names} locale={locale} messages={messages} pending={pending} error={error}
             onCancel={() => setEditing(null)} onSubmit={(shiftNames, schedule) => perform(() => saveWorkShift(current?.id ?? null, shiftNames, schedule))} />
@@ -128,7 +130,7 @@ function ShiftForm({ shift, dayNames: days, locale, messages, pending, error, on
 
   return (
     <form className="evaluation-card-form" onSubmit={submit} aria-labelledby="work-shift-form-title" aria-busy={pending || undefined}>
-      <LocalizedNameFields title={copy.names} labels={messages.excellence.cards.nameIn} values={shift?.names} maxLength={SHIFT_NAME_MAX} focusLocale={locale} disabled={pending} />
+      <LocalizedNameFields copy={messages.translation} title={copy.names} labels={messages.excellence.cards.nameIn} values={shift?.names} maxLength={SHIFT_NAME_MAX} focusLocale={locale} disabled={pending} />
       <FormSection title={copy.schedule} hint={copy.endsHint} id="work-shift-hours" disabled={pending}>
         <div className="field">
           <span className="field-label" id="shift-days-label">{copy.days} <span className="required">*</span></span>

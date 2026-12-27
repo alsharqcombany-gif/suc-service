@@ -5,6 +5,7 @@ import type { EmployeeMonthRow, EmployeeRole } from "@/features/reports/model";
 import type { Messages } from "@/i18n/types";
 import { EMPLOYEE_COLUMNS, type EmployeeColumn } from "./reports-columns";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Copy = Messages["reportsPage"]["monthly"];
 type Column = EmployeeColumn;
@@ -20,6 +21,7 @@ type Props = Readonly<{
 
 /** Employees tab: one monthly row per employee, every activity they have records for. */
 export function ReportsEmployeesTable({ locale, copy, roleLabels, rows, toolbar }: Props) {
+  const tx = useContentText();
   const number = new Intl.NumberFormat(locale);
   const decimal = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const groups = [...new Set(COLUMNS.map((column) => column.group))];
@@ -60,7 +62,7 @@ export function ReportsEmployeesTable({ locale, copy, roleLabels, rows, toolbar 
                   <td className="num reports-index-cell">{number.format(index + 1)}</td>
                   <th scope="row" className="reports-name-cell">{row.name}</th>
                   <td data-label={labels.role}><span className="status sm">{roleLabels[row.role]}</span></td>
-                  <td data-label={labels.branch}>{row.branchName ?? <span className="cell-muted">{copy.noBranch}</span>}</td>
+                  <td data-label={labels.branch}>{tx(row.branchName) ?? <span className="cell-muted">{copy.noBranch}</span>}</td>
                   {COLUMNS.map((column) => (
                     <td key={column.id} className={`num${groupStart.has(column.id) ? " reports-group-start" : ""}`} data-label={labels[column.id]}>{format(column, row)}</td>
                   ))}

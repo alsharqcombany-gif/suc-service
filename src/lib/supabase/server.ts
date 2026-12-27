@@ -3,6 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { applySessionCookiePolicy, REMEMBER_ME_COOKIE, shouldPersistSession } from "./cookie-policy";
 import { getSupabasePublicEnv } from "./env";
+import { noticeContentWrites } from "./content-writes";
 import { fetchWithTimeout } from "./timeout";
 
 /**
@@ -18,7 +19,7 @@ export async function createSupabaseServerClient(config?: { persistSession?: boo
   const { url, publishableKey } = getSupabasePublicEnv();
 
   return createServerClient(url, publishableKey, {
-    global: { fetch: fetchWithTimeout() },
+    global: { fetch: noticeContentWrites(fetchWithTimeout()) },
     cookies: {
       getAll() {
         return cookieStore.getAll();

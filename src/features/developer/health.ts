@@ -35,7 +35,7 @@ export const PLAN_LIMITS: Record<PlanLimits["plan"], PlanLimits> = {
   pro: { plan: "pro", databaseBytes: 8 * GB, storageBytes: 100 * GB, egressBytes: 250 * GB },
 };
 
-export type HealthCheckKey = "database" | "databaseSize" | "storageSize" | "connections" | "cronJobs" | "delayMonitor" | "gpsRetention" | "fileRetention" | "accountErasure" | "backups" | "staleTrips";
+export type HealthCheckKey = "database" | "databaseSize" | "storageSize" | "connections" | "cronJobs" | "delayMonitor" | "gpsRetention" | "fileRetention" | "accountErasure" | "backups" | "staleTrips" | "translation";
 
 export type HealthCheck = Readonly<{ key: HealthCheckKey; status: HealthStatus; /** Values for the message (sizes in bytes, ages in hours, …). */ values: Record<string, number | string | null> }>;
 
@@ -62,7 +62,7 @@ export function overallStatus(statuses: readonly HealthStatus[]): HealthStatus {
   return statuses.length > 0 ? "healthy" : "unknown";
 }
 
-export function evaluateHealth(metrics: SystemMetrics | null, input: { latencyMs: number | null; error: string | null; limits: PlanLimits; now: number }): SystemHealth {
+export function evaluateHealth(metrics: SystemMetrics | null, input: { latencyMs: number | null; error: string | null; limits: PlanLimits; now: number; /** Google Translation accepts our key (user request 2026-12-27: connected or not, nothing more). */ translation: boolean }): SystemHealth {
   const { limits, now } = input;
   const checkedAt = new Date(now).toISOString();
   if (!metrics) {
@@ -139,6 +139,9 @@ export function evaluateHealth(metrics: SystemMetrics | null, input: { latencyMs
   });
 
   checks.push({ key: "staleTrips", status: metrics.open_trips.older_than_12h > 0 ? "warning" : "healthy", values: { count: metrics.open_trips.older_than_12h, open: metrics.open_trips.total } });
+
+  // Without it texts stay in the language they were typed in and nothing else stops, so never worse than a warning.
+  checks.push({ key: "translation", status: input.translation ? "healthy" : "warning", values: {} });
 
   return { status: overallStatus(checks.map((check) => check.status)), checkedAt, latencyMs: input.latencyMs, checks, metrics, limits, error: null };
 }

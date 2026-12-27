@@ -5,12 +5,13 @@ import { GpsTrackingPage } from "@/components/admin/gps-tracking-page";
 import { NotificationsTabs } from "@/components/admin/notifications-tabs";
 import { CentersPage, FollowupLoading, SavedPage, VehiclesPage, WorkerReviewPage } from "@/components/followup/pages";
 import { SupportPage } from "@/components/support/support-page";
-import { AppShell } from "@/components/layout/app-shell";
+import { AppShell } from "@/components/layout/page-shell";
 import { hasPermission } from "@/features/auth/permissions";
 import { requireUser } from "@/features/auth/session";
 import { loadNotificationsPageFor, reportNotificationError } from "@/features/notifications/server";
 import { getMessages } from "@/i18n/dictionaries";
 import { isFollowupPageKey, isLocale } from "@/i18n/config";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 export default async function FollowupSectionPage({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { locale: localeParam, section } = await params;
@@ -78,7 +79,9 @@ export default async function FollowupSectionPage({ params, searchParams }: { pa
 
   return (
     <AppShell locale={localeParam} messages={messages} activeRole="followup" activeFollowupPage={section} user={user}>
-      {content}
+      <TranslatedContent locale={localeParam}>
+        {content}
+      </TranslatedContent>
     </AppShell>
   );
 }

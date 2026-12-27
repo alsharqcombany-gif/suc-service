@@ -1,3 +1,4 @@
+import { UserText } from "@/components/i18n/content-text";
 import { Avatar } from "@/components/people/avatar";
 import { PresenceAvatar, PresenceLine } from "@/components/availability/presence";
 import type { Availability } from "@/features/availability/model";
@@ -19,6 +20,7 @@ import { RegistrationDeviceWatcher } from "./registration-device-watcher";
 import { dismissRegistrationNotice } from "@/features/registration/device-actions";
 import type { DeviceRegistrationStatus } from "@/features/registration/device";
 import { Card } from "@/components/layout/card";
+import { AccountLanguageCard } from "@/components/i18n/account-language-card";
 
 type OnboardingScreenProps = Readonly<{ locale: Locale; messages: Messages }>;
 
@@ -97,11 +99,11 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
     );
   }
   const profilePath = getLocalizedPath(locale, "account-profile");
-  const placeholder = locale === "ar" ? "غير مضاف" : locale === "hi" ? "जोड़ा नहीं गया" : locale === "ur" ? "شامل نہیں" : "Not added";
+  const placeholder = copy.profileNotAdded;
   const fixed = {
-    name: { label: locale === "ar" ? "الاسم" : "Name", value: name ?? placeholder },
-    email: { label: locale === "ar" ? "البريد الإلكتروني" : "Email", value: email ?? placeholder },
-    role: { label: locale === "ar" ? "الدور الوظيفي" : "Role", value: messages.navigation.roles[role] },
+    name: { label: copy.profileName, value: name ?? placeholder },
+    email: { label: copy.profileEmail, value: email ?? placeholder },
+    role: { label: copy.profileRole, value: messages.navigation.roles[role] },
   };
   // Branch and ID number only for the roles asked for them (user decision 2026-12-22); empty optional details show "Not added".
   const fields: readonly ({ label: string; value: ReactNode; icon: ProfileCellIcon } | null)[] = [
@@ -113,8 +115,8 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
     { label: copy.nationality, value: isCountryCode(profile.nationality) ? <span className="country-name"><CountryFlag code={profile.nationality} />{nationalityLabel(profile.nationality, locale)}</span> : profile.nationality, icon: "globe" },
     { label: copy.address, value: profile.address ?? placeholder, icon: "pin" },
     { label: copy.city, value: profile.city ?? placeholder, icon: "pin" },
-    profileBranchRule(role) === "none" ? null : { label: copy.branch, value: profile.branch ?? placeholder, icon: "globe" },
-    { label: copy.shift, value: shiftName ?? profile.shift ?? placeholder, icon: "briefcase" },
+    profileBranchRule(role) === "none" ? null : { label: copy.branch, value: profileBranchRule(role) === "allSakaka" ? copy.allSakakaBranches : profile.branch ? <UserText text={profile.branch} /> : placeholder, icon: "globe" },
+    { label: copy.shift, value: shiftName ?? (profile.shift ? <UserText text={profile.shift} /> : placeholder), icon: "briefcase" },
     { ...fixed.role, icon: "role" },
   ];
 
@@ -155,6 +157,7 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
               <dl>{fields.filter((field) => field !== null).map((field) => <ProfileCell key={field.label} icon={field.icon} label={field.label}>{field.value}</ProfileCell>)}</dl>
             </details>
           </div>
+          <AccountLanguageCard locale={locale} messages={messages} />
         </>
       )}
     </section>

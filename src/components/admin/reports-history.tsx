@@ -8,6 +8,7 @@ import type { Direction } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { printReport } from "./reports-print";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Props = Readonly<{
   copy: Messages["reportsPage"];
@@ -19,6 +20,7 @@ type Props = Readonly<{
 
 /** "Previous reports": the reports this person downloaded, newest first; each prints again exactly as it was. */
 export function ReportsHistory({ copy, roleLabels, locale, dir, history }: Props) {
+  const tx = useContentText();
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
   const [, startTransition] = useTransition();
@@ -41,7 +43,7 @@ export function ReportsHistory({ copy, roleLabels, locale, dir, history }: Props
   const scope = (entry: ReportDownloadEntry) => [
     copy.monthly.tabs[entry.tab],
     formatMonthKey(entry.month, locale),
-    entry.branchName ?? copy.historyAllBranches,
+    tx(entry.branchName) ?? copy.historyAllBranches,
     entry.employeeRole && entry.employeeRole in roleLabels ? roleLabels[entry.employeeRole as EmployeeRole] : null,
   ].filter(Boolean).join(" · ");
 

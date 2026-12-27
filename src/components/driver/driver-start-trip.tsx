@@ -16,6 +16,7 @@ import type { Messages } from "@/i18n/types";
 import { DestinationMap, type DestinationZone } from "./destination-map";
 import { useViewOnly } from "@/components/layout/view-only";
 import { refreshNavBadges } from "@/components/layout/nav-badges";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Source = "task" | "plate";
 
@@ -46,6 +47,7 @@ type FormProps = Readonly<{
  * dashboard "Add trip" dialog. The server enforces every rule again.
  */
 export function DriverStartTripForm({ locale, messages, data, initialTaskId = null, taskOnly = false, onStarted, onPendingChange, secondaryAction }: FormProps) {
+  const tx = useContentText();
   const copy = messages.driver.trips;
   const fleet = messages.fleet.trips;
   const access = useFieldAccess();
@@ -137,7 +139,7 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
               <option value="" disabled>{copy.chooseTask}</option>
               {assignments.map((task) => (
                 <option key={task.taskId} value={task.taskId}>
-                  {[task.plate ?? copy.noVehicle, task.cardNumber !== null ? `MC-${task.cardNumber}` : null, task.description.slice(0, 60)].filter(Boolean).join(" · ")}
+                  {[task.plate ?? copy.noVehicle, task.cardNumber !== null ? `MC-${task.cardNumber}` : null, tx(task.description).slice(0, 60)].filter(Boolean).join(" · ")}
                 </option>
               ))}
             </select>
@@ -172,7 +174,7 @@ export function DriverStartTripForm({ locale, messages, data, initialTaskId = nu
             aria-describedby="driver-destination-value" onClick={() => setPicking(true)}>
             <LocationIcon />
             <span id="driver-destination-value" className={destination ? undefined : "is-placeholder"}>
-              {destination?.kind === "zone" ? destination.zone.name : destination?.kind === "point" ? copy.pickedPoint : copy.destinationPlaceholder}
+              {destination?.kind === "zone" ? tx(destination.zone.name) : destination?.kind === "point" ? copy.pickedPoint : copy.destinationPlaceholder}
             </span>
             {destination ? <span className="driver-destination-change">{copy.changeDestination}</span> : null}
           </button>
@@ -237,6 +239,7 @@ function DestinationPickerBody({ messages, zones, start, initial, onClose, onCon
   onClose: () => void;
   onConfirm: (destination: Destination) => void;
 }>) {
+  const tx = useContentText();
   const copy = messages.driver.trips;
   const [draft, setDraft] = useState<Destination | null>(initial);
   const pickPoint = useCallback((point: LatLng) => setDraft({ kind: "point", point }), []);
@@ -260,8 +263,8 @@ function DestinationPickerBody({ messages, zones, start, initial, onClose, onCon
             }}>
             <option value="" disabled>{copy.chooseDestination}</option>
             {draft?.kind === "point" ? <option value="point" disabled>{copy.pickedPoint}</option> : null}
-            {branches.length ? <optgroup label={copy.branchGroup}>{branches.map((zone) => <option key={zone.id} value={`branch:${zone.id}`}>{zone.name}</option>)}</optgroup> : null}
-            {centers.length ? <optgroup label={copy.centerGroup}>{centers.map((zone) => <option key={zone.id} value={`center:${zone.id}`}>{zone.name}</option>)}</optgroup> : null}
+            {branches.length ? <optgroup label={copy.branchGroup}>{branches.map((zone) => <option key={zone.id} value={`branch:${zone.id}`}>{tx(zone.name)}</option>)}</optgroup> : null}
+            {centers.length ? <optgroup label={copy.centerGroup}>{centers.map((zone) => <option key={zone.id} value={`center:${zone.id}`}>{tx(zone.name)}</option>)}</optgroup> : null}
           </select>
         </label>
         <ModalActions>

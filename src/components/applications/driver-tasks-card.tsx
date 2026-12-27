@@ -10,6 +10,7 @@ import { isTaskLate } from "@/features/notifications/alerts";
 import { taskTypeName } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useContentText } from "@/components/i18n/content-text";
 
 const REFRESH_MS = 30_000;
 
@@ -20,6 +21,7 @@ const REFRESH_MS = 30_000;
 export function DriverTasksCard({ locale, messages, driverId, tasks, generatedAt }: Readonly<{
   locale: Locale; messages: Messages; driverId: string; tasks: readonly AssignedTask[] | null; generatedAt: string;
 }>) {
+  const tx = useContentText();
   const copy = messages.applications.profile;
   const text = messages.assignments;
   const format = formatters(locale);
@@ -37,7 +39,7 @@ export function DriverTasksCard({ locale, messages, driverId, tasks, generatedAt
             {page.visible.map((task) => {
               const stage = taskStage(task, now);
               const about = [
-                task.taskType ? taskTypeName(task.taskType, task.taskTypeNames, locale, messages.monitor.taskTypes) : text.noType,
+                task.taskType ? tx(taskTypeName(task.taskType, task.taskTypeNames, locale, messages.monitor.taskTypes)) : text.noType,
                 task.plate ? fill(text.mine.vehicle, { plate: task.plate }) : null,
                 task.cardNumber !== null ? fill(text.mine.card, { number: String(task.cardNumber) }) : null,
               ].filter(Boolean).join(" · ");
@@ -48,7 +50,7 @@ export function DriverTasksCard({ locale, messages, driverId, tasks, generatedAt
               return (
                 <div className="row-item" key={task.id}>
                   <div className="row-text">
-                    <strong><bdi>{task.description}</bdi></strong>
+                    <strong><bdi>{tx(task.description)}</bdi></strong>
                     <small>{about}</small>
                     <small>{[when, due].filter(Boolean).join(" · ")}</small>
                     {task.backupId === driverId ? <small>{fill(copy.taskAsBackup, { name: task.assignee })}</small> : null}

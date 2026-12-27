@@ -4,11 +4,12 @@ import { faultCategoryName, faultErrorOf, isFaultAction, isFaultLevel, parseFaul
 
 // Fault reports «اكتشاف عطل» (user decisions 2026-12-22).
 
-test("category names: four languages, trimmed and single-spaced, 2–60 characters", () => {
+test("category names: at least one language, trimmed and single-spaced, 2–60 characters", () => {
   assert.deepEqual(parseFaultCategoryNames({ ar: "  تسريب   زيت ", en: "Oil leak", hi: "तेल रिसाव", ur: "تیل کا رساؤ" }), {
     ok: true, value: { ar: "تسريب زيت", en: "Oil leak", hi: "तेल रिसाव", ur: "تیل کا رساؤ" },
   });
-  assert.deepEqual(parseFaultCategoryNames({ ar: "تسريب", en: "Leak", hi: "रिसाव" }), { ok: false, error: "invalidNames" }, "a missing language");
+  assert.deepEqual(parseFaultCategoryNames({ ar: "تسريب", en: "Leak", hi: "रिसाव" }), { ok: true, value: { ar: "تسريب", en: "Leak", hi: "रिसाव", ur: "تسريب" } }, "a missing language is translated automatically");
+  assert.deepEqual(parseFaultCategoryNames({ ar: " " }), { ok: false, error: "invalidNames" }, "no language");
   assert.deepEqual(parseFaultCategoryNames({ ar: "ت", en: "Leak", hi: "रिसाव", ur: "رساؤ" }), { ok: false, error: "invalidNames" }, "too short");
   assert.deepEqual(parseFaultCategoryNames(null), { ok: false, error: "invalidNames" });
 });

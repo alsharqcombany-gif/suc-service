@@ -231,6 +231,8 @@ export const PERMISSIONS = [
    * from the branch, suspend, schedule deletion and restore (M4 rules of 2026-12-22). Admin only.
    */
   "accounts:manage",
+  /** Write a notification and send it to chosen roles or to the whole system (user request 2026-12-27). Admin only. */
+  "announcements:send",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -265,7 +267,7 @@ export const DEVELOPER_PERMISSIONS: readonly Permission[] = [
 ];
 
 export const ROLE_PERMISSIONS: Readonly<Record<SystemRoleKey, readonly Permission[]>> = {
-  admin: ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "tracking:geofences", "trips:monitor-drivers", "trips:monitor-staff", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide", "wallet:review", "appeals:decide", "accounts:manage", "excellence:view-all"],
+  admin: ["dashboard:admin", "accounts:review", "accounts:view-as", "branches:manage", "communications:manage", "tracking:manage", "tracking:geofences", "trips:monitor-drivers", "trips:monitor-staff", "support:use", "reports:view", "reports:financial", "notifications:operational", "evaluations:manage", "tasks:assign", "vault:manage", "saved:use", "maintenance:extension-decide", "maintenance:extension-override", "delays:settings", "fault-types:manage", "work:hold-decide", "wallet:review", "appeals:decide", "accounts:manage", "excellence:view-all", "announcements:send"],
   // Follow-up (2026-12-22): trips of Maintenance Supervisors and Workers only; Drivers moved to the Applications Department.
   followup: ["dashboard:followup", "communications:manage", "support:use", "tracking:manage", "tracking:geofences", "trips:monitor-staff", "fleet:view", "maintenance:request-update", "maintenance:extension-decide", "saved:use", "notifications:operational", "work:review", "trips:start-alerts", "work:hold-decide", "trips:close"],
   supervisor: ["dashboard:supervisor", "tracking:report", "maintenance-photos:upload", "communications:manage", "support:use", "maintenance:manage", "workshops:manage", "trips:own", "notifications:own", "tasks:assigned", "tasks:assign-transport", "wallet:own", "inventory:manage"],

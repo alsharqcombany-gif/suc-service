@@ -1,3 +1,5 @@
+import { UserText } from "@/components/i18n/content-text";
+import type { ReactNode } from "react";
 import { Avatar } from "@/components/people/avatar";
 import Link from "next/link";
 import { fill, formatters } from "@/components/fleet/format";
@@ -70,9 +72,9 @@ export function VehicleCard({ branchId, locale, messages, vehicle }: Shared & Re
   const fleet = messages.fleet;
   const format = formatters(locale);
   const status = fleet.vehicleStatuses[vehicle.status as keyof typeof fleet.vehicleStatuses] ?? vehicle.status;
-  const facts: [string, string][] = [
+  const facts: [string, ReactNode][] = [
     [copy.vehicleFacts.supervisor, vehicle.supervisor ?? "—"],
-    [copy.vehicleFacts.center, vehicle.card?.centerName ?? "—"],
+    [copy.vehicleFacts.center, vehicle.card?.centerName ? <UserText key="center" text={vehicle.card.centerName} /> : "—"],
     [copy.vehicleFacts.card, vehicle.card ? cardCode(vehicle.card.number) : "—"],
     [copy.vehicleFacts.updated, format.date(vehicle.updatedAt)],
   ];
@@ -81,7 +83,7 @@ export function VehicleCard({ branchId, locale, messages, vehicle }: Shared & Re
       <span className="branch-vehicle-head">
         <span className="branch-vehicle-title">
           <strong dir="auto">{vehicle.plate}</strong>
-          <small dir="auto">{vehicle.description ?? "—"}</small>
+          <small dir="auto">{vehicle.description ? <UserText text={vehicle.description} /> : "—"}</small>
         </span>
         <span className={`status sm no-dot ${VEHICLE_TONE[vehicle.status] ?? "tone-neutral"}`}>{status}</span>
       </span>

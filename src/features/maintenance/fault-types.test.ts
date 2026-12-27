@@ -75,8 +75,10 @@ describe("fault categories", () => {
     assert.deepEqual(options.map((option) => option.value), ["periodic", "damage", "accident", CUSTOM]);
   });
 
-  it("requires a 2–60 character name in each language", () => {
+  it("requires a 2–60 character name in at least one language", () => {
     assert.equal(parseFaultTypeNames(NAMES).ok, true);
-    assert.equal(parseFaultTypeNames({ ...NAMES, hi: " " }).ok, false);
+    assert.equal(parseFaultTypeNames({ ...NAMES, hi: " " }).ok, true, "translated automatically");
+    assert.equal(parseFaultTypeNames({ ...NAMES, hi: "x" }).ok, false);
+    assert.equal(parseFaultTypeNames({ hi: " " }).ok, false);
   });
 });

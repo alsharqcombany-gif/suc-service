@@ -58,6 +58,8 @@ type Props = Readonly<{
   showAccounts?: boolean;
   title?: string;
   description?: string;
+  /** Before the sound switch: the Admin's "Add notification" button. */
+  headerAction?: ReactNode;
   /** Section whose Communications and Support pages items open ("admin" by default). */
   linkSection?: "admin" | "followup" | "applications" | "supervisor" | "field";
 }>;
@@ -78,6 +80,7 @@ export function NotificationsTabs({
   linkSection = "admin",
   viewerId,
   viewerRole = null,
+  headerAction,
 }: Props) {
   // The open tab is the URL's (`?tab=`), so a link opens the account requests directly, from this page too (2026-12-23).
   const requestedTab = useSearchParams().get("tab");
@@ -236,6 +239,7 @@ export function NotificationsTabs({
         showHeaderImage={false}
         action={(
           <div className="notification-actions">
+          {headerAction}
           <AlertSoundToggle messages={notificationsMessages} />
           <TabBar
             idPrefix="notifications"

@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { AppShell } from "@/components/layout/app-shell";
+import { AppShell } from "@/components/layout/page-shell";
 import { DeveloperOverview } from "@/components/developer/developer-workspace";
 import { RoleDashboardView } from "@/components/dashboard/role-dashboard-view";
 import { requireUser } from "@/features/auth/session";
@@ -7,6 +7,7 @@ import { requireDeveloper } from "@/features/developer/access";
 import { loadDeveloperSystemSummary, loadSystemHealth } from "@/features/developer/server";
 import { getMessages } from "@/i18n/dictionaries";
 import { isLocale } from "@/i18n/config";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 /**
  * `/` — the single entry point. Renders the signed-in user's own dashboard,
@@ -27,7 +28,9 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
     const [summary, health] = await Promise.all([loadDeveloperSystemSummary(developer), loadSystemHealth()]);
     return (
       <AppShell locale={locale} messages={messages} activeRole="developer" activeDeveloperPage="overview" user={developer}>
-        <DeveloperOverview locale={locale} messages={messages} summary={summary} health={health} />
+        <TranslatedContent locale={locale}>
+          <DeveloperOverview locale={locale} messages={messages} summary={summary} health={health} />
+        </TranslatedContent>
       </AppShell>
     );
   }

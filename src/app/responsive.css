@@ -383,7 +383,7 @@
   .suc-ds .branch-entity-list { padding: 12px; }
   .suc-ds .branch-profile-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .suc-ds .branch-profile-hero { flex-wrap: wrap; gap: 11px; padding: 16px 16px 0; }
-  .suc-ds .branch-profile-actions { flex-basis: 100%; justify-content: flex-start; }
+  .suc-ds .branch-profile-hero > .branch-profile-actions { flex: 1 1 100%; justify-content: flex-start; }
   .suc-ds .branch-profile-avatar { width: 50px; height: 50px; }
   .suc-ds .branch-profile-hero h2 { font-size: 19px; }
 }

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DAY_MS, POPUP_MS, STALE_TICKET_DAYS, URGENT_REPEAT_MS, cursorAfter, isCritical, popupLevel, readOnView, feedDayStart, feedPage, feedPeriod, isAfterCursor, parseFeedCursor, feedPulse, idleDays, isAlarming, urgentRepeatDue, pulseTone, messagePreview, parseFeedId, sortFeed, staleItemId, taskItemId, tripItemId, holdItemId, appealItemId, type FeedItem, delayItemId, extensionItemId, FEED_SOURCES, mergePulse, sourcesOf, touchesFeed,
+  DAY_MS, POPUP_MS, STALE_TICKET_DAYS, URGENT_REPEAT_MS, cursorAfter, isCritical, popupLevel, readOnView, feedDayStart, feedPage, feedPeriod, isAfterCursor, parseFeedCursor, feedPulse, idleDays, isAlarming, urgentRepeatDue, pulseTone, messagePreview, parseFeedId, sortFeed, staleItemId, taskItemId, tripItemId, holdItemId, appealItemId, type FeedItem, delayItemId, extensionItemId, FEED_SOURCES, mergePulse, sourcesOf, touchesFeed, WELCOME_TITLE,
 } from "./model";
 
 const HOUR = 60 * 60_000;
@@ -112,6 +112,16 @@ test("pop-ups: the new items only, never on the first check", () => {
   assert.deepEqual(pulseTone(pulse([{ id: "a", urgent: false }, { id: "u", urgent: true }]), first.seen).fresh, [], "nothing new: no pop-up");
   const next = pulseTone(pulse([{ id: "b", urgent: false }, { id: "c", urgent: true, critical: true }, { id: "a", urgent: false }]), first.seen);
   assert.deepEqual(next.fresh, [{ id: "b", urgent: false }, { id: "c", urgent: true, critical: true }], "new items, newest first");
+});
+
+test("the welcome of a new account pops up on the first check, and only then", () => {
+  const welcome: FeedItem = { id: `n:${ID}`, source: "direct", category: "approvals", priority: "normal", occurredAt: "2026-12-27T09:00:00.000Z", read: false, title: WELCOME_TITLE, body: '{"name":"سارة"}' };
+  const other: FeedItem = { ...welcome, id: `n:${ID.replace("4f", "5f")}`, title: "recovery:asked", body: "{}" };
+  const first = pulseTone(feedPulse([welcome, other]), null);
+  assert.deepEqual(first.fresh.map((item) => item.id), [welcome.id]);
+  assert.equal(first.tone, "chime");
+  assert.deepEqual(pulseTone(feedPulse([welcome, other]), first.seen).fresh, []);
+  assert.deepEqual(pulseTone(feedPulse([{ ...welcome, read: true }]), null).fresh, [], "read: never again");
 });
 
 const delay = (level: 1 | 2 | 3, kind: "maintenance" | "road", extra: Partial<{ read: boolean; acked: boolean }> = {}): FeedItem => ({

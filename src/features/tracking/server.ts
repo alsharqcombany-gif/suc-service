@@ -725,6 +725,7 @@ export type TripDetail = Readonly<{
   person: LivePerson;
   phone: string | null;
   vehicle: string | null;
+  vehicleDescription: string | null;
   tripStartedAt: string | null;
   /** The open trip; null without one. */
   tripId: string | null;
@@ -798,7 +799,6 @@ export async function loadTripDetail(userId: string, scope: TravelerScope, now: 
     if (assigned.error) reportTrackingError("detailVehicle", new TrackingStoreError("detailVehicle", assigned.error.code));
     vehicleRow = (assigned.data as VehicleRow | null) ?? null;
   }
-  const vehicle = vehicleRow ? [vehicleRow.plate_number, vehicleRow.description].filter(Boolean).join(" · ") : null;
 
   const track = tripPath((points.data ?? []) as PathRow[]);
   const noteRows = (notes.error ? [] : notes.data ?? []) as { id: string; body: string; created_at: string; author_id: string; trip_id: string | null }[];
@@ -807,7 +807,8 @@ export async function loadTripDetail(userId: string, scope: TravelerScope, now: 
   return {
     person,
     phone,
-    vehicle,
+    vehicle: vehicleRow?.plate_number ?? null,
+    vehicleDescription: vehicleRow?.description ?? null,
     tripStartedAt: trip?.startedAt ?? null,
     tripId: trip?.id ?? null,
     tripPurpose: tripData?.purpose ?? null,

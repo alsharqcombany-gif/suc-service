@@ -91,6 +91,8 @@
     "src/features/communications/text.test.ts",
     "src/features/notifications/model.ts",
     "src/features/notifications/model.test.ts",
+    "src/features/notifications/announcements.ts",
+    "src/features/notifications/announcements.test.ts",
     "src/features/notifications/alerts.ts",
     "src/features/notifications/alerts.test.ts",
     "src/features/support/model.ts",
@@ -184,7 +186,11 @@
     "src/features/search/model.ts",
     "src/features/search/model.test.ts",
     "src/features/faults/model.ts",
-    "src/features/faults/model.test.ts"
+    "src/features/faults/model.test.ts",
+    "src/lib/supabase/content-writes.ts",
+    "src/features/translation/model.ts",
+    "src/features/translation/review.ts",
+    "src/features/translation/translation.test.ts"
   ],
   "exclude": [
     "src/features/audit/server.ts"

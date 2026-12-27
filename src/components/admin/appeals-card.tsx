@@ -16,6 +16,7 @@ import { APPEAL_NOTE_MAX, APPEAL_NOTE_MIN, type AppealAction, type OpenAppeal } 
 import { taskTypeName } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useContentText } from "@/components/i18n/content-text";
 
 /**
  * Workers' re-evaluation requests ("appeals" in the code and database), in their tab of the Admin's Excellence page
@@ -23,6 +24,7 @@ import type { Messages } from "@/i18n/types";
  * not be loaded.
  */
 export function AppealsCard({ locale, messages, appeals }: Readonly<{ locale: Locale; messages: Messages; appeals: OpenAppeal[] | null }>) {
+  const tx = useContentText();
   const copy = messages.appeals;
   const format = formatters(locale);
   const router = useRouter();
@@ -84,10 +86,10 @@ export function AppealsCard({ locale, messages, appeals }: Readonly<{ locale: Lo
             <li key={appeal.id} data-focus={`appeal:${appeal.id}`} className={appeal.id === focusId ? "is-focused" : undefined}>
               <div>
                 <strong><bdi>{appeal.worker}</bdi></strong>
-                <small>{[appeal.taskType ? taskTypeName(appeal.taskType, appeal.taskTypeNames, locale, messages.monitor.taskTypes) : null, appeal.taskTitle, appeal.vehicle, appeal.branch].filter(Boolean).join(" · ")}</small>
+                <small>{[appeal.taskType ? tx(taskTypeName(appeal.taskType, appeal.taskTypeNames, locale, messages.monitor.taskTypes)) : null, tx(appeal.taskTitle), appeal.vehicle, tx(appeal.branch)].filter(Boolean).join(" · ")}</small>
                 <small>{evaluation(appeal)}</small>
-                {appeal.reviewNote ? <small dir="auto">{fill(copy.queue.reviewNote, { note: appeal.reviewNote })}</small> : null}
-                <span dir="auto">{fill(copy.reasonLine, { reason: appeal.reason })}</span>
+                {appeal.reviewNote ? <small dir="auto">{fill(copy.queue.reviewNote, { note: tx(appeal.reviewNote) })}</small> : null}
+                <span dir="auto">{fill(copy.reasonLine, { reason: tx(appeal.reason) })}</span>
                 {appeal.credited.length > 1 ? <small>{fill(copy.queue.credited, { names: new Intl.ListFormat(locale).format(appeal.credited) })}</small> : null}
                 <small>{fill(copy.queue.appealedAt, { time: format.dateTime(appeal.createdAt) })}</small>
               </div>
@@ -106,7 +108,7 @@ export function AppealsCard({ locale, messages, appeals }: Readonly<{ locale: Lo
           <form className="fleet-form" onSubmit={submit} aria-busy={pending || undefined}>
             <fieldset className="fleet-fieldset" disabled={pending}>
               <p className="field-hint"><bdi>{deciding.worker}</bdi> · {evaluation(deciding)}</p>
-              <p className="field-hint" dir="auto">{fill(copy.reasonLine, { reason: deciding.reason })}</p>
+              <p className="field-hint" dir="auto">{fill(copy.reasonLine, { reason: tx(deciding.reason) })}</p>
               {deciding.credited.length > 1 ? <p className="field-hint">{copy.sharedHint}</p> : null}
               <div className="field" role="radiogroup" aria-labelledby="appeal-action-label">
                 <span className="field-label" id="appeal-action-label">{copy.decide.action} <span className="required">*</span></span>

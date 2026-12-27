@@ -15,6 +15,7 @@ import type { AuditQuery } from "@/features/audit/validation";
 import { accountDisplayName, accountLabel } from "@/features/auth/display-name";
 import { avatarUrlOf } from "@/features/avatars/model";
 import { loadAccounts } from "@/features/auth/account-directory";
+import { translationConnected } from "@/features/translation/google";
 import { evaluateHealth, PLAN_LIMITS, type PlanLimits, type SystemHealth, type SystemMetrics } from "./health";
 
 const USERS_PER_PAGE = 50;
@@ -95,7 +96,8 @@ type AuthUserLike = Readonly<{
   last_sign_in_at?: string | null;
 }>;
 
-function toDeveloperAccount(user: AuthUserLike): DeveloperAccount {
+/** One account as the accounts lists show it (Developer › Users, and the Admin's password recovery). */
+export function toDeveloperAccount(user: AuthUserLike): DeveloperAccount {
   const effectiveRole = resolveEffectiveRole(user as Parameters<typeof resolveEffectiveRole>[0], process.env.DEVELOPER_EMAIL);
   const status = user.banned_until && Date.parse(user.banned_until) > Date.now()
     ? "banned"
@@ -240,15 +242,17 @@ function planLimits(): PlanLimits {
  * role, timed from this server. A failed read is "disconnected" with the
  * error code, never a guessed value. Callers verify the Developer account.
  */
-export async function loadSystemHealth(now: () => number = Date.now): Promise<SystemHealth> {
+export async function loadSystemHealth(fresh = false, now: () => number = Date.now): Promise<SystemHealth> {
   const started = now();
   try {
+    // The connection to Google is checked at the same time and is not part of the measured time.
+    const google = translationConnected(fresh);
     const { data, error } = await createSupabaseAdminClient().rpc("developer_system_metrics");
     const latencyMs = Math.round(now() - started);
-    if (error || !data) return evaluateHealth(null, { latencyMs: null, error: error?.code ?? "empty", limits: planLimits(), now: now() });
-    return evaluateHealth(data as SystemMetrics, { latencyMs, error: null, limits: planLimits(), now: now() });
+    if (error || !data) return evaluateHealth(null, { latencyMs: null, error: error?.code ?? "empty", limits: planLimits(), now: now(), translation: false });
+    return evaluateHealth(data as SystemMetrics, { latencyMs, error: null, limits: planLimits(), translation: await google, now: now() });
   } catch (error) {
     const code = error instanceof Error ? error.name : "unknown";
-    return evaluateHealth(null, { latencyMs: null, error: code, limits: planLimits(), now: now() });
+    return evaluateHealth(null, { latencyMs: null, error: code, limits: planLimits(), now: now(), translation: false });
   }
 }

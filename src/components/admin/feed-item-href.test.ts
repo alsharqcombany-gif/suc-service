@@ -12,6 +12,11 @@ const base = { category: "maintenance", priority: "normal", occurredAt: "2026-12
 
 // Every item opens the exact record it is about, never a general list (user request 2026-12-17).
 describe("notification destinations", () => {
+  it("opens nothing for an Admin's announcement, whatever its title says: it is read where it is listed", () => {
+    const item: FeedItem = { ...base, category: "announcement", id: "n:1", source: "direct", title: "recovery:request", body: null, entityType: null, entityId: null };
+    for (const section of ["admin", "followup", "applications", "supervisor", "field"] as const) assert.equal(feedItemHref(item, section), null);
+  });
+
   it("opens the exact card of a card notification, Admin included (read-only card page)", () => {
     const item: FeedItem = { ...base, id: "n:1", source: "direct", title: "طلب تحديث", body: null, entityType: "maintenance_card", entityId: CARD };
     assert.equal(feedItemHref(item, "supervisor"), `/maintenance-cards/${CARD}`);

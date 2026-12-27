@@ -1,3 +1,4 @@
+import { UserText } from "@/components/i18n/content-text";
 import Link from "next/link";
 import { fill, formatters } from "@/components/fleet/format";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
@@ -32,15 +33,15 @@ export function DriverVehicleView({ locale, messages, vehicle }: Readonly<{ loca
           <>
             <header className="panel-head">
               <div className="panel-title">
-                <h2 id="driver-vehicle-title">{vehicle.description ?? vehicle.plate}</h2>
+                <h2 id="driver-vehicle-title">{vehicle.description ? <UserText text={vehicle.description} /> : vehicle.plate}</h2>
                 <p>{copy.sources[vehicle.source]}</p>
               </div>
               <span className={`status sm ${vehicle.status === "operational" ? "tone-success" : "tone-warning"}`}>{statuses[vehicle.status] ?? vehicle.status}</span>
             </header>
             <dl className="info-grid branch-profile-facts fleet-panel-note">
               <div><dt>{copy.plate}</dt><dd>{vehicle.plate}</dd></div>
-              <div><dt>{copy.model}</dt><dd>{vehicle.description ?? "—"}</dd></div>
-              <div><dt>{copy.branch}</dt><dd>{vehicle.branch ?? "—"}</dd></div>
+              <div><dt>{copy.model}</dt><dd>{vehicle.description ? <UserText text={vehicle.description} /> : "—"}</dd></div>
+              <div><dt>{copy.branch}</dt><dd>{vehicle.branch ? <UserText text={vehicle.branch} /> : "—"}</dd></div>
               <div><dt>{copy.supervisor}</dt><dd>{vehicle.supervisor ?? "—"}</dd></div>
               <div><dt>{copy.lastOdometer}</dt><dd>{vehicle.lastOdometerKm !== null ? fill(copy.km, { km: format.number(vehicle.lastOdometerKm) }) : "—"}</dd></div>
               <div><dt>{copy.lastTrip}</dt><dd>{vehicle.lastTripAt ? format.dateTime(vehicle.lastTripAt) : "—"}</dd></div>

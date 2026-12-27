@@ -7,6 +7,7 @@ import { listOpenDelays, reportDelayError } from "@/features/delays/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { RoadIncidents } from "./road-incidents";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 /** Open road incidents for this reader, with the time they were read; null when they could not be read (logged). */
 async function loadIncidents(readerId: string, role: SystemRoleKey | null, minLevel: 2 | 3 | null) {
@@ -34,13 +35,15 @@ export async function RoadIncidentsSection({ locale, messages }: Readonly<{ loca
   const loaded = await loadIncidents(auth.user.id, auth.user.role, minLevel);
   if (!loaded || loaded.delays.length === 0) return null;
   return (
-    <RoadIncidents
-      locale={locale}
-      messages={messages}
-      delays={loaded.delays}
-      viewerId={auth.user.id}
-      canReview={minLevel !== null && hasPermission(auth.user.role, "notifications:operational")}
-      now={loaded.now}
-    />
+    <TranslatedContent locale={locale}>
+      <RoadIncidents
+        locale={locale}
+        messages={messages}
+        delays={loaded.delays}
+        viewerId={auth.user.id}
+        canReview={minLevel !== null && hasPermission(auth.user.role, "notifications:operational")}
+        now={loaded.now}
+      />
+    </TranslatedContent>
   );
 }

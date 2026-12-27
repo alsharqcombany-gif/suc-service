@@ -1,5 +1,7 @@
 "use client";
 
+import { inBothLanguages } from "@/features/translation/model";
+import type { ContentText } from "@/features/translation/model";
 import { VoiceNote } from "@/components/media/voice-note";
 import { Avatar } from "@/components/people/avatar";
 import type { HoldSummary } from "@/features/work/holds";
@@ -15,7 +17,7 @@ import { StarRatingInput } from "@/components/fleet/star-rating-input";
 import type { FollowupInputs } from "@/features/excellence/evaluation";
 import { useToast } from "@/components/fleet/toast";
 import { loadMoreReviewReports, reviewWorkReport } from "@/features/work/actions";
-import { CONDITION_ITEMS, finishedOnTime, participantNames, REVIEW_NOTE_MAX, REVIEW_POINTS_MAX, REVIEW_STARS_MAX, reviewCursor, sortForReview, sortWorkers, taskTime, taskTypeName, type WorkDecision, type WorkerSummary, type WorkReport, type WorkStatus } from "@/features/work/model";
+import { CONDITION_ITEMS, finishedOnTime, isFuelLevel, participantNames, readingsAsked, REVIEW_NOTE_MAX, REVIEW_POINTS_MAX, REVIEW_STARS_MAX, reviewCursor, sortForReview, sortWorkers, taskTime, taskTypeName, type WorkDecision, type WorkerSummary, type WorkReport, type WorkStatus } from "@/features/work/model";
 import type { WorkerReports } from "@/features/work/server";
 import type { Locale } from "@/i18n/config";
 import { PhotoPreview } from "@/components/media/photo-preview";
@@ -26,6 +28,7 @@ import { refreshNavBadges } from "@/components/layout/nav-badges";
 import { BackLink } from "@/components/layout/back-link";
 import { Card } from "@/components/layout/card";
 import { LoadMoreButton, REGISTER_PAGE_SIZE, useLoadMore, usePagedList } from "@/components/layout/load-more";
+import { useContentText } from "@/components/i18n/content-text";
 
 const STATUS_TONE: Readonly<Record<WorkStatus, string>> = { in_progress: "tone-info", pending: "tone-warning", approved: "tone-success", rejected: "tone-danger", recorded: "tone-success", cancelled: "tone-neutral" };
 
@@ -40,6 +43,7 @@ function initials(name: string): string {
  * newest activity first, with search, an "awaiting review" filter and "Load more".
  */
 export function WorkerDirectory({ locale, messages, workers }: Readonly<{ locale: Locale; messages: Messages; workers: WorkerSummary[] }>) {
+  const tx = useContentText();
   const copy = messages.monitor.review;
   const columns = copy.directoryColumns;
   const format = formatters(locale);
@@ -50,8 +54,8 @@ export function WorkerDirectory({ locale, messages, workers }: Readonly<{ locale
   const list = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase(locale);
     return sorted.filter((worker) => (!onlyPending || worker.pending > 0)
-      && (!needle || `${worker.name} ${worker.branch ?? ""}`.toLocaleLowerCase(locale).includes(needle)));
-  }, [sorted, query, onlyPending, locale]);
+      && (!needle || `${worker.name} ${inBothLanguages(worker.branch, tx)}`.toLocaleLowerCase(locale).includes(needle)));
+  }, [sorted, query, onlyPending, locale, tx]);
   const page = useLoadMore(list, REGISTER_PAGE_SIZE, `${query}|${onlyPending}`);
   const pendingWorkers = workers.filter((worker) => worker.pending > 0).length;
   return (
@@ -98,7 +102,7 @@ export function WorkerDirectory({ locale, messages, workers }: Readonly<{ locale
                             <Avatar className="avatar sm" url={worker.avatarUrl} fallback={initials(worker.name)} />
                             <span className="cell-primary">
                               <Link href={href} onClick={(event) => event.stopPropagation()}><strong>{worker.name}</strong></Link>
-                              <small>{worker.branch ?? "—"}</small>
+                              <small>{tx(worker.branch) ?? "—"}</small>
                             </span>
                           </span>
                         </td>
@@ -129,6 +133,7 @@ type Pending = Readonly<{ report: WorkReport; decision: WorkDecision }>;
 
 /** One Worker's jobs: photo, facts, and a one-time approve/reject decision with an optional note. */
 export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Readonly<{ locale: Locale; messages: Messages; data: WorkerReports; inputs: Readonly<Record<string, FollowupInputs>>; generatedAt: string }>) {
+  const tx = useContentText();
   // Viewing another account: no approve or reject (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
   const copy = messages.monitor.review;
@@ -186,7 +191,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
             <Avatar className="avatar lg" url={data.worker.avatarUrl} fallback={initials(data.worker.name)} />
             <div>
               <h1 id="worker-jobs-title">{fill(copy.jobsTitle, { name: data.worker.name })}</h1>
-              <p>{[data.worker.branch, fill(copy.pendingCount, { count: format.number(data.worker.pending) })].filter(Boolean).join(" · ")}</p>
+              <p>{[tx(data.worker.branch), fill(copy.pendingCount, { count: format.number(data.worker.pending) })].filter(Boolean).join(" · ")}</p>
             </div>
           </div>
         </div>
@@ -203,7 +208,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
             return (
               <Card as="article" kind="content" className="worker-task-card" key={report.id}><header className="worker-task-card-head">
                   <div>
-                    <h2>{report.taskType ? taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes) : report.title ?? work.voiceDescription}</h2>
+                    <h2>{report.taskType ? tx(taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes)) : tx(report.title) ?? work.voiceDescription}</h2>
                     {/* When it happened and when it was decided, visible while the task is collapsed (UI review 2026-12-22); the
                         worker's name is the page title already. */}
                     <small>{[report.vehicle, format.dateTime(taskTime(report)), decided && report.reviewedAt ? `${work.statuses[report.status]} · ${format.dateTime(report.reviewedAt)}` : null].filter(Boolean).join(" · ")}</small>
@@ -241,7 +246,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                   ) : <div className="empty-state centered">{(report.photoCounts?.before ?? 0) + (report.photoCounts?.after ?? 0) > 0 ? messages.communicationsPage.fileExpired : copy.noPhoto}</div>}
                   <div className="worker-task-card-info">
                     <dl className="info-grid">
-                      <div><dt>{copy.facts.taskType}</dt><dd>{report.taskType ? taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes) : "—"}</dd></div>
+                      <div><dt>{copy.facts.taskType}</dt><dd>{report.taskType ? tx(taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes)) : "—"}</dd></div>
                       <div><dt>{copy.facts.vehicle}</dt><dd>{report.vehicle ?? "—"}</dd></div>
                       {report.startedAt ? <div><dt>{copy.facts.startedAt}</dt><dd>{format.dateTime(report.startedAt)}</dd></div> : null}
                       <div><dt>{copy.facts.duration}</dt><dd>{report.durationMinutes ? fill(messages.monitor.durationValue, { minutes: format.number(report.durationMinutes) }) : "—"}</dd></div>
@@ -249,7 +254,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                         {/* Each hold or request: reason, length and who decided it. */}
                         {report.holds.entries.map((hold) => (
                           <Fragment key={hold.at}>
-                            <small className="hold-entry" dir="auto">{holdLine(hold, messages, format)}</small>
+                            <small className="hold-entry" dir="auto">{holdLine(hold, messages, format, tx)}</small>
                             <VoiceNote url={hold.voiceUrl} gone={hold.voiceGone} label={messages.faults.report.voice} messages={messages} />
                           </Fragment>
                         ))}</dd></div> : null}
@@ -268,7 +273,20 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                       <div><dt>{copy.facts.completedAt}</dt><dd>{format.dateTime(report.completedAt)}</dd></div>
                       <div><dt>{copy.facts.submittedAt}</dt><dd>{format.ago(report.createdAt, now)}</dd></div>
                     </dl>
-                    <TaskDescription label={work.fields.description} text={report.taskType ? report.title : null} voiceUrl={report.voiceUrl} voiceGone={report.voiceGone} messages={messages} />
+                    <TaskDescription label={work.fields.description} text={report.taskType ? tx(report.title) : null} voiceUrl={report.voiceUrl} voiceGone={report.voiceGone} messages={messages} />
+                    {report.readings?.before || report.readings?.after ? (
+                      <div className="fleet-note-box">
+                        <b>{work.readings.title}</b>
+                        <dl className="info-grid">
+                          {(["before", "after"] as const).flatMap((phase) => readingsAsked(report.readingRule, phase).map(({ key, name }) => {
+                            const value = report.readings?.[phase]?.[key];
+                            return value === undefined ? null : (
+                              <div key={`${phase}-${key}`}><dt>{fill(work.readings[phase], { reading: name === null ? work.readings.names[key as keyof typeof work.readings.names] : tx(name) })}</dt><dd>{isFuelLevel(value) ? work.inspection.fuelLevels[value] : format.number(value)}</dd></div>
+                            );
+                          }))}
+                        </dl>
+                      </div>
+                    ) : null}
                     {report.inspection ? (
                       <div className="fleet-note-box">
                         <b>{work.inspection.title}</b>
@@ -279,16 +297,16 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                             <div key={item}><dt>{work.inspection.items[item]}</dt><dd>{report.inspection?.condition[item] === "issue" ? work.inspection.issue : work.inspection.ok}</dd></div>
                           ))}
                         </dl>
-                        {report.inspection.damageNotes ? <p><b>{work.inspection.damageNotes}:</b> {report.inspection.damageNotes}</p> : null}
+                        {report.inspection.damageNotes ? <p><b>{work.inspection.damageNotes}:</b> {tx(report.inspection.damageNotes)}</p> : null}
                       </div>
                     ) : null}
-                    <TaskDescription label={copy.workerNotes} text={report.notes} voiceUrl={report.notesVoiceUrl} voiceGone={report.notesVoiceGone} messages={messages} />
+                    <TaskDescription label={copy.workerNotes} text={tx(report.notes)} voiceUrl={report.notesVoiceUrl} voiceGone={report.notesVoiceGone} messages={messages} />
                     {decided ? (
                       <div className="fleet-note-box">
                         <b>{fill(copy.decidedBy, { decision: work.statuses[report.status], name: report.reviewedBy ?? "—", time: format.dateTime(report.reviewedAt) })}</b>
                         {report.followupRating !== null ? <p>{fill(copy.reviewRatingValue, { value: format.number(report.followupRating) })}</p> : null}
                         {report.followupStars !== null ? <p>{fill(copy.reviewStarsValue, { value: format.number(report.followupStars) })}</p> : null}
-                        {report.reviewNote ? <p>{report.reviewNote}</p> : null}
+                        {report.reviewNote ? <p>{tx(report.reviewNote)}</p> : null}
                       </div>
                     ) : viewOnly ? null : (
                       <div data-fills style={{ display: "contents" }}>
@@ -377,9 +395,9 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
 }
 
 /** "Waiting for parts · 15 min · Approved by …" for one hold or request. */
-function holdLine(hold: HoldSummary["entries"][number], messages: Messages, format: ReturnType<typeof formatters>): string {
+function holdLine(hold: HoldSummary["entries"][number], messages: Messages, format: ReturnType<typeof formatters>, tx: ContentText): string {
   const copy = messages.operations.hold;
   const decision = hold.status === "requested" ? copy.pending : hold.status === "cancelled" ? copy.cancelledEntry
     : hold.decidedBy ? fill(hold.status === "rejected" ? copy.rejectedBy : copy.approvedBy, { name: hold.decidedBy }) : null;
-  return [format.dateTime(hold.at), hold.reason, hold.openEnded ? copy.openEnded : null, hold.minutes === null ? null : fill(messages.monitor.durationValue, { minutes: format.number(hold.minutes) }), decision].filter(Boolean).join(" · ");
+  return [format.dateTime(hold.at), tx(hold.reason), hold.openEnded ? copy.openEnded : null, hold.minutes === null ? null : fill(messages.monitor.durationValue, { minutes: format.number(hold.minutes) }), decision].filter(Boolean).join(" · ");
 }

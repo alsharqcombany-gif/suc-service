@@ -15,6 +15,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { ProfileBranchRule } from "@/lib/roles";
 import { SAUDI_TIME_ZONE } from "@/components/fleet/format";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Dialog = "edit" | "remove" | "suspend" | "delete" | "restore" | null;
 type Result = PersonWorkResult | AccountActionResult;
@@ -45,6 +46,7 @@ export function PersonManageControls({ locale, messages, branchId, userId, name,
   /** The viewer's own account or the Developer: no suspend/delete. */
   protectedAccount: boolean;
 }>) {
+  const tx = useContentText();
   const copy = messages.branchProfiles.person.manage;
   const router = useRouter();
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -140,7 +142,7 @@ export function PersonManageControls({ locale, messages, branchId, userId, name,
                 <select className="input" name="branch" defaultValue={homeBranchId ?? ""} disabled={pending}>
                   {branchRule === "optional" || homeBranchId === null ? <option value="" disabled={branchRule !== "optional"}>{copy.noBranch}</option> : null}
                   {homeBranchId && !branches.some((branch) => branch.id === homeBranchId) ? <option value={homeBranchId}>{messages.branchProfiles.person.notRecorded}</option> : null}
-                  {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                  {branches.map((branch) => <option key={branch.id} value={branch.id}>{tx(branch.name)}</option>)}
                 </select>
                 <span className="field-hint">{copy.branchHint}</span>
               </>

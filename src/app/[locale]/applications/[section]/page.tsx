@@ -6,12 +6,13 @@ import { NotificationsTabs } from "@/components/admin/notifications-tabs";
 import { DriversPage } from "@/components/applications/pages";
 import { FollowupLoading } from "@/components/followup/pages";
 import { SupportPage } from "@/components/support/support-page";
-import { AppShell } from "@/components/layout/app-shell";
+import { AppShell } from "@/components/layout/page-shell";
 import { hasPermission } from "@/features/auth/permissions";
 import { requireUser } from "@/features/auth/session";
 import { loadNotificationsPageFor, reportNotificationError } from "@/features/notifications/server";
 import { getMessages } from "@/i18n/dictionaries";
 import { isApplicationsPageKey, isLocale } from "@/i18n/config";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 /**
  * Applications Department pages (2026-12-22): Drivers, Trips (Drivers only), Notifications,
@@ -71,7 +72,9 @@ export default async function ApplicationsSectionPage({ params, searchParams }: 
 
   return (
     <AppShell locale={localeParam} messages={messages} activeRole="applications" activeApplicationsPage={section} user={user}>
-      {content}
+      <TranslatedContent locale={localeParam}>
+        {content}
+      </TranslatedContent>
     </AppShell>
   );
 }

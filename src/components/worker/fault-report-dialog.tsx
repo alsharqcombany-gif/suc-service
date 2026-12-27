@@ -17,6 +17,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { ReasonComposer } from "./reason-composer";
 import { TaskPhotoField } from "./task-photos";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Stage = { kind: "closed" } | { kind: "form"; form: FaultForm } | { kind: "notice"; text: string; tone: "warning" | "danger" } | { kind: "sent"; text: string };
 
@@ -48,6 +49,7 @@ async function postPhoto(faultId: string, photo: File): Promise<boolean> {
  * first, then the photos one by one. Only for a task on a vehicle.
  */
 export function FaultReportButton({ report, locale, messages, disabled }: Readonly<{ report: WorkReport; locale: Locale; messages: Messages; disabled?: boolean }>) {
+  const tx = useContentText();
   const copy = messages.faults;
   const text = copy.report;
   const router = useRouter();
@@ -172,7 +174,7 @@ export function FaultReportButton({ report, locale, messages, disabled }: Readon
                   aria-invalid={error === copy.errors.invalidCategory || undefined}>
                   <option value="" disabled>{text.categoryPlaceholder}</option>
                   {form.categories.map((item) => (
-                    <option key={item.id} value={item.id}>{faultCategoryName(item.names, locale)}{item.level === "critical" ? ` · ${copy.levels.critical}` : ""}</option>
+                    <option key={item.id} value={item.id}>{tx(faultCategoryName(item.names, locale))}{item.level === "critical" ? ` · ${copy.levels.critical}` : ""}</option>
                   ))}
                 </select>
               </label>

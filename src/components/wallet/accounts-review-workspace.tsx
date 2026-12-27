@@ -16,6 +16,7 @@ import { REASON_MAX, entryCode, type WalletEntry, type WalletError } from "@/fea
 import type { AccountsReviewData } from "@/features/wallet/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useContentText } from "@/components/i18n/content-text";
 
 const STAT_ICONS = {
   received: "M12 19V5M5 12l7-7 7 7",
@@ -32,6 +33,7 @@ export function AccountsReviewWorkspace({ locale, messages, data, tabs, highligh
   tabs: ReactNode;
   highlight: string | null;
 }>) {
+  const tx = useContentText();
   const copy = messages.wallet.review;
   const router = useRouter();
   const toast = useToast();
@@ -102,7 +104,7 @@ export function AccountsReviewWorkspace({ locale, messages, data, tabs, highligh
                 <tbody>
                   {data.rows.map((row) => (
                     <tr key={row.userId} className={filters.userId === row.userId ? "is-highlighted" : undefined}>
-                      <td className="vehicle-name"><span className="cell-primary"><strong>{row.name}</strong>{row.branchName ? <small>{row.branchName}</small> : null}</span></td>
+                      <td className="vehicle-name"><span className="cell-primary"><strong>{row.name}</strong>{row.branchName ? <small>{tx(row.branchName)}</small> : null}</span></td>
                       <td data-label={copy.table.columns.link}>
                         {row.linked ? (
                           <span className="cell-primary">
@@ -173,6 +175,7 @@ export function AccountsReviewWorkspace({ locale, messages, data, tabs, highligh
 }
 
 function ReverseDialog({ entry, locale, messages, onClose, onDone }: Readonly<{ entry: WalletEntry | null; locale: Locale; messages: Messages; onClose: () => void; onDone: (number: number) => void }>) {
+  const tx = useContentText();
   const copy = messages.wallet.review.reverse;
   const money = moneyFormatter(locale);
   const [busy, setBusy] = useState(false);
@@ -209,7 +212,7 @@ function ReverseDialog({ entry, locale, messages, onClose, onDone }: Readonly<{ 
           <fieldset className="fleet-fieldset" disabled={busy}>
             <p className="notice" role="status">
               <strong dir="ltr">{entry.direction === "in" ? "+" : "−"}{money(entry.amount)}</strong> · {entry.supervisor}
-              {entry.description ? ` — ${entry.description}` : entry.counterparty ? ` — ${entry.counterparty}` : ""}
+              {entry.description ? ` — ${tx(entry.description)}` : entry.counterparty ? ` — ${entry.counterparty}` : ""}
             </p>
             <label className="field">
               <span className="field-label">{copy.reason} <span className="required">*</span></span>

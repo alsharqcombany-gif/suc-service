@@ -14,8 +14,10 @@ export function TrashIcon() { return <svg {...svg}><path d="M4 7h16M10 11v6M14 1
 export function WarningIcon() { return <svg {...svg}><path d="M12 3 2 20h20z" /><path d="M12 10v4M12 17h.01" /></svg>; }
 export function EyeIcon() { return <svg {...svg}><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" /><circle cx="12" cy="12" r="3" /></svg>; }
 export function EyeOffIcon() { return <svg {...svg}><path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a16 16 0 0 1-3 3.5M6.6 6.6C4.4 8.1 3 12 3 12s4 6 9 6a8.6 8.6 0 0 0 4.4-1.2" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></svg>; }
+export function KeyIcon() { return <svg {...svg}><circle cx="8" cy="15" r="4.5" /><path d="m11.3 11.7 8.2-8.2M16 7l3 3" /></svg>; }
 export function CheckIcon() { return <svg {...svg}><path d="m5 12 5 5L20 7" /></svg>; }
 export function SaveIcon() { return <svg {...svg}><path d="M5 3h11l3 3v15H5z" /><path d="M8 3v5h7V3M8 21v-7h8v7" /></svg>; }
+export function MegaphoneIcon() { return <svg {...svg}><path d="M4 10v4h3l9 4V6l-9 4H4Z" /><path d="M7 14v5h3v-4M19 9.5a4 4 0 0 1 0 5" /></svg>; }
 export function SendIcon() { return <svg {...svg}><path d="m22 2-7 20-4-9-9-4z" /><path d="M22 2 11 13" /></svg>; }
 /** "Continue" / next step; points left (forward in the Arabic layout), like the assign dialog. */
 export function NextIcon() { return <svg {...svg}><path d="M19 12H5m6 6-6-6 6-6" /></svg>; }

@@ -10,15 +10,17 @@ import { IconSelect } from "@/components/fleet/icon-select";
 import { MultiSelect } from "@/components/fleet/multi-select";
 import { PlateInput } from "@/components/fleet/plate-input";
 import { TaskTypeIcon } from "@/components/excellence/task-type-icon";
-import { isHandover, MAX_PARTICIPANTS, MAX_PHOTOS, NEW_VEHICLE, photoRuleText, taskTypeName, VOICE_MAX_BYTES, type TaskType, type TaskTypeOption, type WorkError } from "@/features/work/model";
+import { isHandover, MAX_PARTICIPANTS, MAX_PHOTOS, NEW_VEHICLE, photoRuleText, readingsAsked, taskTypeName, VOICE_MAX_BYTES, type TaskType, type TaskTypeOption, type WorkError } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { BranchChoice, ParticipantChoice, VehicleChoice } from "@/features/work/server";
 import type { Messages } from "@/i18n/types";
+import { ReadingFields } from "./reading-fields";
 import { TaskPhotoField, uploadTaskPhoto } from "./task-photos";
 import { compressImage } from "@/components/media/compress-image";
 import { CarIcon, CloseIcon, GearIcon, PeopleIcon } from "./task-icons";
 import { DescriptionComposer } from "./voice-recorder";
 import { useViewOnly } from "@/components/layout/view-only";
+import { useContentText } from "@/components/i18n/content-text";
 
 /** `taskTypes`: the types the Admin has not hidden (built-in and added ones). */
 export type StartTaskChoices = Readonly<{ vehicles: VehicleChoice[] | null; participants: ParticipantChoice[] | null; branches: BranchChoice[] | null; taskTypes: TaskTypeOption[] | null }>;
@@ -26,7 +28,7 @@ export type StartTaskChoices = Readonly<{ vehicles: VehicleChoice[] | null; part
 /**
  * "+ Add new task": choose the type and the vehicle (or add a new one, offered
  * first), describe the work if useful (typed or a voice note), the other Workers taking part, add the
- * "before" photos, then "Start". The server records the start time; the task
+ * "before" photos and the readings the type asks for, then "Start". The server records the start time; the task
  * is finished later from its row with the "after" photos. Returns the
  * trigger button and the dialog and toast to render.
  */
@@ -86,6 +88,7 @@ export function useStartTaskDialog({ locale, messages, vehicles, participants, b
 type FormProps = Readonly<{ locale: Locale; messages: Messages; onBusyChange: (busy: boolean) => void; onCancel: () => void; onStarted: (missingBefore: boolean) => void } & StartTaskChoices>;
 
 function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, branches, onBusyChange, onCancel, onStarted }: FormProps) {
+  const tx = useContentText();
   const copy = messages.monitor.work;
   const [taskType, setTaskType] = useState<TaskType>("");
   const [voice, setVoice] = useState<Blob | null>(null);
@@ -191,7 +194,7 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
               required
               value={taskType}
               placeholder={copy.chooseTaskType}
-              choices={(taskTypes ?? []).map((option) => ({ id: option.key, label: taskTypeName(option.key, option.names, locale, messages.monitor.taskTypes), icon: <TaskTypeIcon type={option.key} imageUrl={option.imageUrl} /> }))}
+              choices={(taskTypes ?? []).map((option) => ({ id: option.key, label: tx(taskTypeName(option.key, option.names, locale, messages.monitor.taskTypes)), icon: <TaskTypeIcon type={option.key} imageUrl={option.imageUrl} /> }))}
               onChange={(value) => { setTaskType(value); if (error === copy.errors.invalidTaskType) setError(null); }}
               invalid={error === copy.errors.invalidTaskType}
               disabled={busy}
@@ -207,7 +210,7 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
                 {branches?.length === 1 ? <input type="hidden" name="newBranchId" value={branches[0].id} /> : (
                   <select className="select" name="newBranchId" required defaultValue="" aria-label={copy.newVehicle.branch}>
                     <option value="" disabled>{copy.newVehicle.branch}</option>
-                    {(branches ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                    {(branches ?? []).map((branch) => <option key={branch.id} value={branch.id}>{tx(branch.name)}</option>)}
                   </select>
                 )}
               </div>
@@ -216,7 +219,7 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
                 <option value="" disabled>{copy.fields.chooseVehicle}</option>
                 {/* "Add a vehicle" is the first choice, before the registered vehicles (user request 2026-12-19). */}
                 {branches && branches.length > 0 ? <option value={NEW_VEHICLE}>＋ {copy.newVehicle.add}</option> : null}
-                {(vehicles ?? []).map((choice) => <option key={choice.id} value={choice.id}>{choice.plate}{choice.branch ? ` · ${choice.branch}` : ""}</option>)}
+                {(vehicles ?? []).map((choice) => <option key={choice.id} value={choice.id}>{choice.plate}{choice.branch ? ` · ${tx(choice.branch)}` : ""}</option>)}
               </select>
             )}
           </TaskCard>
@@ -236,6 +239,8 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
           onFiles={addBefore}
           onRemove={removeBefore}
         />
+
+        <ReadingFields key={taskType} messages={messages} phase="before" asked={readingsAsked(chosenType?.readings, "before")} />
 
         <div className="field">
           <span className="field-label task-label" id="work-performed-label">{copy.fields.description}</span>

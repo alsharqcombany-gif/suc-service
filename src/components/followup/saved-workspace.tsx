@@ -15,6 +15,7 @@ import type { Messages } from "@/i18n/types";
 import { SaveToggle } from "./save-toggle";
 import { Card } from "@/components/layout/card";
 import { TabbedCard } from "@/components/layout/tabs";
+import { useContentText } from "@/components/i18n/content-text";
 
 /** `admin`: vehicles only, opened on the Admin branch vehicle profile (2026-12-13); Admin has no card pages. */
 export type SavedVariant = "followup" | "admin";
@@ -32,6 +33,7 @@ function entryHref(entry: SavedEntry, variant: SavedVariant): string | null {
 
 /** Saved: the user's bookmarked vehicles and maintenance cards (Follow-up), or vehicles (Admin). */
 export function SavedWorkspace({ locale, messages, entries: initial, generatedAt, variant = "followup" }: Props) {
+  const tx = useContentText();
   const copy = messages.monitor.saved;
   const fleet = messages.fleet;
   const toast = useToast();
@@ -66,8 +68,8 @@ export function SavedWorkspace({ locale, messages, entries: initial, generatedAt
                       {copy.kinds[entry.kind]}
                       {" · "}
                       {entry.kind === "vehicle"
-                        ? [entry.description, entry.branch].filter(Boolean).join(" · ") || "—"
-                        : [entry.title, entry.branch].filter(Boolean).join(" · ")}
+                        ? [tx(entry.description), tx(entry.branch)].filter(Boolean).join(" · ") || "—"
+                        : [tx(entry.title), tx(entry.branch)].filter(Boolean).join(" · ")}
                       {" · "}
                       {fill(copy.savedAt, { time: format.ago(entry.savedAt, now) })}
                     </small>

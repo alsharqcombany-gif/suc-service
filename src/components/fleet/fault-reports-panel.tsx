@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { linkFaultReportCard } from "@/features/faults/actions";
 import { faultCategoryName, type FaultReport } from "@/features/faults/model";
 import type { FaultCategory } from "@/features/maintenance/fault-types";
-import type { BranchOption, CenterOption } from "@/features/maintenance/server";
+import type { CardVehicleChoice, CenterOption } from "@/features/maintenance/server";
 import { taskTypeName } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -21,25 +21,27 @@ import { fill, formatters } from "./format";
 import { FleetModal, ModalActions } from "./modal";
 import { CheckIcon, PlusIcon, WarningIcon, WrenchIcon } from "./modal-icons";
 import { useToast } from "./toast";
+import { useContentText } from "@/components/i18n/content-text";
 
 /**
  * «بلاغات الأعطال» on the Maintenance Supervisor's maintenance cards page (user request 2026-12-22): vehicles
  * Workers handed over with "Fault detected" that have no maintenance card yet, critical first. Each opens its
- * details (category, reason, photos, recording) and "Open a maintenance card" with the vehicle, branch and reason
+ * details (category, reason, photos, recording) and "Open a maintenance card" with the vehicle and reason
  * filled in; when the vehicle already has an open card the report is linked to that card instead. A notification
  * opens its report here (`?fault=`), even one already handled (`focused`).
  */
-export function FaultReportsPanel({ locale, messages, reports, focused, branches, centers, faultTypes }: Readonly<{
+export function FaultReportsPanel({ locale, messages, reports, focused, vehicles, centers, faultTypes }: Readonly<{
   locale: Locale;
   messages: Messages;
   /** Open reports in scope; null = failed to load. */
   reports: FaultReport[] | null;
   /** The report a link asked for (`?fault=`), if in scope. */
   focused: FaultReport | null;
-  branches: readonly BranchOption[];
+  vehicles: readonly CardVehicleChoice[];
   centers: readonly CenterOption[];
   faultTypes: readonly FaultCategory[];
 }>) {
+  const tx = useContentText();
   const copy = messages.faults;
   const text = copy.supervisor;
   const router = useRouter();
@@ -63,7 +65,7 @@ export function FaultReportsPanel({ locale, messages, reports, focused, branches
   const list = reports ?? [];
   if (reports !== null && list.length === 0 && !shown) return toast.node;
 
-  const taskOf = (report: FaultReport) => report.taskType ? taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes) : null;
+  const taskOf = (report: FaultReport) => report.taskType ? tx(taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes)) : null;
 
   function link(report: FaultReport, cardId: string, message: string) {
     startTransition(async () => {
@@ -103,14 +105,14 @@ export function FaultReportsPanel({ locale, messages, reports, focused, branches
                 <RecordTile
                   key={report.id}
                   icon={<WarningIcon />}
-                  title={<>{report.plate ?? "—"} · {faultCategoryName(report.categoryNames, locale)}</>}
+                  title={<>{report.plate ?? "—"} · {tx(faultCategoryName(report.categoryNames, locale))}</>}
                   badges={<>
                     <span className={`status sm no-dot ${report.level === "critical" ? "tone-danger" : "tone-neutral"}`}>{copy.levels[report.level]}</span>
                     {report.transferred ? <span className="status sm no-dot tone-warning">{text.transferred}</span> : null}
                   </>}
                   meta={[
-                    { key: "reason", icon: MetaIcons.method, text: report.description },
-                    { key: "who", icon: MetaIcons.branch, text: [fill(text.reporter, { name: report.reporter }), taskOf(report) ? fill(text.task, { task: taskOf(report)! }) : null, report.branch].filter(Boolean).join(" · ") },
+                    { key: "reason", icon: MetaIcons.method, text: tx(report.description) },
+                    { key: "who", icon: MetaIcons.branch, text: [fill(text.reporter, { name: report.reporter }), taskOf(report) ? fill(text.task, { task: taskOf(report)! }) : null, tx(report.branch)].filter(Boolean).join(" · ") },
                     { key: "when", icon: MetaIcons.time, text: `${format.dateTime(report.createdAt)}${report.photoCount > 0 ? ` · ${text.photos}: ${format.number(report.photoCount)}` : ""}` },
                   ]}
                   actions={<>
@@ -129,7 +131,7 @@ export function FaultReportsPanel({ locale, messages, reports, focused, branches
         onClose={() => { if (!pending) setShown(null); }}
         titleId="fault-report-title"
         title={fill(text.detailTitle, { plate: shown?.plate ?? "—" })}
-        description={shown ? `${faultCategoryName(shown.categoryNames, locale)} · ${copy.levels[shown.level]}` : undefined}
+        description={shown ? `${tx(faultCategoryName(shown.categoryNames, locale))} · ${copy.levels[shown.level]}` : undefined}
         wide
         busy={pending}
         icon={<WarningIcon />}
@@ -141,11 +143,11 @@ export function FaultReportsPanel({ locale, messages, reports, focused, branches
               <div><dt>{text.reportedAt}</dt><dd>{format.dateTime(shown.createdAt)}</dd></div>
               <div><dt>{text.reporterLabel}</dt><dd>{shown.reporter}</dd></div>
               {taskOf(shown) ? <div><dt>{text.taskLabel}</dt><dd>{taskOf(shown)} · {shown.transferred ? text.transferred : text.continued}</dd></div> : null}
-              {shown.branch ? <div><dt>{messages.fleet.cardForm.branch}</dt><dd>{shown.branch}</dd></div> : null}
+              {shown.branch ? <div><dt>{messages.fleet.cardForm.branch}</dt><dd>{tx(shown.branch)}</dd></div> : null}
             </dl>
             <section className="field">
               <span className="field-label">{text.reason}</span>
-              <p className="fault-report-reason" dir="auto">{shown.description}</p>
+              <p className="fault-report-reason" dir="auto">{tx(shown.description)}</p>
             </section>
             {shown.voiceUrl || shown.voiceGone ? (
               <section className="field">
@@ -189,11 +191,11 @@ export function FaultReportsPanel({ locale, messages, reports, focused, branches
           }}
           copy={messages.fleet}
           messages={messages}
-          branches={branches}
+          vehicles={vehicles}
           centers={centers}
           faultTypes={faultTypes}
           locale={locale}
-          prefill={{ plate: creating.plate, branchId: creating.branchId, description: creating.description }}
+          prefill={{ plate: creating.plate, description: creating.description }}
         />
       ) : null}
       {toast.node}

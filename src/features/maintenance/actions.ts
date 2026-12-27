@@ -12,6 +12,7 @@ import {
   internalCenterIds,
   reportMaintenanceError,
   saveInspection,
+  serverBranchOf,
   setCardStage,
   updateCard,
   type Actor,
@@ -51,7 +52,10 @@ async function run<T>(source: string, work: (who: Actor) => Promise<CardActionRe
 export async function createMaintenanceCard(input: unknown): Promise<CardActionResult<string>> {
   return run("create", async (who) => {
     const source = fields(input);
-    const parsed = parseCardForm(source, { requireVehicle: true, internalCenterIds: await internalCenterIds(createSupabaseAdminClient()) });
+    const client = createSupabaseAdminClient();
+    // The card belongs to the Supervisor's own branch, read from the account and never from the browser (2026-12-27).
+    const [branchId, centerIds] = await Promise.all([serverBranchOf(client, who.id), internalCenterIds(client)]);
+    const parsed = parseCardForm({ ...source, branchId }, { requireVehicle: true, internalCenterIds: centerIds });
     if (!parsed.ok) return parsed;
     // Fault categories (2026-12-13): the expected completion date comes from the category's range, never from the browser;
     // the Supervisor may choose hours when the category's minimum is in hours (2026-12-17).

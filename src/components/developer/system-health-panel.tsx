@@ -74,9 +74,9 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
     }
   }, []);
 
-  const refresh = useCallback(() => {
+  const refresh = useCallback((fresh = false) => {
     startTransition(async () => {
-      const result = await fetchSystemHealth().catch(() => null);
+      const result = await fetchSystemHealth(fresh).catch(() => null);
       if (result?.ok) accept(result.health);
       else {
         // The app server itself could not be reached (or refused): keep the status honest.
@@ -131,6 +131,7 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
       case "accountErasure": return hours === null ? noSuccess : fill(copy.erasureValue, { ago: ago(hours), accounts: due(v.on, v.due, v.erased) });
       case "backups": return hours === null ? copy.backupNone : fill(copy.backupValue, { ago: ago(hours), time: v.lastSuccess ? dateTime.format(new Date(String(v.lastSuccess))) : "—" });
       case "staleTrips": return v.count ? fill(copy.staleValue, { count: number.format(Number(v.count)) }) : copy.staleNone;
+      case "translation": return check.status === "healthy" ? copy.translationOn : copy.translationOff;
     }
   }
 
@@ -147,7 +148,7 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
   const checks = shown ? [...shown.checks].sort((a, b) => SEVERITY[live.metrics ? a.status : "unknown"] - SEVERITY[live.metrics ? b.status : "unknown"]) : [];
   const statusOf = (check: HealthCheck): HealthStatus => (live.metrics ? check.status : "unknown");
   const waiting = (check: HealthCheck) => Boolean(live.metrics) && notStarted(check);
-  const label = (check: HealthCheck) => (waiting(check) ? copy.notStarted : copy.statuses[statusOf(check)]);
+  const label = (check: HealthCheck) => (waiting(check) ? copy.notStarted : check.key === "translation" && live.metrics ? (check.status === "healthy" ? copy.connected : copy.notConnected) : copy.statuses[statusOf(check)]);
   /** What to do; nothing while old data is shown, since the check itself could not be made. */
   const nextStep = (check: HealthCheck) => !live.metrics || check.status === "healthy" ? null : waiting(check) ? copy.start[check.key] ?? null : check.status === "unknown" ? null : copy.fix[check.key];
   // A job that never ran needs nothing now, so it is not in "needs follow-up"; a missing backup does need action.
@@ -199,7 +200,7 @@ export function SystemHealthPanel({ locale, messages, initial }: Readonly<{ loca
         ))}
       </section>
 
-      <Card kind="content" className="developer-health" titleId="developer-health-title" title={ui.checksTitle} description={<>{fill(copy.checkedAt, { time: dateTime.format(new Date(live.checkedAt)) })} · {fill(copy.plan, { plan: copy.plans[live.limits.plan] })}</>} actions={<button type="button" className="btn secondary sm" onClick={refresh} disabled={pending} aria-busy={pending || undefined}>{pending ? copy.refreshing : copy.refresh}</button>} aria-labelledby="developer-health-title">{!live.metrics ? (
+      <Card kind="content" className="developer-health" titleId="developer-health-title" title={ui.checksTitle} description={<>{fill(copy.checkedAt, { time: dateTime.format(new Date(live.checkedAt)) })} · {fill(copy.plan, { plan: copy.plans[live.limits.plan] })}</>} actions={<button type="button" className="btn secondary sm" onClick={() => refresh(true)} disabled={pending} aria-busy={pending || undefined}>{pending ? copy.refreshing : copy.refresh}</button>} aria-labelledby="developer-health-title">{!live.metrics ? (
           <p className="notice tone-danger" role="alert">
             {cached?.metrics ? fill(copy.offline, { time: dateTime.format(new Date(cached.checkedAt)) }) : copy.offlineNone}
           </p>

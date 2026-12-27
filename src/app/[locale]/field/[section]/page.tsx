@@ -2,7 +2,7 @@ import { fieldPageTitle } from "@/components/layout/field-page-title";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { CommunicationsLoading, CommunicationsPage } from "@/components/admin/communications-page";
-import { AppShell } from "@/components/layout/app-shell";
+import { AppShell } from "@/components/layout/page-shell";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { MyTripsPage } from "@/components/fleet/pages";
 import { DriverVehicleView } from "@/components/driver/driver-vehicle";
@@ -20,6 +20,7 @@ import { getMessages } from "@/i18n/dictionaries";
 import { isLocale } from "@/i18n/config";
 import { isFieldRole } from "@/lib/roles";
 import { Card } from "@/components/layout/card";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 export default async function FieldSectionPage({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { locale: localeValue, section } = await params;
@@ -51,47 +52,49 @@ export default async function FieldSectionPage({ params, searchParams }: { param
 
   return (
     <AppShell locale={localeValue} messages={messages} activeRole={user.role} activeFieldPage={page} user={user}>
-      {page === "communications" ? (
-        // Communications (user request 2026-12-17): the shared workspace; reach is limited to the caller's branch by the database.
-        <Suspense fallback={<CommunicationsLoading locale={localeValue} messages={messages} />}>
-          <CommunicationsPage locale={localeValue} messages={messages} initialContactId={contactId} retryHref="/communications" />
-        </Suspense>
-      ) : page === "work" ? (
-        // My work: renders its own header with the add-task button.
-        <WorkerWorkContent locale={localeValue} messages={messages} userId={user.id} role={user.role} branchId={user.branchId} focusId={workId} />
-      ) : page === "excellence" ? (
-        // لوحة التميز والتقييم (2026-12-09): replaces the empty "نقاط التميز والتقييم" page at the same route.
-        <ExcellencePage locale={localeValue} messages={messages} user={user} />
-      ) : page === "trips" && hasPermission(user.role, "trips:own") ? (
-        // Worker trips (2026-12-09) and Driver trips (2026-12-10): the shared My Trips page; Drivers get the start/end form with odometer.
-        <MyTripsPage locale={localeValue} messages={messages} user={user} taskId={taskId} />
-      ) : page === "vehicle" && hasPermission(user.role, "trips:own") ? (
-        <DriverVehicleView locale={localeValue} messages={messages} vehicle={vehicle} />
-      ) : canReadNotifications ? (
-        <NotificationsTabs
-          locale={localeValue}
-          initialFeed={feed}
-          viewerId={user.id}
-          initialFeedFailed={feed === null}
-          tabListLabel={title}
-          operationalLabel={messages.notificationsCenter.operationalTitle}
-          urgentLabel={messages.notificationsCenter.urgentLabel}
-          accountRequestsLabel={messages.accountReview.title}
-          notificationsMessages={messages}
-          showAccounts={false}
-          title={title}
-          description={messages.assignments.notificationsDescription}
-          linkSection="field"
-        />
-      ) : (
-        <>
-          <DashboardHeader title={title} description={messages.dashboard.noDataDescription} messages={messages} showControls={false} showHeaderImage={false} />
-          <Card aria-labelledby="field-empty-title"><div className="empty-state centered">
-              <strong id="field-empty-title">{messages.dashboard.noDataTitle}</strong>
-              <p>{messages.dashboard.noDataDescription}</p>
-            </div></Card>
-        </>
-      )}
+      <TranslatedContent locale={localeValue}>
+        {page === "communications" ? (
+          // Communications (user request 2026-12-17): the shared workspace; reach is limited to the caller's branch by the database.
+          <Suspense fallback={<CommunicationsLoading locale={localeValue} messages={messages} />}>
+            <CommunicationsPage locale={localeValue} messages={messages} initialContactId={contactId} retryHref="/communications" />
+          </Suspense>
+        ) : page === "work" ? (
+          // My work: renders its own header with the add-task button.
+          <WorkerWorkContent locale={localeValue} messages={messages} userId={user.id} role={user.role} branchId={user.branchId} focusId={workId} />
+        ) : page === "excellence" ? (
+          // لوحة التميز والتقييم (2026-12-09): replaces the empty "نقاط التميز والتقييم" page at the same route.
+          <ExcellencePage locale={localeValue} messages={messages} user={user} />
+        ) : page === "trips" && hasPermission(user.role, "trips:own") ? (
+          // Worker trips (2026-12-09) and Driver trips (2026-12-10): the shared My Trips page; Drivers get the start/end form with odometer.
+          <MyTripsPage locale={localeValue} messages={messages} user={user} taskId={taskId} />
+        ) : page === "vehicle" && hasPermission(user.role, "trips:own") ? (
+          <DriverVehicleView locale={localeValue} messages={messages} vehicle={vehicle} />
+        ) : canReadNotifications ? (
+          <NotificationsTabs
+            locale={localeValue}
+            initialFeed={feed}
+            viewerId={user.id}
+            initialFeedFailed={feed === null}
+            tabListLabel={title}
+            operationalLabel={messages.notificationsCenter.operationalTitle}
+            urgentLabel={messages.notificationsCenter.urgentLabel}
+            accountRequestsLabel={messages.accountReview.title}
+            notificationsMessages={messages}
+            showAccounts={false}
+            title={title}
+            description={messages.assignments.notificationsDescription}
+            linkSection="field"
+          />
+        ) : (
+          <>
+            <DashboardHeader title={title} description={messages.dashboard.noDataDescription} messages={messages} showControls={false} showHeaderImage={false} />
+            <Card aria-labelledby="field-empty-title"><div className="empty-state centered">
+                <strong id="field-empty-title">{messages.dashboard.noDataTitle}</strong>
+                <p>{messages.dashboard.noDataDescription}</p>
+              </div></Card>
+          </>
+        )}
+      </TranslatedContent>
     </AppShell>
   );
 }

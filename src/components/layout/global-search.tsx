@@ -1,5 +1,6 @@
 "use client";
 
+import type { ContentText } from "@/features/translation/model";
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { fieldPageTitle } from "@/components/layout/field-page-title";
@@ -10,6 +11,7 @@ import { ADMIN_PAGE_KEYS, APPLICATIONS_PAGE_KEYS, DEVELOPER_PAGE_KEYS, FOLLOWUP_
 import type { Messages } from "@/i18n/types";
 import { isFieldRole, type SystemRoleKey } from "@/lib/roles";
 import { READ_TIMEOUT_MS } from "@/lib/http/read-timeout";
+import { useContentText } from "@/components/i18n/content-text";
 
 type SearchContext = Readonly<{ locale: Locale; messages: Messages; role: SystemRoleKey }>;
 const Context = createContext<SearchContext | null>(null);
@@ -41,14 +43,14 @@ function pagesOf({ messages, role }: SearchContext): { title: string; href: stri
   return [...own, profile];
 }
 
-function toRow(item: SearchItem, { locale, messages }: SearchContext): Row {
-  const type = item.taskType ? taskTypeName(item.taskType, item.taskTypeNames, locale, messages.monitor.taskTypes) : null;
-  const title = item.title ?? type ?? messages.search.untitled;
+function toRow(item: SearchItem, { locale, messages }: SearchContext, tx: ContentText): Row {
+  const type = item.taskType ? tx(taskTypeName(item.taskType, item.taskTypeNames, locale, messages.monitor.taskTypes)) : null;
+  const title = tx(item.title) ?? type ?? messages.search.untitled;
   const note = [
     item.role ? messages.navigation.roles[item.role] : null,
     item.stage ? messages.fleet.stages[item.stage] : null,
     type === title ? null : type,
-    ...item.details,
+    ...item.details.map((detail) => tx(detail)),
   ].filter(Boolean).join(" · ");
   return { key: `${item.kind}:${item.id}`, group: item.kind, title, note, href: item.href };
 }
@@ -64,6 +66,7 @@ export function GlobalSearch({ onNavigate }: Readonly<{ onNavigate?: () => void 
 }
 
 function SearchField({ context, onNavigate }: Readonly<{ context: SearchContext; onNavigate?: () => void }>) {
+  const tx = useContentText();
   const { messages, role } = context;
   const copy = messages.search;
   const router = useRouter();
@@ -108,8 +111,8 @@ function SearchField({ context, onNavigate }: Readonly<{ context: SearchContext;
   const rows = useMemo<Row[]>(() => {
     if (!query) return [];
     const pages = pagesOf(context).filter((page) => matchesText(query, [page.title])).map((page): Row => ({ key: `page:${page.href}`, group: "page", title: page.title, note: "", href: page.href }));
-    return [...pages, ...(results?.items ?? []).map((item) => toRow(item, context))];
-  }, [context, query, results]);
+    return [...pages, ...(results?.items ?? []).map((item) => toRow(item, context, tx))];
+  }, [context, query, results, tx]);
   const shown = open && query !== null;
   const selected = Math.min(active, rows.length - 1);
   const optionId = (index: number) => `${listId}-${index}`;

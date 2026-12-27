@@ -4,6 +4,7 @@ import { isTicketId } from "@/features/support/model";
 import { loadSupportWorkspace, reportSupportError, supportActorOf, supportErrorFrom } from "@/features/support/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 type Props = Readonly<{
   locale: Locale;
@@ -19,7 +20,7 @@ type Props = Readonly<{
 export async function SupportPage({ locale, messages, user, title, initialTicketId }: Props) {
   const actor = supportActorOf(user);
   if (!user.permissions.includes("support:use")) {
-    return <SupportWorkspace locale={locale} messages={messages} title={title} currentUserId={user.id} canManage={false} state={{ kind: "error", reason: "forbidden" }} />;
+    return <TranslatedContent locale={locale}><SupportWorkspace locale={locale} messages={messages} title={title} currentUserId={user.id} canManage={false} state={{ kind: "error", reason: "forbidden" }} /></TranslatedContent>;
   }
   let state: Parameters<typeof SupportWorkspace>[0]["state"];
   try {
@@ -31,14 +32,16 @@ export async function SupportPage({ locale, messages, user, title, initialTicket
     state = { kind: "error", reason: reason === "notConfigured" ? "notConfigured" : "unavailable" };
   }
   return (
-    <SupportWorkspace
-      locale={locale}
-      messages={messages}
-      title={title}
-      currentUserId={user.id}
-      canManage={actor.manage}
-      state={state}
-      initialTicketId={isTicketId(initialTicketId) ? initialTicketId : undefined}
-    />
+    <TranslatedContent locale={locale}>
+      <SupportWorkspace
+        locale={locale}
+        messages={messages}
+        title={title}
+        currentUserId={user.id}
+        canManage={actor.manage}
+        state={state}
+        initialTicketId={isTicketId(initialTicketId) ? initialTicketId : undefined}
+      />
+    </TranslatedContent>
   );
 }

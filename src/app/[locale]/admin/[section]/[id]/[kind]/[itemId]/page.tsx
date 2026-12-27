@@ -1,13 +1,14 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { BranchPersonPage, BranchVehiclePage } from "@/components/admin/branch-profiles";
-import { AppShell } from "@/components/layout/app-shell";
+import { AppShell } from "@/components/layout/page-shell";
 import { hasPermission } from "@/features/auth/permissions";
 import { requireUser } from "@/features/auth/session";
 import { isUuid } from "@/features/tracking/model";
 import { getMessages } from "@/i18n/dictionaries";
 import { isLocale } from "@/i18n/config";
 import { Card } from "@/components/layout/card";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 /**
  * Profiles opened from the Admin branch page:
@@ -27,11 +28,13 @@ export default async function AdminBranchProfileRoute({ params }: { params: Prom
 
   return (
     <AppShell locale={localeParam} messages={messages} activeRole="admin" activeAdminPage="branches" user={user}>
-      <Suspense fallback={loading}>
-        {kind === "team"
-          ? <BranchPersonPage {...base} userId={itemId} manager={hasPermission(user.role, "accounts:manage") && !user.viewedBy ? { viewerId: user.id } : null} />
-          : <BranchVehiclePage {...base} vehicleId={itemId} canSave={hasPermission(user.role, "saved:use")} />}
-      </Suspense>
+      <TranslatedContent locale={localeParam}>
+        <Suspense fallback={loading}>
+          {kind === "team"
+            ? <BranchPersonPage {...base} userId={itemId} manager={hasPermission(user.role, "accounts:manage") && !user.viewedBy ? { viewerId: user.id } : null} />
+            : <BranchVehiclePage {...base} vehicleId={itemId} canSave={hasPermission(user.role, "saved:use")} />}
+        </Suspense>
+      </TranslatedContent>
     </AppShell>
   );
 }

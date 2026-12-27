@@ -63,6 +63,7 @@ import { GlobalSearchProvider } from "@/components/layout/global-search";
 import { MobileTopbarSearch } from "@/components/layout/mobile-topbar-search";
 import type { FeedLinkSection } from "@/components/admin/feed-item-href";
 import { ViewOnlyProvider } from "./view-only";
+import { useContentText } from "@/components/i18n/content-text";
 
 type AppShellProps = Readonly<{
   children: ReactNode;
@@ -177,6 +178,7 @@ function NavCount({ value, label }: Readonly<{ value: number | null | undefined;
 }
 
 export function AppShell({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeApplicationsPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeSettings = false, activeFieldPage, user, taskOnly = false }: AppShellProps) {
+  const tx = useContentText();
   const currentRole = activeRole ?? user.role ?? "followup";
   // Changes made by others show at once (user request 2026-12-21): the badges, the feed, and the page itself.
   useLiveConnection({ id: user.id, role: user.role, branchId: user.branchId, viewed: Boolean(user.viewedBy) });
@@ -233,7 +235,7 @@ export function AppShell({ children, locale, messages, activeRole, activeAdminPa
     }
   };
   const fieldNavCount = (page: FieldPageKey) => (page === "dashboard" ? badge("newTasks", badgeLabels.newTasks) : sharedNavCount(page));
-  const profileBranch = user.profile?.branch?.trim() || null;
+  const profileBranch = tx(user.profile?.branch)?.trim() || null;
   const profileName = user.name ?? messages.navigation.roles[user.role ?? currentRole];
   const profileDetail = user.role ? [messages.navigation.roles[user.role], profileBranch].filter(Boolean).join(" · ") : null;
   const fieldRole = isFieldRole(user.role) ? user.role : null;

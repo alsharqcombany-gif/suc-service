@@ -19,7 +19,7 @@ import {
   defaultPhotoMinimums, detectVoiceType, durationMinutes, isWashTaskType, MAX_PHOTOS, parseFinishInput, parseTaskEdit, SUBMITTED_STATUSES, summarizeToday, TASK_TYPES, VOICE_MAX_BYTES, WORK_STATUSES,
   type ConditionItem, type ConditionValue, type FuelLevel, type ReviewError, type StartInput, type TaskType, type PhotoMinimums, type TaskTypeNames, type TaskTypeOption,
   type PhotoPhase, type WorkDecision, type WorkError, type WorkerDashboardData, type WorkerSummary, type WorkReport, type WorkStatus,
-  REVIEW_PAGE,
+  REVIEW_PAGE, readingsAsked, takeReadings, type ReadingRule, type TaskReadings,
   type ReviewCursor,
 } from "./model";
 import { loadAccounts } from "@/features/auth/account-directory";
@@ -105,6 +105,21 @@ function taskMinimums(row: Pick<ReportRow, "task_type" | "min_photos_before" | "
   return { before: row.min_photos_before ?? fallback.before, after: row.min_photos_after ?? fallback.after };
 }
 
+/** `readings` (migration 20261227190000) is not applied yet: the column is unknown, and no type asks for any. */
+const missingReadings = (code: string | undefined) => code === "42703" || code === "PGRST204";
+
+type ReadingsRow = { id: string; required_readings: ReadingRule | null; readings: TaskReadings };
+
+/** The readings each report was asked for and given. */
+async function loadReadings(client: Client, reportIds: readonly string[]): Promise<Map<string, ReadingsRow>> {
+  const { data, error } = await inChunks([...reportIds], (chunk) => client.from("worker_work_reports").select("id,required_readings,readings").in("id", chunk));
+  if (error) {
+    if (missingReadings(error.code)) return new Map();
+    throw new WorkStoreError("readings", error.code);
+  }
+  return new Map(((data ?? []) as ReadingsRow[]).map((row) => [row.id, row]));
+}
+
 /** Adds every report's photos (before / after; a legacy single photo counts as "after"), voice recordings, and participant names. */
 async function toReports(client: Client, rows: readonly ReportRow[]): Promise<WorkReport[]> {
   if (rows.length === 0) return [];
@@ -129,13 +144,14 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
 
   const now = Date.now();
   const cancelled = rows.filter((row) => row.status === "cancelled").map((row) => row.id);
-  const [signedPhotos, signedVoices, names, holds, transferred] = await Promise.all([
+  const [signedPhotos, signedVoices, names, holds, transferred, readings] = await Promise.all([
     signFiles(client, PHOTO_BUCKET, allPhotos, SIGNED_URL_SECONDS),
     signFiles(client, VOICE_BUCKET, voices, SIGNED_URL_SECONDS),
     displayNames(client, [...people]),
     loadHolds(client, rows.map((row) => row.id)),
     // Cancelled tasks that a fault report transferred to maintenance (2026-12-22); before that migration, none.
     transferredTaskIds(cancelled).catch((error: unknown) => { reportWorkError("transferred", error); return new Set<string>(); }),
+    loadReadings(client, rows.map((row) => row.id)),
   ]);
   const signed = (paths: readonly string[]) => paths.map((path) => signedPhotos.urls.get(path)).filter((url): url is string => Boolean(url));
   return rows.map((row) => ({
@@ -169,6 +185,8 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
     inspection: row.odometer_km !== null && row.fuel_level !== null && row.condition_check !== null
       ? { odometerKm: row.odometer_km, fuelLevel: row.fuel_level, condition: row.condition_check, damageNotes: row.damage_notes }
       : null,
+    readingRule: readings.get(row.id)?.required_readings ?? undefined,
+    readings: readings.get(row.id)?.readings,
     interrupts: row.interrupts,
     holds: summarizeHolds(holds.get(row.id) ?? [], now),
     ...(row.voice_path && signedVoices.gone.has(row.voice_path) ? { voiceGone: true } : {}),
@@ -186,16 +204,16 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
  * (Car Wash accounts, user decision 2026-12-19; `isWashTaskType`).
  */
 export async function listTaskTypeOptions(branchId: string | null, washOnly = false): Promise<TaskTypeOption[]> {
-  const [{ data, error }, images] = await Promise.all([
-    createSupabaseAdminClient().from("worker_task_types").select("key,builtin,names,min_photos_before,min_photos_after,allotted_minutes,branch_id,created_at").eq("hidden", false).limit(500),
-    loadTaskTypeImages(),
-  ]);
+  const columns = "key,builtin,names,min_photos_before,min_photos_after,allotted_minutes,branch_id,created_at";
+  const read = (list: string) => createSupabaseAdminClient().from("worker_task_types").select(list).eq("hidden", false).limit(500);
+  const [first, images] = await Promise.all([read(`${columns},readings`), loadTaskTypeImages()]);
+  const { data, error } = first.error && missingReadings(first.error.code) ? await read(columns) : first;
   if (error) throw new WorkStoreError("types", error.code);
   const order = (key: string) => (TASK_TYPES as readonly string[]).indexOf(key);
-  return ((data ?? []) as { key: TaskType; builtin: boolean; names: TaskTypeNames | null; min_photos_before: number; min_photos_after: number; allotted_minutes: number | null; branch_id: string | null; created_at: string }[])
+  return ((data ?? []) as unknown as { key: TaskType; builtin: boolean; names: TaskTypeNames | null; min_photos_before: number; min_photos_after: number; allotted_minutes: number | null; branch_id: string | null; created_at: string; readings?: ReadingRule }[])
     .filter((row) => typeAvailableInBranch(row.branch_id, branchId) && (!washOnly || isWashTaskType(row.key, row.names)))
     .sort((a, b) => Number(b.builtin) - Number(a.builtin) || (a.builtin ? order(a.key) - order(b.key) : a.created_at.localeCompare(b.created_at)))
-    .map((row) => ({ key: row.key, names: row.names, minPhotos: { before: row.min_photos_before, after: row.min_photos_after }, allottedMinutes: row.allotted_minutes, imageUrl: images.get(row.key) ?? null }));
+    .map((row) => ({ key: row.key, names: row.names, minPhotos: { before: row.min_photos_before, after: row.min_photos_after }, allottedMinutes: row.allotted_minutes, readings: row.readings, imageUrl: images.get(row.key) ?? null }));
 }
 
 export type VehicleChoice = Readonly<{ id: string; plate: string; branch: string | null }>;
@@ -339,11 +357,16 @@ const SAME_DAY_INDEX = "worker_work_reports_vehicle_type_day_idx";
  */
 export async function startTask(workerId: string, branchId: string | null, input: StartInput, voice: Voice | null, branchIds: readonly string[] = branchId ? [branchId] : [], washOnly = false): Promise<{ ok: true; id: string } | { ok: false; error: WorkError }> {
   const client = createSupabaseAdminClient();
-  const type = await client.from("worker_task_types").select("hidden,branch_id,names").eq("key", input.taskType).maybeSingle();
+  const readType = (columns: string) => client.from("worker_task_types").select(columns).eq("key", input.taskType).maybeSingle();
+  let type = await readType("hidden,branch_id,names,readings");
+  if (type.error && missingReadings(type.error.code)) type = await readType("hidden,branch_id,names");
   if (type.error) throw new WorkStoreError("type", type.error.code);
-  const typeRow = type.data as { hidden: boolean; branch_id: string | null; names: TaskTypeNames | null } | null;
+  const typeRow = type.data as unknown as { hidden: boolean; branch_id: string | null; names: TaskTypeNames | null; readings?: ReadingRule } | null;
   if (!typeRow || typeRow.hidden || !typeAvailableInBranch(typeRow.branch_id, branchId)) return { ok: false, error: "invalidTaskType" };
   if (washOnly && !isWashTaskType(input.taskType, typeRow.names)) return { ok: false, error: "invalidTaskType" };
+  const askedBefore = readingsAsked(typeRow.readings, "before");
+  const before = takeReadings(input.readings, askedBefore);
+  if (!before.ok) return before;
   if (input.vehicleId) {
     // Only a vehicle of the task's branches (branch isolation, 2026-12-15; Sakaka branches for a Car Wash, 2026-12-19).
     const { data, error } = await client.from("vehicles").select("id").eq("id", input.vehicleId).in("branch_id", branchIds.length > 0 ? [...branchIds] : [NO_BRANCH]).maybeSingle();
@@ -400,6 +423,7 @@ export async function startTask(workerId: string, branchId: string | null, input
     voice_path: voicePath,
     voice_content_type: voiceContentType,
     voice_size_bytes: voice ? voice.bytes.byteLength : null,
+    ...(askedBefore.length > 0 ? { readings: { before: before.value } } : {}),
   }).select("id").single();
   if (error || !data) {
     if (voicePath) await client.storage.from(VOICE_BUCKET).remove([voicePath]);
@@ -490,6 +514,13 @@ export async function finishTask(workerId: string, reportId: string, raw: Readon
   const min = taskMinimums(task);
   if (before < min.before) return { ok: false, error: "beforePhotosRequired" };
   if (after < min.after) return { ok: false, error: "photosRequired" };
+  const own = (await loadReadings(client, [reportId])).get(reportId);
+  const askedAfter = readingsAsked(own?.required_readings, "after");
+  const given = takeReadings(input.readings, askedAfter);
+  if (!given.ok) return given;
+  const odometerBefore = own?.readings.before?.odometer;
+  const odometerAfter = given.value.odometer;
+  if (typeof odometerBefore === "number" && typeof odometerAfter === "number" && odometerAfter < odometerBefore) return { ok: false, error: "odometerLower" };
 
   const holds = (await loadHolds(client, [reportId])).get(reportId) ?? [];
   const now = Date.now();
@@ -502,6 +533,7 @@ export async function finishTask(workerId: string, reportId: string, raw: Readon
     fuel_level: input.inspection?.fuelLevel ?? null,
     condition_check: input.inspection?.condition ?? null,
     damage_notes: input.inspection?.damageNotes ?? null,
+    ...(askedAfter.length > 0 ? { readings: { ...own?.readings, after: given.value } } : {}),
   }).eq("id", reportId).eq("worker_id", workerId).eq("status", "in_progress").select("id,status");
   if (error) {
     if (holdErrorOf(error.message) === "onHold") return { ok: false, error: "onHold" };

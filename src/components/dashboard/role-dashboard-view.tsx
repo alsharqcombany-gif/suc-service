@@ -1,6 +1,6 @@
 import { ApplicationsDashboardPage } from "@/components/applications/pages";
 import "server-only";
-import { AppShell } from "@/components/layout/app-shell";
+import { AppShell } from "@/components/layout/page-shell";
 import { AdminDashboard } from "@/components/dashboard/admin-dashboard";
 import { FieldDashboard } from "@/components/dashboard/field-dashboard";
 import { FollowupDashboardPage } from "@/components/followup/pages";
@@ -32,6 +32,7 @@ import { getMessages } from "@/i18n/dictionaries";
 import type { Messages } from "@/i18n/types";
 import type { Locale } from "@/i18n/config";
 import { isFieldRole, type DashboardKey } from "@/lib/roles";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -46,20 +47,24 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
   const messages = await getMessages(locale);
 
   // An active task is the only thing its Worker or Driver sees until it is completed (user request 2026-12-20).
-  if ((user.role === "worker" || user.role === "driver") && (await isLimitedToTask(user))) return <ActiveTaskDashboard locale={locale} messages={messages} user={user} role={user.role} />;
+  if ((user.role === "worker" || user.role === "driver") && (await isLimitedToTask(user))) return <TranslatedContent locale={locale}><ActiveTaskDashboard locale={locale} messages={messages} user={user} role={user.role} /></TranslatedContent>;
 
   const single = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
   if (role === "followup") {
     return (
       <AppShell locale={locale} messages={messages} activeRole={role} activeFollowupPage="dashboard" user={user}>
-        <FollowupDashboardPage locale={locale} messages={messages} user={user} branch={single(query.branch)} period={single(query.period)} />
+        <TranslatedContent locale={locale}>
+          <FollowupDashboardPage locale={locale} messages={messages} user={user} branch={single(query.branch)} period={single(query.period)} />
+        </TranslatedContent>
       </AppShell>
     );
   }
   if (role === "applications") {
     return (
       <AppShell locale={locale} messages={messages} activeRole={role} activeApplicationsPage="dashboard" user={user}>
-        <ApplicationsDashboardPage locale={locale} messages={messages} />
+        <TranslatedContent locale={locale}>
+          <ApplicationsDashboardPage locale={locale} messages={messages} />
+        </TranslatedContent>
       </AppShell>
     );
   }
@@ -76,8 +81,10 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
     ]);
     return (
       <AppShell locale={locale} messages={messages} activeRole={role} activeSupervisorPage="dashboard" user={user}>
-        <SupervisorDashboard locale={locale} messages={messages} cards={cards} workshops={workshops} generatedAt={new Date().toISOString()}
-          assignedPanel={assignments === undefined ? null : <MyAssignmentsPanel tasks={assignments} userId={user.id} locale={locale} messages={messages} />} />
+        <TranslatedContent locale={locale}>
+          <SupervisorDashboard locale={locale} messages={messages} cards={cards} workshops={workshops} generatedAt={new Date().toISOString()}
+            assignedPanel={assignments === undefined ? null : <MyAssignmentsPanel tasks={assignments} userId={user.id} locale={locale} messages={messages} />} />
+        </TranslatedContent>
       </AppShell>
     );
   }
@@ -98,13 +105,15 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
     );
     return (
       <AppShell locale={locale} messages={messages} activeRole={role} activeFieldPage="dashboard" user={user}>
-        {panels.includes("work-reports")
-          // Worker: live task summary, today's tasks, assigned tasks, and the add-task dialog.
-          ? <WorkerDashboardContent locale={locale} messages={messages} userId={user.id} role={user.role} branchId={user.branchId} assignments={assignments} />
-          : driverTrips
-            // Driver: trip summary, assigned tasks (Start trip), and ongoing trip.
-            ? <DriverDashboard locale={locale} messages={messages} summary={overview?.summary ?? null} tripsData={overview?.data ?? null} assignedPanel={assignedPanel} assignmentCounts={assignments ? countByStatus(assignments) : null} />
-            : <FieldDashboard role={role} messages={messages} livePanels={assignedPanel} />}
+        <TranslatedContent locale={locale}>
+          {panels.includes("work-reports")
+            // Worker: live task summary, today's tasks, assigned tasks, and the add-task dialog.
+            ? <WorkerDashboardContent locale={locale} messages={messages} userId={user.id} role={user.role} branchId={user.branchId} assignments={assignments} />
+            : driverTrips
+              // Driver: trip summary, assigned tasks (Start trip), and ongoing trip.
+              ? <DriverDashboard locale={locale} messages={messages} summary={overview?.summary ?? null} tripsData={overview?.data ?? null} assignedPanel={assignedPanel} assignmentCounts={assignments ? countByStatus(assignments) : null} />
+              : <FieldDashboard role={role} messages={messages} livePanels={assignedPanel} />}
+        </TranslatedContent>
       </AppShell>
     );
   }
@@ -125,16 +134,18 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
 
   return (
     <AppShell locale={locale} messages={messages} activeRole={role} activeAdminPage="dashboard" user={user}>
-      <AdminDashboard
-        locale={locale}
-        messages={messages}
-        data={dashboardData}
-        feed={feed}
-        notificationsHref={header.notificationsHref}
-        notificationCount={header.notificationCount}
-        viewAs={header.viewAs}
-        holdRequests={holds === undefined ? null : <HoldRequestsCard locale={locale} messages={messages} requests={holds} />}
-      />
+      <TranslatedContent locale={locale}>
+        <AdminDashboard
+          locale={locale}
+          messages={messages}
+          data={dashboardData}
+          feed={feed}
+          notificationsHref={header.notificationsHref}
+          notificationCount={header.notificationCount}
+          viewAs={header.viewAs}
+          holdRequests={holds === undefined ? null : <HoldRequestsCard locale={locale} messages={messages} requests={holds} />}
+        />
+      </TranslatedContent>
     </AppShell>
   );
 }
@@ -172,7 +183,9 @@ async function ActiveTaskDashboard({ locale, messages, user, role }: { locale: L
   ]);
   return (
     <AppShell locale={locale} messages={messages} activeRole={role} activeFieldPage="dashboard" user={user} taskOnly>
-      <ActiveTaskView locale={locale} messages={messages} role={role} userId={user.id} reports={reports} assignments={assignments} trips={trips} choices={{ vehicles, participants, branches, taskTypes }} />
+      <TranslatedContent locale={locale}>
+        <ActiveTaskView locale={locale} messages={messages} role={role} userId={user.id} reports={reports} assignments={assignments} trips={trips} choices={{ vehicles, participants, branches, taskTypes }} />
+      </TranslatedContent>
     </AppShell>
   );
 }

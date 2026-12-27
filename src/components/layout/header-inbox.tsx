@@ -10,6 +10,7 @@ import { readOnView, sortFeed, type Feed, type FeedItem, type FeedPulse } from "
 import { pulseNow } from "./notification-pulse";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useContentText } from "@/components/i18n/content-text";
 
 /**
  * Header notification bell and chat icon (user request 2026-12-13): live unread
@@ -195,6 +196,7 @@ function InboxPanel({ ref, id, panel, state, locale, messages, accountRequests, 
   onOpen: (item: FeedItem) => void;
   onClose: () => void;
 }>) {
+  const tx = useContentText();
   const controls = messages.headerControls;
   const copy = messages.notificationsCenter;
   const isMessages = panel === "messages";
@@ -220,7 +222,7 @@ function InboxPanel({ ref, id, panel, state, locale, messages, accountRequests, 
           <p className="header-inbox-state">{isMessages ? controls.noMessages : copy.emptyTitle}</p>
         ) : null}
         {items.map((item) => {
-          const { title: itemTitle, description } = describe(item, messages, locale);
+          const { title: itemTitle, description } = describe(item, messages, locale, tx);
           const urgent = item.priority === "urgent";
           const time = timeLabel(Date.parse(item.occurredAt), now, locale);
           return (

@@ -198,17 +198,37 @@ export async function listCenterOptions(client: Client): Promise<CenterOption[]>
     .map((row) => ({ id: row.id, name: row.name, kind: row.kind, technicians: row.technicians ?? [], branchId: row.branch_id }));
 }
 
-export type CardsWorkspace = Readonly<{ cards: CardSummary[]; branches: BranchOption[]; centers: CenterOption[]; faultTypes: FaultCategory[]; generatedAt: string }>;
+/** A vehicle offered for a new card. `hasOpenCard`: shown but not selectable, a vehicle has one open card at a time. */
+export type CardVehicleChoice = Readonly<{ id: string; plate: string; hasOpenCard: boolean }>;
+
+/**
+ * Vehicles the actor may open a card for, by plate, with the rule `maintenance_card_create` enforces: their own branch's
+ * vehicles, all of them for the branch's Supervisor, otherwise those assigned to them or to nobody.
+ */
+async function listCardVehicles(client: Client, actor: Actor): Promise<CardVehicleChoice[]> {
+  const scope = await loadScope(client, actor);
+  if (scope === "none") return [];
+  const { data, error } = await readAll((from, to) => {
+    let query = client.from("vehicles").select("id,plate_number,cards:maintenance_cards!vehicle_id(id)").eq("cards.status", "open");
+    if (scope !== "all") {
+      query = query.eq("branch_id", scope.branchId);
+      if (!scope.headsBranch) query = query.or(`supervisor_id.is.null,supervisor_id.eq.${scope.supervisorId}`);
+    }
+    return query.order("plate_number").order("id").range(from, to);
+  });
+  if (error) throw new MaintenanceStoreError("cardVehicles", error.code);
+  return (data as unknown as { id: string; plate_number: string; cards: { id: string }[] }[])
+    .map((row) => ({ id: row.id, plate: row.plate_number, hasOpenCard: row.cards.length > 0 }));
+}
+
+export type CardsWorkspace = Readonly<{ cards: CardSummary[]; vehicles: CardVehicleChoice[]; centers: CenterOption[]; faultTypes: FaultCategory[]; generatedAt: string }>;
 
 export async function loadCardsWorkspace(actor: Actor): Promise<CardsWorkspace> {
   const client = createSupabaseAdminClient();
-  const [cards, allBranches, centers, faultTypes, ownBranch] = await Promise.all([
-    listCards(client, actor), listBranchOptions(client), listCenterOptions(client), listFaultCategories(),
-    actor.unrestricted ? Promise.resolve(null) : serverBranchOf(client, actor.id),
+  const [cards, vehicles, centers, faultTypes] = await Promise.all([
+    listCards(client, actor), listCardVehicles(client, actor), listCenterOptions(client), listFaultCategories(),
   ]);
-  // A supervisor opens cards only in their own branch (branch isolation, 2026-12-15; enforced by maintenance_card_create).
-  const branches = actor.unrestricted ? allBranches : allBranches.filter((branch) => branch.id === ownBranch);
-  return { cards, branches, centers, faultTypes, generatedAt: new Date().toISOString() };
+  return { cards, vehicles, centers, faultTypes, generatedAt: new Date().toISOString() };
 }
 
 export type CardTask = Readonly<{ id: string; title: string; completedAt: string | null; completedBy: string | null; createdAt: string }>;

@@ -1,8 +1,9 @@
 import type { WalletMessages } from "@/i18n/types";
 
 export const wallet: WalletMessages = {
-  description: "Link your bank account so every amount you receive or spend is recorded at once, and attach the invoice photo and purpose of each expense.",
-  recordCash: "Record cash expense",
+  description: "Link your bank account to follow your balance and transactions",
+  overview: "An overview of your account and transactions",
+  recordCash: "Record expense",
   loadError: "The account could not be loaded. Try again later.",
   stats: {
     balance: "Current balance",
@@ -13,6 +14,17 @@ export const wallet: WalletMessages = {
     needsInvoiceNote: "Expenses without an invoice or purpose",
     month: "This month: in {in} · out {out}",
     allTime: "Since the start",
+  },
+  connect: {
+    title: "Link your bank account",
+    description: "Link your bank account to follow your balance, transfers and expenses easily.",
+    action: "Link bank account",
+  },
+  manage: {
+    title: "Manage link",
+    description: "The link, pasting a message the phone did not send, and the last messages received.",
+    tabs: { link: "Link", paste: "Paste message", messages: "Last messages" },
+    close: "Close",
   },
   link: {
     title: "Link your bank account",
@@ -56,7 +68,7 @@ export const wallet: WalletMessages = {
       "Add the “Get Contents of URL” action and paste your private address.",
       "Set the method to POST and the request body to the message content, then save.",
     ],
-    testHint: "To test: wait for the bank's next message, or paste an old one under “Paste a bank message”.",
+    testHint: "To test: wait for the bank's next message, or open “Manage link” › “Paste message” and paste an old one.",
     done: "Done",
   },
   paste: {
@@ -80,8 +92,8 @@ export const wallet: WalletMessages = {
   },
   history: {
     title: "Account history",
-    description: "Every amount received or spent, newest first.",
-    empty: "No transactions yet.",
+    description: "All transactions in order of time",
+    empty: "No transactions to show",
     columns: { code: "Transaction", date: "Date", amount: "Amount", details: "Details", purpose: "Purpose", invoice: "Invoice", actions: "Action" },
     viewInvoice: "View invoice",
     noInvoice: "No invoice",
@@ -237,15 +249,6 @@ export const wallet: WalletMessages = {
       edit: "Edit",
     },
     units: { piece: "piece", set: "set", liter: "liter", box: "box", meter: "meter", kg: "kg" },
-    movements: {
-      title: "Latest movements",
-      empty: "No movements yet.",
-      in: "In",
-      out: "Used",
-      card: "Card #{number}",
-      entry: "From expense {code}",
-      after: "Left: {quantity}",
-    },
     form: {
       newTitle: "New part",
       editTitle: "Edit part",

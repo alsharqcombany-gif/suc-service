@@ -1,3 +1,4 @@
+import type { ContentText } from "@/features/translation/model";
 import { REPORT_TIME_ZONE, formatDayKey, formatMonthKey, summarizeMonthDays, type BranchMonthRow, type DayMonthRow, type DayMonthSummary, type EmployeeMonthRow, type EmployeeRole, type ReportRow } from "@/features/reports/model";
 import type { ExportCell, ExportDocument, ExportSection } from "@/features/reports/export";
 import type { MonthReportData } from "@/features/reports/server";
@@ -77,6 +78,8 @@ export type ExportContext = Readonly<{
   branches: readonly BranchMonthRow[];
   supervisors: Readonly<Record<string, string>>;
   includeFinancial: boolean;
+  /** Branch names in the reader's language. */
+  tx: ContentText;
 }>;
 
 const generatedOf = ({ copy, generatedAt }: ExportContext) => copy.exportGenerated.replace("{time}", generatedAt);
@@ -103,7 +106,7 @@ export function dailyExportDocument(context: ExportContext, reportRows: readonly
   const sections = branches.map((branch): ExportSection => {
     const summary = summarizeMonthDays(reportRows.filter((row) => row.branchId === branch.branchId), month);
     return {
-      facts: branchFacts(context, branch.branchId, branch.branchName),
+      facts: branchFacts(context, branch.branchId, context.tx(branch.branchName)),
       table: {
         groups: groupsOf(2, groups, (group) => copy.groups[group], (group) => columns.filter((column) => column.group === group).length),
         columns: [copy.dayColumns.date, copy.exportWeekday, ...columns.map((column) => copy.dayColumns[column.id])],
@@ -127,7 +130,7 @@ export function employeesExportDocument(context: ExportContext, rows: readonly E
   const groups = [...new Set(EMPLOYEE_COLUMNS.map((column) => column.group))];
   const parts: { branchId: string | null; name: string; rows: readonly EmployeeMonthRow[] }[] = branches.map((branch) => ({
     branchId: branch.branchId,
-    name: branch.branchName,
+    name: context.tx(branch.branchName),
     rows: rows.filter((row) => row.branchId === branch.branchId),
   }));
   const unplaced = rows.filter((row) => !row.branchId || !branches.some((branch) => branch.branchId === row.branchId));
@@ -142,7 +145,7 @@ export function employeesExportDocument(context: ExportContext, rows: readonly E
         rowIndex + 1,
         row.name,
         roleLabels[row.role],
-        row.branchName ?? copy.noBranch,
+        context.tx(row.branchName) ?? copy.noBranch,
         ...EMPLOYEE_COLUMNS.map((column) => {
           const value = column.value(row);
           if (value === null && column.id === "rating") return copy.notRated;
@@ -172,8 +175,9 @@ export function currentReportDocument(input: Readonly<{
   role: EmployeeRole | null;
   now: number;
   data: MonthReportData;
+  tx: ContentText;
 }>): CurrentReport {
-  const { messages, locale, tab, month, role, now, data } = input;
+  const { messages, locale, tab, month, role, now, data, tx } = input;
   const copy = messages.reportsPage.monthly;
   const context: ExportContext = {
     copy,
@@ -187,6 +191,7 @@ export function currentReportDocument(input: Readonly<{
     branches: data.branchSummary.rows,
     supervisors: data.supervisors,
     includeFinancial: data.includeFinancial,
+    tx,
   };
   const document = tab === "employees"
     ? employeesExportDocument(context, role ? data.employees.filter((row) => row.role === role) : data.employees, messages.navigation.roles)

@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { WorkShiftsCard } from "@/components/availability/work-shifts-card";
 import { TaskEvaluationAdmin } from "@/components/excellence/task-evaluation-admin";
-import { AppShell } from "@/components/layout/app-shell";
+import { AppShell } from "@/components/layout/page-shell";
 import { FaultManagementAdmin } from "@/components/maintenance/fault-management-admin";
 import { hasPermission } from "@/features/auth/permissions";
 import { requireUser } from "@/features/auth/session";
@@ -13,6 +13,7 @@ import { listFaultCategories, reportFaultTypeError } from "@/features/maintenanc
 import { listBranchChoices, reportWorkError } from "@/features/work/server";
 import { getLocalizedPath, isLocale } from "@/i18n/config";
 import { getMessages } from "@/i18n/dictionaries";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 /**
  * Admin → Settings (user request 2026-12-23): the system options that used to follow the personal
@@ -52,14 +53,16 @@ export default async function AccountSettingsPage({ params }: { params: Promise<
 
   return (
     <AppShell locale={locale} messages={messages} activeRole={user.role} activeSettings activeAdminPage={null} user={user}>
-      <section className="account-profile-page">
-        <header className="account-profile-heading">
-          <div><h1>{messages.onboarding.settingsTitle}</h1><p>{messages.onboarding.settingsDescription}</p></div>
-        </header>
-        {workShifts !== undefined ? <WorkShiftsCard locale={locale} messages={messages} shifts={workShifts} /> : null}
-        {faultCategories !== undefined ? <FaultManagementAdmin locale={locale} messages={messages} categories={faultCategories} reportCategories={faultReportCategories ?? null} /> : null}
-        {taskTypes !== undefined ? <TaskEvaluationAdmin locale={locale} messages={messages} types={taskTypes} branches={branches ?? null} evaluations={evaluations ?? null} stars={stars ?? null} workers={workers ?? null} /> : null}
-      </section>
+      <TranslatedContent locale={locale}>
+        <section className="account-profile-page">
+          <header className="account-profile-heading">
+            <div><h1>{messages.onboarding.settingsTitle}</h1><p>{messages.onboarding.settingsDescription}</p></div>
+          </header>
+          {workShifts !== undefined ? <WorkShiftsCard locale={locale} messages={messages} shifts={workShifts} /> : null}
+          {faultCategories !== undefined ? <FaultManagementAdmin locale={locale} messages={messages} categories={faultCategories} reportCategories={faultReportCategories ?? null} /> : null}
+          {taskTypes !== undefined ? <TaskEvaluationAdmin locale={locale} messages={messages} types={taskTypes} branches={branches ?? null} evaluations={evaluations ?? null} stars={stars ?? null} workers={workers ?? null} /> : null}
+        </section>
+      </TranslatedContent>
     </AppShell>
   );
 }

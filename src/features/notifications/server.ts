@@ -10,7 +10,7 @@ import { loadTicketFeed } from "@/features/support/server";
 import type { NotificationCategory, NotificationPriority } from "@/i18n/types";
 import { delayFloor, type Delay } from "@/features/delays/model";
 import { listDecidedExtensions, listOpenDelays, listPendingExtensions, loadDelaySettings } from "@/features/delays/server";
-import { DAY_MS, EARLIER_PAGE_SIZE, STALE_TICKET_DAYS, appealItemId, delayItemId, extensionItemId, feedDayStart, feedPage, holdItemId, idleDays, isAfterCursor, messagePreview, sortFeed, staleItemId, taskItemId, tripItemId, type Feed, type FeedCursor, type FeedItem, type FeedParts } from "./model";
+import { DAY_MS, EARLIER_PAGE_SIZE, STALE_TICKET_DAYS, appealItemId, delayItemId, extensionItemId, feedDayStart, feedPage, holdItemId, idleDays, isAfterCursor, sortFeed, staleItemId, taskItemId, tripItemId, type Feed, type FeedCursor, type FeedItem, type FeedParts } from "./model";
 import { REMINDER_LEAD_MS, taskAlertsFor } from "./alerts";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
 
@@ -127,7 +127,7 @@ async function messageItems(client: Client, readerId: string, now: number): Prom
       read: pending === undefined,
       contactId,
       senderName: names.get(contactId)?.name ?? "—",
-      preview: messagePreview(latest.body),
+      preview: latest.body,
       unreadCount: pending?.count ?? 0,
       ...(latest.attachment_kind === "image" || latest.attachment_kind === "voice" ? { attachment: latest.attachment_kind } : {}),
     };
@@ -157,7 +157,7 @@ async function groupItems(now: number): Promise<FeedItem[]> {
       read: row.unread_count === 0,
       contactId: row.id,
       senderName: row.name,
-      preview: row.last_message_deleted ? "" : messagePreview(row.last_message_body ?? ""),
+      preview: row.last_message_deleted ? "" : row.last_message_body ?? "",
       unreadCount: row.unread_count,
       ...(row.last_message_kind === "image" || row.last_message_kind === "voice" ? { attachment: row.last_message_kind } : {}),
     }));
@@ -307,7 +307,7 @@ async function taskItems(client: Client, readerId: string, now: number): Promise
   const missedItems = missedRows.map((row): FeedItem => ({
     id: taskItemId(row.task.id, "missed", Date.parse(row.resolved_at)), source: "task", category: "tasks", priority: "normal",
     occurredAt: new Date(row.resolved_at).toISOString(), read: false, taskId: row.task.id, branchId: row.task.branch_id, cardId: row.task.maintenance_card_id,
-    alert: "missed", description: messagePreview(row.task.description), person: null, dueAt: null, mine: true, starLost: row.penalty_stars > 0,
+    alert: "missed", description: row.task.description, person: null, dueAt: null, mine: true, starLost: row.penalty_stars > 0,
   }));
   if (rows.size === 0) return missedItems;
 
@@ -331,7 +331,7 @@ async function taskItems(client: Client, readerId: string, now: number): Promise
     branchId: row.branch_id,
     cardId: row.maintenance_card_id,
     alert: alert.kind,
-    description: messagePreview(row.description),
+    description: row.description,
     person: name(alert.kind === "started" ? row.started_by : alert.kind === "completed" ? row.completed_by : row.assignee_id),
     dueAt: row.due_at,
     mine: alert.kind === "offer" || alert.kind === "dueSoon" || alert.kind === "startsSoon" || row.created_by !== readerId,
@@ -365,7 +365,7 @@ async function holdItems(client: Client, readerId: string, decides: boolean, now
       id: holdItemId(row.id, state), source: "hold", category: "approvals", priority: "normal",
       occurredAt: new Date(state === "pending" ? row.requested_at : row.decided_at ?? row.requested_at).toISOString(), read: false,
       holdId: row.id, reportId: row.report_id, assignedTaskId: row.assigned_task_id, state, worker: names.get(row.worker_id)?.name ?? "—",
-      task: row.assigned ? messagePreview(row.assigned.description) : row.report?.title ? messagePreview(row.report.title) : null,
+      task: row.assigned ? row.assigned.description : row.report?.title || null,
       vehicle: (row.assigned ?? row.report)?.vehicle?.plate_number ?? null, mine: row.worker_id === readerId,
     };
   });
@@ -399,7 +399,7 @@ async function appealItems(client: Client, readerId: string, decides: boolean, n
       id: appealItemId(row.id, state), source: "appeal", category: "approvals", priority: "normal",
       occurredAt: new Date(state === "open" ? row.created_at : row.decided_at ?? row.created_at).toISOString(), read: false,
       appealId: row.id, reportId: row.report_id, state, worker: names.get(row.worker_id)?.name ?? "—",
-      task: row.report?.title ? messagePreview(row.report.title) : null, vehicle: row.report?.vehicle?.plate_number ?? null, mine: state !== "open",
+      task: row.report?.title || null, vehicle: row.report?.vehicle?.plate_number ?? null, mine: state !== "open",
     }];
   });
 }

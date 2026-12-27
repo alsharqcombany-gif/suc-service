@@ -9,6 +9,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { LEVEL_TONE } from "./card-delay-panel";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Action = "reason" | "note" | "resolve";
 
@@ -27,6 +28,7 @@ export function RoadIncidents({ locale, messages, delays, viewerId, canReview, n
   canReview: boolean;
   now: number;
 }>) {
+  const tx = useContentText();
   const copy = messages.delays;
   const format = formatters(locale);
   const router = useRouter();
@@ -62,9 +64,9 @@ export function RoadIncidents({ locale, messages, delays, viewerId, canReview, n
               <div>
                 <strong><bdi>{delay.plate ?? "—"}</bdi> — {copy.types[delay.type]}</strong>
                 <small>
-                  {[delay.branchName, delay.responsible ? fill(copy.panel.responsible, { name: delay.responsible }) : null, fill(copy.panel.since, { time: format.dateTime(delay.clockFrom) })].filter(Boolean).join(" · ")}
+                  {[tx(delay.branchName), delay.responsible ? fill(copy.panel.responsible, { name: delay.responsible }) : null, fill(copy.panel.since, { time: format.dateTime(delay.clockFrom) })].filter(Boolean).join(" · ")}
                 </small>
-                <small>{copy.panel.reason}: {delay.reason ?? copy.panel.noReason}</small>
+                <small>{copy.panel.reason}: {tx(delay.reason) ?? copy.panel.noReason}</small>
                 {open ? (
                   <form className="request-update-form" aria-label={open.action === "reason" ? copy.panel.recordReason : open.action === "resolve" ? copy.panel.resolve : copy.panel.addNote}
                     onSubmit={(event) => { event.preventDefault(); run(delay.id, open.action, text); }}>

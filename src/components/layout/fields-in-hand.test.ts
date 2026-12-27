@@ -9,7 +9,7 @@ import ts from "typescript";
  * a field by its form or dialog, or by `data-fills` / `data-unsaved` around it. A new field outside all of them fails
  * here: wrap it, or list it below when losing its value costs nothing.
  */
-const FIELDS = new Set(["input", "textarea", "select", "StarRatingInput", "PlateInput", "TaskPhotoField", "MultiSelect", "InvoiceInput", "ReasonComposer", "DescriptionComposer", "DestinationMap"]);
+const FIELDS = new Set(["input", "textarea", "select", "StarRatingInput", "PlateInput", "TaskPhotoField", "MultiSelect", "InvoiceInput", "ReasonComposer", "DescriptionComposer", "DestinationMap", "ReadingFields", "ReadingRuleFields"]);
 const HOLDERS = new Set(["form", "dialog", "FleetModal"]);
 const MARKS = ["data-fills", "data-unsaved"];
 
@@ -20,7 +20,7 @@ const NOTHING_TO_LOSE = [
   "applications/drivers-directory DriversDirectory", "dashboard/admin-dashboard-filters AdminDashboardFilters", "excellence/excellence-board ExcellenceBoard",
   "fleet/cards-workspace CardsWorkspace", "fleet/icon-select IconSelect", "fleet/my-trips-workspace MyTripsWorkspace", "fleet/workshops-workspace WorkshopsWorkspace",
   "followup/followup-dashboard FollowupDashboard", "followup/vehicles-workspace VehiclesWorkspace", "followup/worker-review WorkerDirectory",
-  "i18n/header-locale-switcher HeaderLocaleSwitcher", "i18n/locale-switcher LocaleSwitcher", "inventory/inventory-workspace InventoryWorkspace",
+  "i18n/account-language-card AccountLanguageCard", "i18n/header-locale-switcher HeaderLocaleSwitcher", "i18n/locale-switcher LocaleSwitcher", "inventory/inventory-workspace InventoryWorkspace",
   "layout/dashboard-header DashboardHeader", "layout/global-search SearchField", "people/profile-picture-field ProfilePictureField",
   "supervisor/supervisor-dashboard SupervisorDashboard", "support/support-workspace SupportWorkspace", "support/support-workspace TicketDetail",
   "wallet/accounts-review-workspace AccountsReviewWorkspace",
@@ -30,8 +30,8 @@ const INSIDE_A_FORM = [
   "auth/account-profile-form AccountProfileForm", "auth/birth-date-select BirthDateSelect", "auth/id-number-scanner IdNumberScanner", "auth/password-input PasswordInput", "availability/work-shifts-card ShiftForm",
   "communications/forward-dialog ForwardForm", "communications/group-dialogs PeoplePicker", "communications/group-dialogs CreateGroupForm", "communications/group-dialogs MembersPanel",
   "communications/group-dialogs EditForm", "communications/location-dialog LocationPicker", "driver/driver-start-trip DestinationPickerBody", "excellence/branch-evaluation-card BranchEvaluationCard",
-  "excellence/task-type-image-field TaskTypeImageField", "fleet/form-layout LocalizedNameFields", "fleet/multi-select MultiSelect", "fleet/plate-input PlateInput",
-  "support/support-workspace ImagePicker", "wallet/invoice-input InvoiceInput", "worker/reason-composer ReasonComposer", "worker/start-task-dialog ParticipantPicker",
+  "excellence/reading-rule-fields ReadingRuleFields", "excellence/task-type-image-field TaskTypeImageField", "fleet/form-layout LocalizedNameFields", "fleet/multi-select MultiSelect", "fleet/plate-input PlateInput",
+  "support/support-workspace ImagePicker", "wallet/invoice-input InvoiceInput", "worker/reading-fields ReadingFields", "worker/reason-composer ReasonComposer", "worker/start-task-dialog ParticipantPicker",
   "worker/task-photos TaskPhotoField", "worker/voice-recorder DescriptionComposer",
 ];
 const allowed = new Set([...NOTHING_TO_LOSE, ...INSIDE_A_FORM]);

@@ -97,6 +97,8 @@ export interface AccountGateway {
     locale: Locale;
     appMetadata: Record<string, unknown>;
   }): Promise<{ ok: true; userId: string } | { ok: false; reason: "exists" | "failed" }>;
+  /** Leaves the new account its one welcome notification, seen at the first sign-in. */
+  welcome(userId: string, fullName: string): Promise<void>;
 }
 
 /** One-way password hashing (bcrypt in production). */
@@ -281,6 +283,13 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
         onError("createAccount", error);
         await release();
         return { ok: false, error: "failed" };
+      }
+
+      // Only here, right after the account was created, so it is sent once. Best effort: never undoes an approval.
+      try {
+        await accounts.welcome(userId, request.fullName);
+      } catch (error) {
+        onError("welcome", error);
       }
 
       // Before the request row is deleted, so the device always finds one or the other.

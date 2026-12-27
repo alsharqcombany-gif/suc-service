@@ -1,6 +1,8 @@
 import { messageSummary } from "@/features/communications/text";
 import type { ReactNode } from "react";
-import { FEED_TIME_ZONE, feedPeriod, isAlarming, type FeedItem } from "@/features/notifications/model";
+import { useContentText } from "@/components/i18n/content-text";
+import type { ContentText } from "@/features/translation/model";
+import { FEED_TIME_ZONE, feedPeriod, isAlarming, isWelcome, messagePreview, type FeedItem } from "@/features/notifications/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
@@ -24,8 +26,10 @@ type Props = Readonly<{
   onAcknowledge?: (item: FeedItem) => void;
 }>;
 
-/** Title and description in the reader's language. */
-export function describe(item: FeedItem, messages: Messages, locale: Locale): { title: string; description: string } {
+/** Title and description in the reader's language; `translate` is the reader's `useContentText()`. */
+export function describe(item: FeedItem, messages: Messages, locale: Locale, translate: ContentText): { title: string; description: string } {
+  // The feed carries whole texts, which is how their translations are found; only what is shown is shortened.
+  const tx = ((text) => { const shown = translate(text); return shown ? messagePreview(shown) : shown; }) as ContentText;
   const copy = messages.notificationsCenter;
   const number = new Intl.NumberFormat(locale);
   switch (item.source) {
@@ -33,8 +37,8 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale): { 
       return {
         title: (item.unreadCount > 1 ? copy.messagesTitle.replace("{count}", number.format(item.unreadCount)) : copy.messageTitle).replace("{name}", item.senderName),
         description: item.attachment
-          ? [item.attachment === "image" ? messages.communicationsPage.imageLabel : messages.communicationsPage.voiceLabel, item.preview].filter(Boolean).join(" · ")
-          : messageSummary(item.preview, messages.communicationsPage.locationLabel),
+          ? [item.attachment === "image" ? messages.communicationsPage.imageLabel : messages.communicationsPage.voiceLabel, tx(item.preview)].filter(Boolean).join(" · ")
+          : messagePreview(messageSummary(translate(item.preview), messages.communicationsPage.locationLabel)),
       };
     case "delay": {
       const feed = messages.delays.feed;
@@ -45,10 +49,10 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale): { 
         description: [
           messages.delays.levelLabel.replace("{level}", number.format(item.level)).replace("{who}", messages.delays.levels[item.level]),
           item.paused ? feed.paused : null,
-          item.reason,
+          tx(item.reason),
           item.responsible && !item.mine ? feed.responsible.replace("{name}", item.responsible) : null,
           item.vehicle,
-          item.branch,
+          tx(item.branch),
         ].filter(Boolean).join(" · "),
       };
     }
@@ -66,43 +70,46 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale): { 
         // A hold on an assigned task (2026-12-22) is a pause of that task, not room for a higher-priority one.
         title: item.state === "pending" ? (item.assignedTaskId ? feed.holdPendingTask : feed.holdPending).replace("{name}", item.worker)
           : item.state === "approved" ? (item.assignedTaskId ? feed.holdApprovedTask : feed.holdApproved) : feed.holdRejected,
-        description: [item.task, item.vehicle].filter(Boolean).join(" · "),
+        description: [tx(item.task), item.vehicle].filter(Boolean).join(" · "),
       };
     }
     case "appeal": {
       const feed = messages.appeals.feed;
       return {
         title: item.state === "open" ? feed.open.replace("{name}", item.worker) : feed[item.state],
-        description: [item.task, item.vehicle].filter(Boolean).join(" · "),
+        description: [tx(item.task), item.vehicle].filter(Boolean).join(" · "),
       };
     }
     case "task": {
       const feed = messages.operations.feed;
-      if (item.alert === "offer") return { title: item.acceptBy ? feed.offer.replace("{time}", deadlineLabel(item.acceptBy, locale)) : copy.taskAssignedTitle, description: item.description };
-      if (item.alert === "dueSoon") return { title: feed.dueSoon.replace("{time}", item.dueAt ? deadlineLabel(item.dueAt, locale) : "—"), description: item.description };
-      if (item.alert === "startsSoon") return { title: (item.scheduled ? feed.scheduledSoon : feed.startsSoon).replace("{time}", item.startsAt ? deadlineLabel(item.startsAt, locale) : "—"), description: item.description };
-      if (item.alert === "missed") return { title: feed.missed, description: [item.starLost ? feed.missedStar : null, item.description].filter(Boolean).join(" · ") };
+      if (item.alert === "offer") return { title: item.acceptBy ? feed.offer.replace("{time}", deadlineLabel(item.acceptBy, locale)) : copy.taskAssignedTitle, description: tx(item.description) };
+      if (item.alert === "dueSoon") return { title: feed.dueSoon.replace("{time}", item.dueAt ? deadlineLabel(item.dueAt, locale) : "—"), description: tx(item.description) };
+      if (item.alert === "startsSoon") return { title: (item.scheduled ? feed.scheduledSoon : feed.startsSoon).replace("{time}", item.startsAt ? deadlineLabel(item.startsAt, locale) : "—"), description: tx(item.description) };
+      if (item.alert === "missed") return { title: feed.missed, description: [item.starLost ? feed.missedStar : null, tx(item.description)].filter(Boolean).join(" · ") };
       const due = item.dueAt ? deadlineLabel(item.dueAt, locale) : "—";
       const key = item.alert === "late" && item.mine ? "lateMine" : item.alert;
       return {
         title: copy.taskAlerts[key].replace("{name}", item.person ?? "—").replace("{deadline}", due),
-        description: [item.description, item.alert !== "late" && item.dueAt ? copy.taskDue.replace("{deadline}", due) : null].filter(Boolean).join(" · "),
+        description: [tx(item.description), item.alert !== "late" && item.dueAt ? copy.taskDue.replace("{deadline}", due) : null].filter(Boolean).join(" · "),
       };
     }
     case "support":
-      return { title: copy.staleSupportTitle.replace("{days}", number.format(item.idleDays)), description: item.subject };
+      return { title: copy.staleSupportTitle.replace("{days}", number.format(item.idleDays)), description: tx(item.subject) };
     case "direct":
+      // Written by an Admin (2026-12-27): shown as typed and in full, there is no other page to read it on.
+      if (item.category === "announcement") return { title: translate(item.title), description: translate(item.body) ?? "" };
       // A task notification stores only the task's text: say what it is, the text below.
-      if (item.entityType === "assigned_task") return { title: copy.taskAssignedTitle, description: [item.title, item.body].filter(Boolean).join(" · ") };
+      if (item.entityType === "assigned_task") return { title: copy.taskAssignedTitle, description: [tx(item.title), tx(item.body)].filter(Boolean).join(" · ") };
       // A fault report (2026-12-22) stores the plate as its title and the Worker's reason as its body.
-      if (item.entityType === "vehicle_fault") return { title: messages.faults.feed[item.priority === "urgent" ? "critical" : "normal"].replace("{plate}", item.title), description: item.body ?? "" };
+      if (item.entityType === "vehicle_fault") return { title: messages.faults.feed[item.priority === "urgent" ? "critical" : "normal"].replace("{plate}", item.title), description: tx(item.body) ?? "" };
       if (item.entityType === "wallet_entry") return describeWallet(item.title, item.body, messages, locale) ?? { title: item.title, description: "" };
-      // A new password set with the Developer's code (2026-12-24): keys, like the bank account's.
+      if (isWelcome(item)) return { title: copy.welcome.title.replace("{name}", () => nameIn(item.body)), description: copy.welcome.hint };
+      // Password recovery (2026-12-24): keys, like the bank account's.
       if (item.title === "recovery:own") return { title: copy.recovery.own, description: copy.recovery.ownHint };
       if (item.title === "recovery:asked") return { title: copy.recovery.asked, description: copy.recovery.askedHint };
-      if (item.title === "recovery:confirm") return { title: copy.recovery.confirm.replace("{name}", recoveredName(item.body)), description: copy.recovery.confirmHint };
-      if (item.title === "recovery:done") return { title: copy.recovery.done.replace("{name}", recoveredName(item.body)), description: copy.recovery.doneHint };
-      return { title: item.title, description: item.body ?? "" };
+      if (item.title === "recovery:request" || item.title === "recovery:confirm") return { title: copy.recovery.request.replace("{name}", nameIn(item.body)), description: copy.recovery.requestHint };
+      if (item.title === "recovery:done") return { title: copy.recovery.done.replace("{name}", nameIn(item.body)), description: copy.recovery.doneHint };
+      return { title: tx(item.title), description: tx(item.body) ?? "" };
     case "trip": {
       const trip = copy.tripStarted;
       const plate = item.vehicle ?? "—";
@@ -112,15 +119,15 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale): { 
           item.long ? messages.operations.feed.tripLongHint : null,
           item.vehicleState === "maintenance" ? trip.maintenance : item.vehicleState === "flagged" ? trip.flagged : null,
           item.driver ? trip.driver.replace("{name}", item.driver) : null,
-          item.destination ? trip.destination.replace("{place}", item.destination) : null,
-          item.branch,
+          item.destination ? trip.destination.replace("{place}", tx(item.destination)) : null,
+          tx(item.branch),
         ].filter(Boolean).join(" · "),
       };
     }
     case "ticket":
       return {
         title: (item.isNew ? copy.ticketNewTitle : copy.ticketActivityTitle).replace("{number}", `#${number.format(item.number)}`),
-        description: [item.subject, item.requester].filter(Boolean).join(" · "),
+        description: [tx(item.subject), item.requester].filter(Boolean).join(" · "),
       };
   }
 }
@@ -140,7 +147,8 @@ function describeWallet(title: string, body: string | null, messages: Messages, 
   return { title: text, description: kind === "out" ? copy.outHint : `SA-${Number(data.number ?? 0)}` };
 }
 
-function recoveredName(body: string | null): string {
+/** The person's name in a notification's body (`{"name": …}`). */
+function nameIn(body: string | null): string {
   try {
     const name: unknown = body ? (JSON.parse(body) as { name?: unknown }).name : null;
     return typeof name === "string" && name ? name : "—";
@@ -191,12 +199,15 @@ export function NotificationIcon({ category }: Readonly<{ category: keyof Messag
       return <><path d="M7 3h7l5 5v13H7zM14 3v6h5" /><path d="m10 15 2 2 4-4" /></>;
     case "finance":
       return <><path d="M3 10 12 4l9 6" /><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18" /></>;
+    case "announcement":
+      return <><path d="M4 10v4h3l9 4V6l-9 4H4Z" /><path d="M7 14v5h3v-4M19 9.5a4 4 0 0 1 0 5" /></>;
   }
   return null;
 }
 
 export function GeneralNotificationsFeed({ messages, locale, today, earlier, earlierHasMore = false, earlierFooter, generatedAt, urgentOnly, onOpen, onAcknowledge }: Props) {
   const copy = messages.notificationsCenter;
+  const tx = useContentText();
   const now = Date.parse(generatedAt);
   if (today === null) return <div className="empty-state centered"><strong>{messages.dashboard.noDataTitle}</strong><p>{messages.dashboard.noDataDescription}</p></div>;
   const shown = (items: readonly FeedItem[]) => items.filter((item) => !urgentOnly || item.priority === "urgent");
@@ -209,13 +220,13 @@ export function GeneralNotificationsFeed({ messages, locale, today, earlier, ear
   const card = (event: FeedItem) => {
     const isRead = event.read;
     const isUrgent = event.priority === "urgent";
-    const { title, description } = describe(event, messages, locale);
+    const { title, description } = describe(event, messages, locale, tx);
     const time = cardTimeLabel(Date.parse(event.occurredAt), now, locale);
     const alarming = onAcknowledge !== undefined && isAlarming(event);
 
     const item = (
       <button
-        className={`notification-item ${isRead ? "read" : "unread"} ${isUrgent ? "urgent" : ""}`}
+        className={`notification-item ${event.category === "announcement" ? "announcement" : ""} ${isRead ? "read" : "unread"} ${isUrgent ? "urgent" : ""}`}
         key={event.id}
         type="button"
         onClick={() => onOpen(event)}

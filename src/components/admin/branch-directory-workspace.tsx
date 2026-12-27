@@ -14,6 +14,7 @@ import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { fill } from "@/components/fleet/format";
 import { ModalActions, ModalHeader } from "@/components/fleet/modal";
 import { BranchIcon, CancelIcon, CheckIcon, EditIcon, PlusIcon, SaveIcon, StopIcon, TrashIcon } from "@/components/fleet/modal-icons";
+import { useContentText } from "@/components/i18n/content-text";
 
 type BranchDirectoryContextValue = Readonly<{
   rows: readonly BranchDirectoryRow[];
@@ -39,6 +40,7 @@ type ProviderProps = Readonly<{
 }>;
 
 export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, centers, children }: ProviderProps) {
+  const tx = useContentText();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingBranch, setEditingBranch] = useState<BranchDirectoryRow | null>(null);
   // The open branch lives in the URL (`?branch=`), so profile pages can link back to it and Back/Forward work.
@@ -100,7 +102,7 @@ export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, 
     const activate = branch.status === "inactive";
     const label = activate ? copy.activateBranch : copy.deactivateBranch;
     const confirmed = await confirm({
-      title: `${label}: ${branch.name}`,
+      title: `${label}: ${tx(branch.name)}`,
       message: activate ? copy.activateConfirm : copy.deactivateConfirm,
       confirmLabel: label,
       cancelLabel: copy.cancel,
@@ -118,7 +120,7 @@ export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, 
 
   async function removeBranch(branch: BranchDirectoryRow) {
     const confirmed = await confirm({
-      title: `${copy.deleteBranch}: ${branch.name}`,
+      title: `${copy.deleteBranch}: ${tx(branch.name)}`,
       message: copy.deleteConfirm,
       confirmLabel: copy.deleteAction,
       cancelLabel: copy.cancel,
@@ -208,7 +210,7 @@ export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, 
                   const other = option.id === editingBranch?.supervisorId ? null : takenBy(option.id);
                   return (
                     <option key={option.id} value={option.id} disabled={other !== null}>
-                      {other ? `${option.label} — ${fill(copy.supervisorTakenOption, { branch: other.name })}` : option.label}
+                      {other ? `${option.label} — ${fill(copy.supervisorTakenOption, { branch: tx(other.name) })}` : option.label}
                     </option>
                   );
                 })}
@@ -218,7 +220,7 @@ export function BranchDirectoryWorkspace({ messages, locale, rows, supervisors, 
               <span className="field-label">{copy.workshopLabel}</span>
               <input className="input" name="workshop" list="branch-workshop-options" placeholder={copy.workshopPlaceholder} defaultValue={editingBranch?.workshop === "—" ? "" : editingBranch?.workshop ?? ""} maxLength={150} autoComplete="off" />
               <datalist id="branch-workshop-options">
-                {centers.map((center) => <option key={center.id} value={center.name} />)}
+                {centers.map((center) => <option key={center.id} value={tx(center.name)} />)}
               </datalist>
             </label>
             <label className="field">

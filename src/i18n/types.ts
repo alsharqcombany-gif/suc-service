@@ -4,7 +4,7 @@ import type { PhotoProblem } from "@/features/id-scan/quality";
 import type { DashboardMetricKey } from "@/data/dashboard-metrics";
 import type { HealthCheckKey } from "@/features/developer/health";
 import type { RegistrationReviewError } from "@/features/registration/model";
-import type { RecoveryConfirmResult, RecoveryCreateError } from "@/features/auth/recovery";
+import type { RecoveryCreateError, RecoveryRefuseResult } from "@/features/auth/recovery";
 import type { AuthErrorCode } from "@/features/auth/errors";
 import type { ProfileError } from "@/features/auth/profile";
 import type { BranchFormError } from "@/features/branches/model";
@@ -27,6 +27,7 @@ import type { wallet as walletSource } from "@/i18n/messages/wallet/ar";
 import type { delays as delaysSource } from "@/i18n/messages/delays/ar";
 import type { operations as operationsSource } from "@/i18n/messages/operations/ar";
 import type { appeals as appealsSource } from "@/i18n/messages/appeals/ar";
+import type { translation as translationSource } from "@/i18n/messages/translation/ar";
 import type { faults as faultsSource } from "@/i18n/messages/faults/ar";
 import type { search as searchSource } from "@/i18n/messages/search/ar";
 
@@ -54,6 +55,8 @@ export type DelayMessages = typeof delaysSource;
 export type OperationsMessages = typeof operationsSource;
 /** Appeals against a poor evaluation (2026-12-22); the Arabic dictionary defines the keys. */
 export type AppealMessages = typeof appealsSource;
+/** Automatic translation of what people type (2026-12-27); the Arabic dictionary defines the keys. */
+export type TranslationMessages = typeof translationSource;
 /** Fault reports «اكتشاف عطل» (2026-12-22); the Arabic dictionary defines the keys. */
 export type FaultMessages = typeof faultsSource;
 /** Global search (2026-12-23); the Arabic dictionary defines the keys. */
@@ -66,7 +69,7 @@ export type ApplicationsMessages = typeof applicationsSource;
 export type BranchProfileMessages = typeof branchProfilesSource;
 
 export type AuthFieldKey = "email" | "password";
-export type NotificationCategory = "maintenance" | "workshop" | "parts" | "trips" | "approvals" | "messages" | "support" | "tasks" | "finance";
+export type NotificationCategory = "maintenance" | "workshop" | "parts" | "trips" | "approvals" | "messages" | "support" | "tasks" | "finance" | "announcement";
 export type NotificationPeriod = "today" | "yesterday" | "earlier";
 export type AdminDashboardMetricId =
   | "vehicles" | "openCards" | "alerts" | "waitingWorkshop" | "needsAction"
@@ -90,6 +93,7 @@ export type Messages = {
   delays: DelayMessages;
   operations: OperationsMessages;
   appeals: AppealMessages;
+  translation: TranslationMessages;
   faults: FaultMessages;
   search: SearchMessages;
   adminDashboardMetrics: readonly {
@@ -207,6 +211,11 @@ export type Messages = {
       backupValue: string;
       backupNone: string;
       staleValue: string;
+      /** Google Translation: these two replace the status word; nothing more is shown (2026-12-27). */
+      connected: string;
+      notConnected: string;
+      translationOn: string;
+      translationOff: string;
       tablesTitle: string;
       table: string;
       size: string;
@@ -320,11 +329,13 @@ export type Messages = {
       passwordRecoveryFailed: string;
       passwordRecoveryAccepted: string;
       passwordRecoveryConfirmed: string;
+      passwordRecoveryRefused: string;
+      announcementSent: string;
       passwordResetRequested: string;
       passwordReset: string;
     };
     /** One-time password recovery code (2026-12-24). description: {name}, {identifier}; expiresIn: {time} left. */
-    recovery: Readonly<Record<"column" | "button" | "title" | "description" | "confirm" | "create" | "creating" | "code" | "copy" | "copied" | "expiresIn" | "expired" | "warning" | "close" | "cancel", string>
+    recovery: Readonly<Record<"column" | "button" | "title" | "description" | "sendTo" | "create" | "creating" | "code" | "copy" | "copied" | "expiresIn" | "expired" | "warning" | "close" | "cancel", string>
       & { steps: readonly string[]; errors: Record<RecoveryCreateError, string> }>;
     /** Developer console layout (2026-12-16). */
     console: Record<"glanceLabel" | "glanceStatus" | "glanceStatusNote" | "glanceAttention" | "glanceAttentionNote" | "glanceAllClear" | "glanceDatabase" | "glanceStorage" | "glanceUsage" | "glanceAudit" | "glanceAuditNote" | "checksTitle" | "checksDescription" | "detailsTitle" | "detailsDescription" | "otherTitle" | "configTitle" | "activityRecentTitle" | "viewAll" | "searchLabel" | "searchPlaceholder" | "roleFilter" | "allRoles" | "noRole" | "apply" | "clear" | "totalAccounts" | "matchingAccounts" | "byRole" | "pageOf" | "filtersLabel" | "sourceColumn" | "filteredHint", string>;
@@ -397,6 +408,12 @@ export type Messages = {
     profileEditDescription: string;
     profileBranchLocked: string;
     profileBranchAllSakaka: string;
+    profileName: string;
+    profileEmail: string;
+    profileRole: string;
+    profileNotAdded: string;
+    profileContinue: string;
+    allSakakaBranches: string;
     profileBranchReselect: string;
     profileDone: string;
     /** Beside a detail just saved. */
@@ -1248,10 +1265,10 @@ export type Messages = {
     passwordKept: string;
     forgetAccount: string;
     passwordHelpTitle: string;
-    /** Recovery with a one-time code from technical support: an Admin or the Developer. */
-    recovery: Record<"code" | "codePlaceholder" | "codeHint" | "submit" | "description" | "again"
-      /** After the code: the number for whoever calls from technical support. waitingLeft: {time}. */
-      | "waitTitle" | "waitDescription" | "number" | "numberWarning" | "waiting" | "waitingLeft", string>;
+    /** Recovery: who asks, then the one-time code an Admin or the Developer sends. */
+    recovery: Record<"description" | "request" | "codeTitle" | "codeDescription" | "account" | "code" | "codePlaceholder" | "codeHint" | "submit" | "noCode" | "again" | "sentAgain" | "changeAccount" | "askAgain"
+      /** After three requests from this device: {time} left. */
+      | "wait", string>;
     backToLogin: string;
     resetTitle: string;
     resetDescription: string;
@@ -1281,9 +1298,9 @@ export type Messages = {
     errors: Record<AuthErrorCode, string>;
   };
   accountReview: {
-    /** Finding an account to make a code for (findMore: {count}), and people waiting for a confirmation (askedAt: {time}). */
-    recovery: Readonly<Record<"findTitle" | "findHint" | "findLabel" | "find" | "findNone" | "findMore" | "findFailed" | "title" | "hint" | "askedAt" | "noPhone" | "unavailable" | "open" | "dialogTitle" | "stepCall" | "stepMeet" | "stepAsk" | "warning" | "number" | "spoke" | "confirm" | "confirming" | "deny" | "denyMessage", string>
-      & { results: Record<RecoveryConfirmResult, string> }>;
+    /** People who ask for a code (askedAt, codeUntil: {time}). */
+    recovery: Readonly<Record<"title" | "hint" | "askedAt" | "codeUntil" | "noPhone" | "unavailable" | "create" | "createAgain" | "refuse" | "refuseMessage", string>
+      & { results: Record<RecoveryRefuseResult, string> }>;
     title: string;
     description: string;
     empty: string;
@@ -1334,8 +1351,19 @@ export type Messages = {
     taskAssignedTitle: string;
     /** {deadline}: a task's due date (description line). */
     taskDue: string;
-    /** Recovery with the Developer's code: `asked` and `own` to the account's owner, `confirm` and `done` ({name}) to the Admins. */
-    recovery: Record<"asked" | "askedHint" | "confirm" | "confirmHint" | "own" | "ownHint" | "done" | "doneHint", string>;
+    /** To a new account, once. {name}: its owner. */
+    welcome: Readonly<{ title: string; hint: string }>;
+    /** Password recovery: `asked` and `own` to the account's owner, `request` and `done` ({name}) to the Admins. */
+    recovery: Record<"asked" | "askedHint" | "request" | "requestHint" | "own" | "ownHint" | "done" | "doneHint", string>;
+    /** A notification the Admin writes for chosen roles or for everyone (2026-12-27). {count}: people. */
+    announce: Readonly<{
+      button: string; title: string; description: string;
+      titleLabel: string; titlePlaceholder: string; bodyLabel: string; bodyPlaceholder: string;
+      audience: string; everyone: string; people: string;
+      priority: string; normal: string; normalHint: string; urgent: string; urgentHint: string;
+      send: string; sendTo: string; sending: string; sent: string; cancel: string;
+      errors: Record<"title" | "body" | "audience" | "nobody" | "forbidden" | "failed", string>;
+    }>;
     /** Sidebar badges. {count}: unread notifications / messages. */
     unreadBadge: string;
     unreadMessagesBadge: string;

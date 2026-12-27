@@ -1,5 +1,6 @@
 import { locales, type Locale } from "../../i18n/config";
 import { riyadhDateKey } from "../reports/model";
+import { AS_TYPED, fillNames, type ContentText } from "../translation/model";
 
 /**
  * Fault categories of maintenance cards (user decisions 2026-12-13; table
@@ -106,7 +107,8 @@ export function parseFaultDays(raw: unknown): { ok: true; value: FaultDays } | {
 
 /** The four names of an added category: trimmed, single-spaced, 2–60 characters (mirror of SQL `worker_task_type_names_valid`). */
 export function parseFaultTypeNames(raw: unknown): { ok: true; value: FaultTypeNames } | { ok: false; error: FaultTypeError } {
-  const source = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  // Typed in one language at least; the rest take it and are translated automatically.
+  const source: Record<string, unknown> = fillNames(raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {});
   const names = {} as Record<Locale, string>;
   for (const locale of locales) {
     const value = source[locale];
@@ -174,11 +176,11 @@ export function sortFaultCategories<T extends Pick<FaultCategory, "key" | "built
 }
 
 /** Filter choices: the built-in categories, then any added category the listed items use. */
-export function faultTypeOptions(items: readonly Readonly<{ faultType: FaultType | null; faultTypeNames: FaultTypeNames | null }>[], locale: Locale, builtinNames: Readonly<Record<BuiltinFaultType, string>>): { value: FaultType; label: string }[] {
+export function faultTypeOptions(items: readonly Readonly<{ faultType: FaultType | null; faultTypeNames: FaultTypeNames | null }>[], locale: Locale, builtinNames: Readonly<Record<BuiltinFaultType, string>>, tx: ContentText = AS_TYPED): { value: FaultType; label: string }[] {
   const added = new Map<FaultType, FaultTypeNames | null>();
   for (const item of items) if (item.faultType && !isBuiltinFaultType(item.faultType)) added.set(item.faultType, item.faultTypeNames);
   return [
     ...BUILTIN_FAULT_TYPES.map((value) => ({ value, label: builtinNames[value] })),
-    ...[...added].map(([value, names]) => ({ value, label: faultTypeLabel(value, names, locale, builtinNames) })).sort((a, b) => a.label.localeCompare(b.label, locale)),
+    ...[...added].map(([value, names]) => ({ value, label: tx(faultTypeLabel(value, names, locale, builtinNames)) })).sort((a, b) => a.label.localeCompare(b.label, locale)),
   ];
 }

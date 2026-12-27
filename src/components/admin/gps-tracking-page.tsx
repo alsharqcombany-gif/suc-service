@@ -6,6 +6,7 @@ import { hasPermission, travelerRolesFor } from "@/features/auth/permissions";
 import { loadLiveTracking, reportTrackingError } from "@/features/tracking/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 /**
  * Admin, Follow-up and Applications Trips: loads live field tracking on the server (`tracking:manage`), then the
@@ -23,11 +24,13 @@ export async function GpsTrackingPage({ locale, messages }: Readonly<{ locale: L
     }
   }
   return (
-    <>
-      <h1 className="sr-only">{messages.navigation.adminPages.trips}</h1>
-      {auth.ok ? <RoadIncidentsSection locale={locale} messages={messages} /> : null}
-      {auth.ok ? <StaleTripsSection locale={locale} messages={messages} tripsPath="/trips" /> : null}
-      <GpsTrackingWorkspace messages={messages} locale={locale} initial={initial} canView={auth.ok} tripsPath="/trips" canEditZones={auth.ok && hasPermission(auth.user.role, "tracking:geofences")} />
-    </>
+    <TranslatedContent locale={locale}>
+      <>
+        <h1 className="sr-only">{messages.navigation.adminPages.trips}</h1>
+        {auth.ok ? <RoadIncidentsSection locale={locale} messages={messages} /> : null}
+        {auth.ok ? <StaleTripsSection locale={locale} messages={messages} tripsPath="/trips" /> : null}
+        <GpsTrackingWorkspace messages={messages} locale={locale} initial={initial} canView={auth.ok} tripsPath="/trips" canEditZones={auth.ok && hasPermission(auth.user.role, "tracking:geofences")} />
+      </>
+    </TranslatedContent>
   );
 }

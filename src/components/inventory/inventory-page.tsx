@@ -8,6 +8,7 @@ import type { CardChoice } from "@/features/wallet/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 /**
  * Branch inventory (المخزون, 2026-12-22): the Maintenance Supervisor's own server-held branch
@@ -39,13 +40,15 @@ export async function InventoryPage({ locale, messages, user }: Readonly<{
   if (!data) {
     const reason = !allowed ? copy.errors.forbidden : !branchId ? copy.errors.noBranch : copy.loadError;
     return (
-      <>
-        <DashboardHeader title={title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} />
-        <Card as="article" span><div className="empty-state centered" role="alert"><strong>{reason}</strong></div></Card>
-      </>
+      <TranslatedContent locale={locale}>
+        <>
+          <DashboardHeader title={title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} />
+          <Card as="article" span><div className="empty-state centered" role="alert"><strong>{reason}</strong></div></Card>
+        </>
+      </TranslatedContent>
     );
   }
-  return <InventoryWorkspace locale={locale} messages={messages} data={data} title={title} cards={cards} />;
+  return <TranslatedContent locale={locale}><InventoryWorkspace locale={locale} messages={messages} data={data} title={title} cards={cards} /></TranslatedContent>;
 }
 
 export function InventoryLoading({ title, messages }: Readonly<{ title: string; messages: Messages }>) {

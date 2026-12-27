@@ -49,7 +49,7 @@ export const TASK_TYPE_NAME_MAX = 60;
 export type PhotoMinimums = Readonly<{ before: number; after: number }>;
 
 /** A task type as Workers choose it: built-in types have no stored names (translated in the app). */
-export type TaskTypeOption = Readonly<{ key: TaskType; names: TaskTypeNames | null; minPhotos: PhotoMinimums; /** Target time in minutes; null = none. */ allottedMinutes: number | null; /** Signed URL of the Admin's image; null = the built-in icon. */ imageUrl: string | null }>;
+export type TaskTypeOption = Readonly<{ key: TaskType; names: TaskTypeNames | null; minPhotos: PhotoMinimums; /** Target time in minutes; null = none. */ allottedMinutes: number | null; /** Readings the Worker gives, and when; absent = none. */ readings?: ReadingRule; /** Signed URL of the Admin's image; null = the built-in icon. */ imageUrl: string | null }>;
 
 /** Display name: the app's translation for built-in types, the Admin's name in this language for added ones. */
 /** Built-in wash types. */
@@ -122,6 +122,74 @@ export function isHandover(type: TaskType | null): boolean {
 }
 export const FUEL_LEVELS = ["empty", "quarter", "half", "three_quarters", "full"] as const;
 export type FuelLevel = (typeof FUEL_LEVELS)[number];
+export function isFuelLevel(value: unknown): value is FuelLevel {
+  return (FUEL_LEVELS as readonly unknown[]).includes(value);
+}
+
+/**
+ * Vehicle readings the Admin may ask for in any task type (user request 2026-12-27): the odometer, the fuel, the oil,
+ * and any other the Admin adds by name, as a number or a level. Each one before the work (given at the start), after
+ * it (given at the finish), on both sides, or, by default, not at all. A task keeps the rule it started with.
+ * Migration 20261227190000. Levels use the fuel scale (empty … full).
+ */
+export const READINGS = ["odometer", "fuel", "oil"] as const;
+export type Reading = (typeof READINGS)[number];
+export const READING_TIMINGS = ["before", "after", "both"] as const;
+export type ReadingTiming = (typeof READING_TIMINGS)[number];
+export const CUSTOM_READING_KINDS = ["number", "level"] as const;
+export type CustomReadingKind = (typeof CUSTOM_READING_KINDS)[number];
+/** A reading the Admin added; its name is kept as typed and translated when shown. */
+export type CustomReading = Readonly<{ id: string; name: string; kind: CustomReadingKind; timing: ReadingTiming }>;
+export const CUSTOM_READING_ID = /^custom_[0-9a-f]{8}$/;
+export const CUSTOM_READINGS_MAX = 10;
+export const READING_NAME_MAX = 60;
+/** Largest value of an added reading that is a number (up to two decimals). */
+export const READING_NUMBER_MAX = 1_000_000_000;
+/** A reading left out is not asked. */
+export type ReadingRule = Readonly<Partial<Record<Reading, ReadingTiming>> & { custom?: readonly CustomReading[] }>;
+/** By reading: "odometer", "fuel", "oil", or the id of an added one. */
+export type ReadingValues = Readonly<Partial<Record<string, number | FuelLevel>>>;
+export type TaskReadings = Readonly<Partial<Record<PhotoPhase, ReadingValues>>>;
+/** `name`: of an added reading; null for the app's own, which it names itself. */
+export type AskedReading = Readonly<{ key: string; kind: "odometer" | CustomReadingKind; name: string | null }>;
+
+/** The readings asked on one side: the app's own in their fixed order, then the added ones. */
+export function readingsAsked(rule: ReadingRule | null | undefined, phase: PhotoPhase): AskedReading[] {
+  const asked = (timing: ReadingTiming | undefined) => timing === phase || timing === "both";
+  return [
+    ...READINGS.filter((reading) => asked(rule?.[reading])).map((key) => ({ key, kind: key === "odometer" ? "odometer" as const : "level" as const, name: null })),
+    ...(rule?.custom ?? []).filter((reading) => asked(reading.timing)).map(({ id, kind, name }) => ({ key: id, kind, name })),
+  ];
+}
+
+/** Those the finish form asks by themselves: the inspection of a handover already asks for the odometer and the fuel. */
+export function finishReadingsAsked(rule: ReadingRule | null | undefined, taskType: TaskType | null): AskedReading[] {
+  return readingsAsked(rule, "after").filter(({ key }) => !isHandover(taskType) || (key !== "odometer" && key !== "fuel"));
+}
+
+/** What was typed, by reading; checked by `takeReadings` once the rule is known. */
+export type TypedReadings = Readonly<Record<string, string>>;
+function typedReadings(value: unknown): TypedReadings {
+  const entries = Object.entries(value && typeof value === "object" ? value : {});
+  return Object.fromEntries(entries.filter(([key]) => (READINGS as readonly string[]).includes(key) || CUSTOM_READING_ID.test(key)).map(([key, typed]) => [key, text(typed)]));
+}
+
+const READING_ERRORS: Readonly<Record<string, WorkError>> = { odometer: "invalidOdometer", fuel: "invalidFuel", oil: "invalidOil" };
+
+/** Exactly the readings asked (others are dropped); the first one missing or wrong is the error. */
+export function takeReadings(typed: TypedReadings, asked: readonly AskedReading[]): { ok: true; value: ReadingValues } | { ok: false; error: WorkError } {
+  const values: Record<string, number | FuelLevel> = {};
+  for (const { key, kind } of asked) {
+    const value = typed[key] ?? "";
+    const valid = kind === "level" ? isFuelLevel(value)
+      : kind === "odometer" ? /^\d{1,7}$/.test(value) && Number(value) <= ODOMETER_MAX
+      : /^\d{1,10}(\.\d{1,2})?$/.test(value) && Number(value) <= READING_NUMBER_MAX;
+    if (!valid) return { ok: false, error: READING_ERRORS[key] ?? "invalidReading" };
+    values[key] = kind === "level" ? value as FuelLevel : Number(value);
+  }
+  return { ok: true, value: values };
+}
+
 export const CONDITION_ITEMS = ["exterior", "interior", "tires", "lights", "glass"] as const;
 export type ConditionItem = (typeof CONDITION_ITEMS)[number];
 export type ConditionValue = "ok" | "issue";
@@ -148,7 +216,7 @@ export type WorkError =
   | "invalidTaskType" | "invalidVehicle" | "vehicleRequired" | "invalidTitle"
   | "invalidVoice" | "voiceTooLarge" | "alreadyActive" | "activeTask" | "onHold" | "invalidParticipants" | "invalidCarWash" | "duplicateTask" | "invalidPlate" | "invalidBranch" | "plateOtherBranch"
   | "invalidFile" | "tooLarge" | "tooManyPhotos" | "beforePhotosRequired" | "photosRequired"
-  | "invalidOdometer" | "invalidFuel" | "invalidCondition" | "invalidDamageNotes" | "invalidNotes"
+  | "invalidOdometer" | "odometerLower" | "invalidFuel" | "invalidOil" | "invalidReading" | "invalidCondition" | "invalidDamageNotes" | "invalidNotes"
   | "notFound" | "notActive" | "forbidden" | "failed";
 export type ReviewError = "invalid" | "pointsRequired" | "starsRequired" | "notFound" | "alreadyReviewed" | "ownWork" | "forbidden" | "failed";
 
@@ -164,7 +232,7 @@ export const NEW_VEHICLE = "new";
 /** A vehicle the Worker adds from the Start form; reused if the plate is already registered. */
 export type NewVehicle = Readonly<{ plate: string; branchId: string }>;
 
-export type StartInput = Readonly<{ taskType: TaskType; vehicleId: string | null; newVehicle: NewVehicle | null; title: string | null; participantIds: string[]; carWashNames: string[] }>;
+export type StartInput = Readonly<{ taskType: TaskType; vehicleId: string | null; newVehicle: NewVehicle | null; title: string | null; participantIds: string[]; carWashNames: string[]; /** As typed; the server checks them against the type's rule. */ readings: TypedReadings }>;
 
 /** A car-wash staff name as stored: trimmed and single-spaced (mirror of SQL `worker_car_wash_names_valid`). */
 export function normalizeCarWashName(value: unknown): string {
@@ -208,16 +276,17 @@ export function parseStartInput(raw: Readonly<Record<string, unknown>>): { ok: t
   const carWashNames = [...new Set(rawCarWash.map(normalizeCarWashName).filter(Boolean))];
   if (carWashNames.length > MAX_CAR_WASH_NAMES || carWashNames.some((name) => name.length < 2 || name.length > CAR_WASH_NAME_MAX)) return { ok: false, error: "invalidCarWash" };
 
-  return { ok: true, value: { taskType: type, vehicleId: vehicleId ? vehicleId.toLowerCase() : null, newVehicle, title: title || null, participantIds, carWashNames } };
+  return { ok: true, value: { taskType: type, vehicleId: vehicleId ? vehicleId.toLowerCase() : null, newVehicle, title: title || null, participantIds, carWashNames, readings: typedReadings(raw.readings) } };
 }
 
-export type FinishInput = Readonly<{ notes: string | null; inspection: Inspection | null }>;
+export type FinishInput = Readonly<{ notes: string | null; inspection: Inspection | null; /** As typed, with the odometer and fuel of a handover's inspection. */ readings: TypedReadings }>;
 
 /** Validates the "Finish" form; handover types need the full inspection. */
 export function parseFinishInput(raw: Readonly<Record<string, unknown>>, taskType: TaskType | null): { ok: true; value: FinishInput } | { ok: false; error: WorkError } {
   const notes = text(raw.notes);
   if (notes.length > NOTES_MAX) return { ok: false, error: "invalidNotes" };
-  if (!isHandover(taskType)) return { ok: true, value: { notes: notes || null, inspection: null } };
+  const readings = typedReadings(raw.readings);
+  if (!isHandover(taskType)) return { ok: true, value: { notes: notes || null, inspection: null, readings } };
 
   const odometerText = text(raw.odometerKm);
   const odometerKm = Number(odometerText);
@@ -237,7 +306,7 @@ export function parseFinishInput(raw: Readonly<Record<string, unknown>>, taskTyp
   const damageNotes = text(raw.damageNotes);
   if (damageNotes.length > DAMAGE_NOTES_MAX) return { ok: false, error: "invalidDamageNotes" };
 
-  return { ok: true, value: { notes: notes || null, inspection: { odometerKm, fuelLevel: fuelLevel as FuelLevel, condition, damageNotes: damageNotes || null } } };
+  return { ok: true, value: { notes: notes || null, inspection: { odometerKm, fuelLevel: fuelLevel as FuelLevel, condition, damageNotes: damageNotes || null }, readings: { ...readings, odometer: odometerText, fuel: fuelLevel } } };
 }
 
 /** Finished within the allotted time (true), over it (false), or no target / not finished (null). */
@@ -341,6 +410,9 @@ export type WorkReport = Readonly<{
   voiceGone?: boolean;
   notesVoiceGone?: boolean;
   inspection: Inspection | null;
+  /** The readings the task's type asked for when it started, and those given (2026-12-27); absent when none. */
+  readingRule?: ReadingRule;
+  readings?: TaskReadings;
   /** The paused task this one goes before (a higher-priority task, 2026-12-20); null otherwise. */
   interrupts: string | null;
   /** Pauses of the task: how many, how long, and what may happen next (2026-12-20). */

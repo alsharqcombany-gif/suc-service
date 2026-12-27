@@ -260,6 +260,30 @@ describe("registration flow (integration, in-memory adapters)", () => {
     ]);
     assert.equal(results.filter((r) => r.ok).length, 1);
     assert.equal(env.accounts.users.size, 1);
+    assert.equal(env.accounts.welcomes.length, 1, "one welcome");
+  });
+
+  it("a new account gets one welcome with its name; a rejected request none", async () => {
+    const env = setup();
+    const rejected = await submit(env, { contact: "0501234567" });
+    await env.service.review({ action: "reject", requestId: rejected.id }, ADMIN);
+    const request = await submit(env);
+    env.accounts.failNextCreate = true;
+    await env.service.review({ action: "approve", requestId: request.id, role: "worker" }, ADMIN);
+    assert.deepEqual(env.accounts.welcomes, [], "no account, no welcome");
+    await env.service.review({ action: "approve", requestId: request.id, role: "worker" }, ADMIN);
+    await env.service.review({ action: "approve", requestId: request.id, role: "worker" }, ADMIN);
+    const [user] = env.accounts.users.values();
+    assert.deepEqual(env.accounts.welcomes, [{ userId: user.id, fullName: "Sara Ahmed" }]);
+  });
+
+  it("a failed welcome never undoes the approval", async () => {
+    const env = setup();
+    const request = await submit(env);
+    env.accounts.failNextWelcome = true;
+    assert.deepEqual(await env.service.review({ action: "approve", requestId: request.id, role: "worker" }, ADMIN), { ok: true, outcome: "approved" });
+    assert.deepEqual(env.errors, ["welcome"]);
+    assert.equal(env.repository.rows.size, 0);
   });
 
   it("approve and reject racing: exactly one wins", async () => {

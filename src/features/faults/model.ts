@@ -1,4 +1,5 @@
 import { locales, type Locale } from "../../i18n/config";
+import { fillNames } from "../translation/model";
 
 /**
  * Fault reports from a Worker's task, «اكتشاف عطل» (user request and decisions 2026-12-22; migration
@@ -84,7 +85,8 @@ const normalize = (value: unknown) => (typeof value === "string" ? value.trim().
 
 /** Four names, each trimmed and single-spaced (mirror of SQL `worker_task_type_names_valid`). */
 export function parseFaultCategoryNames(raw: unknown): { ok: true; value: FaultCategoryNames } | { ok: false; error: FaultError } {
-  const source = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  // Typed in one language at least; the rest take it and are translated automatically.
+  const source: Record<string, unknown> = fillNames(raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {});
   const names = {} as Record<Locale, string>;
   for (const locale of locales) {
     const name = normalize(source[locale]);

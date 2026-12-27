@@ -13,6 +13,7 @@ import { addFaultReportCategory, removeFaultReportCategory, saveFaultReportCateg
 import { FAULT_CATEGORY_NAME_MAX, FAULT_LEVELS, faultCategoryName, type FaultError, type FaultReportCategory } from "@/features/faults/model";
 import { locales, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Editing = { mode: "new" } | { mode: "edit"; id: string };
 type Result = { ok: true } | { ok: false; error: FaultError };
@@ -25,6 +26,7 @@ type Result = { ok: true } | { ok: false; error: FaultError };
  * actions authorize `fault-types:manage`. Same layout as "Fault categories".
  */
 export function FaultReportCategoriesSection({ locale, messages, categories }: Readonly<{ locale: Locale; messages: Messages; categories: FaultReportCategory[] | null }>) {
+  const tx = useContentText();
   const copy = messages.faults.admin;
   const errors = messages.faults.errors;
   const router = useRouter();
@@ -34,7 +36,7 @@ export function FaultReportCategoriesSection({ locale, messages, categories }: R
   const [confirm, confirmNode] = useConfirm();
   const list = categories ?? [];
   const current = editing?.mode === "edit" ? list.find((category) => category.id === editing.id) : undefined;
-  const nameOf = (category: FaultReportCategory) => faultCategoryName(category.names, locale);
+  const nameOf = (category: FaultReportCategory) => tx(faultCategoryName(category.names, locale));
 
   function open(next: Editing) {
     setError(null);
@@ -123,7 +125,7 @@ export function FaultReportCategoriesSection({ locale, messages, categories }: R
       >
         {editing && (editing.mode === "new" || current) ? (
           <form key={editing.mode === "edit" ? editing.id : "new"} className="evaluation-card-form" onSubmit={submit} aria-labelledby="fault-report-category-form-title">
-            <LocalizedNameFields title={copy.names} labels={messages.excellence.cards.nameIn} values={current?.names} maxLength={FAULT_CATEGORY_NAME_MAX} focusLocale={locale} disabled={pending} />
+            <LocalizedNameFields copy={messages.translation} title={copy.names} labels={messages.excellence.cards.nameIn} values={current?.names} maxLength={FAULT_CATEGORY_NAME_MAX} focusLocale={locale} disabled={pending} />
             <FormSection title={copy.level} columns={2} disabled={pending}>
               {FAULT_LEVELS.map((level) => (
                 <label key={level} className="fault-choose-toggle">

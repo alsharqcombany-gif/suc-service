@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EditIcon, TrashIcon, WarningIcon } from "@/components/fleet/modal-icons";
 import type { AttachmentKind, CommunicationMessage, GroupEvent, QuotedMessage } from "@/features/communications/model";
+import { TranslatedMessage, useContentText } from "@/components/i18n/content-text";
 import { messageSummary, readSharedLocation, splitLinks } from "@/features/communications/text";
 import { FEED_TIME_ZONE, feedPeriod } from "@/features/notifications/model";
 import type { Locale } from "@/i18n/config";
@@ -257,9 +258,11 @@ function Body({ body, messages, children }: Readonly<{ body: string; messages: M
       <div className="chat-body" dir={text ? "auto" : undefined}>
         {text ? (
           <span className="chat-text">
-            {splitLinks(text).map((part, index) => (part.href
-              ? <a key={index} href={part.href} target="_blank" rel="noopener noreferrer" dir="ltr">{part.text}</a>
-              : part.text))}
+            <TranslatedMessage text={text} label={messages.translation.messageLabel}>
+              {splitLinks(text).map((part, index) => (part.href
+                ? <a key={index} href={part.href} target="_blank" rel="noopener noreferrer" dir="ltr">{part.text}</a>
+                : part.text))}
+            </TranslatedMessage>
           </span>
         ) : null}
         <span className="chat-meta">{children}</span>
@@ -279,13 +282,14 @@ function Quote({ quoted, name, copy, onOpen }: Readonly<{ quoted: QuotedMessage;
 
 /** The quoted message's sender and first lines (above a reply, and above the composer while writing one). */
 export function QuoteText({ quoted, name, copy }: Readonly<{ quoted: QuotedMessage; name: string; copy: Messages["communicationsPage"] }>) {
+  const tx = useContentText();
   return (
     <>
       <strong>{name}</strong>
       <span className="chat-quote-text" dir="auto">
         {quoted.kind === "image" ? <PhotoIcon /> : quoted.kind === "voice" ? <VoiceIcon /> : null}
         {/* Nothing left of it: it was deleted. */}
-        {summaryOf(quoted, copy) || copy.groupChat.deletedMessage}
+        {summaryOf({ body: tx(quoted.body), kind: quoted.kind }, copy) || copy.groupChat.deletedMessage}
       </span>
     </>
   );

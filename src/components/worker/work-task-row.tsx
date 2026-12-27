@@ -16,6 +16,7 @@ import { sendHoldWithVoice } from "@/features/work/send-hold-voice";
 import { HoldDialog } from "./hold-dialog";
 import type { HoldError } from "@/features/work/holds";
 import { AppealLine } from "./appeal-controls";
+import { useContentText } from "@/components/i18n/content-text";
 
 const STATUS_TONE: Readonly<Record<WorkStatus, string>> = {
   in_progress: "tone-info",
@@ -130,9 +131,10 @@ export function pausedLabel(report: WorkReport, messages: Messages, format: Retu
 
 /** One task: what it was, its details and timing, the reviewer's note, its status, and any actions. */
 export function WorkTaskRow({ report, locale, messages, actions, focused = false }: Readonly<{ report: WorkReport; locale: Locale; messages: Messages; actions?: ReactNode; /** Named by the link that opened the page (`?work=`). */ focused?: boolean }>) {
+  const tx = useContentText();
   const copy = messages.monitor.work;
   const format = formatters(locale);
-  const type = report.taskType ? taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes) : null;
+  const type = report.taskType ? tx(taskTypeName(report.taskType, report.taskTypeNames, locale, messages.monitor.taskTypes)) : null;
   const timing = report.status === "in_progress" || report.status === "cancelled"
     ? fill(copy.inProgressSince, { time: format.time(report.startedAt) })
     : [report.durationMinutes ? fill(messages.monitor.durationValue, { minutes: format.number(report.durationMinutes) }) : null,
@@ -148,20 +150,20 @@ export function WorkTaskRow({ report, locale, messages, actions, focused = false
   const holdFacts = [
     report.holds.count > 0 ? fill(holds.summary, { count: format.number(report.holds.count), minutes: format.number(report.holds.minutes) }) : null,
     active && report.holds.requested ? holds.pending : active && report.holds.rejected ? holds.rejected : null,
-    active && (report.holds.paused || report.holds.requested) ? fill(holds.reasonLine, { reason: report.holds.entries.at(-1)?.reason ?? "—" }) : null,
+    active && (report.holds.paused || report.holds.requested) ? fill(holds.reasonLine, { reason: tx(report.holds.entries.at(-1)?.reason) ?? "—" }) : null,
   ].filter(Boolean).join(" · ");
 
   return (
     <div className={`row-item${focused ? " is-focused" : ""}`} data-focus={`work:${report.id}`}>
       <div className="row-text">
-        <strong>{type ?? report.title ?? copy.voiceDescription}</strong>
+        <strong>{type ?? tx(report.title) ?? copy.voiceDescription}</strong>
         <small>{[report.vehicle, photos, timing].filter(Boolean).join(" · ")}</small>
-        {type && report.title ? <small dir="auto">{copy.fields.description}: {report.title}</small> : null}
+        {type && report.title ? <small dir="auto">{copy.fields.description}: {tx(report.title)}</small> : null}
         {participants ? <small>{participants}</small> : null}
         {holdFacts ? <small>{holdFacts}</small> : null}
         <VoiceNote url={report.voiceUrl} gone={report.voiceGone} label={copy.fields.description} messages={messages} />
         <VoiceNote url={report.notesVoiceUrl} gone={report.notesVoiceGone} label={copy.fields.notes} messages={messages} />
-        {report.reviewNote ? <small>{fill(copy.reviewNote, { note: report.reviewNote })}</small> : null}
+        {report.reviewNote ? <small>{fill(copy.reviewNote, { note: tx(report.reviewNote) })}</small> : null}
         {/* The Worker's appeal on the evaluation (2026-12-22): shown only inside AppealsProvider. */}
         <AppealLine report={report} messages={messages} />
         {actions}

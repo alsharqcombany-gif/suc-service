@@ -7,14 +7,18 @@ import { faultTypeLabel, type FaultCategory } from "@/features/maintenance/fault
 import type { Locale } from "@/i18n/config";
 import { PHOTO_MAX_BYTES } from "@/features/photos/model";
 import { compressImage } from "@/components/media/compress-image";
-import type { BranchOption, CenterOption } from "@/features/maintenance/server";
+import type { CardVehicleChoice, CenterOption } from "@/features/maintenance/server";
+import { plateKey } from "@/features/vehicles/plate";
+import { NEW_VEHICLE } from "@/features/work/model";
 import type { FleetMessages } from "@/i18n/types";
 import { TaskPhotoField } from "@/components/worker/task-photos";
 import type { Messages } from "@/i18n/types";
 import { fill, toDateInput, toLocalInput } from "./format";
 import { FleetModal, ModalActions, ModalTabPanel, ModalTabs } from "./modal";
 import { PlateInput } from "./plate-input";
+import { CloseIcon } from "@/components/worker/task-icons";
 import { CancelIcon, CarIcon, ClockIcon, EditIcon, NextIcon, PlusIcon, SaveIcon, WrenchIcon } from "./modal-icons";
+import { useContentText } from "@/components/i18n/content-text";
 
 const MAX_PHOTOS = 6;
 const TABS = ["info", "fault", "estimates"] as const;
@@ -49,14 +53,15 @@ type Props = Readonly<{
   copy: FleetMessages;
   /** For the shared photo dropzone's own labels. */
   messages: Messages;
-  branches: readonly BranchOption[];
+  /** Vehicles a new card may be opened for; not needed to edit a card. */
+  vehicles?: readonly CardVehicleChoice[];
   centers: readonly CenterOption[];
   /** Fault categories (Admin Settings); hidden ones are offered only as the card's current category. */
   faultTypes: readonly FaultCategory[];
   locale: Locale;
   card?: EditableCard;
-  /** A new card opened from a Worker's fault report (2026-12-22): its vehicle, branch and reason, editable. */
-  prefill?: Readonly<{ plate: string | null; branchId: string; description: string }>;
+  /** A new card opened from a Worker's fault report (2026-12-22): its vehicle and reason, editable. */
+  prefill?: Readonly<{ plate: string | null; description: string }>;
 }>;
 
 /** Uploads photos to a card through the existing maintenance-photos API; returns how many failed. */
@@ -76,7 +81,8 @@ async function uploadPhotos(cardId: string, files: readonly File[]): Promise<num
   return failed;
 }
 
-export function CardFormDialog({ open, onClose, onSaved, copy, messages, branches, centers, faultTypes, locale, card, prefill }: Props) {
+export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicles = [], centers, faultTypes, locale, card, prefill }: Props) {
+  const tx = useContentText();
   const form = copy.cardForm;
   const editing = card !== undefined;
   // Categories offered: visible ones, plus the card's own (even if hidden since, or missing from the list).
@@ -102,6 +108,8 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, branche
     setUnit(next);
     if (category) setDays(String(next === "hours" ? category.defaultDays * 24 : category.defaultDays));
   }
+  // A registered plate, "" (none chosen) or NEW_VEHICLE (its plate typed in place). A report's vehicle comes chosen.
+  const [vehicle, setVehicle] = useState(() => (prefill?.plate ? vehicles.find((item) => plateKey(item.plate) === plateKey(prefill.plate ?? ""))?.plate ?? NEW_VEHICLE : ""));
   const [kind, setKind] = useState<"" | "internal" | "external">("");
   const [centerId, setCenterId] = useState(card?.centerId ?? "");
   const [technicians, setTechnicians] = useState((card?.technicians ?? []).join("\n"));
@@ -229,29 +237,32 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, branche
           />
 
           <ModalTabPanel idPrefix="fleet-card" tab="info" active={tab === "info"}>
-            <div className="form-row">
-              {editing ? (
-                <>
-                  <div className="field"><span className="field-label">{form.plate}</span><strong className="fleet-static">{card.plate}</strong></div>
-                  <div className="field"><span className="field-label">{form.branch}</span><strong className="fleet-static">{card.branchName}</strong></div>
-                </>
-              ) : (
-                <>
-                  <div className="field">
-                    <label className="field-label" htmlFor="card-plate">{form.plate} <span className="required">*</span></label>
-                    <PlateInput id="card-plate" name="plate" label={form.plate} copy={messages.fleet.plateInput} describedBy="card-plate-hint" defaultValue={prefill?.plate ?? ""} />
+            {editing ? (
+              <div className="form-row">
+                <div className="field"><span className="field-label">{form.plate}</span><strong className="fleet-static">{card.plate}</strong></div>
+                <div className="field"><span className="field-label">{form.branch}</span><strong className="fleet-static">{tx(card.branchName)}</strong></div>
+              </div>
+            ) : (
+              /* A vehicle of the Supervisor's own branch, or a new one (user request 2026-12-27). The server sets the branch from the account. */
+              <div className="field">
+                <label className="field-label" htmlFor={vehicle === NEW_VEHICLE ? "card-plate" : "card-vehicle"}>{form.plate} <span className="required">*</span></label>
+                {vehicle === NEW_VEHICLE ? (
+                  <>
+                    <div className="task-new-vehicle">
+                      <PlateInput id="card-plate" name="plate" label={form.plate} copy={messages.fleet.plateInput} describedBy="card-plate-hint" defaultValue={prefill?.plate ?? ""} autoFocus={!prefill?.plate} />
+                      <button type="button" className="task-new-vehicle-back" onClick={() => setVehicle("")} aria-label={form.backToVehicles} title={form.backToVehicles}><CloseIcon size={16} /></button>
+                    </div>
                     <span className="hint" id="card-plate-hint">{form.plateHint}</span>
-                  </div>
-                  <label className="field">
-                    <span className="field-label">{form.branch} <span className="required">*</span></span>
-                    <select className="select" name="branchId" required defaultValue={prefill && branches.some((branch) => branch.id === prefill.branchId) ? prefill.branchId : ""}>
-                      <option value="" disabled>{form.chooseBranch}</option>
-                      {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-                    </select>
-                  </label>
-                </>
-              )}
-            </div>
+                  </>
+                ) : (
+                  <select id="card-vehicle" className="select" name="plate" required value={vehicle} onChange={(event) => setVehicle(event.currentTarget.value)}>
+                    <option value="" disabled>{form.chooseVehicle}</option>
+                    <option value={NEW_VEHICLE}>＋ {form.addVehicle}</option>
+                    {vehicles.map((item) => <option key={item.id} value={item.plate} disabled={item.hasOpenCard}>{item.plate}{item.hasOpenCard ? ` · ${form.hasOpenCard}` : ""}</option>)}
+                  </select>
+                )}
+              </div>
+            )}
             <label className="field">
               <span className="field-label">{form.description} <span className="required">*</span></span>
               <textarea className="textarea" name="description" required minLength={2} maxLength={4000} rows={3} placeholder={form.descriptionPlaceholder} defaultValue={card?.description ?? prefill?.description ?? ""} />
@@ -280,7 +291,7 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, branche
                 <span className="field-label">{form.faultSection} <span className="required">*</span></span>
                 <select className="select" required value={faultType} onChange={(event) => chooseFault(event.currentTarget.value)}>
                   {choices.map((choice) => (
-                    <option key={choice.key} value={choice.key}>{faultTypeLabel(choice.key, choice.names, locale, copy.faultTypes)}</option>
+                    <option key={choice.key} value={choice.key}>{tx(faultTypeLabel(choice.key, choice.names, locale, copy.faultTypes))}</option>
                   ))}
                 </select>
               </label>
@@ -337,7 +348,7 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, branche
                 <span className="field-label">{form.workshop}</span>
                 <select className="select" value={centerId} onChange={(event) => chooseCenter(event.currentTarget.value)}>
                   <option value="">{form.noWorkshop}</option>
-                  {centerChoices.map((center) => <option key={center.id} value={center.id}>{center.name} · {copy.workshopKinds[center.kind]}</option>)}
+                  {centerChoices.map((center) => <option key={center.id} value={center.id}>{tx(center.name)} · {copy.workshopKinds[center.kind]}</option>)}
                 </select>
               </label>
             </div>

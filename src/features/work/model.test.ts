@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  detectVoiceType, durationMinutes, isWashTaskType, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoRuleText, parseDecision, parseFinishInput, parseTaskEdit, parseReviewNote, parseReviewRating, parseStartInput,
+  detectVoiceType, durationMinutes, isWashTaskType, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoRuleText, parseDecision, parseFinishInput, finishReadingsAsked, readingsAsked, takeReadings, parseTaskEdit, parseReviewNote, parseReviewRating, parseStartInput,
   isFinished, isSubmitted, reviewCursor, sortForReview, sortWorkers, summarizeToday, TASK_TYPES, taskTypeName, type WorkReport,
 } from "./model";
 import { NO_HOLDS } from "./holds";
@@ -21,7 +21,7 @@ function report(patch: Partial<WorkReport> & Pick<WorkReport, "id">): WorkReport
 
 test("start: valid written description is normalized", () => {
   const result = parseStartInput(start);
-  assert.deepEqual(result, { ok: true, value: { taskType: "standard_wash", vehicleId: VEHICLE, newVehicle: null, title: "غسيل السيارة", participantIds: [], carWashNames: [] } });
+  assert.deepEqual(result, { ok: true, value: { taskType: "standard_wash", vehicleId: VEHICLE, newVehicle: null, title: "غسيل السيارة", participantIds: [], carWashNames: [], readings: {} } });
 });
 
 test("start: the description is optional", () => {
@@ -134,7 +134,7 @@ test("finish: handover needs the full inspection; other types only notes", () =>
   assert.equal(bad({ fuelLevel: "lots" }), "invalidFuel");
   assert.equal(bad({ condition: { exterior: "ok" } }), "invalidCondition");
   assert.equal(bad({ damageNotes: "x".repeat(1001) }), "invalidDamageNotes");
-  assert.deepEqual(parseFinishInput({ notes: " تم " }, "standard_wash"), { ok: true, value: { notes: "تم", inspection: null } });
+  assert.deepEqual(parseFinishInput({ notes: " تم " }, "standard_wash"), { ok: true, value: { notes: "تم", inspection: null, readings: {} } });
   assert.deepEqual(parseFinishInput({ notes: "x".repeat(1001) }, "standard_wash"), { ok: false, error: "invalidNotes" });
 });
 
@@ -256,4 +256,38 @@ test("Follow-up's list goes on after the last task: by submission while awaiting
   const base = { id: "a", createdAt: "2026-12-01T08:00:00Z", reviewedAt: null };
   assert.deepEqual(reviewCursor({ ...base, status: "pending" }), { phase: "pending", at: base.createdAt, id: "a" });
   assert.deepEqual(reviewCursor({ ...base, status: "approved", reviewedAt: "2026-12-02T08:00:00Z" }), { phase: "decided", at: "2026-12-02T08:00:00Z", id: "a" });
+});
+
+const PRESSURE = "custom_0a1b2c3d";
+const COOLANT = "custom_ffffffff";
+const keys = (asked: readonly { key: string }[]) => asked.map(({ key }) => key);
+
+test("readings: each side asks for its own, the added ones last", () => {
+  const rule = { oil: "after", odometer: "both", fuel: "before", custom: [{ id: PRESSURE, name: "ضغط الإطارات", kind: "number", timing: "before" }, { id: COOLANT, name: "ماء الرديتر", kind: "level", timing: "both" }] } as const;
+  assert.deepEqual(keys(readingsAsked(rule, "before")), ["odometer", "fuel", PRESSURE, COOLANT]);
+  assert.deepEqual(readingsAsked(rule, "after"), [{ key: "odometer", kind: "odometer", name: null }, { key: "oil", kind: "level", name: null }, { key: COOLANT, kind: "level", name: "ماء الرديتر" }]);
+  assert.deepEqual(readingsAsked({}, "before"), []);
+  assert.deepEqual(readingsAsked(undefined, "after"), []);
+  assert.deepEqual(keys(finishReadingsAsked(rule, "standard_wash")), ["odometer", "oil", COOLANT]);
+  assert.deepEqual(keys(finishReadingsAsked(rule, "vehicle_pickup")), ["oil", COOLANT], "the inspection already asks for the odometer");
+});
+
+test("readings: exactly those asked are taken, each of its own kind", () => {
+  const rule = { odometer: "before", fuel: "before", oil: "before", custom: [{ id: PRESSURE, name: "ضغط الإطارات", kind: "number", timing: "before" }] } as const;
+  const good = { odometer: "120500", fuel: "quarter", oil: "full", [PRESSURE]: "32.5" };
+  const take = (patch: Record<string, string>) => { const result = takeReadings({ ...good, ...patch }, readingsAsked(rule, "before")); return result.ok ? result.value : result.error; };
+  assert.deepEqual(take({ [COOLANT]: "half" }), { odometer: 120500, fuel: "quarter", oil: "full", [PRESSURE]: 32.5 }, "one that is not asked is dropped");
+  assert.deepEqual(take({ odometer: "0", [PRESSURE]: "0" }), { odometer: 0, fuel: "quarter", oil: "full", [PRESSURE]: 0 });
+  for (const odometer of ["", "12.5", "2000001", "-1"]) assert.equal(take({ odometer }), "invalidOdometer", odometer);
+  assert.equal(take({ fuel: "lots" }), "invalidFuel");
+  assert.equal(take({ oil: "" }), "invalidOil");
+  for (const value of ["", "half", "1.234", "-3", "1000000001", "1e5"]) assert.equal(take({ [PRESSURE]: value }), "invalidReading", value);
+  assert.deepEqual(takeReadings({}, []), { ok: true, value: {} }, "nothing asked, nothing needed");
+});
+
+test("readings: a form's fields are kept as typed, unknown ones dropped", () => {
+  const result = parseStartInput({ ...start, readings: { odometer: " 120500 ", [PRESSURE]: "32", tires: "4", custom_x: "1" } });
+  assert.deepEqual(result.ok && result.value.readings, { odometer: "120500", [PRESSURE]: "32" });
+  const finish = parseFinishInput({ readings: { oil: "half" }, odometerKm: "900", fuelLevel: "full", condition: { exterior: "ok", interior: "ok", tires: "ok", lights: "ok", glass: "ok" } }, "vehicle_delivery");
+  assert.deepEqual(finish.ok && finish.value.readings, { oil: "half", odometer: "900", fuel: "full" }, "a handover's inspection counts as its readings");
 });

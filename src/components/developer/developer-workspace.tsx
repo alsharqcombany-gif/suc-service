@@ -1,5 +1,4 @@
-import { Avatar } from "@/components/people/avatar";
-import { initialsOf } from "@/components/admin/branch-people";
+import { AccountsTable } from "@/components/people/accounts-table";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
@@ -12,7 +11,6 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { SystemHealth } from "@/features/developer/health";
 import { ROLE_BY_KEY, type SystemRoleKey } from "@/lib/roles";
-import { RecoveryCodeButton } from "./recovery-code";
 import { SystemHealthPanel } from "./system-health-panel";
 import { Card } from "@/components/layout/card";
 import { SAUDI_TIME_ZONE } from "@/components/fleet/format";
@@ -106,7 +104,6 @@ export function DeveloperUsers({ requests, locale, messages, page, pages, accoun
   const copy = messages.developerPage;
   const ui = copy.console;
   const number = new Intl.NumberFormat(locale);
-  const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: SAUDI_TIME_ZONE });
   const filtered = Boolean(search || role);
   const roleName = (key: DeveloperAccountRoleFilter) => (key === "none" ? ui.noRole : messages.navigation.roles[key]);
   const link = (nextPage: number) => href("/users", { page: nextPage > 1 ? nextPage : null, q: search, role });
@@ -150,28 +147,7 @@ export function DeveloperUsers({ requests, locale, messages, page, pages, accoun
         {filtered ? <Link className="btn secondary sm" href="/users">{ui.clear}</Link> : null}
       </form>{pagination}{unavailable ? <div className="empty-state centered developer-empty" role="alert"><strong>{copy.usersError}</strong></div>
         : accounts.length === 0 ? <div className="empty-state centered developer-empty"><strong>{copy.usersEmpty}</strong></div>
-          : <div className="table-scroll table-cards developer-table-wrap"><table className="developer-table developer-users-table">
-            <thead><tr><th scope="col">{copy.userName}</th><th scope="col">{copy.userRole}</th><th scope="col">{copy.userStatus}</th><th scope="col">{copy.joinedAt}</th><th scope="col">{copy.lastSignIn}</th><th scope="col">{copy.recovery.column}</th></tr></thead>
-            <tbody>{accounts.map((account) => {
-              const statusLabel = copy.accountStatuses[account.status];
-              const statusTone = account.status === "active" ? "tone-success" : account.status === "pending" || account.status === "invited" ? "tone-warning" : account.status === "banned" ? "tone-danger" : "tone-neutral";
-              return <tr key={account.id}>
-                <td data-label={copy.userName}>
-                  <span className="excellence-person">
-                    <Avatar className="avatar sm" url={account.avatarUrl} fallback={initialsOf(account.name ?? account.identifier)} />
-                    <span className="cell-primary"><strong>{account.name ?? copy.unknownUser}</strong><small dir="ltr" title={account.id}>{account.identifier}</small></span>
-                  </span>
-                </td>
-                <td data-label={copy.userRole}>{account.role ? <span className="status sm no-dot tone-info">{messages.navigation.roles[account.role]}</span> : <span className="cell-muted">{ui.noRole}</span>}</td>
-                <td data-label={copy.userStatus}><span className={`status sm ${statusTone}`}>{statusLabel}</span></td>
-                <td data-label={copy.joinedAt} className="cell-muted">{account.createdAt ? dateFormat.format(new Date(account.createdAt)) : "—"}</td>
-                <td data-label={copy.lastSignIn}>{account.lastSignInAt ? dateFormat.format(new Date(account.lastSignInAt)) : <span className="cell-muted">—</span>}</td>
-                <td data-label={copy.recovery.column}>{account.status === "active" && account.role && account.role !== "developer"
-                  ? <RecoveryCodeButton locale={locale} messages={messages} account={{ id: account.id, name: account.name ?? copy.unknownUser, identifier: account.identifier }} />
-                  : <span className="cell-muted">—</span>}</td>
-              </tr>;
-            })}</tbody>
-          </table></div>}{pagination}</Card>
+          : <AccountsTable locale={locale} messages={messages} accounts={accounts} />}{pagination}</Card>
   </>;
 }
 
@@ -279,6 +255,7 @@ function activityAction(record: AuditRecord, labels: Messages["developerPage"]["
     "auth.password.recovery_code_failed": labels.passwordRecoveryFailed,
     "auth.password.recovery_code_accepted": labels.passwordRecoveryAccepted,
     "auth.password.recovery_confirmed": labels.passwordRecoveryConfirmed,
+    "auth.password.recovery_refused": labels.passwordRecoveryRefused,
     "auth.password.reset_requested": labels.passwordResetRequested,
     "auth.password.reset_completed": labels.passwordReset,
     "auth.account.activated": labels.accountActivated,
@@ -287,6 +264,7 @@ function activityAction(record: AuditRecord, labels: Messages["developerPage"]["
     "security.privileged_access": labels.privilegedAccess,
     "security.access_denied": labels.accessDenied,
     "audit.logs_viewed": labels.auditViewed,
+    "notification.announcement_sent": labels.announcementSent,
   };
   return labelByAction[record.action] ?? record.action;
 }

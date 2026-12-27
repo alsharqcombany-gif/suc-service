@@ -18,10 +18,11 @@ test("a split shift has both times of its second period or neither", () => {
   assert.deepEqual(parseShift({ ...base, secondStarts: "16:00", secondEnds: "16:00" }), { ok: false, error: "invalidHours" });
 });
 
-test("a shift has a name in every language", () => {
+test("a shift has a name in at least one language, used for the others until they are translated", () => {
   const names = { ar: " وردية  الصباح ", en: "Morning", hi: "सुबह", ur: "صبح" };
   assert.deepEqual(parseShiftNames(names), { ok: true, value: { ...names, ar: "وردية الصباح" } });
-  for (const bad of [null, {}, { ...names, hi: " " }, { ...names, en: "x".repeat(61) }, { ...names, ur: 5 }]) assert.deepEqual(parseShiftNames(bad), { ok: false, error: "invalidNames" });
+  assert.deepEqual(parseShiftNames({ en: "Night" }), { ok: true, value: { ar: "Night", en: "Night", hi: "Night", ur: "Night" } });
+  for (const bad of [null, {}, { ar: " ", ur: 5 }, { ...names, en: "x".repeat(61) }]) assert.deepEqual(parseShiftNames(bad), { ok: false, error: "invalidNames" });
 });
 
 test("the hours of a shift show both periods", () => {

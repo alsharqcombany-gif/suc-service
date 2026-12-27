@@ -1,3 +1,4 @@
+import { AS_TYPED, inBothLanguages, type ContentText } from "../translation/model";
 import { isFaultTypeKey, type FaultType, type FaultTypeNames } from "./fault-types";
 
 /**
@@ -307,10 +308,10 @@ export function cardCode(number: number): string {
   return `MC-${number}`;
 }
 
-export function filterCards(cards: readonly CardSummary[], filters: CardFilters): CardSummary[] {
+export function filterCards(cards: readonly CardSummary[], filters: CardFilters, tx: ContentText = AS_TYPED): CardSummary[] {
   const query = filters.query.trim().toLowerCase();
   return cards.filter((card) =>
-    (!query || `${card.plate} ${cardCode(card.number)} ${card.number} ${card.centerName ?? ""} ${card.title}`.toLowerCase().includes(query))
+    (!query || `${card.plate} ${cardCode(card.number)} ${card.number} ${inBothLanguages(card.centerName, tx)} ${inBothLanguages(card.title, tx)}`.toLowerCase().includes(query))
     && (!filters.branchId || card.branchId === filters.branchId)
     && (!filters.faultType || card.faultType === filters.faultType)
     && (!filters.priority || card.priority === filters.priority)

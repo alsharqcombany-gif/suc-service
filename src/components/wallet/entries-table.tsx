@@ -6,6 +6,7 @@ import { moneyFormatter } from "@/components/wallet/format";
 import { entryCode, needsInvoice, type WalletEntry } from "@/features/wallet/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useContentText } from "@/components/i18n/content-text";
 
 /**
  * Account entries as a table (cards on phones): the supervisor's own history and the Admin's review.
@@ -23,6 +24,7 @@ export function EntriesTable({ id, locale, messages, entries, showSupervisor, hi
   onEdit?: (entry: WalletEntry) => void;
   onReverse?: (entry: WalletEntry) => void;
 }>) {
+  const tx = useContentText();
   const copy = messages.wallet.history;
   const format = formatters(locale);
   const money = moneyFormatter(locale);
@@ -54,7 +56,7 @@ export function EntriesTable({ id, locale, messages, entries, showSupervisor, hi
                   </span>
                 </td>
                 {showSupervisor ? (
-                  <td data-label={copy.supervisor}><span className="cell-primary"><strong>{entry.supervisor}</strong>{entry.branchName ? <small>{entry.branchName}</small> : null}</span></td>
+                  <td data-label={copy.supervisor}><span className="cell-primary"><strong>{entry.supervisor}</strong>{entry.branchName ? <small>{tx(entry.branchName)}</small> : null}</span></td>
                 ) : null}
                 <td data-label={copy.columns.date}>{format.dateTime(entry.occurredAt)}</td>
                 <td className={`num vault-amount ${entry.direction === "in" ? "is-in" : "is-out"}`} data-label={copy.columns.amount} dir="ltr">
@@ -62,13 +64,13 @@ export function EntriesTable({ id, locale, messages, entries, showSupervisor, hi
                 </td>
                 <td data-label={copy.columns.details} className="vault-purpose">
                   <span className="cell-primary">
-                    <strong>{entry.description ?? entry.counterparty ?? (entry.direction === "in" ? copy.in : copy.out)}</strong>
+                    <strong>{tx(entry.description) ?? entry.counterparty ?? (entry.direction === "in" ? copy.in : copy.out)}</strong>
                     {entry.description && entry.counterparty ? <small>{entry.counterparty}</small> : null}
                     {entry.reference ? <small dir="ltr">{entry.reference}</small> : null}
                     {entry.messageText ? (
                       <details className="wallet-message"><summary>{copy.message}</summary><p dir="auto">{entry.messageText}</p></details>
                     ) : null}
-                    {entry.reversed ? <small className="vault-hint-danger">{fill(copy.reversedBy, { name: entry.reversed.by, reason: entry.reversed.reason })}</small> : null}
+                    {entry.reversed ? <small className="vault-hint-danger">{fill(copy.reversedBy, { name: entry.reversed.by, reason: tx(entry.reversed.reason) })}</small> : null}
                   </span>
                 </td>
                 <td data-label={copy.columns.purpose}>

@@ -18,6 +18,7 @@ import { Card } from "@/components/layout/card";
 import { PhotoPreview } from "@/components/media/photo-preview";
 import { CloseTripButton } from "@/components/admin/close-trip-button";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
+import { useContentText } from "@/components/i18n/content-text";
 
 /**
  * Admin trip detail for one tracked supervisor (opened from "Contact" on Trips),
@@ -80,11 +81,12 @@ function StoredPathStats({ stats, copy }: Readonly<{ stats: TrackStats; copy: Me
 }
 
 export function TripDetailWorkspace({ messages, locale, userId, initial, photos, tripsPath, canCloseTrip = false }: Props) {
+  const tx = useContentText();
   const copy = messages.tripDetail;
   const live = messages.gpsTrackingLive;
   const [data, setData] = useState<TripDetail>(initial);
   // Trip reason (Driver trips, 2026-12-12), in the viewer's language; "other" shows the written reason.
-  const reason = data.tripPurpose === "other" ? data.tripPurposeNote : data.tripPurpose ? messages.driver.trips.purposes[data.tripPurpose] : null;
+  const reason = data.tripPurpose === "other" ? tx(data.tripPurposeNote) : data.tripPurpose ? messages.driver.trips.purposes[data.tripPurpose] : null;
   const diagnostics = useSyncExternalStore(noSubscription, readDiagnosticsEnabled, () => false);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [note, setNote] = useState("");
@@ -120,7 +122,7 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
   const speed = person.speedKmh;
   const etaAt = remainingM !== null && speed !== null && speed >= 5 ? now + (remainingM / 1000 / speed) * 3_600_000 : null;
   const tone = person.deviated ? "tone-danger" : person.status === "active" || person.status === "stationary" ? "tone-success" : person.status === "signal_lost" || person.status === "gps_off" || person.status === "connection_lost" ? "tone-warning" : person.status === "denied" ? "tone-danger" : "tone-neutral";
-  const destination = person.tripDestination ?? copy.destination;
+  const destination = tx(person.tripDestination) ?? copy.destination;
   const percent = fraction !== null ? Math.round(fraction * 100) : null;
 
   function addNote(event: FormEvent<HTMLFormElement>) {
@@ -164,10 +166,10 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
       {refreshFailed ? <p className="notice tone-warning" role="status">{copy.loadError}</p> : null}
 
       <Card className="trip-detail-summary" aria-label={copy.heading.replace("{name}", person.name)}><div className="trip-detail-row">
-          <InfoCard icon="person" label={roleName} value={person.branch ? `${person.name} · ${person.branch}` : person.name} />
+          <InfoCard icon="person" label={roleName} value={person.branch ? `${person.name} · ${tx(person.branch)}` : person.name} />
           <InfoCard icon="phone" label={copy.phone} value={data.phone ? <bdi dir="ltr">{data.phone}</bdi> : copy.notRegistered} />
-          <InfoCard icon="vehicle" label={copy.vehicle} value={data.vehicle ?? copy.noVehicle} />
-          <InfoCard icon="pin" label={copy.route} value={person.tripDestination ? `${live.tripStart} ← ${person.tripDestination}` : copy.noTrip}>
+          <InfoCard icon="vehicle" label={copy.vehicle} value={[data.vehicle, tx(data.vehicleDescription)].filter(Boolean).join(" · ") || copy.noVehicle} />
+          <InfoCard icon="pin" label={copy.route} value={person.tripDestination ? `${live.tripStart} ← ${tx(person.tripDestination)}` : copy.noTrip}>
             {reason ? <small className="trip-detail-card-note">{fill(messages.driver.trips.purposeLine, { reason })}</small> : null}
           </InfoCard>
         </div><div className="trip-detail-row">
@@ -221,7 +223,7 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
               <ol className="trip-detail-notes">
                 {data.notes.map((item) => (
                   <li key={item.id}>
-                    <p>{item.body}</p>
+                    <p>{tx(item.body)}</p>
                     <small><strong>{item.authorName}</strong> · <time dateTime={item.createdAt}>{dateTimeFormat.format(new Date(item.createdAt))}</time></small>
                   </li>
                 ))}

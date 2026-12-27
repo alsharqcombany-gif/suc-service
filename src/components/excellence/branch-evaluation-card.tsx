@@ -23,6 +23,7 @@ import type { Messages } from "@/i18n/types";
 import { RecordGrid, RecordTile, SectionToolbar } from "@/components/layout/record-tile";
 import { MetaIcons } from "@/components/excellence/task-type-icons";
 import { FormSection, InputWithUnit, useTabbedForm } from "@/components/fleet/form-layout";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Result = { ok: true } | { ok: false; error: EvaluationError };
 
@@ -107,6 +108,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
   branches: BranchChoice[] | null;
   workers: EvaluationWorkerChoice[] | null;
 }>) {
+  const tx = useContentText();
   const copy = messages.excellence.evaluation;
   const scopeLabelId = useId();
   const router = useRouter();
@@ -122,7 +124,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
   const [confirm, confirmNode] = useConfirm();
   const loaded = evaluations !== null && stars !== null;
   const list = evaluations ?? [];
-  const branchName = (id: string | null) => id === null ? copy.fields.allBranches : (branches ?? []).find((branch) => branch.id === id)?.name ?? messages.excellence.cards.unknownBranch;
+  const branchName = (id: string | null) => id === null ? copy.fields.allBranches : tx((branches ?? []).find((branch) => branch.id === id)?.name) ?? messages.excellence.cards.unknownBranch;
   const unknownPerson = (scope: EvaluationScope) => (scope === "drivers" ? copy.fields.unknownDriver : copy.fields.unknownWorker);
   const personName = (scope: EvaluationScope) => (id: string) => (workers ?? []).find((worker) => worker.id === id)?.name ?? unknownPerson(scope);
   /** Up to three names, then "+N". */
@@ -133,7 +135,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
     : evaluation.branchIds.length === 0 ? copy.fields.allBranches : names(evaluation.branchIds.map(branchName));
   // Choices keep entries already saved that are no longer offered (removed branch / account), so the Admin can see and remove them.
   const branchChoices: MultiSelectChoice[] = [
-    ...(branches ?? []).map((branch) => ({ id: branch.id, label: branch.name })),
+    ...(branches ?? []).map((branch) => ({ id: branch.id, label: tx(branch.name) })),
     ...draft.branchIds.filter((id) => !(branches ?? []).some((branch) => branch.id === id)).map((id) => ({ id, label: branchName(id) })),
   ];
   const forDrivers = draft.scope === "drivers";
@@ -146,7 +148,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
   const penaltyNote = (stars: number) => (stars > 0 ? <small className="evaluation-penalty">{fill(messages.operations.penalty.note, { stars: format.number(stars) })}</small> : null);
   const typeName = (key: string) => {
     const card = (types ?? []).find((type) => type.key === key);
-    return taskTypeName(key, card?.names, locale, messages.monitor.taskTypes);
+    return tx(taskTypeName(key, card?.names, locale, messages.monitor.taskTypes));
   };
   const current = editing?.mode === "edit" ? list.find((evaluation) => evaluation.id === editing.id) : undefined;
 
@@ -211,12 +213,12 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
   }
 
   async function toggleActive(evaluation: BranchEvaluation) {
-    if (evaluation.active && !(await confirm({ title: copy.card.pause, message: fill(copy.confirmPause, { name: evaluation.name }), confirmLabel: copy.card.pause, cancelLabel: copy.form.cancel }))) return;
+    if (evaluation.active && !(await confirm({ title: copy.card.pause, message: fill(copy.confirmPause, { name: tx(evaluation.name) }), confirmLabel: copy.card.pause, cancelLabel: copy.form.cancel }))) return;
     perform(() => setBranchEvaluationActive(evaluation.id, !evaluation.active));
   }
 
   async function remove(evaluation: BranchEvaluation) {
-    if (!(await confirm({ title: copy.card.delete, message: fill(copy.confirmDelete, { name: evaluation.name }), confirmLabel: copy.card.delete, cancelLabel: copy.form.cancel, icon: <TrashIcon /> }))) return;
+    if (!(await confirm({ title: copy.card.delete, message: fill(copy.confirmDelete, { name: tx(evaluation.name) }), confirmLabel: copy.card.delete, cancelLabel: copy.form.cancel, icon: <TrashIcon /> }))) return;
     perform(() => removeBranchEvaluation(evaluation.id));
   }
 
@@ -302,8 +304,8 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
   const daily = (value: number | null) => (value === null ? "—" : decimal.format(value));
   // Daily points history (user request 2026-12-19): every Worker with tasks in the period, one at a time.
   const historyChoices = !viewing || !showDaily || results === null ? [] : viewing.evaluation.scope !== "branches"
-    ? viewing.workers.filter((worker) => worker.score.days.length > 0).map((worker) => ({ id: worker.id, label: worker.branchName ? `${worker.name} · ${worker.branchName}` : worker.name, days: worker.score.days, score: worker.score }))
-    : results.flatMap((row) => row.workers.filter((worker) => worker.score.days.length > 0).map((worker) => ({ id: worker.id, label: `${worker.name} · ${row.branchName}`, days: worker.score.days, score: worker.score })));
+    ? viewing.workers.filter((worker) => worker.score.days.length > 0).map((worker) => ({ id: worker.id, label: worker.branchName ? `${worker.name} · ${tx(worker.branchName)}` : worker.name, days: worker.score.days, score: worker.score }))
+    : results.flatMap((row) => row.workers.filter((worker) => worker.score.days.length > 0).map((worker) => ({ id: worker.id, label: `${worker.name} · ${tx(row.branchName)}`, days: worker.score.days, score: worker.score })));
   const history = historyChoices.find((choice) => choice.id === viewing?.historyWorker) ?? historyChoices[0] ?? null;
   const historyByMonth = viewing !== null && historyUnitOf(viewing.evaluation.period) === "month";
   const dayLabel = (day: string) => (historyByMonth
@@ -324,7 +326,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
             <RecordTile
               key={evaluation.id}
               icon={<StarIcon />}
-              title={evaluation.name}
+              title={tx(evaluation.name)}
               muted={!evaluation.active}
               badges={<span className={`status sm no-dot ${evaluation.active ? "tone-success" : "tone-warning"}`}>{evaluation.active ? copy.card.active : copy.card.paused}</span>}
               meta={[
@@ -354,7 +356,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
         </RecordGrid>
       ) : null}
       <FleetModal open={editing !== null} onClose={() => setEditing(null)} titleId="branch-evaluation-form-title"
-        title={current ? fill(copy.form.editTitle, { name: current.name }) : copy.form.newTitle} description={copy.form.hint}
+        title={current ? fill(copy.form.editTitle, { name: tx(current.name) }) : copy.form.newTitle} description={copy.form.hint}
         wide busy={pending} icon={current ? <EditIcon /> : <ClipboardIcon />} className="evaluation-card-dialog">
         {editing ? (
           <form className="evaluation-card-form" onSubmit={submitEvaluation} aria-labelledby="branch-evaluation-form-title" {...evaluationTabs.formProps}>
@@ -531,7 +533,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
         ) : null}
       </FleetModal>
       <FleetModal open={viewing !== null} onClose={() => setViewing(null)} titleId="branch-evaluation-results-title"
-        title={viewing ? fill(copy.results.title, { name: viewing.evaluation.name }) : ""} wide busy={false} icon={<StarIcon />} className="evaluation-card-dialog branch-evaluation-results">
+        title={viewing ? fill(copy.results.title, { name: tx(viewing.evaluation.name) }) : ""} wide busy={false} icon={<StarIcon />} className="evaluation-card-dialog branch-evaluation-results">
         {viewing ? (
           <div className="evaluation-card-form">
             <div className="evaluation-settings">
@@ -574,7 +576,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
                       <tr key={worker.id}>
                         <td>{worker.rank === null ? copy.results.noRank : format.number(worker.rank)}</td>
                         <th scope="row">{worker.name}</th>
-                        <td>{worker.branchName ?? copy.fields.noBranch}</td>
+                        <td>{tx(worker.branchName) ?? copy.fields.noBranch}</td>
                         <td><strong>{ratingText(worker.score.total)}</strong>{penaltyNote(worker.penalty)}</td>
                         <td>{earnedText(worker.score)}</td>
                         {shownParts.map((key) => <td key={key}>{decimal.format(worker.score.parts[key] ?? 0)}</td>)}{showTaskPoints ? <td>{daily(worker.score.facts.taskPoints)}</td> : null}{showTarget ? <td>{targetText(worker.score.facts)}</td> : null}
@@ -611,7 +613,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
                     {results.map((row) => (
                       <tr key={row.branchId}>
                         <td>{row.rank === null ? copy.results.noRank : format.number(row.rank)}</td>
-                        <th scope="row">{row.branchName}</th>
+                        <th scope="row">{tx(row.branchName)}</th>
                         <td><strong>{ratingText(row.score.total)}</strong></td>
                         <td>{earnedText(row.score)}</td>
                         {shownParts.map((key) => <td key={key}>{decimal.format(row.score.parts[key] ?? 0)}</td>)}{showTaskPoints ? <td>{daily(row.score.facts.taskPoints)}</td> : null}{showTarget ? <td>{targetText(row.score.facts)}</td> : null}
@@ -667,7 +669,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
             ) : null}
             {!loadingResults && results !== null && viewing.evaluation.criteria.comparison.enabled ? results.map((row) => (
               <details key={row.branchId} className="branch-evaluation-workers" open={results.length === 1}>
-                <summary>{fill(copy.results.workersTitle, { branch: row.branchName })}</summary>
+                <summary>{fill(copy.results.workersTitle, { branch: tx(row.branchName) })}</summary>
                 {row.workers.length === 0 ? <p className="evaluation-card-hint">{copy.results.noWorkers}</p> : (
                   <div className="branch-evaluation-table-wrap">
                     <table className="branch-evaluation-table">

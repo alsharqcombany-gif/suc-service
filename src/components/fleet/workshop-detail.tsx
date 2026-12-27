@@ -21,6 +21,7 @@ import { faultTypeLabel } from "@/features/maintenance/fault-types";
 import { useViewOnly } from "@/components/layout/view-only";
 import { BackLink } from "@/components/layout/back-link";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 function workshopEditable(canEdit: boolean, view: FleetView): boolean {
   return canEdit && !view.readOnly;
@@ -29,6 +30,7 @@ function workshopEditable(canEdit: boolean, view: FleetView): boolean {
 type Props = Readonly<{ locale: Locale; messages: Messages; detail: WorkshopDetail; generatedAt: string; view?: FleetView }>;
 
 export function WorkshopDetailView({ locale, messages, detail, generatedAt, view: viewProp = SUPERVISOR_VIEW }: Props) {
+  const tx = useContentText();
   // Viewing another account: the read-only view (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
   const view: FleetView = viewOnly ? { ...viewProp, readOnly: true } : viewProp;
@@ -66,7 +68,7 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
     const activate = workshop.status === "inactive";
     const label = activate ? text.activate : text.deactivate;
     const confirmed = await confirm({
-      title: `${label}: ${workshop.name}`,
+      title: `${label}: ${tx(workshop.name)}`,
       message: activate ? text.activateConfirm : text.deactivateConfirm,
       confirmLabel: label,
       cancelLabel: copy.common.cancel,
@@ -85,8 +87,8 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
 
   const info: [string, ReactNode][] = [
     [text.info.kind, copy.workshopKinds[workshop.kind]],
-    [text.info.branch, workshop.branchName ?? "—"],
-    [text.info.address, workshop.address ?? "—"],
+    [text.info.branch, tx(workshop.branchName) ?? "—"],
+    [text.info.address, tx(workshop.address) ?? "—"],
     [text.info.contactName, workshop.contactName ?? "—"],
     [text.info.contactPhone, workshop.contactPhone ? <bdi dir="ltr" key="phone">{workshop.contactPhone}</bdi> : "—"],
     [text.info.since, format.date(workshop.createdAt)],
@@ -95,7 +97,7 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
     [text.info.averageDuration, performance.averageDurationHours !== null ? fill(copy.common.hoursValue, { value: format.number(performance.averageDurationHours) }) : "—"],
     [text.info.geofence, workshop.hasGeofence ? text.geofenceSet : text.geofenceMissing],
     ...(workshop.technicians.length ? [[text.info.technicians, workshop.technicians.join("، ")] as [string, string]] : []),
-    ...(workshop.notes ? [[text.info.notes, workshop.notes] as [string, string]] : []),
+    ...(workshop.notes ? [[text.info.notes, tx(workshop.notes)] as [string, string]] : []),
   ];
 
   return (
@@ -103,8 +105,8 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
       <section className="page-heading fleet-detail-head" aria-labelledby="fleet-workshop-title">
         <div>
           <BackLink href={paths.workshops} label={text.back} backLabel={messages.common.back}><BackIcon /></BackLink>
-          <h1 id="fleet-workshop-title">{workshop.name}</h1>
-          <p>{[workshop.address, workshop.branchName].filter(Boolean).join(" · ") || copy.workshopKinds[workshop.kind]}</p>
+          <h1 id="fleet-workshop-title">{tx(workshop.name)}</h1>
+          <p>{[tx(workshop.address), tx(workshop.branchName)].filter(Boolean).join(" · ") || copy.workshopKinds[workshop.kind]}</p>
         </div>
         <div className="page-heading-actions">
           <span className={`status ${WORKSHOP_STATE_TONE[workshop.state]}`}>{copy.workshops.states[workshop.state]}</span>
@@ -137,8 +139,8 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
                     {cards.map((card) => (
                       <tr key={card.id} className="is-clickable" onClick={() => router.push(paths.card(card.id))}>
                         <td><Link href={paths.card(card.id)} onClick={(event) => event.stopPropagation()}><strong>{cardCode(card.number)}</strong></Link></td>
-                        <td data-label={cardColumns[1]}><span className="cell-primary"><strong>{card.plate}</strong><small>{card.branchName}</small></span></td>
-                        <td data-label={cardColumns[2]}>{faultTypeLabel(card.faultType, card.faultTypeNames, locale, copy.faultTypes)}</td>
+                        <td data-label={cardColumns[1]}><span className="cell-primary"><strong>{card.plate}</strong><small>{tx(card.branchName)}</small></span></td>
+                        <td data-label={cardColumns[2]}>{tx(faultTypeLabel(card.faultType, card.faultTypeNames, locale, copy.faultTypes))}</td>
                         <td data-label={cardColumns[3]}><span className={`status sm ${STAGE_TONE[card.stage]}`}>{copy.stages[card.stage]}</span></td>
                         <td data-label={cardColumns[4]}><span className={`status sm ${PRIORITY_TONE[card.priority]}`}>{copy.priorities[card.priority]}</span></td>
                         <td className="cell-muted" data-label={cardColumns[5]}>{format.ago(card.updatedAt, now)}</td>

@@ -8,6 +8,7 @@ import { loadActivityEvents } from "@/features/monitor/actions";
 import type { DashboardEvent, DashboardPeriod } from "@/features/monitor/dashboard";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { useContentText } from "@/components/i18n/content-text";
 
 export type ActivityFeedFilter = Readonly<{ branchId: string; period: DashboardPeriod }>;
 
@@ -41,6 +42,7 @@ export function ActivityFeed({ locale, messages, id, initial, initialFilter, fil
   cardLinks?: boolean;
   emptyText: string;
 }>) {
+  const tx = useContentText();
   const fleet = messages.fleet;
   const format = formatters(locale);
   const list = usePagedList({
@@ -85,7 +87,7 @@ export function ActivityFeed({ locale, messages, id, initial, initialFilter, fil
                   {cardLinks ? <Link href={`/cards/${event.cardId}`} aria-label={fill(messages.monitor.dashboard.activity.openCard, { code })}>{code}</Link> : code}
                   {" · "}{event.plate} — {text}
                 </strong>
-                <small>{event.actor} · {event.branchName} · {format.dateTime(event.createdAt)}</small>
+                <small>{event.actor} · {tx(event.branchName)} · {format.dateTime(event.createdAt)}</small>
               </div>
               <span className="event-time">{format.ago(event.createdAt, now)}</span>
             </div>

@@ -332,6 +332,19 @@ function saveSeen(userId: string, seen: Set<string>) {
   }
 }
 
+/** The welcome of a new account pops up once in this browser, even while it stays unread. */
+function withoutShownWelcome(fresh: PulseArrival[], userId: string): PulseArrival[] {
+  if (!fresh.some((item) => item.welcome)) return fresh;
+  const key = `suc.welcomed:${userId}`;
+  try {
+    if (window.localStorage.getItem(key) !== null) return fresh.filter((item) => !item.welcome);
+    window.localStorage.setItem(key, "1");
+  } catch {
+    // Storage unavailable: once per page load at most.
+  }
+  return fresh;
+}
+
 // ── Shared pulse (per browser and account) ──────────────────────────────────
 const store = sharedParts<FeedPulse>({
   key: "suc.pulse.v2",
@@ -364,7 +377,7 @@ export function useNotificationPulse(enabled: boolean, userId: string, sound: bo
       const heard = pulseTone(value, loadSeen(userId));
       saveSeen(userId, heard.seen);
       if (heard.fresh.some((item) => item.id.startsWith("m:"))) window.dispatchEvent(new Event(MESSAGES_ARRIVED_EVENT));
-      const fresh = withoutViewedConversation(heard.fresh);
+      const fresh = withoutShownWelcome(withoutViewedConversation(heard.fresh), userId);
       const tone = fresh.length === heard.fresh.length ? heard.tone : fresh.some((item) => item.urgent) ? "urgent" : fresh.length > 0 ? "chime" : null;
       // A new critical item joins the shared alarm loop (at most one alarm per interval); a new urgent
       // item plays the urgent tone once, a regular one the chime.

@@ -19,7 +19,7 @@ export function refuseCron(request: Request): NextResponse | null {
 }
 
 /** Records the run for the Developer's System health and answers with its figures; a failure answers 500, so Vercel's log shows it too. */
-export async function finishCron(job: "file_retention" | "account_erasure", startedAt: Date, details: Record<string, unknown>, errors: readonly string[]): Promise<NextResponse> {
+export async function finishCron(job: "file_retention" | "account_erasure" | "translations", startedAt: Date, details: Record<string, unknown>, errors: readonly string[]): Promise<NextResponse> {
   const failed = errors.length > 0;
   if (failed) console.error(JSON.stringify({ level: "error", source: `cron:${job}`, errors: errors.slice(0, 10) }));
   const logged = await createSupabaseAdminClient().rpc("record_app_job_run", {

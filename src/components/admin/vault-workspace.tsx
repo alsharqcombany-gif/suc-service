@@ -32,6 +32,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { SystemRoleKey } from "@/lib/roles";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Props = Readonly<{
   locale: Locale;
@@ -64,6 +65,7 @@ function newRequestId(): string {
 }
 
 export function VaultWorkspace({ locale, messages, data, filters, today, tabs }: Props) {
+  const tx = useContentText();
   const copy = messages.vault;
   const router = useRouter();
   const format = formatters(locale);
@@ -191,8 +193,8 @@ export function VaultWorkspace({ locale, messages, data, filters, today, tabs }:
                           <td className={`num vault-amount ${signed >= 0 ? "is-in" : "is-out"}`} data-label={copy.history.columns.amount} dir="ltr">
                             {signed >= 0 ? "+" : "−"}{money(Math.abs(signed))}
                           </td>
-                          <td data-label={copy.history.columns.source}>{row.source}</td>
-                          <td data-label={copy.history.columns.purpose} className="vault-purpose">{row.purpose}</td>
+                          <td data-label={copy.history.columns.source}>{tx(row.source)}</td>
+                          <td data-label={copy.history.columns.purpose} className="vault-purpose">{tx(row.purpose)}</td>
                           <td data-label={copy.history.columns.link}>
                             {row.recipient ? (
                               <span className="cell-primary"><strong>{row.recipient.name}</strong><small>{copy.recipientTypes[row.recipient.type]}</small></span>
@@ -424,6 +426,7 @@ function ReverseDialog({ transaction, locale, messages, onClose, onReversed }: R
   onClose: () => void;
   onReversed: (number: number) => void;
 }>) {
+  const tx = useContentText();
   const copy = messages.vault;
   const money = useMoney(locale);
   const format = formatters(locale);
@@ -472,7 +475,7 @@ function ReverseDialog({ transaction, locale, messages, onClose, onReversed }: R
           <fieldset className="fleet-fieldset" disabled={busy}>
             <p className="notice" role="status">
               {fill(copy.reverse.summary, { kind: copy.kinds[transaction.kind], amount: money(transaction.amount), date: format.date(`${transaction.occurredOn}T12:00:00+03:00`) })}
-              {" — "}{transaction.purpose}
+              {" — "}{tx(transaction.purpose)}
             </p>
             {transaction.kind === "expense" && transaction.card ? <p className="hint">{fill(copy.reverse.cardNote, { number: String(transaction.card.number) })}</p> : null}
             <label className="field">

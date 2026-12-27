@@ -4,6 +4,7 @@
   "regions": ["fra1"],
   "crons": [
     { "path": "/api/cron/file-retention", "schedule": "15 4 * * *" },
-    { "path": "/api/cron/account-erasure", "schedule": "45 4 * * *" }
+    { "path": "/api/cron/account-erasure", "schedule": "45 4 * * *" },
+    { "path": "/api/cron/translations", "schedule": "15 5 * * *" }
   ]
 }

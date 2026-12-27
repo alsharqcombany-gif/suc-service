@@ -12,8 +12,6 @@ export type MovementKind = "in" | "out";
 export const ITEM_NAME_MAX = 120;
 export const PART_NUMBER_MAX = 60;
 export const NOTE_MAX = 500;
-/** Movements listed per item (newest first). */
-export const MOVEMENT_LIMIT = 50;
 
 export type InventoryError =
   | "invalidName" | "invalidPartNumber" | "invalidUnit" | "invalidQuantity" | "invalidCost" | "invalidNote" | "invalidCard"
@@ -30,21 +28,6 @@ export type InventoryItem = Readonly<{
   unitCost: number | null;
   minQuantity: number | null;
   updatedAt: string;
-}>;
-
-export type InventoryMovement = Readonly<{
-  id: string;
-  itemId: string;
-  itemName: string;
-  kind: MovementKind;
-  quantity: number;
-  quantityAfter: number;
-  unitCost: number | null;
-  card: Readonly<{ id: string; number: number }> | null;
-  walletEntryNumber: number | null;
-  note: string | null;
-  actor: string;
-  createdAt: string;
 }>;
 
 export function isInventoryUnit(value: unknown): value is InventoryUnit {

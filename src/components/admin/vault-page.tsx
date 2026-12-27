@@ -12,6 +12,7 @@ import { loadAccountsReview, reportWalletError, type AccountsReviewData } from "
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 export type VaultQuery = Readonly<{ kind?: string; month?: string; tab?: string; entry?: string; supervisor?: string }>;
 
@@ -25,7 +26,7 @@ export async function VaultPage({ locale, messages, query }: Readonly<{ locale: 
   const copy = messages.vault;
   const title = messages.navigation.adminPages.vault;
 
-  if (query.tab === "accounts") return <AccountsTab locale={locale} messages={messages} query={query} />;
+  if (query.tab === "accounts") return <TranslatedContent locale={locale}><AccountsTab locale={locale} messages={messages} query={query} /></TranslatedContent>;
 
   const kind = parseKindFilter(query.kind);
   const month = parseMonthFilter(query.month);
@@ -42,15 +43,17 @@ export async function VaultPage({ locale, messages, query }: Readonly<{ locale: 
 
   if (!data) {
     return (
-      <>
-        <DashboardHeader title={title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} />
-        {tabs}
-        <Card as="article" span><div className="empty-state centered" role="alert"><strong>{auth.ok ? copy.loadError : copy.errors.forbidden}</strong></div></Card>
-      </>
+      <TranslatedContent locale={locale}>
+        <>
+          <DashboardHeader title={title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false} />
+          {tabs}
+          <Card as="article" span><div className="empty-state centered" role="alert"><strong>{auth.ok ? copy.loadError : copy.errors.forbidden}</strong></div></Card>
+        </>
+      </TranslatedContent>
     );
   }
 
-  return <VaultWorkspace locale={locale} messages={messages} data={data} filters={{ kind, month }} today={riyadhToday()} tabs={tabs} />;
+  return <TranslatedContent locale={locale}><VaultWorkspace locale={locale} messages={messages} data={data} filters={{ kind, month }} today={riyadhToday()} tabs={tabs} /></TranslatedContent>;
 }
 
 async function AccountsTab({ locale, messages, query }: Readonly<{ locale: Locale; messages: Messages; query: VaultQuery }>) {

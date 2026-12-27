@@ -2,12 +2,13 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { TripDetailContent } from "@/components/admin/trip-pages";
 import { CenterDetailPage, FollowupLoading, MonitorCardPage, VehicleDetailPage, WorkerJobsPage } from "@/components/followup/pages";
-import { AppShell } from "@/components/layout/app-shell";
+import { AppShell } from "@/components/layout/page-shell";
 import { hasPermission } from "@/features/auth/permissions";
 import { requireUser } from "@/features/auth/session";
 import { isUuid } from "@/features/maintenance/model";
 import { getMessages } from "@/i18n/dictionaries";
 import { isLocale, type FollowupPageKey } from "@/i18n/config";
+import { TranslatedContent } from "@/components/i18n/translated-content";
 
 /** Record pages: the section each opens from (`cards` belong to Vehicles). */
 const DETAIL_SECTIONS: Readonly<Record<string, FollowupPageKey>> = {
@@ -38,7 +39,9 @@ export default async function FollowupRecordPage({ params }: { params: Promise<{
 
   return (
     <AppShell locale={localeParam} messages={messages} activeRole="followup" activeFollowupPage={active} user={user}>
-      <Suspense fallback={<FollowupLoading messages={messages} />}>{content}</Suspense>
+      <TranslatedContent locale={localeParam}>
+        <Suspense fallback={<FollowupLoading messages={messages} />}>{content}</Suspense>
+      </TranslatedContent>
     </AppShell>
   );
 }

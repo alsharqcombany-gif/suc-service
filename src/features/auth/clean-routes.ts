@@ -17,6 +17,9 @@ import { FIELD_ROLE_KEYS, isDashboardKey, type SystemRoleKey } from "../../lib/r
 
 export const LOCALE_COOKIE = "suc-locale";
 export const LOCALE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+/** The language was chosen on this device while signed out: signing in keeps it instead of the account's earlier one. */
+export const LOCALE_PICKED_COOKIE = "suc-locale-picked";
+export const LOCALE_PICKED_MAX_AGE = 60 * 15;
 
 type Namespace = "admin" | "followup" | "applications" | "supervisor" | "developer" | "field";
 

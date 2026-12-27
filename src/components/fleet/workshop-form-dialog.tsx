@@ -8,6 +8,7 @@ import type { FleetMessages } from "@/i18n/types";
 import { formatPhone } from "@/lib/phone";
 import { FleetModal, ModalActions } from "./modal";
 import { BranchIcon, CancelIcon, EditIcon, PlusIcon, SaveIcon } from "./modal-icons";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Props = Readonly<{
   open: boolean;
@@ -19,6 +20,7 @@ type Props = Readonly<{
 }>;
 
 export function WorkshopFormDialog({ open, onClose, onSaved, copy, branches, workshop }: Props) {
+  const tx = useContentText();
   const form = copy.workshopForm;
   const editing = workshop !== undefined;
   const [kind, setKind] = useState<WorkshopKind>(workshop?.kind ?? "external");
@@ -26,7 +28,7 @@ export function WorkshopFormDialog({ open, onClose, onSaved, copy, branches, wor
   const [pending, startTransition] = useTransition();
   // A workshop keeps a branch that was deactivated after it was chosen.
   const branchChoices = workshop?.branchId && !branches.some((branch) => branch.id === workshop.branchId)
-    ? [{ id: workshop.branchId, name: workshop.branchName ?? "—" }, ...branches]
+    ? [{ id: workshop.branchId, name: tx(workshop.branchName) ?? "—" }, ...branches]
     : branches;
 
   function close() {
@@ -75,7 +77,7 @@ export function WorkshopFormDialog({ open, onClose, onSaved, copy, branches, wor
             <span className="field-label">{form.branch}</span>
             <select className="select" name="branchId" defaultValue={workshop?.branchId ?? ""}>
               <option value="">{form.noBranch}</option>
-              {branchChoices.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+              {branchChoices.map((branch) => <option key={branch.id} value={branch.id}>{tx(branch.name)}</option>)}
             </select>
           </label>
           <label className="field">

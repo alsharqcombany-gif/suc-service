@@ -9,6 +9,7 @@ import { COMPLETION_PERIODS, type AdminDashboardSummary, type CompletionPeriod }
 import { getDirection, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Props = Readonly<{
   locale: Locale;
@@ -50,6 +51,7 @@ function NoData({ messages }: Readonly<{ messages: Messages }>) {
 }
 
 export function AdminDashboardCharts({ locale, messages, summary }: Props) {
+  const tx = useContentText();
   const reports = messages.adminDashboardReports;
   const [period, setPeriod] = useState<CompletionPeriod>("month");
   const router = useRouter();
@@ -82,12 +84,12 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
     : change > 0 ? fill(reports.trendUp, { change: signed(change) })
     : change < 0 ? fill(reports.trendDown, { change: signed(change) })
     : reports.trendFlat;
-  const chartTitle = single ? fill(reports.trendTitle, { branch: rows[0].name }) : reports.branchCompletionTitle;
+  const chartTitle = single ? fill(reports.trendTitle, { branch: tx(rows[0].name) }) : reports.branchCompletionTitle;
   const chartLabel = !hasCards
     ? `${chartTitle}: ${reports.noDataTitle}`
     : single
       ? `${chartTitle}: ${points.map((point) => `${slotLabel.format(point.end)} ${point.rate === null ? reports.completionNoCards : pct(point.rate)}`).join("، ")}${trendText ? ` · ${trendText}` : ""}`
-      : `${chartTitle}: ${rows.map((row) => `${row.name} ${row.rate === null ? reports.completionNoCards : pct(row.rate)}`).join("، ")}`;
+      : `${chartTitle}: ${rows.map((row) => `${tx(row.name)} ${row.rate === null ? reports.completionNoCards : pct(row.rate)}`).join("، ")}`;
 
   const fleet = summary?.fleetStatus;
 
@@ -131,7 +133,7 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
               const x = centerOf(index);
               const labelY = PLOT_BOTTOM + 14;
               const href = branchHref(row.branchId);
-              const summaryText = `${row.name}: ${row.rate === null ? reports.completionNoCards : `${pct(row.rate)} · ${fill(reports.completionDetail, { completed: number.format(row.completed), handled: number.format(row.handled) })}`}`;
+              const summaryText = `${tx(row.name)}: ${row.rate === null ? reports.completionNoCards : `${pct(row.rate)} · ${fill(reports.completionDetail, { completed: number.format(row.completed), handled: number.format(row.handled) })}`}`;
               return (
                 <a
                   key={row.branchId}
@@ -156,7 +158,7 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
                     <text className="admin-report-value admin-report-value--empty" x={x} y={PLOT_BOTTOM - 8} textAnchor="middle">—</text>
                   )}
                   <text className="admin-report-label" x={x} y={labelY} textAnchor="end" transform={`rotate(${rtl ? 45 : -45} ${x} ${labelY})`}>
-                    {row.name.length > 18 ? `${row.name.slice(0, 17)}…` : row.name}
+                    {row.name.length > 18 ? `${tx(row.name).slice(0, 17)}…` : tx(row.name)}
                   </text>
                 </a>
               );
@@ -177,7 +179,7 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
               </li>
             )) : rows.map((row) => {
               const href = branchHref(row.branchId);
-              const summaryText = `${row.name}: ${row.rate === null ? reports.completionNoCards : `${pct(row.rate)} · ${fill(reports.completionDetail, { completed: number.format(row.completed), handled: number.format(row.handled) })}`}`;
+              const summaryText = `${tx(row.name)}: ${row.rate === null ? reports.completionNoCards : `${pct(row.rate)} · ${fill(reports.completionDetail, { completed: number.format(row.completed), handled: number.format(row.handled) })}`}`;
               return (
                 <li key={row.branchId}>
                   <a
@@ -189,7 +191,7 @@ export function AdminDashboardCharts({ locale, messages, summary }: Props) {
                       router.push(href);
                     }}
                   >
-                    <ReportRow label={row.name} rate={row.rate} value={row.rate === null ? "—" : pct(row.rate)} title={summaryText} />
+                    <ReportRow label={tx(row.name)} rate={row.rate} value={row.rate === null ? "—" : pct(row.rate)} title={summaryText} />
                   </a>
                 </li>
               );

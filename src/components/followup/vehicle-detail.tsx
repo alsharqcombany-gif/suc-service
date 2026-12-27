@@ -16,6 +16,7 @@ import { BackIcon, RouteIcon, WrenchIcon } from "@/components/fleet/modal-icons"
 import { faultTypeLabel } from "@/features/maintenance/fault-types";
 import { LoadMoreButton, useFittedLoadMore } from "@/components/layout/load-more";
 import { Card } from "@/components/layout/card";
+import { useContentText } from "@/components/i18n/content-text";
 
 type Props = Readonly<{
   locale: Locale;
@@ -38,6 +39,7 @@ const followupCardHref = (cardId: string) => `/cards/${cardId}`;
 
 /** Vehicle record (Follow-up, and Admin from a branch): details and maintenance history, with activity then trips beside them (read-only). The supervisor is in the details (user request 2026-12-14: no separate supervisor card). */
 export function VehicleDetailView({ locale, messages, detail, showMoney, back, cardHref = followupCardHref, canSave = true, canSaveCards = canSave }: Props) {
+  const tx = useContentText();
   const copy = messages.monitor.vehicleDetail;
   const fleet = messages.fleet;
   const router = useRouter();
@@ -59,15 +61,15 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
   const vehicleColumns = messages.monitor.vehicles.columns;
   const info: [string, string][] = [
     [copy.info.plate, vehicle.plate],
-    [copy.info.description, vehicle.description ?? "—"],
-    [copy.info.branch, vehicle.branchName],
+    [copy.info.description, tx(vehicle.description) ?? "—"],
+    [copy.info.branch, tx(vehicle.branchName)],
     [copy.info.status, statusLabel],
     [copy.info.supervisor, vehicle.supervisorName ?? messages.monitor.vehicles.unassigned],
     [copy.info.cards, format.number(vehicle.cardCount)],
     // The open card's workshop facts, as in the fleet log row (UI review 2026-12-22: missing from the record).
     ...(vehicle.openCardId ? [
-      [vehicleColumns.workshop, vehicle.centerName ?? "—"],
-      [vehicleColumns.faultType, vehicle.faultType ? faultTypeLabel(vehicle.faultType, vehicle.faultTypeNames, locale, fleet.faultTypes) : "—"],
+      [vehicleColumns.workshop, tx(vehicle.centerName) ?? "—"],
+      [vehicleColumns.faultType, vehicle.faultType ? tx(faultTypeLabel(vehicle.faultType, vehicle.faultTypeNames, locale, fleet.faultTypes)) : "—"],
       [vehicleColumns.entry, format.date(vehicle.workshopEntryAt)],
       [vehicleColumns.due, `${format.date(vehicle.dueAt)}${vehicle.late ? ` · ${messages.monitor.vehicles.late}` : ""}`],
     ] as [string, string][] : []),
@@ -80,7 +82,7 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
         <div>
           <BackLink href={backLink.href} label={backLink.label} backLabel={messages.common.back}><BackIcon /></BackLink>
           <h1 id="monitor-vehicle-title">{vehicle.plate} <span className={`status sm ${statusTone}`}>{statusLabel}</span></h1>
-          <p>{[vehicle.description, vehicle.branchName].filter(Boolean).join(" · ")}</p>
+          <p>{[tx(vehicle.description), tx(vehicle.branchName)].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="page-heading-actions">
           {vehicle.openCardId && vehicle.openCardNumber !== null && cardHref ? (
@@ -107,8 +109,8 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
                       const late = isPastDue(card, now);
                       return (
                         <tr key={card.id} className={href ? "is-clickable" : undefined} onClick={href ? () => router.push(href) : undefined}>
-                          <td><span className="cell-primary">{href ? <Link href={href} onClick={(event) => event.stopPropagation()}><strong>{cardCode(card.number)}</strong></Link> : <strong>{cardCode(card.number)}</strong>}<small>{card.title}</small>{card.centerName ? <small>{head.workshop}: {card.centerName}</small> : null}</span></td>
-                          <td data-label={columns[1]}><span className={`status xs no-dot ${faultTone(card.faultType)}`}>{faultTypeLabel(card.faultType, card.faultTypeNames, locale, fleet.faultTypes)}</span></td>
+                          <td><span className="cell-primary">{href ? <Link href={href} onClick={(event) => event.stopPropagation()}><strong>{cardCode(card.number)}</strong></Link> : <strong>{cardCode(card.number)}</strong>}<small>{tx(card.title)}</small>{card.centerName ? <small>{head.workshop}: {tx(card.centerName)}</small> : null}</span></td>
+                          <td data-label={columns[1]}><span className={`status xs no-dot ${faultTone(card.faultType)}`}>{tx(faultTypeLabel(card.faultType, card.faultTypeNames, locale, fleet.faultTypes))}</span></td>
                           <td data-label={columns[2]}><span className="badge-stack"><span className={`status sm ${STAGE_TONE[card.stage]}`}>{fleet.stages[card.stage]}</span><span className={`status sm ${PRIORITY_TONE[card.priority]}`} title={head.priority}>{fleet.priorities[card.priority]}</span></span></td>
                           <td className={late ? "cell-overdue cell-nowrap" : "cell-nowrap"} data-label={columns[3]}>{format.date(card.dueAt)}</td>
                           {showMoney ? <td className="num" data-label={columns[4]}>{format.money(card.estimatedCost)}</td> : null}
@@ -150,7 +152,7 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
                   {trips.map((trip) => (
                     <li key={trip.id}>
                       <div>
-                        <strong>{trip.number !== null ? `TR-${trip.number} · ` : ""}{trip.destination ?? "—"}</strong>
+                        <strong>{trip.number !== null ? `TR-${trip.number} · ` : ""}{tx(trip.destination) ?? "—"}</strong>
                         <small>{fill(copy.tripLine, { traveler: trip.traveler, time: `${format.dateTime(trip.startedAt)}${trip.endedAt ? ` → ${format.dateTime(trip.endedAt)}` : ""}` })}</small>
                       </div>
                       <span className={`status sm ${trip.endedAt ? "tone-success" : "tone-info"}`}>{trip.endedAt ? copy.tripDone : copy.tripActive}</span>
