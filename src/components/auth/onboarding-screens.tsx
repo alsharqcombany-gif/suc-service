@@ -78,6 +78,8 @@ type AccountProfileScreenProps = OnboardingScreenProps & Readonly<{
   shiftOptions?: ShiftOptionsResult;
   /** Completed profile: the name of the shift the person picked, in this language. */
   shiftName?: string | null;
+  /** Completed profile: their shift has two periods on Friday or Saturday, and they have not chosen theirs. */
+  periodMissing?: boolean;
   /** Completed profile: show the edit form instead of the details. */
   editing?: boolean;
   /** Completed profile: confirm a successful save. */
@@ -88,9 +90,11 @@ type AccountProfileScreenProps = OnboardingScreenProps & Readonly<{
   shiftManagement?: ReactNode;
   /** Worker and Driver: their live status, shown as a dot on the picture; null/omitted: none shown. */
   presence?: Availability | null;
+  /** First-time form: whose it is. */
+  accountId?: string;
 }>;
 
-export function AccountProfileScreen({ locale, messages, role, profile, name, email, phone, avatarUrl = null, branchOptions, shiftOptions, shiftName, editing = false, saved = false, branchLocked = false, shiftManagement, presence = null }: AccountProfileScreenProps) {
+export function AccountProfileScreen({ locale, messages, role, profile, name, email, phone, avatarUrl = null, branchOptions, shiftOptions, shiftName, periodMissing = false, editing = false, saved = false, branchLocked = false, shiftManagement, presence = null, accountId }: AccountProfileScreenProps) {
   const copy = messages.onboarding;
   const avatar = <Avatar className="account-profile-avatar" url={avatarUrl} fallback={(messages.navigation.roles[role] ?? "?").slice(0, 2)} />;
   if (!profile) {
@@ -103,7 +107,7 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
     );
     return (
       <AuthScreen locale={locale} messages={messages} title={copy.profileTitle} description={copy.profileDescription} cardClassName="account-profile-completion-card" afterCard={shiftManagement}>
-        <AccountProfileForm locale={locale} messages={messages} initialPhone={phone} picture={picture} countries={countryChoices(locale)} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} role={role} />
+        <AccountProfileForm locale={locale} messages={messages} initialPhone={phone} picture={picture} countries={countryChoices(locale)} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} role={role} accountId={accountId} />
       </AuthScreen>
     );
   }
@@ -150,6 +154,7 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
       <header className="account-profile-heading">
         <div><h1>{copy.profileViewTitle}</h1><p>{copy.profileViewDescription}</p></div>
       </header>
+      {periodMissing ? <AuthNotice tone="warning">{copy.shiftPeriodMissing}</AuthNotice> : null}
       {editing ? (
         <AccountProfileForm locale={locale} messages={messages} countries={countryChoices(locale)} branchOptions={branchOptions ?? { ok: false }} shiftOptions={shiftOptions ?? { ok: false }} edit={{ profile, viewHref: profilePath, hero, lockedBranch: branchLocked, phoneLocked: email === null && phone !== null, fixed }} role={role} />
       ) : (

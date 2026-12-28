@@ -10,11 +10,10 @@ import { fill, formatters } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { BanIcon, CancelIcon, CheckIcon, WarningIcon } from "@/components/fleet/modal-icons";
 import { InputWithUnit } from "@/components/fleet/form-layout";
-import { StarRatingInput } from "@/components/fleet/star-rating-input";
 import type { FollowupInputs } from "@/features/excellence/evaluation";
 import { useToast } from "@/components/fleet/toast";
 import { loadMoreReviewReports, reviewWorkReport } from "@/features/work/actions";
-import { REVIEW_NOTE_MAX, REVIEW_POINTS_MAX, REVIEW_STARS_MAX, reviewCursor, sortForReview, sortWorkers, taskTime, taskTypeName, type WorkDecision, type WorkerSummary, type WorkReport, type WorkStatus } from "@/features/work/model";
+import { REVIEW_NOTE_MAX, REVIEW_POINTS_MAX, reviewCursor, sortForReview, sortWorkers, taskTime, taskTypeName, type WorkDecision, type WorkerSummary, type WorkReport, type WorkStatus } from "@/features/work/model";
 import type { WorkerReports } from "@/features/work/server";
 import type { Locale } from "@/i18n/config";
 import { WorkReportDetails } from "@/components/worker/work-report-details";
@@ -154,7 +153,8 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => Object.fromEntries(reports.map((report) => [report.id, report.status !== "pending"])));
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [ratings, setRatings] = useState<Record<string, number | null>>({});
-  const [stars, setStars] = useState<Record<string, number | null>>({});
+  /** Follow-up's 1–10 points criterion takes no zero; the rating inside task points (0–10) does. */
+  const lowestPoints = (id: string) => (inputsOf(id)?.stars ? 1 : 0);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState<Pending | null>(null);
   const [pending, startTransition] = useTransition();
@@ -162,8 +162,10 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
   function decide() {
     if (!confirm) return;
     const { report, decision } = confirm;
+    // One number, whichever criterion asks for it; the server keeps it only where an evaluation uses it.
+    const points = decision === "approved" ? ratings[report.id] ?? null : null;
     startTransition(async () => {
-      const result = await reviewWorkReport(report.id, decision, notes[report.id] ?? "", decision === "approved" ? ratings[report.id] ?? null : null, decision === "approved" ? stars[report.id] ?? null : null).catch(() => ({ ok: false as const, error: "failed" as const }));
+      const result = await reviewWorkReport(report.id, decision, notes[report.id] ?? "", points, points === 0 ? null : points).catch(() => ({ ok: false as const, error: "failed" as const }));
       setConfirm(null);
       if (!result.ok) {
         setErrors((current) => ({ ...current, [report.id]: copy.errors[result.error] }));
@@ -229,31 +231,16 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                   <WorkReportDetails locale={locale} messages={messages} report={report} now={now}>
                     {decided || viewOnly ? null : (
                       <div data-fills style={{ display: "contents" }}>
-                        {/* Points and/or stars only when an active evaluation covering this task's Workers uses them (user decision 2026-12-19). */}
-                        {inputsOf(report.id)?.points ? <label className="field">
-                          <span className="field-label">{copy.reviewRating}</span>
+                        {/* Points only when an active evaluation covering this task's Workers uses them (user decisions 2026-12-19 and 2026-12-28). */}
+                        {inputsOf(report.id)?.points || inputsOf(report.id)?.stars ? <label className="field">
+                          <span className="field-label">{inputsOf(report.id)?.stars ? copy.reviewStars : copy.reviewRating}</span>
                           <InputWithUnit unit={copy.reviewPointsUnit}>
-                            <input className="input" type="number" inputMode="numeric" min={0} max={REVIEW_POINTS_MAX} step={1} required
+                            <input className="input" type="number" inputMode="numeric" min={lowestPoints(report.id)} max={REVIEW_POINTS_MAX} step={1} required
                               value={ratings[report.id] ?? ""} disabled={pending} aria-describedby={`worker-rating-hint-${report.id}`}
                               onChange={(event) => { const raw = event.currentTarget.value; setRatings((current) => ({ ...current, [report.id]: raw === "" ? null : Number(raw) })); }} />
                           </InputWithUnit>
-                          <small className="field-hint" id={`worker-rating-hint-${report.id}`}>{copy.reviewRatingHint}</small>
+                          <small className="field-hint" id={`worker-rating-hint-${report.id}`}>{inputsOf(report.id)?.stars ? copy.reviewStarsHint : copy.reviewRatingHint}</small>
                         </label> : null}
-                        {inputsOf(report.id)?.stars ? (
-                          <div className="field">
-                            <span className="field-label" id={`worker-stars-${report.id}`}>{copy.reviewStars}</span>
-                            <StarRatingInput
-                              value={stars[report.id] ?? null}
-                              labelledBy={`worker-stars-${report.id}`}
-                              starLabel={(value) => fill(copy.reviewStarsStar, { value: format.number(value) })}
-                              onChange={(value) => setStars((current) => ({ ...current, [report.id]: value }))}
-                              max={REVIEW_STARS_MAX}
-                              clearable
-                              disabled={pending}
-                            />
-                            <small className="field-hint">{copy.reviewStarsHint}</small>
-                          </div>
-                        ) : null}
                         <label className="field">
                           <span className="field-label">{copy.reviewNote}</span>
                           <textarea
@@ -268,12 +255,9 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                         <div className="form-actions">
                           <button type="button" className="btn primary" disabled={pending} onClick={() => {
                             const points = ratings[report.id];
-                            if (inputsOf(report.id)?.points && (points === undefined || points === null || !Number.isInteger(points) || points < 0 || points > REVIEW_POINTS_MAX)) {
-                              setErrors((current) => ({ ...current, [report.id]: copy.errors.pointsRequired }));
-                              return;
-                            }
-                            if (inputsOf(report.id)?.stars && !stars[report.id]) {
-                              setErrors((current) => ({ ...current, [report.id]: copy.errors.starsRequired }));
+                            const needs = inputsOf(report.id);
+                            if ((needs?.points || needs?.stars) && (points === undefined || points === null || !Number.isInteger(points) || points < lowestPoints(report.id) || points > REVIEW_POINTS_MAX)) {
+                              setErrors((current) => ({ ...current, [report.id]: needs.stars ? copy.errors.starsRequired : copy.errors.pointsRequired }));
                               return;
                             }
                             setErrors((current) => ({ ...current, [report.id]: "" }));

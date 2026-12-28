@@ -11,6 +11,8 @@ import { ACTIVITY_PAGE_SIZE, parsePeriod, type DashboardCard, type DashboardPeri
 import { delayedVehicleIds, listDecidedExtensions, listEscalationsPage, listOpenDelays, listPendingExtensions, loadCardDelays, reportDelayError, type CardDelays } from "@/features/delays/server";
 import { ESCALATIONS_PAGE_SIZE, type Delay, type DelayPage, type ExtensionRequest } from "@/features/delays/model";
 import { adminDashboardSummary, adminFinancialSummary, netCardPayments, type AdminDashboardSummary, type AdminFinancialSummary, type CardPaymentEntry, type VaultFunds } from "./admin-dashboard";
+import { completionWindows } from "./operations";
+import { loadOperationResults } from "./operations-server";
 import { authorize } from "@/features/auth/session";
 import { hasPermission, monitorsTraveler, resolveRoleFromAppMetadata, travelerRolesFor } from "@/features/auth/permissions";
 import { readAll } from "@/lib/supabase/read-all";
@@ -461,7 +463,7 @@ export async function loadAdminDashboard(request: Readonly<{ branch?: string; pe
   const includeVault = includeFinancial && hasPermission(auth.user.role, "vault:manage");
   const period = parsePeriod(request.period);
   const periodStart = now - period * 86_400_000;
-  const [data, money, vault, payments] = await Promise.all([
+  const [data, money, vault, payments, operations] = await Promise.all([
     loadFollowupDashboard({ id: auth.user.id, showMoney: false, travelers: travelerRolesFor(auth.user.role), role: auth.user.role }, now),
     includeFinancial
       ? readAll((from, to) => createSupabaseAdminClient().from("maintenance_cards").select("id,branch_id,vehicle_id,estimated_cost_sar,paid_sar").eq("is_test", false).order("id").range(from, to), { max: MONEY_ROW_LIMIT })
@@ -470,6 +472,8 @@ export async function loadAdminDashboard(request: Readonly<{ branch?: string; pe
     includeVault ? loadVaultFunds(periodStart).catch((error: unknown) => { reportMonitorError("vault", error); return null; }) : Promise.resolve(null),
     // So do the period's payments: only the "paid" arrow is left out.
     includeFinancial ? loadCardPaymentsSince(periodStart).catch((error: unknown) => { reportMonitorError("card-payments", error); return null; }) : Promise.resolve(null),
+    // And the completion rates: only their chart is left out.
+    loadOperationResults(completionWindows(now)).catch((error: unknown) => { reportMonitorError("operations", error); return null; }),
   ]);
   const branchId = request.branch && data.branches.some((branch) => branch.id === request.branch) ? request.branch : "";
   const filter: AdminDashboardFilter = { branchId, period };
@@ -512,7 +516,7 @@ export async function loadAdminDashboard(request: Readonly<{ branch?: string; pe
       canOverride: hasPermission(auth.user.role, "maintenance:extension-override"),
     },
     summary: adminDashboardSummary({
-      vehicles: data.vehicles, cards: data.cards, centers: data.centers, branches: data.branches, now,
+      vehicles: data.vehicles, cards: data.cards, centers: data.centers, branches: data.branches, now, operations,
       supervisorLateVehicleIds: delayed, branchId, period: filter.period,
     }),
     financial,

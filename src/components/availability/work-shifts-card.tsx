@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { Fragment, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { fill } from "@/components/fleet/format";
@@ -69,7 +69,7 @@ export function WorkShiftsCard({ locale, messages, shifts }: Readonly<{ locale: 
                 meta={[
                   { key: "days", icon: MetaIcons.period, text: shift.schedule.days.length === DAYS.length ? copy.everyDay : shift.schedule.days.map((day) => names[day]).join(" · ") },
                   { key: "hours", icon: MetaIcons.time, text: <bdi dir="ltr">{shiftHours(shift.schedule)}</bdi> },
-                  ...ownHours(shift.schedule).map(({ days, hours }) => ({ key: `own-${days.join("-")}`, icon: MetaIcons.time, text: <>{days.map((day) => names[day]).join(" · ")}: <bdi dir="ltr">{hours}</bdi></> })),
+                  ...ownHours(shift.schedule).map(({ days, periods }) => ({ key: `own-${days.join("-")}`, icon: MetaIcons.time, text: <>{days.map((day) => names[day]).join(" · ")}: {periods.map((hours, index) => <Fragment key={index}>{index > 0 ? ` ${copy.or} ` : null}<bdi dir="ltr">{hours}</bdi></Fragment>)}</> })),
                 ]}
                 actions={<>
                   <button className="btn sm secondary" type="button" onClick={() => open(shift)} disabled={pending}><EditIcon />{copy.edit}</button>
@@ -100,20 +100,25 @@ function readHours(form: FormData, prefix = "") {
   return Object.fromEntries(HOUR_FIELDS.map((name) => [name, form.get(`${prefix}${name}`)]));
 }
 
-/** Start and end, and an optional second period on the same day. */
+/**
+ * Start and end, and an optional second period on the same day. On a day with hours of its own (`prefix`) the two
+ * are a choice: each person works one of them (user request 2026-12-28).
+ */
 function HoursFields({ copy, prefix = "", hours, invalid }: Readonly<{ copy: Messages["operations"]["shifts"]; prefix?: string; hours?: Partial<ShiftHours>; invalid: boolean }>) {
   const [split, setSplit] = useState(Boolean(hours?.secondStarts));
-  const time = (name: (typeof HOUR_FIELDS)[number]) => (
+  const choice = Boolean(prefix);
+  const time = (name: (typeof HOUR_FIELDS)[number], label = copy[name]) => (
     <label className="field">
-      <span className="field-label">{copy[name]} <span className="required">*</span></span>
+      <span className="field-label">{label} <span className="required">*</span></span>
       <input className="input" type="time" name={`${prefix}${name}`} required defaultValue={hours?.[name] ?? ""} aria-invalid={invalid || undefined} />
     </label>
   );
   return (
     <>
-      <div className="shift-hours">{time("starts")}{time("ends")}</div>
-      <label className="shift-split"><input type="checkbox" checked={split} onChange={(event) => setSplit(event.currentTarget.checked)} /> {copy.split}</label>
+      <div className="shift-hours">{choice && split ? <>{time("starts", copy.firstStarts)}{time("ends", copy.firstEnds)}</> : <>{time("starts")}{time("ends")}</>}</div>
+      <label className="shift-split"><input type="checkbox" checked={split} onChange={(event) => setSplit(event.currentTarget.checked)} /> {choice ? copy.choice : copy.split}</label>
       {split ? <div className="shift-hours">{time("secondStarts")}{time("secondEnds")}</div> : null}
+      {choice && split ? <span className="field-hint">{copy.choiceHint}</span> : null}
     </>
   );
 }

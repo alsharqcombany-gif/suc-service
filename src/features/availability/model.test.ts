@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { limitedByActiveTask, ownHours, parseShift, parseShiftNames, shiftHours, shiftSummary } from "./model";
+import { findShiftChoice, limitedByActiveTask, ownHours, parseShift, parseShiftNames, pickedChoice, shiftChoices, shiftHours, shiftOption, shiftSummary } from "./model";
 
 test("a shift needs at least one valid day and real hours", () => {
   const base = { days: [4, 0, 0], starts: "08:00", ends: "16:00" };
@@ -44,10 +44,34 @@ test("special days show after the usual hours, together when their hours are the
   const usual = { starts: "09:00", ends: "17:00", secondStarts: null, secondEnds: null };
   const late = { ...usual, starts: "14:00", ends: "23:00" };
   const shift = { days: [0, 5, 6], ...usual, dayHours: { 5: late, 6: late } };
-  assert.deepEqual(ownHours(shift), [{ days: [5, 6], hours: "14:00–23:00" }]);
-  assert.deepEqual(ownHours({ ...shift, dayHours: { 5: late, 6: usual } }), [{ days: [5], hours: "14:00–23:00" }, { days: [6], hours: "09:00–17:00" }]);
+  assert.deepEqual(ownHours(shift), [{ days: [5, 6], periods: ["14:00–23:00"] }]);
+  assert.deepEqual(ownHours({ ...shift, dayHours: { 5: late, 6: usual } }), [{ days: [5], periods: ["14:00–23:00"] }, { days: [6], periods: ["09:00–17:00"] }]);
   assert.equal(shiftSummary(shift, "en"), "\u206609:00–17:00\u2069 | Friday · Saturday: \u206614:00–23:00\u2069");
   assert.equal(shiftSummary({ ...shift, dayHours: {} }, "en"), "\u206609:00–17:00\u2069");
+});
+
+test("two periods on a special day are a choice of one, the same on every such day", () => {
+  const names = { ar: "الصباح", en: "Morning", hi: "सुबह", ur: "صبح" };
+  const usual = { starts: "09:00", ends: "12:00", secondStarts: "17:00", secondEnds: "23:00" };
+  const saturday = { starts: "10:00", ends: "13:00", secondStarts: null, secondEnds: null };
+  const split = { id: "a", names, schedule: { days: [0, 5, 6], ...usual, dayHours: { 5: usual, 6: usual } } };
+  const plain = { id: "b", names, schedule: { days: [0, 5], ...usual, dayHours: {} } };
+  assert.deepEqual(ownHours(split.schedule), [{ days: [5, 6], periods: ["09:00–12:00", "17:00–23:00"] }]);
+  assert.deepEqual(shiftChoices(split).map((choice) => shiftOption(choice, "en", (text) => text)), [
+    { id: "a:1", label: "Morning · \u206609:00–12:00 · 17:00–23:00\u2069 | Friday · Saturday: \u206609:00–12:00\u2069", chosen: "Friday · Saturday: \u206609:00–12:00\u2069" },
+    { id: "a:2", label: "Morning · \u206609:00–12:00 · 17:00–23:00\u2069 | Friday · Saturday: \u206617:00–23:00\u2069", chosen: "Friday · Saturday: \u206617:00–23:00\u2069" },
+  ]);
+  const mixed = { ...split, schedule: { ...split.schedule, dayHours: { 5: usual, 6: saturday } } };
+  assert.deepEqual(shiftChoices(mixed)[1].schedule.dayHours, { 5: { starts: "17:00", ends: "23:00", secondStarts: null, secondEnds: null }, 6: saturday }, "a special day with one period keeps it");
+  assert.deepEqual(shiftChoices(plain).map(({ id, period }) => ({ id, period })), [{ id: "b", period: null }], "the usual second period is worked by everybody");
+
+  assert.equal(findShiftChoice([split, plain], "a:2")?.period, 2);
+  assert.equal(findShiftChoice([split, plain], "b")?.shift, plain);
+  for (const bad of ["a", "a:3", "b:1", "c", "", null, 1]) assert.equal(findShiftChoice([split, plain], bad), undefined);
+
+  assert.equal(pickedChoice({ shift: split, period: 1 })?.id, "a:1");
+  assert.equal(pickedChoice({ shift: split, period: null }), null, "still to choose");
+  assert.equal(pickedChoice({ shift: plain, period: 2 })?.id, "b", "a period kept from another time is ignored");
 });
 
 test("only Workers and Drivers are limited by an active task", () => {

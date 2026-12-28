@@ -16,7 +16,7 @@ import { BackLink as HistoryBackLink } from "@/components/layout/back-link";
 import { Card } from "@/components/layout/card";
 import { LinkRow } from "@/components/layout/link-row";
 import { WorkReportDetails } from "@/components/worker/work-report-details";
-import { shiftSummary } from "@/features/availability/model";
+import { pickedChoice, shiftChoices, shiftOption } from "@/features/availability/model";
 import { PersonManageControls } from "@/components/admin/person-manage-controls";
 import { loadPersonManagement, type PersonManagement } from "@/features/branches/person-management";
 import { profileBranchRule } from "@/lib/roles";
@@ -83,7 +83,8 @@ async function PersonProfile({ locale, messages, person, management }: Readonly<
   const role = roleLabel(messages, person);
   const missing = copy.notRecorded;
   const isWorker = person.systemRole === "worker";
-  const shiftOptions = person.shifts?.map((shift) => ({ id: shift.id, label: `${tx(shift.names[locale])} · ${shiftSummary(shift.schedule, locale)}` })) ?? null;
+  const shiftOptions = person.shifts?.flatMap(shiftChoices).map((choice) => shiftOption(choice, locale, tx)) ?? null;
+  const choice = person.pickedShift && pickedChoice(person.pickedShift);
   const facts: [string, ReactNode][] = [
     [copy.facts.name, member.name],
     [copy.facts.role, role],
@@ -91,7 +92,7 @@ async function PersonProfile({ locale, messages, person, management }: Readonly<
     [copy.facts.age, person.age === null ? missing : fill(copy.ageValue, { age: format.number(person.age) })],
     [copy.facts.phone, person.phone ? <span dir="ltr">{person.phone}</span> : missing],
     [copy.facts.email, person.email ? <span dir="ltr">{person.email}</span> : missing],
-    [copy.facts.shift, shiftOptions?.find((shift) => shift.id === person.shiftId)?.label ?? tx(tx(person.shiftNames?.[locale]) ?? person.shift) ?? missing],
+    [copy.facts.shift, choice ? shiftOption(choice, locale, tx).label : tx(person.pickedShift?.shift.names[locale] ?? person.shift) ?? missing],
     ...(isWorker ? [[copy.facts.rating, person.rating ? fill(copy.ratingValue, { value: format.number(Math.round(person.rating.average * 10) / 10), count: format.number(person.rating.count) }) : profiles.noRating] as [string, ReactNode]] : []),
   ];
   const vehicleStatus = (status: string) => messages.fleet.vehicleStatuses[status as keyof typeof messages.fleet.vehicleStatuses] ?? status;
@@ -115,7 +116,7 @@ async function PersonProfile({ locale, messages, person, management }: Readonly<
           {management ? (
             <PersonManageControls locale={locale} messages={messages} branchId={person.branchId} userId={member.id} name={member.name}
               backHref={branchHref(person.branchId)} branchRule={person.systemRole ? profileBranchRule(person.systemRole) : null}
-              homeBranchId={person.homeBranchId} branches={management.branches} shifts={shiftOptions} shiftId={person.shiftId}
+              homeBranchId={person.homeBranchId} branches={management.branches} shifts={shiftOptions} shiftId={choice?.id ?? null}
               vehicles={management.vehicles} account={management.account} accountUnknown={management.accountUnknown}
               protectedAccount={member.id === management.viewerId || person.systemRole === "developer"} />
           ) : null}

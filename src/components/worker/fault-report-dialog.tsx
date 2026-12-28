@@ -53,7 +53,7 @@ async function postPhoto(faultId: string, photo: File): Promise<boolean> {
  * Supervisor's alert level), reason (required), photos and a voice recording (optional). The report is sent
  * first, then the photos one by one. Only for a task on a vehicle.
  */
-export function FaultReportButton({ report, locale, messages, disabled }: Readonly<{ report: WorkReport; locale: Locale; messages: Messages; disabled?: boolean }>) {
+export function FaultReportButton({ report, locale, messages, disabled, example }: Readonly<{ report: WorkReport; locale: Locale; messages: Messages; disabled?: boolean; /** First-use tour: the form alone, open with this example. */ example?: FaultForm }>) {
   const tx = useContentText();
   const copy = messages.faults;
   const text = copy.report;
@@ -62,12 +62,12 @@ export function FaultReportButton({ report, locale, messages, disabled }: Readon
   const record = useRecord();
   const format = formatters(locale);
   const titleId = useId();
-  const [stage, setStage] = useState<Stage>({ kind: "closed" });
+  const [stage, setStage] = useState<Stage>(example ? { kind: "form", form: example } : { kind: "closed" });
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [categoryId, setCategoryId] = useState("");
+  const [categoryId, setCategoryId] = useState(example?.categories[0]?.id ?? "");
   const [photos, setPhotos] = useState<File[]>([]);
   const [voice, setVoice] = useState<Blob | null>(null);
   const [confirm, confirmNode] = useConfirm();
@@ -173,9 +173,11 @@ export function FaultReportButton({ report, locale, messages, disabled }: Readon
 
   return (
     <>
-      <button type="button" className="btn danger" onClick={() => void start()} disabled={disabled || loading} aria-busy={loading || undefined}>
-        <WarningIcon />{loading ? text.loading : text.button}
-      </button>
+      {example ? null : (
+        <button type="button" className="btn danger" onClick={() => void start()} disabled={disabled || loading} aria-busy={loading || undefined}>
+          <WarningIcon />{loading ? text.loading : text.button}
+        </button>
+      )}
       <FleetModal
         open={stage.kind !== "closed"}
         onClose={close}

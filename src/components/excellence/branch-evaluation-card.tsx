@@ -42,9 +42,13 @@ type Draft = {
   taskPoints: { types: Record<string, string>; other: string };
   volume: Base & { hardFrom: string; hardShare: string; followupPoints: boolean; followupMax: string };
   target: Base & { tasks: string; points: string };
-  stars: Base & { points: string };
+  stars: Base;
   timeQuality: Base & { onTimePoints: string; approvalPoints: string };
 };
+
+/** Follow-up points have nothing to set: they count as Follow-up gives them. */
+type CriterionWithSettings = Exclude<ScoredCriterion, "stars">;
+const hasSettings = (key: ScoredCriterion): key is CriterionWithSettings => key !== "stars";
 
 type Editing = { mode: "new" } | { mode: "edit"; id: string };
 type Viewing = { evaluation: BranchEvaluation; windows: EvaluationWindow[]; period: string | null; results: BranchResult[] | null; workers: GroupWorkerResult[]; error: string | null; historyWorker: string | null };
@@ -67,7 +71,7 @@ function toDraft(evaluation: BranchEvaluation | null): Draft {
       followupPoints: criteria.volume.followupPoints, followupMax: String(criteria.volume.followupMax),
     },
     target: { ...base(criteria.target), tasks: String(criteria.target.tasks), points: String(criteria.target.points) },
-    stars: { ...base(criteria.stars), points: String(criteria.stars.points) },
+    stars: base(criteria.stars),
     timeQuality: {
       ...base(criteria.timeQuality),
       onTimePoints: criteria.timeQuality.enabled ? String(criteria.timeQuality.onTimePoints) : "1",
@@ -116,7 +120,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
   const [editing, setEditing] = useState<Editing | null>(null);
   const [draft, setDraft] = useState<Draft>(() => toDraft(null));
   /** The criterion whose settings window is open, and the draft to go back to on Cancel. */
-  const [settings, setSettings] = useState<{ key: ScoredCriterion; before: Draft; error: string | null } | null>(null);
+  const [settings, setSettings] = useState<{ key: CriterionWithSettings; before: Draft; error: string | null } | null>(null);
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -271,13 +275,13 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
     <fieldset key={key} className={`branch-evaluation-criterion${draft[key].enabled ? " is-on" : ""}`} disabled={pending}>
       <legend className="sr-only">{copy.criteria[key].label}</legend>
       <label className="branch-evaluation-toggle">
-        <input type="checkbox" checked={draft[key].enabled} onChange={(event) => { if (event.target.checked) openSettings(key); else patch(key, { enabled: false }); }} />
+        <input type="checkbox" checked={draft[key].enabled} onChange={(event) => { if (event.target.checked && hasSettings(key)) openSettings(key); else patch(key, { enabled: event.target.checked }); }} />
         <span>
           <strong>{copy.criteria[key].label}</strong>
           <small>{copy.criteria[key].hint}</small>
         </span>
       </label>
-      {draft[key].enabled ? (
+      {draft[key].enabled && hasSettings(key) ? (
         <div className="branch-evaluation-summary">
           <span>{settingsSummary(key)}</span>
           <button className="btn sm secondary" type="button" onClick={() => openSettings(key)} aria-label={`${copy.settings.edit}: ${copy.criteria[key].label}`}><EditIcon />{copy.settings.edit}</button>
@@ -285,7 +289,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
       ) : null}
     </fieldset>
   );
-  function openSettings(key: ScoredCriterion) {
+  function openSettings(key: CriterionWithSettings) {
     setSettings({ key, before: draft, error: null });
     patch(key, { enabled: true });
   }
@@ -305,10 +309,9 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
     else setSettings(null);
   }
   /** What a criterion pays as the draft stands, in one line. */
-  const settingsSummary = (key: ScoredCriterion) => {
+  const settingsSummary = (key: CriterionWithSettings) => {
     const number = (value: string) => decimal.format(Number(value) || 0);
     if (key === "target") return fill(copy.settings.target, { tasks: number(draft.target.tasks), points: number(draft.target.points) });
-    if (key === "stars") return fill(copy.settings.star, { points: number(draft.stars.points) });
     if (key === "timeQuality") return [fill(copy.settings.onTime, { points: number(draft.timeQuality.onTimePoints) }), ...(forDrivers ? [] : [fill(copy.settings.approval, { points: number(draft.timeQuality.approvalPoints) })])].join(" · ");
     const paid = [
       ...Object.entries(draft.taskPoints.types).filter(([, points]) => Number(points) > 0).map(([type, points]) => `${typeName(type)} = ${number(points)}`),
@@ -329,15 +332,10 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
     const each = raw.trim() !== "" && Number.isFinite(value) && value >= 0 ? value : 0;
     return each === 0 ? copy.typePointsNone : fill(copy.typePointsHint, { points: decimal.format(each), ten: decimal.format(Math.round(each * 1000) / 100) });
   };
-  /** What a star's value means, live: a task given 8 stars (1 point a star until a value is typed). */
-  const starsExample = (raw: string) => {
-    const each = Number(raw) > 0 ? Number(raw) : 1;
-    return fill(copy.starsExample, { points: decimal.format(each), total: decimal.format(Math.round(each * 800) / 100) });
-  };
   const setTypePoints = (key: string, value: string) => setDraft((state) => ({ ...state, taskPoints: { ...state.taskPoints, types: { ...state.taskPoints.types, [key]: value } } }));
 
   /** The fields of a criterion's settings window. */
-  const settingsFields = (key: ScoredCriterion) => {
+  const settingsFields = (key: CriterionWithSettings) => {
     if (key === "volume") return (
       <>
         {/* What each task pays comes first, inside the criterion it belongs to (user request 2026-12-27). */}
@@ -391,11 +389,6 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
       <div className="branch-evaluation-row">
         {numberField(copy.targetTasks, copy.volumeUnit, draft.target.tasks, (value) => patch("target", { tasks: value }), { min: 1, max: DAILY_COUNT_MAX, step: 1 })}
         {numberField(copy.targetPoints, copy.pointsUnit, draft.target.points, (value) => patch("target", { points: value }), POINTS_FIELD, copy.targetExample)}
-      </div>
-    );
-    if (key === "stars") return (
-      <div className="branch-evaluation-row">
-        {numberField(copy.starPoints, copy.pointsUnit, draft.stars.points, (value) => patch("stars", { points: value }), POINTS_FIELD, starsExample(draft.stars.points))}
       </div>
     );
     return (
@@ -555,12 +548,8 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
             </ModalTabPanel>
             <ModalTabPanel idPrefix="branch-evaluation" tab="criteria" active={evaluationTabs.tab === "criteria"}>
 
-            <div className="branch-evaluation-criteria" role="group" aria-labelledby="branch-evaluation-criteria-title">
-              <div>
-                <strong id="branch-evaluation-criteria-title" className="field-label">{copy.fields.criteria}</strong>
-                <p className="evaluation-card-hint">{copy.fields.criteriaHint}</p>
-                <div className="notice tone-brand branch-evaluation-rule"><strong>{copy.fields.ratingRule}</strong><span>{copy.fields.ratingExample}</span></div>
-              </div>
+            <div className="branch-evaluation-criteria" role="group" aria-labelledby="branch-evaluation-points-title">
+              <strong id="branch-evaluation-points-title" className="field-label">{copy.fields.pointsTitle}</strong>
               {/* Nobody reviews a Driver's work, so what needs a review is not offered. */}
               {SCORED_CRITERIA.filter((key) => key !== "stars" || !forDrivers).map(criterion)}
             </div>

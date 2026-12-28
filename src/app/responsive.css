@@ -240,7 +240,7 @@
   .admin-report-rows a:focus-visible { outline: var(--suc-focus-outline); outline-offset: 0; }
   .admin-report-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; }
   .admin-report-row-label { overflow: hidden; color: var(--suc-color-text); font-size: 13px; font-weight: var(--suc-weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
-  .admin-report-row-value { color: var(--suc-color-text-emphasis); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .admin-report-row-value { display: inline-flex; align-items: center; gap: 6px; color: var(--suc-color-text-emphasis); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .admin-report-row-value.is-empty { color: var(--suc-color-text-tertiary); }
   .admin-report-row-track { grid-column: 1 / -1; height: 10px; overflow: hidden; border-radius: var(--suc-radius-pill); background: var(--suc-color-surface-sunken); }
   .admin-report-row-track > span { display: block; height: 100%; border-radius: inherit; background: var(--suc-color-accent); }

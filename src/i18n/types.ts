@@ -130,9 +130,16 @@ export type Messages = {
     fleetStatuses: readonly [string, string, string];
     noDataTitle: string;
     noDataDescription: string;
-    /** "{completed} of {handled} cards closed". */
+    /** "{completed} of {handled} done with no delay or problem", and the same as a bare share. */
     completionDetail: string;
-    completionNoCards: string;
+    completionShare: string;
+    completionNoWork: string;
+    /** "Day {day} of {days}" of the chosen period. */
+    completionProgress: string;
+    /** "Period before: {rate}". */
+    completionBefore: string;
+    completionEmpty: string;
+    completionFailed: string;
     /** "{count} vehicles". */
     fleetTotal: string;
   };
@@ -186,6 +193,8 @@ export type Messages = {
     closeMenu: string;
     /** Sidebar profile menu button (search, notifications, language, switch account, profile, sign out). */
     accountMenu: string;
+    /** Account menu: opens the first-use tour again. */
+    tourReplay: string;
   };
   developerPage: {
     health: {
@@ -471,6 +480,7 @@ export type Messages = {
     branchesUnavailable: string;
     shiftsUnavailable: string;
     noShifts: string;
+    shiftPeriodMissing: string;
     noBranches: string;
     backToRegister: string;
   };

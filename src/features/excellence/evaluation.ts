@@ -73,6 +73,12 @@ import { isTaskTypeKey, type TaskType } from "../work/model";
  * alone) was removed: rating everyone against the group's best is how every
  * evaluation works, over the other four criteria. An evaluation stored with
  * it is read as task points (`withoutCompetition`).
+ *
+ * User decision 2026-12-28: the "Follow-up stars" criterion became "Follow-up
+ * points": Follow-up gives each approved task 1–10 points, which join the
+ * total as they are. The Admin sets no value for it; a stored
+ * `stars.points` is ignored. The key `stars` and the column
+ * `followup_stars` keep their names.
  */
 
 export const EVALUATION_NAME_MIN = 2;
@@ -136,8 +142,8 @@ export type EvaluationCriteria = Readonly<{
   volume: On & PointsRule;
   /** Daily target: `points` for every worked day with at least `tasks` approved tasks. */
   target: On & Readonly<{ tasks: number; points: number }>;
-  /** `points` for every star Follow-up gave an approved task (1–10 per task). */
-  stars: On & Readonly<{ points: number }>;
+  /** Follow-up's points: the 1–10 it gave each approved task, added as they are. */
+  stars: On;
   /** Points per approved task finished on time, and per approved task (Follow-up accepted it). */
   timeQuality: On & Readonly<{ onTimePoints: number; approvalPoints: number }>;
 }>;
@@ -280,13 +286,6 @@ export function parseCriteria(raw: unknown): Parsed<EvaluationCriteria> {
     target = { tasks, points };
   }
 
-  let stars = { points: DEFAULT_CRITERIA.stars.points };
-  if (on("stars")) {
-    const points = pointsOf("stars", "points", DEFAULT_CRITERIA.stars.points);
-    if (points === null) return { ok: false, error: "invalidPoints" };
-    stars = { points };
-  }
-
   let timeQuality = { onTimePoints: 0, approvalPoints: 0 };
   if (on("timeQuality")) {
     const onTimePoints = pointsOf("timeQuality", "onTimePoints", 1, 0);
@@ -301,7 +300,7 @@ export function parseCriteria(raw: unknown): Parsed<EvaluationCriteria> {
       taskPoints: { types, other },
       volume: { enabled: on("volume"), ...volume },
       target: { enabled: on("target"), ...target },
-      stars: { enabled: on("stars"), ...stars },
+      stars: { enabled: on("stars") },
       timeQuality: { enabled: on("timeQuality"), ...timeQuality },
     },
   };
@@ -455,7 +454,7 @@ export type ScoreFacts = Readonly<{
   rejected: number;
   /** Average Follow-up rating (0–10) of approved tasks that have one, one decimal; null without any. */
   averageRating: number | null;
-  /** Average Follow-up stars (1–10) of approved tasks that have them, two decimals; null without any. */
+  /** Average Follow-up points (1–10, `followup_stars`) of approved tasks that have them, two decimals; null without any. */
   averageStars: number | null;
   /** Approved tasks per worked day (days with reviewed tasks), one decimal; null without such days. */
   dailyAverage: number | null;
@@ -606,7 +605,7 @@ export function scoreBuckets(buckets: readonly TaskBucket[], criteria: Evaluatio
   const raw: Record<ScoredCriterion, number> = {
     volume: points,
     target: targetDays * criteria.target.points,
-    stars: starsGiven * criteria.stars.points,
+    stars: starsGiven,
     timeQuality: approvedOnTime * onTimePoints + approvedCount * approvalPoints,
   };
   const parts = Object.fromEntries(SCORED_CRITERIA.map((key) => [key, criteria[key].enabled ? round2(raw[key]) : null])) as Record<ScoredCriterion, number | null>;
@@ -766,10 +765,10 @@ export const DEFAULT_CRITERIA: EvaluationCriteria = {
   volume: { enabled: false, hardFrom: 70, hardShare: 50, followupPoints: false, followupMax: 5 },
   target: { enabled: false, tasks: 7, points: 10 },
   timeQuality: { enabled: false, onTimePoints: 0, approvalPoints: 0 },
-  stars: { enabled: false, points: 1 },
+  stars: { enabled: false },
 };
 
-/** What Follow-up must give a task: points (task points with Follow-up points), stars (the stars criterion), both or neither. */
+/** What Follow-up must give a task: a 0–10 rating (`points`: task points with Follow-up points), 1–10 points (`stars`: the Follow-up points criterion), both or neither. */
 export type FollowupInputs = Readonly<{ points: boolean; stars: boolean }>;
 
 /**

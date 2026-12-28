@@ -1,83 +1,56 @@
-import { completionIn, completionOf } from "../monitor/admin-dashboard";
+import { currentResults, resultIn, roleResults, type CompletionResult, type OperationCount, type OperationWindow, type RoleResult } from "../monitor/operations";
 
 /**
  * Branch performance for the Admin branch directory (pure, no I/O).
  *
  * User decision 2026-12-13: completion is a rolling 30-day rate, recalculated
- * every day: of the maintenance cards a branch handled in the last 30 days
- * (open at some point in the window), the share closed in it. This is the
- * Admin dashboard's "Completion by branch" (month) rule (`completionIn`), so
- * both pages always agree. The Admin also sees the trend: the rate for the
- * previous 30 days, and the rate as it stood at the end of each of the last
- * 30 days.
+ * every day. Since 2026-12-28 (user request) it covers all of the branch's
+ * work, not only its maintenance cards: the Admin dashboard's "Completion by
+ * branch" (month) rule (`monitor/operations.ts`), so both pages always agree.
+ * The Admin also sees the trend: the rate for the previous 30 days, and the
+ * rate as it stood at the end of each of the last 30 days.
  */
 
 const DAY_MS = 24 * 60 * 60_000;
 export const COMPLETION_WINDOW_DAYS = 30;
 /** Daily points in the trend (one per day, the last one is today). */
 export const COMPLETION_TREND_DAYS = 30;
-/** Cards closed before this many days ago can no longer affect any figure here. */
-export const COMPLETION_LOOKBACK_DAYS = COMPLETION_WINDOW_DAYS + COMPLETION_TREND_DAYS;
 
-export type PerformanceCard = Readonly<{ branchId: string; openedAt: string; closedAt: string | null }>;
+/** The rolling rate as it stood at `at` (epoch ms): null when the branch had no work counted in the window. */
+export type CompletionDay = CompletionResult & Readonly<{ at: number }>;
 
-/** The rolling rate as it stood at `at` (epoch ms): null when the branch handled no cards in the window. */
-export type CompletionDay = Readonly<{ at: number; handled: number; completed: number; rate: number | null }>;
-
-export type BranchPerformance = Readonly<{
-  /** The last 30 days, ending now. */
-  rate: number | null;
-  handled: number;
-  completed: number;
-  /** The 30 days before that. */
+export type BranchPerformance = CompletionResult & Readonly<{
+  /** The 30 days before the last 30. */
   previousRate: number | null;
-  /** Percentage points against the previous 30 days; null when either has no cards. */
+  /** Percentage points against the previous 30 days; null when either has no work. */
   change: number | null;
   /** Oldest first, one point per day, ending now. */
   daily: CompletionDay[];
+  /** The last 30 days per role. */
+  roles: RoleResult[];
 }>;
 
-/**
- * Handled and completed counts behind one branch's figures: one per trend day (oldest first, the
- * last window ends now) and the previous window. Computed here from cards (`branchPerformance`)
- * or read as totals from the database (`branch_directory_stats`, 2026-12-17); both give the same figures.
- */
-export type CompletionCounts = Readonly<{
-  daily: readonly Readonly<{ handled: number; completed: number }>[];
-  previous: Readonly<{ handled: number; completed: number }>;
-}>;
+const dayEnd = (index: number, now: number) => now - (COMPLETION_TREND_DAYS - 1 - index) * DAY_MS;
 
-/** The figures shown for a branch, from its counts. */
-export function performanceFromCounts(counts: CompletionCounts, now: number): BranchPerformance {
-  const daily = counts.daily.map((day, index): CompletionDay => ({
-    at: now - (counts.daily.length - 1 - index) * DAY_MS,
-    ...completionOf(day.handled, day.completed),
-  }));
-  const current = daily.at(-1) ?? { ...completionOf(0, 0), at: now };
-  const previous = completionOf(counts.previous.handled, counts.previous.completed);
-  return {
-    rate: current.rate,
-    handled: current.handled,
-    completed: current.completed,
-    previousRate: previous.rate,
-    change: current.rate !== null && previous.rate !== null ? current.rate - previous.rate : null,
-    daily,
-  };
+/** The rolling window ending on each trend day, oldest first (the last one ends now), then the 30 days before the last window. */
+export function performanceWindows(now: number): OperationWindow[] {
+  const span = COMPLETION_WINDOW_DAYS * DAY_MS;
+  return [
+    ...Array.from({ length: COMPLETION_TREND_DAYS }, (_, index) => ({ from: dayEnd(index, now) - span, to: dayEnd(index, now) })),
+    { from: now - 2 * span, to: now - span - 1 },
+  ];
 }
 
-export function branchPerformance(cards: readonly PerformanceCard[], branchIds: readonly string[], now: number): Map<string, BranchPerformance> {
-  const byBranch = new Map<string, PerformanceCard[]>(branchIds.map((id) => [id, []]));
-  for (const card of cards) byBranch.get(card.branchId)?.push(card);
-  const window = COMPLETION_WINDOW_DAYS * DAY_MS;
-  const result = new Map<string, BranchPerformance>();
-  for (const [branchId, own] of byBranch) {
-    const daily = Array.from({ length: COMPLETION_TREND_DAYS }, (_, index) => {
-      const at = now - (COMPLETION_TREND_DAYS - 1 - index) * DAY_MS;
-      return completionIn(own, at - window, at);
-    });
-    result.set(branchId, performanceFromCounts({ daily, previous: completionIn(own, now - 2 * window, now - window - 1) }, now));
-  }
-  return result;
+/** Every branch's figures from the results in `performanceWindows(now)`. */
+export function branchPerformance(operations: readonly OperationCount[], branchIds: readonly string[], now: number): Map<string, BranchPerformance> {
+  const byBranch = new Map<string, OperationCount[]>(branchIds.map((id) => [id, []]));
+  for (const row of operations) byBranch.get(row.branchId)?.push(row);
+  const latest = COMPLETION_TREND_DAYS - 1;
+  return new Map([...byBranch].map(([branchId, own]) => [branchId, {
+    ...currentResults(own, latest, COMPLETION_TREND_DAYS),
+    daily: Array.from({ length: COMPLETION_TREND_DAYS }, (_, index) => ({ at: dayEnd(index, now), ...resultIn(own, index) })),
+    roles: roleResults(own, latest),
+  }]));
 }
 
 /** Worker accounts per branch, by the server-held branch (`app_metadata.branch_id`) that the branch team panel uses. */

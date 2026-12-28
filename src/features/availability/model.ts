@@ -30,8 +30,20 @@ export type ShiftNames = Readonly<Record<Locale, string>>;
 /** A shift the Admin defined on their profile; employees pick one of these (migration 20261220210000). */
 export type WorkShift = Readonly<{ id: string; names: ShiftNames; schedule: ShiftSchedule }>;
 
-/** A shift as the profile form offers it. */
-export type ShiftOption = Readonly<{ id: string; label: string }>;
+/** A shift as the profile form offers it; `id`: that of a `ShiftChoice`. `chosen`: the special days' hours, when they are what is chosen. */
+export type ShiftOption = Readonly<{ id: string; label: string; chosen?: string }>;
+
+/**
+ * The period a person works on the days with hours of their own that have two: one of them, never both, the
+ * same one on every such day (user request 2026-12-28). The usual hours' second period is worked by everybody.
+ */
+export type ShiftPeriod = 1 | 2;
+
+/** The shift a person is on; `period` null: not chosen yet, or nothing to choose. */
+export type PickedShift = Readonly<{ shift: WorkShift; period: ShiftPeriod | null }>;
+
+/** One way to work a shift, with the hours that leaves. `id`: the shift's, followed by the period when there is one to choose. */
+export type ShiftChoice = Readonly<{ id: string; shift: WorkShift; period: ShiftPeriod | null; schedule: ShiftSchedule }>;
 
 export type ShiftError = "invalidNames" | "invalidDays" | "invalidHours" | "inUse" | "notFound" | "notOnTeam" | "forbidden" | "failed";
 
@@ -63,22 +75,62 @@ export function weekdayNames(locale: Locale): string[] {
   return Array.from({ length: 7 }, (_, day) => format.format(new Date(Date.UTC(2026, 11, 20 + day))));
 }
 
-/** The days with hours of their own, those with the same hours together. */
-export function ownHours(shift: ShiftSchedule): { days: number[]; hours: string }[] {
-  const groups = new Map<string, number[]>();
+/** The days with hours of their own, those with the same hours together. Two `periods`: each person works one of them. */
+export function ownHours(shift: ShiftSchedule): { days: number[]; periods: string[] }[] {
+  const groups = new Map<string, { days: number[]; periods: string[] }>();
   for (const day of shift.days) {
     const own = shift.dayHours[day];
-    if (own) groups.set(shiftHours(own), [...(groups.get(shiftHours(own)) ?? []), day]);
+    if (!own) continue;
+    const key = shiftHours(own);
+    const group = groups.get(key) ?? { days: [], periods: own.secondStarts ? [`${own.starts}–${own.ends}`, `${own.secondStarts}–${own.secondEnds}`] : [key] };
+    group.days.push(day);
+    groups.set(key, group);
   }
-  return [...groups].map(([hours, days]) => ({ days, hours }));
+  return [...groups.values()];
+}
+
+/** The ways to work a shift: one, or one per period when a day with hours of its own has two. */
+export function shiftChoices(shift: WorkShift): ShiftChoice[] {
+  const { schedule } = shift;
+  if (!Object.values(schedule.dayHours).some((own) => own.secondStarts)) return [{ id: shift.id, shift, period: null, schedule }];
+  return ([1, 2] as const).map((period) => ({
+    id: `${shift.id}:${period}`, shift, period,
+    schedule: { ...schedule, dayHours: Object.fromEntries(Object.entries(schedule.dayHours).map(([day, own]) => {
+      const second = period === 2 && own.secondStarts && own.secondEnds;
+      return [day, { starts: second ? own.secondStarts : own.starts, ends: second ? own.secondEnds : own.ends, secondStarts: null, secondEnds: null }];
+    })) },
+  }));
+}
+
+/** The choice with this id, from the browser; undefined when there is none, also for a shift sent without its period. */
+export function findShiftChoice(shifts: readonly WorkShift[], id: unknown): ShiftChoice | undefined {
+  return shifts.flatMap(shiftChoices).find((choice) => choice.id === id);
+}
+
+/** How a person works the shift they are on; null while they still have a period to choose. */
+export function pickedChoice(picked: PickedShift): ShiftChoice | null {
+  const choices = shiftChoices(picked.shift);
+  return choices.find((choice) => choice.period === null || choice.period === picked.period) ?? null;
+}
+
+/** A choice as a list shows it: the shift's name (`tx`: translated) and its hours. */
+export function shiftOption(choice: ShiftChoice, locale: Locale, tx: (text: string) => string): ShiftOption {
+  const label = `${tx(choice.shift.names[locale])} · ${shiftSummary(choice.schedule, locale)}`;
+  return { id: choice.id, label, ...(choice.period ? { chosen: ownHoursTexts(choice.schedule, locale).join(" | ") } : {}) };
+}
+
+/** Isolated left-to-right, so a range is not reversed in Arabic and Urdu. */
+const isolate = (hours: string) => `\u2066${hours}\u2069`;
+
+/** Each special day and its hours, in plain text. */
+function ownHoursTexts(shift: ShiftSchedule, locale: Locale): string[] {
+  const names = weekdayNames(locale);
+  return ownHours(shift).map(({ days, periods }) => `${days.map((day) => names[day]).join(" · ")}: ${isolate(periods.join(" · "))}`);
 }
 
 /** A shift's hours in one line of plain text, for a list of choices: the usual ones, then each special day. */
 export function shiftSummary(shift: ShiftSchedule, locale: Locale): string {
-  const names = weekdayNames(locale);
-  // Isolated left-to-right, so a range is not reversed in Arabic and Urdu.
-  const isolate = (hours: string) => `\u2066${hours}\u2069`;
-  return [isolate(shiftHours(shift)), ...ownHours(shift).map(({ days, hours }) => `${days.map((day) => names[day]).join(" · ")}: ${isolate(hours)}`)].join(" | ");
+  return [isolate(shiftHours(shift)), ...ownHoursTexts(shift, locale)].join(" | ");
 }
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;

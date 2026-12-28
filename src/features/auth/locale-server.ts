@@ -1,4 +1,4 @@
-"use server";
+import "server-only";
 
 import { isLocale } from "@/i18n/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";

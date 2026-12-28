@@ -64,6 +64,7 @@ import { MobileTopbarSearch } from "@/components/layout/mobile-topbar-search";
 import type { FeedLinkSection } from "@/components/admin/feed-item-href";
 import { OfflineBar } from "@/components/offline/offline-bar";
 import { OfflineProvider, type OfflineSetup } from "@/components/offline/offline-provider";
+import { TourSession } from "@/components/tour/tour-session";
 import { ViewOnlyProvider } from "./view-only";
 import { useContentText } from "@/components/i18n/content-text";
 
@@ -342,6 +343,8 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
   return (
     <div className={shellClassName}>
       <NavigationTracker />
+      {/* First-use tour (user request 2026-12-28). Not beside an active task: the tour goes on once it is finished. */}
+      <TourSession user={user} hasProfile={user.profile !== null} locale={locale} messages={messages} />
       {/* Header bell and chat icon (2026-12-13): the same pulse as the sidebar badges, for roles with a notifications feed.
           Around the whole shell so the mobile top bar (2026-12-14) and the page headers share it. */}
       <HeaderInboxProvider value={feedEnabled ? { locale, pulse, linkSection: feedLinkSection(currentRole), canChat: user.permissions.includes("communications:manage") } : null}>

@@ -1,9 +1,14 @@
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, LOCALE_PICKED_COOKIE, LOCALE_PICKED_MAX_AGE } from "@/features/auth/clean-routes";
-import { saveAccountLocale } from "@/features/auth/locale-actions";
 import type { Locale } from "@/i18n/config";
 
 /** The page never waits longer than this for the account to be saved. */
 const SAVE_WAIT_MS = 4_000;
+
+async function saveInAccount(locale: Locale): Promise<"saved" | "signedOut" | "failed"> {
+  const response = await fetch("/api/account/locale", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ locale }), credentials: "same-origin" });
+  const { result } = (await response.json()) as { result?: unknown };
+  return result === "saved" || result === "signedOut" ? result : "failed";
+}
 
 /**
  * Shows the app in the chosen language: saves it in the account, puts it in the `suc-locale` cookie and reloads the same
@@ -15,7 +20,7 @@ const SAVE_WAIT_MS = 4_000;
  */
 export async function saveLocaleAndReload(nextLocale: Locale, strict = false): Promise<boolean> {
   const saved = await Promise.race([
-    saveAccountLocale(nextLocale).catch(() => "failed" as const),
+    saveInAccount(nextLocale).catch(() => "failed" as const),
     new Promise<"failed">((resolve) => setTimeout(() => resolve("failed"), SAVE_WAIT_MS)),
   ]);
   if (strict && saved !== "saved") return false;

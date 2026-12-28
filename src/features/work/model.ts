@@ -339,10 +339,10 @@ export function parseDecision(value: unknown): WorkDecision | null {
  */
 export const REVIEW_POINTS_MAX = 10;
 
-/** Most stars Follow-up gives one task (the "Follow-up stars" criterion, user decision 2026-12-19). */
+/** Most points Follow-up gives one task for the "Follow-up points" criterion (stars until 2026-12-28), kept in `followup_stars`. */
 export const REVIEW_STARS_MAX = 10;
 
-/** Follow-up's stars for a task: a whole number 1–10; empty means none (null). */
+/** Follow-up's 1–10 points for a task (`followup_stars`): a whole number; empty means none (null). */
 export function parseReviewStars(value: unknown): { ok: true; value: number | null } | { ok: false } {
   if (value === undefined || value === null || value === "") return { ok: true, value: null };
   const stars = typeof value === "string" ? (/^(?:[1-9]|10)$/.test(value) ? Number(value) : null) : value;

@@ -1,0 +1,84 @@
+/*
+ * First-use tour (components/tour, user request 2026-12-28): the page is dimmed except the control being explained,
+ * with a card of large, short words beside it. Sizes follow the first-time card (`.auth-card`): these readers need them.
+ */
+.tour-cover { position: fixed; inset: 0; z-index: var(--suc-z-modal); background: var(--suc-color-backdrop); }
+
+/* The example task, over the whole page as a real one is. */
+.tour-practice { position: fixed; inset: 0; z-index: var(--suc-z-modal); overflow-y: auto; background: var(--suc-color-canvas); }
+
+.tour {
+  --suc-text-body: 20px; --suc-text-label: 18px; --suc-text-control: 20px; --suc-text-small: 16px; --suc-text-panel-title: 28px; --tour-number: 36px;
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+  overflow: hidden; background: transparent; color: var(--suc-color-text); font-family: var(--suc-font-body);
+}
+.tour::backdrop { background: transparent; }
+/* On the details form the page itself is used: only the card takes presses. */
+.tour.is-form { z-index: var(--suc-z-modal); pointer-events: none; }
+
+/* The light: a hole in the dimming, which is the ring's own shadow. */
+.tour-ring { position: fixed; border-radius: var(--suc-radius-control); outline: 4px solid var(--suc-color-focus-on-brand); box-shadow: 0 0 0 7px var(--suc-color-brand), 0 0 0 200vmax var(--suc-color-backdrop); pointer-events: none; }
+.tour-ring.is-off { inset: 0 !important; width: auto !important; height: auto !important; border-radius: 0; outline: 0; box-shadow: none; background: var(--suc-color-backdrop); }
+
+.tour-card {
+  position: fixed; top: 0; left: 0; box-sizing: border-box; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); display: flex; flex-direction: column; gap: 16px; padding: 24px 28px;
+  overflow: hidden; border: 1px solid var(--suc-color-border); border-radius: var(--suc-radius-lg); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-modal);
+  pointer-events: auto; transition: opacity var(--suc-duration-fast);
+}
+.tour-card:focus { outline: 0; }
+.tour-card.is-moving, .tour-card.is-aside { opacity: 0; pointer-events: none; }
+.tour-progress { flex: none; height: 8px; overflow: hidden; border-radius: var(--suc-radius-pill); background: var(--suc-color-surface-sunken); }
+.tour-progress[hidden] { display: none; }
+.tour-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--suc-color-brand); transition: inline-size var(--suc-duration-slow); }
+.tour-card-head { flex: none; display: flex; align-items: center; justify-content: flex-end; }
+.tour-words { min-height: 0; padding-block: 2px 8px; margin-block-end: -2px; overflow-y: auto; }
+.tour-words h2 { margin: 0 0 8px; color: var(--suc-color-brand-deep); font: var(--suc-weight-bold) var(--suc-text-panel-title) / 1.4 var(--suc-font-display); }
+.tour-words p { margin: 0; font-size: var(--suc-text-body); line-height: 1.65; }
+.tour-sentence { display: block; }
+.tour-words ol { display: grid; gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; counter-reset: tour; }
+.tour-words li { display: grid; grid-template-columns: var(--tour-number) minmax(0, 1fr); gap: 12px; align-items: start; counter-increment: tour; font-size: var(--suc-text-body); line-height: 1.7; }
+.tour-words li::before { content: counter(tour); display: grid; place-items: center; width: var(--tour-number); height: var(--tour-number); border-radius: var(--suc-radius-round); background: var(--suc-color-brand); color: var(--suc-color-text-on-brand); font-size: var(--suc-text-small); font-weight: var(--suc-weight-bold); line-height: 1; }
+.tour-label { color: var(--suc-color-brand); font-weight: var(--suc-weight-bold); }
+.tour-card > .notice { flex: none; margin: 0; }
+.tour-press { flex: none; margin: 0; padding: 10px 12px; border: 1px solid var(--suc-tone-brand-strong-border); border-radius: var(--suc-radius-control); background: var(--suc-tone-brand-strong-bg); color: var(--suc-tone-brand-strong-text); font-size: var(--suc-text-body); font-weight: var(--suc-weight-bold); }
+.tour-actions { flex: none; display: flex; gap: 10px; }
+.tour-actions .btn { min-height: 56px; padding-inline: 20px; font-size: var(--suc-text-body); }
+.tour-actions .btn.primary { flex: 1; }
+/* A keyboard is open and little is left: the field and the button matter. */
+.tour-card.is-compact.is-compact { min-height: 0; gap: 8px; padding: 10px 12px; }
+.tour-card.is-compact :is(.tour-progress, .tour-card-head, .tour-words p, .tour-words ol) { display: none; }
+.tour-card.is-compact h2 { margin: 0; font-size: var(--suc-text-body); }
+
+.tour-wait { position: fixed; top: 50%; left: 50%; width: 38px; height: 38px; margin: -19px; border: 4px solid var(--suc-color-on-brand-line); border-top-color: var(--suc-color-text-on-brand); border-radius: var(--suc-radius-round); opacity: 0; animation: tour-turn .8s linear infinite, tour-late .2s .5s forwards; }
+@keyframes tour-turn { to { rotate: 360deg; } }
+@keyframes tour-late { to { opacity: 1; } }
+
+/*
+ * The card takes most of the page (user request 2026-12-28): all of it, edge to edge, where nothing is lit, else the largest size that
+ * leaves the control being explained in sight. The view picks the size.
+ */
+.tour-card[data-fit="full"] {
+  --suc-text-body: clamp(20px, 3.6dvh, 34px); --suc-text-control: var(--suc-text-body); --suc-text-small: clamp(16px, 2.2dvh, 21px); --suc-text-panel-title: clamp(30px, 6dvh, 58px); --tour-number: clamp(36px, 5.6dvh, 54px);
+  width: 100%; height: 100dvh; max-height: none; border: 0; border-radius: 0; gap: clamp(12px, 2.4dvh, 24px); padding: clamp(16px, 4dvh, 40px) max(24px, (100vw - 1000px) / 2);
+}
+.tour-card[data-fit="full"] { & .tour-words { margin-block: auto; text-align: center; } & .tour-words li { text-align: start; } & .tour-words h2 { margin-block-end: 1.6dvh; } & .tour-words ol { inline-size: fit-content; gap: clamp(10px, 2.2dvh, 22px); margin: clamp(14px, 3.6dvh, 34px) auto 0; } & .tour-actions .btn { min-height: clamp(56px, 8.5dvh, 80px); } }
+.tour-card[data-fit="huge"] { --suc-text-body: 26px; --suc-text-control: 24px; --suc-text-small: 18px; --suc-text-panel-title: 38px; --tour-number: 44px; width: min(1040px, calc(100vw - 24px)); gap: 18px; padding: 24px 36px; }
+.tour-card[data-fit="huge"] .tour-actions .btn { min-height: 64px; }
+.tour-card[data-fit="larger"] { --suc-text-body: 23px; --suc-text-control: 22px; --suc-text-panel-title: 32px; --tour-number: 40px; width: min(780px, calc(100vw - 24px)); }
+.tour-card[data-fit="medium"] { --suc-text-body: 18px; --suc-text-control: 18px; --suc-text-panel-title: 23px; --tour-number: 28px; gap: 10px; padding: 16px 20px; }
+.tour-card[data-fit="small"] { --suc-text-body: 16px; --suc-text-control: 16px; --suc-text-small: 14px; --suc-text-panel-title: 20px; --tour-number: 26px; width: min(420px, calc(100vw - 24px)); gap: 8px; padding: 12px 16px; }
+.tour-card:is([data-fit="medium"], [data-fit="small"]) { & .tour-words ol { gap: 6px; margin-top: 8px; } & .tour-actions .btn { min-height: 48px; } }
+.tour-card[data-fit="small"] { & .tour-sentence { display: inline; } & :is(.tour-words p, .tour-words li) { line-height: 1.5; } & .tour-press { padding-block: 6px; } }
+@media (max-width: 640px) {
+  .tour-card { --suc-text-body: 18px; --suc-text-control: 18px; --suc-text-small: 15px; --suc-text-panel-title: 23px; --tour-number: 30px; gap: 12px; padding: 16px 18px; }
+  .tour-card[data-fit="full"] { --suc-text-body: clamp(19px, min(2.8dvh, 6.2vw), 25px); --suc-text-small: 16px; --suc-text-panel-title: clamp(28px, min(4.4dvh, 9vw), 38px); --tour-number: clamp(32px, 4.8dvh, 42px); padding: 20px; padding-block: calc(20px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-bottom)); }
+  .tour-card[data-fit="huge"] { --suc-text-body: 22px; --suc-text-control: 21px; --suc-text-small: 16px; --suc-text-panel-title: 29px; --tour-number: 36px; gap: 14px; padding: 18px 20px; }
+  .tour-card[data-fit="huge"] .tour-actions .btn { min-height: 58px; }
+  .tour-card[data-fit="larger"] { --suc-text-body: 20px; --suc-text-control: 20px; --suc-text-panel-title: 26px; --tour-number: 33px; gap: 12px; padding: 16px 18px; }
+}
+/* Room to bring the last fields of the details form above the card. */
+body:has(.tour.is-form) .auth-page { padding-block-end: 60dvh; }
+@media (prefers-reduced-motion: reduce) {
+  .tour-card, .tour-progress > span { transition: none; }
+  .tour-wait { animation: tour-late .2s .5s forwards; }
+}

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { loadAccountResponsibilities } from "@/features/accounts/server";
 import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { authorize, serverBranchId } from "@/features/auth/session";
+import { findShiftChoice } from "@/features/availability/model";
 import { listWorkShifts, pickShift } from "@/features/availability/server";
 import { isBranchTeamMember } from "@/features/branches/profiles";
 import { loadBranchOptions } from "@/features/branches/server";
@@ -76,7 +77,7 @@ function revalidate() {
 
 /**
  * `branch`: a branch id, "" for none (only where a branch is optional), or undefined to keep it.
- * `shift`: a shift id, or undefined to keep it. `vehicles`: the ids of this branch's vehicles the
+ * `shift`: the id of a `ShiftChoice`, or undefined to keep it. `vehicles`: the ids of this branch's vehicles the
  * person supervises (Maintenance Supervisors only), or undefined to keep them.
  */
 export async function updatePersonWork(branchId: unknown, userId: unknown, input: { branch?: unknown; shift?: unknown; vehicles?: unknown }): Promise<PersonWorkResult> {
@@ -95,7 +96,7 @@ export async function updatePersonWork(branchId: unknown, userId: unknown, input
 
     // ── Validate everything first ──
     const shift = input.shift === undefined || input.shift === "" ? null
-      : isUuid(input.shift) ? (await listWorkShifts()).find((item) => item.id === input.shift) ?? false : false;
+      : findShiftChoice(await listWorkShifts(), input.shift) ?? false;
     if (shift === false) return { ok: false, error: "invalidShift" };
 
     let vehicles: { take: string[]; release: string[] } | null = null;
@@ -152,8 +153,8 @@ export async function updatePersonWork(branchId: unknown, userId: unknown, input
 
     // ── Write ──
     if (shift) {
-      if (!(await pickShift(person, shift.id, auth.user.id))) return { ok: false, error: "invalidShift" };
-      await syncProfileShift(client, person, shift.names[defaultLocale]);
+      if (!(await pickShift(person, shift, auth.user.id))) return { ok: false, error: "invalidShift" };
+      await syncProfileShift(client, person, shift.shift.names[defaultLocale]);
     }
     // In chunks: hundreds of vehicles do not fit in one request. A failure part way is safe to save again.
     if (vehicles && vehicles.release.length > 0) {

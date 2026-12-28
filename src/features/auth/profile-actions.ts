@@ -8,8 +8,10 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getRoleHomePath } from "./routes";
 import { authorize, effectiveRoleOf, serverBranchId } from "./session";
 import { parseAccountProfile, PROFILE_FIELDS, profileFieldError, readAccountProfile, withProfileField, type AccountProfile, type ProfileError, type ProfileField } from "./profile";
+import { findShiftChoice } from "@/features/availability/model";
 import { listWorkShifts, pickShift, reportAvailabilityError } from "@/features/availability/server";
 import { loadBranchOptions } from "@/features/branches/server";
+import { keepTourOpen } from "@/features/tour/server";
 import { isInternalEmail } from "@/features/registration/model";
 import { isSakakaBranchName, profileBranchRule, SAKAKA_ALL_BRANCHES_LABEL } from "@/lib/roles";
 import type { User } from "@supabase/supabase-js";
@@ -51,17 +53,16 @@ async function carWashBranch(heldBranchId: string | null): Promise<{ id: string;
 }
 
 /**
- * The form sends the id of one of the Admin's shifts (user request 2026-12-20): the person is put on
+ * The form sends the id of a choice of one of the Admin's shifts (`shiftChoices`; user request 2026-12-20): the person is put on
  * it, which decides when they are Working. Text is accepted only when it is the shift already saved
  * (nothing changes), or when it matches a shift currently defined by the Admin.
  */
 async function resolveShift(userId: string, value: string, saved: string | undefined): Promise<{ name: string } | { error: ProfileError }> {
   if (value === saved) return { name: value };
   try {
-    const shifts = await listWorkShifts();
-    const shift = shifts.find((item) => item.id === value);
-    if (!shift || !(await pickShift(userId, shift.id))) return { error: "invalidShift" };
-    return { name: shift.names[defaultLocale] };
+    const choice = findShiftChoice(await listWorkShifts(), value);
+    if (!choice || !(await pickShift(userId, choice))) return { error: "invalidShift" };
+    return { name: choice.shift.names[defaultLocale] };
   } catch (error) {
     reportAvailabilityError("profile", error);
     return { error: "failed" };
@@ -172,6 +173,8 @@ export async function saveAccountProfile(_state: ProfileFormState, formData: For
   // First-time completion only; later changes go through saveProfileField.
   if (auth.user.profile) redirect(getRoleHomePath(locale, auth.user.role));
 
+  // Before the details: once they are saved, only the tour's own record says it still has to be finished.
+  await keepTourOpen(auth.user);
   const result = await persistProfile(formData);
   if (result?.error) return result;
   redirect(getRoleHomePath(locale, auth.user.role));

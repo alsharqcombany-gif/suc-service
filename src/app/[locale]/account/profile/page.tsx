@@ -1,10 +1,11 @@
 import { notFound } from "next/navigation";
 import { AccountProfileScreen } from "@/components/auth/onboarding-screens";
 import { AppShell } from "@/components/layout/page-shell";
+import { TourSession } from "@/components/tour/tour-session";
 import { requireUser } from "@/features/auth/session";
 import type { ShiftOptionsResult } from "@/components/auth/account-profile-form";
 import { WorkShiftsCard } from "@/components/availability/work-shifts-card";
-import { shiftSummary } from "@/features/availability/model";
+import { pickedChoice, shiftChoices, shiftOption, type PickedShift } from "@/features/availability/model";
 import { listWorkShifts, loadAvailability, loadPersonShift, reportAvailabilityError } from "@/features/availability/server";
 import { getContentText } from "@/features/translation/server";
 import { getLocalizedPath, isLocale, type Locale } from "@/i18n/config";
@@ -13,14 +14,12 @@ import { loadBranchOptions } from "@/features/branches/server";
 import { hasPermission } from "@/features/auth/permissions";
 import { TranslatedContent } from "@/components/i18n/translated-content";
 
-type ShiftChoice = Awaited<ReturnType<typeof loadPersonShift>>;
-
-/** The shifts the profile form offers, each with its hours; `current`: the one the person is on. */
-async function shiftOptionsFor(locale: Locale, current: ShiftChoice): Promise<ShiftOptionsResult> {
+/** The shifts the profile form offers, each with its hours, once per period to choose; `picked`: the one the person is on. */
+async function shiftOptionsFor(locale: Locale, picked: PickedShift | null): Promise<ShiftOptionsResult> {
   try {
     const shifts = await listWorkShifts();
     const tx = await getContentText(locale, shifts);
-    return { ok: true, current: current?.id ?? null, options: shifts.map((shift) => ({ id: shift.id, label: `${tx(shift.names[locale])} · ${shiftSummary(shift.schedule, locale)}` })) };
+    return { ok: true, current: (picked && pickedChoice(picked)?.id) ?? null, options: shifts.flatMap(shiftChoices).map((choice) => shiftOption(choice, locale, tx)) };
   } catch (error) {
     reportAvailabilityError("profileOptions", error);
     return { ok: false };
@@ -45,8 +44,13 @@ export default async function AccountProfilePage({ params, searchParams }: { par
       shiftOptionsFor(localeParam, null),
       canManageShifts ? listWorkShifts().catch((error: unknown) => { reportAvailabilityError("adminShifts", error); return null; }) : Promise.resolve(undefined),
     ]);
-    return <AccountProfileScreen locale={localeParam} messages={messages} role={user.role} profile={null} name={user.name} email={user.email} phone={user.phone} avatarUrl={user.avatarUrl} branchOptions={branchOptions.ok ? branchOptions : { ok: false }} shiftOptions={shiftOptions}
-      shiftManagement={workShifts !== undefined ? <WorkShiftsCard locale={localeParam} messages={messages} shifts={workShifts} /> : undefined} />;
+    return (
+      <>
+        <TourSession user={user} hasProfile={false} locale={localeParam} messages={messages} />
+        <AccountProfileScreen locale={localeParam} messages={messages} role={user.role} accountId={user.id} profile={null} name={user.name} email={user.email} phone={user.phone} avatarUrl={user.avatarUrl} branchOptions={branchOptions.ok ? branchOptions : { ok: false }} shiftOptions={shiftOptions}
+      shiftManagement={workShifts !== undefined ? <WorkShiftsCard locale={localeParam} messages={messages} shifts={workShifts} /> : undefined} />
+      </>
+    );
   }
 
   // `?edit=1` opens the edit form (with the active branch list); each detail is saved as it changes; `?saved=1` confirms it afterwards.
@@ -57,6 +61,8 @@ export default async function AccountProfilePage({ params, searchParams }: { par
     loadPersonShift(user.id).catch((error: unknown) => { reportAvailabilityError("profileShift", error); return null; }),
     hasPresence ? loadAvailability([user.id]).then((all) => all.get(user.id) ?? null, (error: unknown) => { reportAvailabilityError("profilePresence", error); return null; }) : Promise.resolve(null),
   ]);
+  const shiftChoice = pickedShift && pickedChoice(pickedShift);
+  const tx = await getContentText(localeParam, pickedShift);
   const [branchOptions, shiftOptions] = editing ? await Promise.all([loadBranchOptions(), shiftOptionsFor(localeParam, pickedShift)]) : [];
   // Every role except Admin keeps its branch once set (user decision 2026-12-09); the server enforces it.
   const branchLocked = user.role !== "admin" && Boolean(user.branchId ?? user.profile.branchId);
@@ -78,7 +84,8 @@ export default async function AccountProfilePage({ params, searchParams }: { par
           branchLocked={branchLocked}
           branchOptions={branchOptions ? (branchOptions.ok ? branchOptions : { ok: false }) : undefined}
           shiftOptions={shiftOptions}
-          shiftName={(await getContentText(localeParam, pickedShift))(pickedShift?.names[localeParam] ?? null)}
+          shiftName={shiftChoice?.period ? shiftOption(shiftChoice, localeParam, tx).label : tx(pickedShift?.shift.names[localeParam] ?? null)}
+          periodMissing={pickedShift !== null && !shiftChoice}
           presence={presence}
         />
       </TranslatedContent>

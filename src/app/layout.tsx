@@ -8,6 +8,7 @@ import { Splash } from "@/components/layout/splash";
 import "./globals.css";
 // Phone and tablet layer; must load after globals.css.
 import "./responsive.css";
+import "./tour.css";
 
 const cairo = Cairo({ subsets: ["arabic", "latin"], weight: ["400", "500", "600", "700", "800", "900"], variable: "--font-cairo", display: "swap" });
 const plexArabic = IBM_Plex_Sans_Arabic({ subsets: ["arabic", "latin"], weight: ["400", "500", "600", "700"], variable: "--font-ibm-plex-sans-arabic", display: "swap" });

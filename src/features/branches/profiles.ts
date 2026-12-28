@@ -3,7 +3,7 @@ import { authorize, serverBranchId } from "@/features/auth/session";
 import { hasPermission, travelerRolesFor, resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { readAccountProfile } from "@/features/auth/profile";
 import { loadBranchTeam, type BranchTeamMember } from "@/features/assignments/server";
-import type { ShiftNames, WorkShift } from "@/features/availability/model";
+import type { PickedShift, WorkShift } from "@/features/availability/model";
 import { listWorkShifts, loadPersonShift, reportAvailabilityError } from "@/features/availability/server";
 import { loadVehicleDetail, type VehicleDetail } from "@/features/monitor/server";
 import { isInternalEmail } from "@/features/registration/model";
@@ -93,8 +93,7 @@ export type BranchPerson = Readonly<{
   phone: string | null;
   email: string | null;
   /** The shift they are on (picked, or assigned by the Admin); null when none. `shift` is the text saved in their profile. */
-  shiftId: string | null;
-  shiftNames: ShiftNames | null;
+  pickedShift: PickedShift | null;
   shift: string | null;
   /** The shifts the Admin can put this person on; null when they could not be loaded. */
   shifts: WorkShift[] | null;
@@ -167,8 +166,7 @@ export async function loadBranchPerson(branchParam: string, userParam: string): 
         age: profile?.age ?? null,
         phone: heldPhone ? formatPhone(heldPhone) : null,
         email: user?.email && !isInternalEmail(user.email) ? user.email : null,
-        shiftId: picked?.id ?? null,
-        shiftNames: picked?.names ?? null,
+        pickedShift: picked,
         shift: profile?.shift ?? null,
         shifts,
         rating,

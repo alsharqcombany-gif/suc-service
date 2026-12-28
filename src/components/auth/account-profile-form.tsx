@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useId, useMemo, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useActionState, useEffect, useEffectEvent, useId, useMemo, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { keepForm } from "@/components/layout/keep-form";
 import { saveAccountProfile, saveProfileField } from "@/features/auth/profile-actions";
 import { ProfileAutosave } from "@/features/auth/profile-autosave";
@@ -63,7 +63,31 @@ type Props = Readonly<{
   edit?: Readonly<{ profile: AccountProfile; viewHref: string; hero: ReactNode; lockedBranch?: boolean; phoneLocked?: boolean; fixed: Readonly<Record<"name" | "email" | "role", Readonly<{ label: string; value: string }>>> }>;
   /** Decides the branch and ID-number fields (`profileBranchRule`, `profileRequiresIdNumber`, user decision 2026-12-22). */
   role: SystemRoleKey;
+  /** First-time form: the account, so what it typed is only given back to it. */
+  accountId?: string;
 }>;
+
+/**
+ * First-time form only: what was filled in so far, kept in this tab (never the ID number), so a refresh, or the reload
+ * that changing the language does, starts nobody over (user request 2026-12-28).
+ */
+type ProfileDraft = Readonly<Record<"birthDate" | "phone" | "nationality" | "branch" | "shift", string>>;
+
+function readProfileDraft(key: string): Partial<ProfileDraft> {
+  try {
+    const kept: unknown = JSON.parse(window.sessionStorage.getItem(key) ?? "{}");
+    return Object.fromEntries(Object.entries(kept && typeof kept === "object" ? kept : {}).filter(([, value]) => typeof value === "string"));
+  } catch {
+    return {};
+  }
+}
+
+function keepProfileDraft(key: string, draft: ProfileDraft | null) {
+  try {
+    if (draft) window.sessionStorage.setItem(key, JSON.stringify(draft));
+    else window.sessionStorage.removeItem(key);
+  } catch { /* Storage is closed: the form works without it. */ }
+}
 
 /** The saved branch's id: its stored id, or (older profiles) the active branch with the same name. */
 function initialBranchId(profile: AccountProfile | undefined, branchOptions: BranchOptionsResult): string {
@@ -73,7 +97,7 @@ function initialBranchId(profile: AccountProfile | undefined, branchOptions: Bra
   return branchOptions.options.find((option) => option.name === profile.branch)?.id ?? "";
 }
 
-export function AccountProfileForm({ locale, messages, initialPhone, picture, countries, branchOptions, shiftOptions, edit, role }: Props) {
+export function AccountProfileForm({ locale, messages, initialPhone, picture, countries, branchOptions, shiftOptions, edit, role, accountId }: Props) {
   const tx = useContentText();
   const copy = messages.onboarding;
   const id = useId();
@@ -100,11 +124,33 @@ export function AccountProfileForm({ locale, messages, initialPhone, picture, co
   const shiftChoices: readonly ShiftOption[] = shiftOptions.ok ? shiftOptions.options : [];
   // A shift saved before that (or in another language) stays selectable so editing other fields does not lose it.
   const savedShiftChoice = saved && !(shiftOptions.ok && shiftOptions.current) && !shiftChoices.some((choice) => choice.id === saved.shift) ? saved.shift : null;
+  // A phone cuts the closed list short, so the period chosen for the special days is written in full under it.
+  const chosenPeriod = shiftChoices.find((choice) => choice.id === shift)?.chosen;
   const countryOptions = useMemo<readonly IconSelectChoice[]>(() => {
     const options = countries.map((country) => ({ ...country, icon: <CountryFlag code={country.id} /> }));
     // A nationality typed before the list existed stays shown until a country is chosen.
     return nationality && !countries.some((country) => country.id === nationality) ? [{ id: nationality, label: nationality }, ...options] : options;
   }, [countries, nationality]);
+
+  const draftKey = !edit && accountId ? `suc-profile-draft:${accountId}` : null;
+  const restoreDraft = useEffectEvent((key: string) => {
+    const kept = readProfileDraft(key);
+    if (kept.birthDate) setBirthDate(kept.birthDate);
+    if (kept.phone && !initialPhone) setPhone(kept.phone);
+    if (countries.some((country) => country.id === kept.nationality)) setNationality(kept.nationality ?? "");
+    if (!locked && branchOptions.ok && branchOptions.options.some((option) => option.id === kept.branch)) setBranch(kept.branch ?? "");
+    if (shiftChoices.some((choice) => choice.id === kept.shift)) setShift(kept.shift ?? "");
+  });
+  useEffect(() => {
+    if (!draftKey) return;
+    const frame = requestAnimationFrame(() => restoreDraft(draftKey));
+    return () => cancelAnimationFrame(frame);
+  }, [draftKey]);
+  useEffect(() => {
+    // Nothing filled in yet: what is kept from before the refresh is on its way back.
+    if (draftKey && (birthDate || nationality || shift || (phone !== SAUDI_DIAL_CODE && !initialPhone))) keepProfileDraft(draftKey, { birthDate, phone, nationality, branch, shift });
+  }, [draftKey, initialPhone, birthDate, phone, nationality, branch, shift]);
+
   const error = state?.error;
   const [step, setStep] = useState<Step>("personal");
   /** The steps whose button was pressed: only then is what they miss pointed out. */
@@ -235,11 +281,14 @@ export function AccountProfileForm({ locale, messages, initialPhone, picture, co
       </>
     ) },
     { key: "shift", icon: "briefcase", label: copy.shift, control: (
+      <>
         <select id={`${id}-shift`} className="input" name="shift" value={shift} onChange={(event) => { setShift(event.currentTarget.value); changed("shift", event.currentTarget.value, true); }} required disabled={!shiftChoices.length && !savedShiftChoice}>
           <option value="" disabled>{copy.shiftPlaceholder}</option>
           {savedShiftChoice ? <option value={savedShiftChoice}>{tx(savedShiftChoice)}</option> : null}
           {shiftChoices.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
         </select>
+        {chosenPeriod ? <span className="hint">{chosenPeriod}</span> : null}
+      </>
     ) },
   ];
   const fields = allFields.filter((field) => field != null);
@@ -338,6 +387,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, picture, co
       event.preventDefault();
       openStep("work");
     } else if (blocked || pointOutMissing("personal") || pointOutMissing("work")) event.preventDefault();
+    else if (draftKey) keepProfileDraft(draftKey, null);
   }
 
   const simple = copy.firstTime;

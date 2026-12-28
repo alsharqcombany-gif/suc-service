@@ -35,11 +35,11 @@ test("every criterion pays points per event, without limit (user decisions 2026-
   const criteria = only({
     taskPoints: { types: { standard_wash: 2 }, other: 0 },
     target: { enabled: true, tasks: 2, points: 10 },
-    stars: { enabled: true, points: 1 },
+    stars: { enabled: true },
     timeQuality: { enabled: true, onTimePoints: 2, approvalPoints: 1 },
     volume: { enabled: true, hardFrom: 1000, hardShare: 100 },
   });
-  // 10 worked days, 8 reaching 2 approved tasks (18 in all; 16 on time); 2 rejected; Follow-up gave 9 stars on 5 tasks.
+  // 10 worked days, 8 reaching 2 approved tasks (18 in all; 16 on time); 2 rejected; Follow-up gave 9 points on 5 tasks.
   const days = Array.from({ length: 10 }, (_, index) => `2026-12-${String(index + 1).padStart(2, "0")}`);
   const buckets = [
     ...days.map((day, index) => bucket({ workerId: "m", day, tasks: index < 8 ? 2 : 1, onTime: index < 8 })),
@@ -48,7 +48,7 @@ test("every criterion pays points per event, without limit (user decisions 2026-
   const starred = buckets.map((entry, index) => (index === 0 ? { ...entry, followupStars: 9, tasks: 2 } : entry));
   const score = scoreBuckets([...starred, bucket({ workerId: "m", day: days[0], followupStars: 9, tasks: 3 })], criteria);
   assert.deepEqual(score.parts, { volume: 42, target: 80, stars: 45, timeQuality: 16 * 2 + 21 },
-    "8 days × 10; 9 stars × 5 tasks; on time 16 × 2 + approved 21 × 1; 21 washes × 2");
+    "8 days × 10; 9 points × 5 tasks; on time 16 × 2 + approved 21 × 1; 21 washes × 2");
   assert.equal(score.earned, 220);
   assert.equal(score.total, 10, "alone, the best of their group");
   assert.deepEqual([score.facts.targetDays, score.facts.workedDays], [8, 10]);
@@ -105,11 +105,11 @@ test("daily target: points per worked day reaching it; days awaiting review only
   assert.deepEqual(parseCriteria({ target: { enabled: true, tasks: "7", points: "0" } }), { ok: false, error: "invalidTarget" });
 });
 
-test("Follow-up stars: points per star given to approved tasks", () => {
+test("Follow-up points: the 1–10 given to approved tasks, added as they are (user decision 2026-12-28)", () => {
   const buckets = [bucket({ workerId: "w", followupStars: 8, tasks: 3 }), bucket({ workerId: "w", followupStars: 4 }), bucket({ workerId: "w", status: "rejected", followupStars: null })];
-  const score = scoreBuckets(buckets, only({ stars: { enabled: true, points: 0.5 } }));
+  const score = scoreBuckets(buckets, only({ stars: { enabled: true } }));
   assert.equal(score.facts.averageStars, 7);
-  assert.equal(score.parts.stars, 14, "(8 × 3 + 4) × 0.5");
+  assert.equal(score.parts.stars, 28, "8 × 3 + 4");
 });
 
 test("everyone is rated against the group's best: the most points = 10 stars (user's example)", () => {
@@ -152,7 +152,8 @@ test("criteria stored before 2026-12-22 still load", () => {
 
 test("criteria: valid values", () => {
   assert.deepEqual(parseCriteria({}), { ok: false, error: "noCriteria" });
-  assert.deepEqual(parseCriteria({ stars: { enabled: true, points: "0" } }), { ok: false, error: "invalidPoints" });
+  const stored = parseCriteria({ stars: { enabled: true, points: 3 } });
+  assert.deepEqual(stored.ok && stored.value.stars, { enabled: true }, "a value per star stored before 2026-12-28 is ignored");
   const volume = { enabled: true, hardFrom: "70", hardShare: "50" };
   assert.ok(parseCriteria({ volume, taskPoints: { types: { standard_wash: "2" } } }).ok);
   assert.deepEqual(parseCriteria({ volume: { ...volume, hardShare: "0" } }), { ok: false, error: "invalidVolume" });
@@ -193,7 +194,7 @@ test("results: branches in scope, ranks by rating, other branches' tasks ignored
 });
 
 test("a task not accepted in time takes a star off the Worker's rating and rank, not the branch's (2026-12-20)", () => {
-  const criteria = only({ stars: { enabled: true, points: 1 } });
+  const criteria = only({ stars: { enabled: true } });
   const branches = [{ id: "b", name: "B" }];
   const workers = [{ id: "w1", name: "A", branchId: "b" }, { id: "w2", name: "Z", branchId: "b" }];
   const buckets = [bucket({ workerId: "w1", followupStars: 8 }), bucket({ workerId: "w2", followupStars: 8 })];

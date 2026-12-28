@@ -3,6 +3,7 @@ import type { BranchDirectoryRow } from "@/data/branch-directory";
 import { getDirection, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
+import { CompletionRoles } from "./completion-roles";
 import { TrendBadge } from "./trend-badge";
 
 /**
@@ -22,7 +23,7 @@ const PLOT_BOTTOM = 280;
 const TICKS = [0, 25, 50, 75, 100];
 /** A date label every this many days (the last day is always labelled). */
 const LABEL_EVERY = 5;
-/** Height of a day that had cards but completed none, so 0% is visible and differs from a day without cards. */
+/** Height of a day that had work but none of it clean, so 0% is visible and differs from a day without work. */
 const ZERO_BAR = 4;
 
 type Props = Readonly<{ locale: Locale; messages: Messages; branch: BranchDirectoryRow }>;
@@ -33,7 +34,7 @@ export function signedChange(locale: Locale, change: number): string {
   return `${change > 0 ? "+" : "−"}${pct}`;
 }
 
-/** The change against the previous 30 days as an arrow; null when either period has no cards. */
+/** The change against the previous 30 days as an arrow; null when either period has no work. */
 export function CompletionChange({ locale, messages, branch }: Props) {
   const reports = messages.adminDashboardReports;
   const change = branch.completionChange;
@@ -51,7 +52,7 @@ export function BranchCompletionTrend({ locale, messages, branch }: Props) {
   const number = new Intl.NumberFormat(locale);
   const pct = (value: number) => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(value / 100);
   const dayLabel = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: SAUDI_TIME_ZONE });
-  const hasCards = days !== null && days.some((day) => day.handled > 0);
+  const hasWork = days !== null && days.some((day) => day.handled > 0);
 
   const columns = days?.length ?? 0;
   const plotStart = rtl ? EDGE : AXIS_GUTTER;
@@ -62,21 +63,21 @@ export function BranchCompletionTrend({ locale, messages, branch }: Props) {
   const centerOf = (index: number) => (rtl ? plotEnd - step * (index + 0.5) : plotStart + step * (index + 0.5));
   const yOf = (rate: number) => PLOT_BOTTOM - (rate / 100) * (PLOT_BOTTOM - PLOT_TOP);
   const axisX = rtl ? plotEnd + 8 : plotStart - 8;
-  const describe = (day: NonNullable<typeof days>[number]) => `${dayLabel.format(day.at)}: ${day.rate === null ? reports.completionNoCards : `${pct(day.rate)} · ${fill(reports.completionDetail, { completed: number.format(day.completed), handled: number.format(day.handled) })}`}`;
+  const describe = (day: NonNullable<typeof days>[number]) => `${dayLabel.format(day.at)}: ${day.rate === null ? reports.completionNoWork : `${pct(day.rate)} · ${fill(reports.completionDetail, { completed: number.format(day.completed), handled: number.format(day.handled) })}`}`;
   const label = days === null ? `${copy.completionTrendTitle}: ${copy.completionTrendError}`
-    : !hasCards ? `${copy.completionTrendTitle}: ${copy.completionTrendEmpty}`
+    : !hasWork ? `${copy.completionTrendTitle}: ${copy.completionTrendEmpty}`
     : `${copy.completionTrendTitle}: ${days.map(describe).join("، ")}`;
 
   return (
-    <Card as="article" kind="content" className="admin-report-panel branch-trend-panel" title={copy.completionTrendTitle} description={copy.completionTrendDescription} actions={hasCards ? <span className="admin-report-trend"><CompletionChange locale={locale} messages={messages} branch={branch} /></span> : null}><div className="admin-report-chart admin-report-chart--bars" role="img" aria-label={label}>
-        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true" className={hasCards ? "admin-report-plot" : undefined}>
+    <Card as="article" kind="content" className="admin-report-panel branch-trend-panel" title={copy.completionTrendTitle} description={copy.completionTrendDescription} actions={hasWork ? <span className="admin-report-trend"><CompletionChange locale={locale} messages={messages} branch={branch} /></span> : null}><div className="admin-report-chart admin-report-chart--bars" role="img" aria-label={label}>
+        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true" className={hasWork ? "admin-report-plot" : undefined}>
           {TICKS.map((tick) => (
             <g key={tick}>
               <path className={tick === 0 ? "admin-report-axis" : undefined} d={`M${plotStart} ${yOf(tick)}H${plotEnd}`} />
-              {hasCards ? <text className="admin-report-tick" x={axisX} y={yOf(tick) + 4} direction="ltr" textAnchor={rtl ? "start" : "end"}>{pct(tick)}</text> : null}
+              {hasWork ? <text className="admin-report-tick" x={axisX} y={yOf(tick) + 4} direction="ltr" textAnchor={rtl ? "start" : "end"}>{pct(tick)}</text> : null}
             </g>
           ))}
-          {hasCards ? days.map((day, index) => {
+          {hasWork ? days.map((day, index) => {
             const x = centerOf(index);
             const rate = day.rate ?? 0;
             const height = Math.max(PLOT_BOTTOM - yOf(rate), day.rate === 0 ? ZERO_BAR : 0);
@@ -92,11 +93,11 @@ export function BranchCompletionTrend({ locale, messages, branch }: Props) {
             );
           }) : null}
         </svg>
-        {hasCards ? null : (
+        {hasWork ? null : (
           <p role="status">
             <strong>{days === null ? copy.completionTrendError : copy.completionTrendEmpty}</strong>
           </p>
         )}
-      </div></Card>
+      </div>{hasWork && branch.completionRoles?.length ? <div className="completion-summary"><CompletionRoles locale={locale} messages={messages} roles={branch.completionRoles} /></div> : null}</Card>
   );
 }

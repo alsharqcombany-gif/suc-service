@@ -17,6 +17,7 @@ import { isInternalEmail } from "../registration/model";
 import { decodeViewAs, isBannedUntil, isViewAsRole, isViewReferer, VIEW_AS_COOKIE, VIEW_AS_EXIT_PATH, VIEW_AS_HEADER } from "../view-as/model";
 import { accountDisplayName } from "./display-name";
 import { avatarUrlOf } from "../avatars/model";
+import { readTourState, type TourState } from "../tour/model";
 import { limitedByActiveTask } from "../availability/model";
 import { loadTaskLock } from "../availability/server";
 
@@ -60,6 +61,8 @@ export type CurrentUser = Readonly<{
    */
   branchId: string | null;
   permissions: readonly Permission[];
+  /** How far the account is in its first-use tour (`features/tour`); null: it was there before the tour. Display only. */
+  tour: TourState | null;
   /** Set while an Admin or the Developer views this account (view only): the real signed-in account. */
   viewedBy?: Readonly<{ id: string; name: string | null }>;
 }>;
@@ -124,6 +127,7 @@ function toCurrentUser(user: User): CurrentUser {
     profile: readAccountProfile(user.user_metadata),
     branchId: serverBranchId(user.app_metadata),
     permissions: permissionsForRole(role),
+    tour: readTourState(user.app_metadata),
   };
 }
 

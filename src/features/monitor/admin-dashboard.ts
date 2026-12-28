@@ -1,5 +1,6 @@
 import { AT_WORKSHOP_STAGES, isPastDue } from "../maintenance/model";
 import { sumFinancials, type ReportFinancials } from "../reports/model";
+import { currentResults, periodProgress, previousSlot, resultIn, trendParts, trendSlot, COMPLETION_PERIODS, type CompletionPeriod, type CompletionResult, type OperationCount, type PeriodProgress } from "./operations";
 import { dashboardMetrics, DEFAULT_PERIOD, type DashboardCard, type DashboardPeriod, type DashboardCenter, type DashboardVehicle } from "./dashboard";
 
 /**
@@ -17,11 +18,8 @@ import { dashboardMetrics, DEFAULT_PERIOD, type DashboardCard, type DashboardPer
  *   exactly as they stood at the start of the period. Open cards: a card was
  *   open then if it had been opened and not yet closed. (Vault figures: see
  *   `VaultFunds`.) The average workshop response card was removed the same day.
- * - "Completion by branch": of the cards a branch handled in the period
- *   (open at some point in it), the share closed in it. No cards → no rate.
- * - "Completion trend": the same rate for the cards in scope (one branch when
- *   filtered), per equal slot of the period, oldest first: a week in 7 days,
- *   a month (30 days) in 6 slots of 5 days, a year in 12 slots.
+ * - "Completion by branch" and its trend: all of the branch's work, not only
+ *   its cards (user request 2026-12-28); see `operations.ts`.
  * - "Needs follow-up" (one definition for the fleet pie and the cards): the
  *   vehicle is flagged by its supervisor, has an overdue open card, or has
  *   an open delay (delay monitor, 2026-12-13). The pie
@@ -42,16 +40,13 @@ import { dashboardMetrics, DEFAULT_PERIOD, type DashboardCard, type DashboardPer
 
 const DAY_MS = 24 * 60 * 60_000;
 
-export const COMPLETION_PERIODS = ["week", "month", "year"] as const;
-export type CompletionPeriod = (typeof COMPLETION_PERIODS)[number];
-const PERIOD_DAYS: Readonly<Record<CompletionPeriod, number>> = { week: 7, month: 30, year: 365 };
+export { COMPLETION_PERIODS, type CompletionPeriod };
 
-export type BranchCompletion = Readonly<{ branchId: string; name: string; handled: number; completed: number; rate: number | null }>;
+/** One branch's completion in a period so far, and its change against the same point of the period before. */
+export type BranchCompletion = CompletionResult & Readonly<{ branchId: string; name: string; previousRate: number | null; change: number | null }>;
 
-/** One slot of the completion trend: [start, end] in epoch ms. */
-export type CompletionPoint = Readonly<{ start: number; end: number; handled: number; completed: number; rate: number | null }>;
-
-const TREND_SLOTS: Readonly<Record<CompletionPeriod, number>> = { week: 7, month: 6, year: 12 };
+/** The rate as it stood at the end of one part of the period ([start, end] in epoch ms); no rate in a part that has not begun. */
+export type CompletionPoint = CompletionResult & Readonly<{ start: number; end: number; begun: boolean }>;
 
 export type MoneyCard = Readonly<{ branchId: string; vehicleId: string; estimatedCostSar: number | null; paidSar: number }>;
 
@@ -91,9 +86,12 @@ export type AdminDashboardSummary = Readonly<{
   /** Vehicles with an overdue open card, and vehicles needing follow-up (see the definition above). */
   lateVehicles: Readonly<{ count: number; needsFollowUp: number }>;
   fleetStatus: Readonly<{ operational: number; inMaintenance: number; needsFollowUp: number }>;
-  completion: Readonly<Record<CompletionPeriod, BranchCompletion[]>>;
-  /** Completion rate over time for every card in scope (the selected branch, or all). */
-  trend: Readonly<Record<CompletionPeriod, CompletionPoint[]>>;
+  /** Null when the work results could not be read: the chart says so, the rest of the dashboard still shows. */
+  completion: Readonly<Record<CompletionPeriod, BranchCompletion[]>> | null;
+  /** The day each period has come to. */
+  progress: Readonly<Record<CompletionPeriod, PeriodProgress>>;
+  /** Completion rate over time for all work in scope (the selected branch, or all). */
+  trend: Readonly<Record<CompletionPeriod, CompletionPoint[]>> | null;
 }>;
 
 export type AdminDashboardInput = Readonly<{
@@ -103,6 +101,8 @@ export type AdminDashboardInput = Readonly<{
   /** Active branches, already in display order. */
   branches: readonly Readonly<{ id: string; name: string }>[];
   now: number;
+  /** Work results in the windows of `completionWindows(now)`; null when they could not be read. */
+  operations: readonly OperationCount[] | null;
   /** Vehicles with an open delay (maintenance or road); omitted when unknown. */
   supervisorLateVehicleIds?: ReadonlySet<string>;
   /** Limit every figure to one branch; empty or omitted for all branches. */
@@ -122,46 +122,18 @@ export function netCardPayments(entries: readonly CardPaymentEntry[], cardIds: R
 
 const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : null);
 
-/**
- * Cards handled in [since, until] (opened by its end, not closed before its start) and how many of them closed in it.
- * Also used by the Admin branch directory (`features/branches/performance.ts`), so both show the same rate.
- */
-export function completionIn(cards: readonly Pick<DashboardCard, "openedAt" | "closedAt">[], since: number, until: number) {
-  let handled = 0;
-  let completed = 0;
-  for (const card of cards) {
-    if (Date.parse(card.openedAt) > until) continue;
-    const closedAt = card.closedAt === null ? null : Date.parse(card.closedAt);
-    if (closedAt !== null && closedAt < since) continue;
-    handled += 1;
-    if (closedAt !== null && closedAt <= until) completed += 1;
-  }
-  return { handled, completed, rate: percent(completed, handled) };
-}
-
-/** The same figure from counts read elsewhere (the branch directory's database totals), with the same rounding. */
-export function completionOf(handled: number, completed: number) {
-  return { handled, completed, rate: percent(completed, handled) };
-}
-
-export function branchCompletion(cards: readonly DashboardCard[], branches: AdminDashboardInput["branches"], period: CompletionPeriod, now: number): BranchCompletion[] {
-  const since = now - PERIOD_DAYS[period] * DAY_MS;
-  return branches.map((branch) => ({
-    branchId: branch.id,
-    name: branch.name,
-    ...completionIn(cards.filter((card) => card.branchId === branch.id), since, now),
-  }));
-}
-
-/** The period split into equal slots ending at `now`, oldest first; slots do not overlap. */
-export function completionTrend(cards: readonly DashboardCard[], period: CompletionPeriod, now: number): CompletionPoint[] {
-  const slots = TREND_SLOTS[period];
-  const size = (PERIOD_DAYS[period] * DAY_MS) / slots;
-  return Array.from({ length: slots }, (_, index) => {
-    const end = Math.round(now - (slots - 1 - index) * size);
-    const start = Math.round(end - size) + 1;
-    return { start, end, ...completionIn(cards, start, end) };
+export function branchCompletion(operations: readonly OperationCount[], branches: AdminDashboardInput["branches"], period: CompletionPeriod, now: number): BranchCompletion[] {
+  const { day, days } = periodProgress(period, now);
+  return branches.map((branch) => {
+    const own = operations.filter((row) => row.branchId === branch.id);
+    const slot = COMPLETION_PERIODS.indexOf(period);
+    return { branchId: branch.id, name: branch.name, ...currentResults(own, slot, previousSlot(period), day / days) };
   });
+}
+
+/** The rate as it built up from the start of the period, part by part, oldest first; the part under way stands at `now`. */
+export function completionTrend(operations: readonly OperationCount[], period: CompletionPeriod, now: number): CompletionPoint[] {
+  return trendParts(period, now).map(({ start, end, begun, share }, index) => ({ start, end, begun, ...resultIn(begun ? operations : [], trendSlot(period, index), share) }));
 }
 
 export function adminDashboardSummary(input: AdminDashboardInput): AdminDashboardSummary {
@@ -182,6 +154,7 @@ export function adminDashboardSummary(input: AdminDashboardInput): AdminDashboar
   const openAtStart = cards.filter((card) => Date.parse(card.openedAt) <= periodStart && (card.closedAt === null || Date.parse(card.closedAt) > periodStart)).length;
 
   const activeBranchIds = new Set(branches.map((branch) => branch.id));
+  const operations = input.operations && input.operations.filter((row) => activeBranchIds.has(row.branchId));
   const lateVehicles = new Set(open.filter((card) => isPastDue(card, now)).map((card) => card.vehicleId));
   const withOpenCard = new Set(open.map((card) => card.vehicleId));
   const supervisorLate = input.supervisorLateVehicleIds ?? new Set<string>();
@@ -202,15 +175,16 @@ export function adminDashboardSummary(input: AdminDashboardInput): AdminDashboar
     atWorkshop: { count: atWorkshop, fleetPercent: percent(atWorkshop, vehicles.length) },
     lateVehicles: { count: lateVehicles.size, needsFollowUp: fleetStatus.needsFollowUp },
     fleetStatus,
-    completion: {
-      week: branchCompletion(cards, branches, "week", now),
-      month: branchCompletion(cards, branches, "month", now),
-      year: branchCompletion(cards, branches, "year", now),
+    completion: operations && {
+      week: branchCompletion(operations, branches, "week", now),
+      month: branchCompletion(operations, branches, "month", now),
+      year: branchCompletion(operations, branches, "year", now),
     },
-    trend: {
-      week: completionTrend(cards, "week", now),
-      month: completionTrend(cards, "month", now),
-      year: completionTrend(cards, "year", now),
+    progress: { week: periodProgress("week", now), month: periodProgress("month", now), year: periodProgress("year", now) },
+    trend: operations && {
+      week: completionTrend(operations, "week", now),
+      month: completionTrend(operations, "month", now),
+      year: completionTrend(operations, "year", now),
     },
   };
 }

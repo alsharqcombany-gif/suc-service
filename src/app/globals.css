@@ -334,6 +334,17 @@ html[data-splash="leaving"] .app-splash { opacity: 0; pointer-events: none; tran
 .admin-report-chart .admin-report-link:focus-visible .admin-report-hit { stroke: var(--suc-color-accent); stroke-width: 2; }
 .admin-report-chart .admin-report-link:is(:hover, :focus-visible) .admin-report-label { fill: var(--suc-color-accent); }
 .admin-report-trend { flex: none; align-self: center; }
+/* Completion by branch (2026-12-28): the change arrow over each bar; every role's share on the branch page. */
+.admin-report-chart .admin-report-change { stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.admin-report-chart .admin-report-change.is-up { stroke: var(--suc-color-success); }
+.admin-report-chart .admin-report-change.is-down { stroke: var(--suc-color-danger); }
+.completion-roles { display: flex; flex-wrap: wrap; gap: 8px; }
+.completion-role { padding: 5px 10px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-pill); background: var(--suc-color-surface); color: var(--suc-color-text-secondary); font-size: var(--suc-text-caption); white-space: nowrap; }
+/* Each figure is its own run of text, or "75% 3 of 4" is reordered in Arabic and Urdu. */
+.completion-role > * { unicode-bidi: isolate; }
+.completion-role strong { color: var(--suc-color-text-emphasis); font-weight: 700; font-variant-numeric: tabular-nums; }
+.completion-summary { padding: 0 var(--suc-layout-stack-gap) var(--suc-layout-stack-gap); }
+.completion-summary .completion-roles { justify-content: center; }
 .trend-arrow { display: inline-flex; flex: none; }
 .trend-arrow svg { width: 16px; height: 16px; }
 .trend-arrow.tone-success { color: var(--suc-color-success); }
@@ -2159,7 +2170,6 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .branch-evaluation-summary { display: grid; gap: 2px; margin: 0; padding-inline-start: 18px; color: var(--suc-color-text-secondary); font-size: 12.5px; }
 .suc-ds .branch-evaluation-criteria { display: grid; gap: 10px; }
 .suc-ds .branch-evaluation-criteria .evaluation-card-hint { margin-top: 4px; }
-.suc-ds .branch-evaluation-rule { display: grid; gap: 4px; margin-block: 12px 4px; font-size: 14px; line-height: 1.7; }
 .suc-ds .branch-evaluation-criterion { display: grid; gap: 12px; margin: 0; padding: 12px 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); background: var(--suc-color-surface); min-width: 0; }
 .suc-ds .branch-evaluation-criterion.is-on { border-color: var(--suc-color-border-accent); background: var(--suc-color-accent-wash); }
 .suc-ds .branch-evaluation-toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }

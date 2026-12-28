@@ -141,7 +141,7 @@ export function ActiveTaskView({ locale, messages, role, userId, reports: server
   );
 }
 
-function ActiveTripCard({ locale, messages, role, data, onEnded }: Readonly<{ locale: Locale; messages: Messages; role: "worker" | "driver"; data: MyTripsData; onEnded: (message: string, saved: boolean) => void }>) {
+export function ActiveTripCard({ locale, messages, role, data, onEnded }: Readonly<{ locale: Locale; messages: Messages; role: "worker" | "driver"; data: Pick<MyTripsData, "open" | "activeTripId"> & Readonly<{ start: Pick<MyTripsData["start"], "assignments"> }>; onEnded: (message: string, saved: boolean) => void }>) {
   const tx = useContentText();
   const copy = messages.operations.lock;
   const text = messages.fleet.trips;

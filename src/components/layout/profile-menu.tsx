@@ -8,10 +8,12 @@ import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
 import { AccountSwitch } from "@/components/view-as/account-switch";
 import { useOffline, useSignOutGuard } from "@/components/offline/offline-provider";
 import { isUnsent } from "@/features/offline/model";
+import { replayTour } from "@/components/tour/tour-store";
 import { signOut } from "@/features/auth/actions";
 import type { CurrentUser } from "@/features/auth/session";
 import { fetchProfileMenuContext } from "@/features/header/actions";
 import type { PageHeaderContext } from "@/features/header/server";
+import { isTourRole } from "@/features/tour/steps";
 import { getLocalizedPath, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
@@ -122,6 +124,12 @@ export function ProfileMenu({ locale, messages, user, active, name, detail, onNa
             <span>{offline.copy.page.title}</span>
             {waiting > 0 ? <span className="nav-badge alert">{waiting}</span> : null}
           </Link>
+        ) : null}
+        {isTourRole(user.role) && !user.viewedBy ? (
+          <button className="profile-menu-item profile-menu-tour" type="button" onClick={() => { navigate(); replayTour(user); }}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.3a2.6 2.6 0 1 1 3.6 2.4c-.8.4-1.1.9-1.1 1.8M12 16.8v.1" /></svg>
+            <span>{messages.navigation.tourReplay}</span>
+          </button>
         ) : null}
         <form className="profile-menu-signout" action={signOut} onSubmit={guard.onSubmit}>
           <input type="hidden" name="locale" value={locale} />

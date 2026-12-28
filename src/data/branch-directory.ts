@@ -1,3 +1,5 @@
+import type { RoleResult } from "../features/monitor/operations";
+
 export const BRANCH_STATUSES = ["active", "attention", "inactive"] as const;
 
 export type BranchStatus = (typeof BRANCH_STATUSES)[number];
@@ -25,8 +27,8 @@ export type BranchDirectoryRow = Readonly<{
   delayedVehicles?: number | null;
   openCards: number;
   /**
-   * Rolling 30-day completion percentage (`features/branches/performance.ts`): null when the
-   * branch handled no cards in the window or the figures could not be loaded.
+   * Rolling 30-day completion percentage of all the branch's work (`features/branches/performance.ts`):
+   * null when nothing was counted in the window or the figures could not be loaded.
    */
   completion: number | null;
   /** The same rate for the previous 30 days, and the change in percentage points. */
@@ -34,6 +36,8 @@ export type BranchDirectoryRow = Readonly<{
   completionChange?: number | null;
   /** The rate as it stood at the end of each of the last 30 days, oldest first; null when not loaded. */
   completionDaily?: readonly Readonly<{ at: number; handled: number; completed: number; rate: number | null }>[] | null;
+  /** The last 30 days per role; null when not loaded. */
+  completionRoles?: readonly RoleResult[] | null;
   totalCost?: number | null;
   paid?: number | null;
   remaining?: number | null;
