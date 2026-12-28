@@ -1,5 +1,6 @@
 "use client";
 
+import { useOffline } from "@/components/offline/offline-provider";
 import { useLiveUpdates } from "@/components/layout/live-updates";
 import { useEffect, useState } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
@@ -38,14 +39,18 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
   // null = loading, "error" = failed; reloaded whenever another branch (or a refreshed row) is shown.
   const [detail, setDetail] = useState<BranchDetail | "error" | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const offline = useOffline();
+  const online = offline?.state.online ?? true;
   useEffect(() => {
+    // Read when the connection returns.
+    if (!online) return;
     let cancelled = false;
     fetchBranchDetail(branch.id).then(
       (result) => { if (!cancelled) setDetail(result.ok ? result.detail : "error"); },
       () => { if (!cancelled) setDetail("error"); },
     );
     return () => { cancelled = true; };
-  }, [branch.id, branch.vehicles, branch.openCards, attempt]);
+  }, [branch.id, branch.vehicles, branch.openCards, attempt, online]);
   // The team's statuses are live: read again when something in this branch changed, and on a timer (shifts begin and
   // end by the clock). A failed read keeps what is shown.
   useLiveUpdates(["work", "holds", "trips", "fleet", "people", "tasks"], async () => {
@@ -70,6 +75,7 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
   const vehicles = loaded ? orderVehicles(loaded.vehicles, vehicleStatus) : [];
 
   function panelState(empty: string, hasItems: boolean) {
+    if (offline && !online && loaded === null) return <div className="empty-state centered branch-detail-empty" role="status"><strong>{offline.copy.live.unreadTitle}</strong><p>{offline.copy.live.unreadData}</p></div>;
     if (detail === null) return <div className="empty-state centered branch-detail-empty" role="status" aria-busy="true"><strong>{copy.detailLoading}</strong></div>;
     if (detail === "error") {
       return (

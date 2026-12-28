@@ -4,7 +4,7 @@ import { badgesOf, badgeText, lateFleetCounts, navBadgeKeys, sumCounts } from ".
 
 test("each role counts only the badges its sidebar shows", () => {
   assert.deepEqual(navBadgeKeys("admin"), ["support", "accountRequests", "onTheRoad", "evaluationRequests"]);
-  assert.deepEqual(navBadgeKeys("developer"), ["support", "accountRequests"], "Users and Support; the Developer has no notifications and no vehicle pages");
+  assert.deepEqual(navBadgeKeys("developer"), ["support", "accountRequests", "systemEvents"], "Users, Support and the system's own notifications; nothing about vehicles");
   assert.deepEqual(navBadgeKeys("followup"), ["support", "onTheRoad", "vehiclesNeedingAction", "lateWorkshops", "pendingReviews"]);
   assert.deepEqual(navBadgeKeys("supervisor"), ["support", "openCards", "lateWorkshops", "newTasks"]);
   assert.deepEqual(navBadgeKeys("worker"), ["support", "newTasks"]);

@@ -12,6 +12,9 @@ export function isTourRole(role: string | null | undefined): role is TourRole {
   return TOUR_ROLES.some((item) => item === role);
 }
 
+/** On this device: the id of the account that is past the first screen of the tour, while its details are not saved. */
+export const TOUR_STARTED_COOKIE = "suc-tour-started";
+
 /**
  * Something that has to be open for the control to be there: the menu (a drawer on phones), the account menu, or a form
  * the tour opens with the page's own button. Nothing is ever filled in or sent by the tour.

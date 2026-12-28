@@ -64,7 +64,7 @@ export function useNavBadges(enabled: boolean, userId: string, role: SystemRoleK
   useLiveUpdates(BADGE_AREAS, async (signals) => {
     const since = signals ? lastChangeAt(signals.map((signal) => signal.area))
       : Math.max(Date.now() - (liveState() === "live" ? LIVE_MS - 1_000 : FRESH_MS), lastChangeAt(BADGE_AREAS));
-    const value = await store.read(userId, badgesOf(role, signals), since);
+    const value = await store.read(userId, badgesOf(role, signals), since) ?? store.last(userId);
     if (value) setBadges(value);
   }, {
     enabled,

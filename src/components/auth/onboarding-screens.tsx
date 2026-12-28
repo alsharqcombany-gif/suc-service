@@ -1,9 +1,9 @@
+import { ServerLink } from "@/components/offline/server-link";
 import { UserText } from "@/components/i18n/content-text";
 import { Avatar } from "@/components/people/avatar";
 import { PresenceAvatar, PresenceLine } from "@/components/availability/presence";
 import type { Availability } from "@/features/availability/model";
 import { ProfilePictureField } from "@/components/people/profile-picture-field";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { AuthScreen } from "@/components/auth/auth-screen";
 import { CountryFlag } from "@/components/people/country-flag";
@@ -161,7 +161,7 @@ export function AccountProfileScreen({ locale, messages, role, profile, name, em
         <>
           <Card kind="content" className="account-profile-hero" aria-label={messages.navigation.roles[role]}>
             {hero}
-            <Link className="btn secondary account-profile-edit-button" href={`${profilePath}?edit=1`} scroll={false}>{copy.profileEdit}</Link>
+            <ServerLink sends className="btn secondary account-profile-edit-button" href={`${profilePath}?edit=1`} scroll={false}>{copy.profileEdit}</ServerLink>
           </Card>
           {saved ? <AuthNotice tone="success">{copy.profileSaved}</AuthNotice> : null}
           <div className="account-profile-grid account-profile-grid--single">

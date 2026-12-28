@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import type { AuthErrorCode } from "@/features/auth/errors";
 import { rememberedLogin, rememberLogin } from "@/features/auth/remember-me";
 import { authorize } from "@/features/auth/session";
+import { loadControls } from "@/features/controls/server";
 import { defaultLocale, getLocalizedPath, isLocale, type Locale } from "@/i18n/config";
 import { parseRegistrationDecision, type RegistrationReviewError } from "./model";
 import { deviceCookieOptions, deviceTokenHash, newDeviceToken, REGISTRATION_DEVICE_COOKIE } from "./device";
@@ -35,6 +36,8 @@ export type RegistrationFormState =
 export async function submitRegistrationRequest(_state: RegistrationFormState, formData: FormData): Promise<RegistrationFormState> {
   const locale = readLocale(formData);
   const values = { fullName: read(formData, "fullName"), contact: read(formData, "contact"), requestedRole: read(formData, "requestedRole") };
+
+  if (!(await loadControls()).registration) return { error: "registrationClosed", values };
 
   // This browser's link to the request (only its hash is stored); see `device.ts`.
   const deviceToken = newDeviceToken();

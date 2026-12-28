@@ -23,7 +23,7 @@ const NOTHING_TO_LOSE = [
   "i18n/account-language-card AccountLanguageCard", "i18n/header-locale-switcher HeaderLocaleSwitcher", "i18n/locale-switcher LocaleSwitcher", "inventory/inventory-workspace InventoryWorkspace",
   "layout/dashboard-header DashboardHeader", "layout/global-search SearchField", "people/profile-picture-field ProfilePictureField",
   "supervisor/supervisor-dashboard SupervisorDashboard", "support/support-workspace SupportWorkspace", "support/support-workspace TicketDetail",
-  "wallet/accounts-review-workspace AccountsReviewWorkspace",
+  "tour/tour-opening TourOpening", "wallet/accounts-review-workspace AccountsReviewWorkspace",
 ];
 /** Parts drawn only inside a form or dialog of another component. */
 const INSIDE_A_FORM = [

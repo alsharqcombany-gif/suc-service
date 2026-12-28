@@ -26,6 +26,8 @@ import type { LiveArea, LiveSignal } from "../live/model";
  * - `pendingReviews`: finished worker tasks awaiting review (status pending).
  * - `evaluationRequests`: open re-evaluation requests from Workers, waiting for
  *   the Admin's decision — the Re-evaluation requests page.
+ * - `systemEvents`: notifications about the system itself the Developer has not
+ *   read (2026-12-28) — the Developer's Notifications page.
  * - `newTasks`: tasks assigned to the reader (responsible or backup) not yet
  *   started — the dashboard's "Tasks assigned to me".
  */
@@ -40,6 +42,7 @@ export const NAV_BADGE_KEYS = [
   "pendingReviews",
   "evaluationRequests",
   "newTasks",
+  "systemEvents",
 ] as const;
 export type NavBadgeKey = (typeof NAV_BADGE_KEYS)[number];
 
@@ -59,17 +62,19 @@ const BADGE_PERMISSION: Readonly<Record<NavBadgeKey, Permission | readonly Permi
   pendingReviews: "work:review",
   evaluationRequests: "appeals:decide",
   newTasks: "tasks:assigned",
+  // Held by the Developer alone.
+  systemEvents: "support:manage",
 };
 
 /**
  * The badges each role's sidebar shows. Only these are counted, so a role
  * never pays for a badge it has no navigation item for (the Developer's
- * sidebar counts only Users and Support).
+ * sidebar counts only Notifications, Users and Support).
  */
 const ROLE_BADGES: Readonly<Record<SystemRoleKey, readonly NavBadgeKey[]>> = {
   // Branches has no count (user request 2026-12-17): `delayedVehicles` is not shown, so it is not counted.
   admin: ["support", "accountRequests", "onTheRoad", "evaluationRequests"],
-  developer: ["support", "accountRequests"],
+  developer: ["support", "accountRequests", "systemEvents"],
   followup: ["support", "onTheRoad", "vehiclesNeedingAction", "lateWorkshops", "pendingReviews"],
   supervisor: ["support", "openCards", "lateWorkshops", "newTasks"],
   worker: ["support", "newTasks"],
@@ -98,6 +103,7 @@ const AREA_BADGES: Readonly<Partial<Record<LiveArea, readonly NavBadgeKey[]>>> =
   work: ["pendingReviews"],
   appeals: ["evaluationRequests"],
   tasks: ["newTasks"],
+  system: ["systemEvents"],
 };
 export const BADGE_AREAS = Object.keys(AREA_BADGES) as LiveArea[];
 

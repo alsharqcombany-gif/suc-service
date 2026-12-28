@@ -1,13 +1,11 @@
 import "server-only";
-import packageJson from "../../../package.json";
-import { auditStorageMode, getAuditReader, getAuditRequestContext, type AuditStorageMode } from "@/features/audit/server";
+import { getAuditReader, getAuditRequestContext } from "@/features/audit/server";
 import type { AuditPage } from "@/features/audit/store";
 import { headers } from "next/headers";
 import { isInternalEmail } from "@/features/registration/model";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createSupabaseAdminClient, readProjectMetrics } from "@/lib/supabase/admin";
 import { formatPhone } from "@/lib/phone";
-import { ROLE_BY_KEY, SYSTEM_ROLES, type SystemRoleKey } from "@/lib/roles";
-import { ROLE_PERMISSIONS } from "@/features/auth/permissions";
+import { ROLE_BY_KEY, type SystemRoleKey } from "@/lib/roles";
 import { resolveAccountStatus } from "@/features/auth/accounts";
 import { resolveEffectiveRole } from "@/features/auth/permissions";
 import type { AuditActor } from "@/features/audit/types";
@@ -16,7 +14,9 @@ import { accountDisplayName, accountLabel } from "@/features/auth/display-name";
 import { avatarUrlOf } from "@/features/avatars/model";
 import { loadAccounts } from "@/features/auth/account-directory";
 import { translationConnected } from "@/features/translation/google";
-import { evaluateHealth, PLAN_LIMITS, type PlanLimits, type SystemHealth, type SystemMetrics } from "./health";
+import { evaluateHealth, PLAN_LIMITS, type PlanLimits, type PlanSource, type SystemHealth, type SystemMetrics } from "./health";
+import { hostUsage, parseHostMetrics, type HostSample, type HostUsage } from "./host-metrics";
+import { readSupabasePlan, type PlanAnswer } from "./supabase-plan";
 
 const USERS_PER_PAGE = 50;
 /** Recent events on the overview: the card shows 5 and "Load more" adds 5 at a time. */
@@ -33,56 +33,26 @@ export type DeveloperAccount = Readonly<{
   lastSignInAt: string | null;
 }>;
 
-export type DeveloperSystemSummary = Readonly<{
-  version: string;
-  runtime: string;
-  locales: readonly string[];
-  roleCount: number;
-  developerPermissionCount: number;
-  authConnected: boolean;
-  auditConnected: boolean;
-  auditMode: AuditStorageMode;
-  recentActivity: AuditPage | null;
-  actorNames: Record<string, string>;
-}>;
+/** Recent activity on the overview; `page` null: the audit log could not be read. */
+export type DeveloperRecentActivity = Readonly<{ page: AuditPage | null; actorNames: Record<string, string> }>;
 
 function developerActor(user: { id: string }): AuditActor {
   return { type: "user", userId: user.id, role: "Developer" };
 }
 
-export async function loadDeveloperSystemSummary(developer: { id: string }): Promise<DeveloperSystemSummary> {
-  let authConnected = false;
-  try {
-    const result = await createSupabaseAdminClient().auth.admin.listUsers({ page: 1, perPage: 1 });
-    authConnected = !result.error;
-  } catch {
-    authConnected = false;
-  }
-
-  let auditConnected = false;
-  let recentActivity: AuditPage | null = null;
-  let actorNames: Record<string, string> = {};
+/** The latest audit events of the last 90 days; null when the log could not be read. */
+async function readRecentAudit(developer: { id: string }, pageSize: number): Promise<AuditPage | null> {
   try {
     const viewer = { actor: developerActor(developer), request: getAuditRequestContext(await headers()) };
-    recentActivity = await getAuditReader().search(viewer, { from: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString(), page: 1, pageSize: RECENT_ACTIVITY_SIZE });
-    auditConnected = true;
-    actorNames = await loadDeveloperActorNames(recentActivity.items).catch(() => ({}));
+    return await getAuditReader().search(viewer, { from: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString(), page: 1, pageSize });
   } catch {
-    auditConnected = false;
+    return null;
   }
+}
 
-  return {
-    version: packageJson.version,
-    runtime: process.version,
-    locales: ["ar", "en", "hi", "ur"],
-    roleCount: SYSTEM_ROLES.length,
-    developerPermissionCount: ROLE_PERMISSIONS.developer.length,
-    authConnected,
-    auditConnected,
-    auditMode: auditStorageMode(),
-    recentActivity,
-    actorNames,
-  };
+export async function loadDeveloperRecentActivity(developer: { id: string }): Promise<DeveloperRecentActivity> {
+  const page = await readRecentAudit(developer, RECENT_ACTIVITY_SIZE);
+  return { page, actorNames: page ? await loadDeveloperActorNames(page.items).catch(() => ({})) : {} };
 }
 
 type AuthUserLike = Readonly<{
@@ -232,9 +202,44 @@ export function isAuditStoreMissing(error: unknown): boolean {
 }
 
 
-/** Plan quotas the health checks compare against: `SUPABASE_PLAN=pro` after an upgrade; Free otherwise. */
-function planLimits(): PlanLimits {
-  return process.env.SUPABASE_PLAN === "pro" ? PLAN_LIMITS.pro : PLAN_LIMITS.free;
+/** The plan rarely changes; "Check now" always asks again. A failed read is tried again sooner. */
+const PLAN_READ_MS = 60 * 60_000;
+const PLAN_FAILED_MS = 5 * 60_000;
+let planRead: { until: number; answer: Promise<PlanAnswer> } | null = null;
+
+/**
+ * Plan quotas the health checks compare against, from Supabase itself (SUPABASE_ACCESS_TOKEN). While it cannot be
+ * read, our own setting is used (`SUPABASE_PLAN`, Free without it) and `planSource` says so. Never rejects.
+ */
+async function loadPlan(fresh: boolean): Promise<{ limits: PlanLimits; planSource: PlanSource }> {
+  if (fresh || !planRead || Date.now() >= planRead.until) {
+    const answer = readSupabasePlan({ url: process.env.NEXT_PUBLIC_SUPABASE_URL, token: process.env.SUPABASE_ACCESS_TOKEN });
+    const entry = { until: Date.now() + PLAN_FAILED_MS, answer };
+    planRead = entry;
+    void answer.then((read) => { if (read.plan) entry.until = Date.now() + PLAN_READ_MS; });
+  }
+  const { plan, source } = await planRead.answer;
+  return { limits: PLAN_LIMITS[plan ?? (process.env.SUPABASE_PLAN === "pro" ? "pro" : "free")], planSource: source };
+}
+
+/** Several open pages share one reading: the metrics page is large (600 KB) and Supabase asks for about one a minute. */
+const HOST_READ_MS = 20_000;
+let hostRead: { until: number; answer: Promise<HostUsage | null> } | null = null;
+let lastHost: { sample: HostSample; usage: HostUsage } | null = null;
+
+/** The database server's processor, memory and disk; null when they cannot be read. Never rejects. */
+function loadHost(): Promise<HostUsage | null> {
+  if (hostRead && Date.now() < hostRead.until) return hostRead.answer;
+  const answer = readProjectMetrics().then((text) => {
+    const sample = text === null ? null : parseHostMetrics(text);
+    if (!sample) return null;
+    // Supabase renews the page about once a minute: the same reading again keeps its result.
+    if (lastHost?.sample.at === sample.at) return lastHost.usage;
+    lastHost = { sample, usage: hostUsage(sample, lastHost?.sample ?? null) };
+    return lastHost.usage;
+  }).catch(() => null);
+  hostRead = { until: Date.now() + HOST_READ_MS, answer };
+  return answer;
 }
 
 /**
@@ -244,15 +249,17 @@ function planLimits(): PlanLimits {
  */
 export async function loadSystemHealth(fresh = false, now: () => number = Date.now): Promise<SystemHealth> {
   const started = now();
+  // Google, the plan and the server's figures are asked at the same time and are not part of the measured time.
+  const plan = loadPlan(fresh);
+  const host = loadHost();
   try {
-    // The connection to Google is checked at the same time and is not part of the measured time.
     const google = translationConnected(fresh);
     const { data, error } = await createSupabaseAdminClient().rpc("developer_system_metrics");
     const latencyMs = Math.round(now() - started);
-    if (error || !data) return evaluateHealth(null, { latencyMs: null, error: error?.code ?? "empty", limits: planLimits(), now: now(), translation: false });
-    return evaluateHealth(data as SystemMetrics, { latencyMs, error: null, limits: planLimits(), translation: await google, now: now() });
+    if (error || !data) return evaluateHealth(null, { latencyMs: null, error: error?.code ?? "empty", ...(await plan), now: now(), host: null, translation: false });
+    return evaluateHealth(data as SystemMetrics, { latencyMs, error: null, ...(await plan), host: await host, translation: await google, now: now() });
   } catch (error) {
     const code = error instanceof Error ? error.name : "unknown";
-    return evaluateHealth(null, { latencyMs: null, error: code, limits: planLimits(), now: now(), translation: false });
+    return evaluateHealth(null, { latencyMs: null, error: code, ...(await plan), now: now(), host: null, translation: false });
   }
 }

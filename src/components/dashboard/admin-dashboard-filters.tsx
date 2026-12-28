@@ -1,6 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useServerView } from "@/components/offline/server-link";
+import { useRefreshButton } from "@/components/layout/use-safe-refresh";
 import { useEffect, useState, useTransition } from "react";
 import { fill, formatters } from "@/components/fleet/format";
 import { DASHBOARD_PERIODS, DEFAULT_PERIOD, type DashboardPeriod } from "@/features/monitor/dashboard";
@@ -30,6 +32,8 @@ export function AdminDashboardFilters({ locale, messages, branches, filter, gene
   const format = formatters(locale);
   const generated = Date.parse(generatedAt);
   const [pending, startTransition] = useTransition();
+  const openView = useServerView();
+  const refreshNow = useRefreshButton(startTransition);
   const [tick, setTick] = useState(generated);
   const clock = Math.max(tick, generated);
 
@@ -42,7 +46,8 @@ export function AdminDashboardFilters({ locale, messages, branches, filter, gene
     const url = new URL(window.location.href);
     if (branchId) url.searchParams.set("branch", branchId); else url.searchParams.delete("branch");
     if (period !== DEFAULT_PERIOD) url.searchParams.set("period", String(period)); else url.searchParams.delete("period");
-    startTransition(() => router.replace(`${url.pathname}${url.search}`, { scroll: false }));
+    const href = `${url.pathname}${url.search}`;
+    openView(href, () => startTransition(() => router.replace(href, { scroll: false })));
   }
 
   const periodLabel: Record<DashboardPeriod, string> = { 7: copy.last7, 30: copy.last30, 90: copy.last90 };
@@ -64,7 +69,7 @@ export function AdminDashboardFilters({ locale, messages, branches, filter, gene
           {DASHBOARD_PERIODS.map((days) => <option key={days} value={days}>{periodLabel[days]}</option>)}
         </select>
       </label>
-      <button type="button" className="intro-last-updated followup-refresh" onClick={() => startTransition(() => router.refresh())} disabled={pending} title={copy.refresh} aria-label={`${copy.refresh} · ${updated}`}>
+      <button type="button" className="intro-last-updated followup-refresh" onClick={refreshNow} disabled={pending} title={copy.refresh} aria-label={`${copy.refresh} · ${updated}`}>
         <svg viewBox="0 0 24 24" aria-hidden="true" className={pending ? "is-spinning" : undefined}><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2" /></svg>
         <span aria-live="polite">{pending ? copy.refreshing : updated}</span>
       </button>

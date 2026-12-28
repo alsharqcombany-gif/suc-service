@@ -25,13 +25,13 @@ export const OFFLINE_PAGE_HEADER = "X-Offline-Page";
 
 /** Pages prepared for each role before the connection is lost, the most needed first. */
 const PREPARED: Readonly<Record<string, readonly string[]>> = {
-  worker: ["/", "/work", "/trips", "/excellence", "/account/sync", "/support", "/account/profile"],
-  carwash: ["/", "/work", "/account/sync", "/support", "/account/profile"],
-  driver: ["/", "/trips", "/account/sync", "/support", "/account/profile"],
-  supervisor: ["/", "/maintenance-cards", "/trips", "/bank-account", "/inventory", "/workshops", "/communications", "/account/sync", "/support", "/account/profile"],
-  followup: ["/", "/vehicles", "/worker-evaluation", "/trips", "/communications", "/account/sync", "/support"],
-  applications: ["/", "/drivers", "/trips", "/communications", "/account/sync", "/support"],
-  admin: ["/", "/branches", "/trips", "/communications", "/account/sync"],
+  worker: ["/", "/work", "/trips", "/excellence", "/communications", "/notifications", "/account/sync", "/support", "/account/profile"],
+  carwash: ["/", "/work", "/communications", "/notifications", "/account/sync", "/support", "/account/profile"],
+  driver: ["/", "/trips", "/communications", "/notifications", "/account/sync", "/support", "/account/profile"],
+  supervisor: ["/", "/maintenance-cards", "/trips", "/bank-account", "/inventory", "/workshops", "/communications", "/notifications", "/account/sync", "/support", "/account/profile"],
+  followup: ["/", "/vehicles", "/worker-evaluation", "/trips", "/maintenance-centers", "/communications", "/notifications", "/saved", "/account/sync", "/support", "/account/profile"],
+  applications: ["/", "/drivers", "/trips", "/communications", "/notifications", "/account/sync", "/support", "/account/profile"],
+  admin: ["/", "/branches", "/trips", "/communications", "/notifications", "/reports", "/excellence", "/saved", "/account/sync", "/support", "/account/profile"],
   developer: ["/", "/account/sync"],
 };
 export const preparedPages = (role: string | null): readonly string[] => PREPARED[role ?? ""] ?? ["/", "/account/sync"];

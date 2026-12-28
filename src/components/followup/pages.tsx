@@ -26,7 +26,6 @@ import { SavedWorkspace, type SavedVariant } from "./saved-workspace";
 import { VehicleDetailView } from "./vehicle-detail";
 import { VehiclesWorkspace } from "./vehicles-workspace";
 import { WorkerDirectory, WorkerJobs } from "./worker-review";
-import { HoldRequestsCard } from "./hold-requests";
 import { listHoldRequests, reportHoldError } from "@/features/work/holds-server";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { Card } from "@/components/layout/card";
@@ -124,7 +123,7 @@ export async function FollowupDashboardPage({ locale, messages, user, branch, pe
         activityFilter={activityFilter}
         decisions={{ viewerId: user.id, canDecide: allowed(user, "maintenance:extension-decide") }}
         feed={feed}
-        holdRequests={holds === undefined ? null : <HoldRequestsCard locale={locale} messages={messages} requests={holds} />}
+        holdRequests={holds}
         initialBranch={branch ?? ""}
         initialPeriod={parsePeriod(period)}
         links={{

@@ -18,7 +18,7 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
   if (!isLocale(localeParam)) notFound();
 
   const user = await requireUser(localeParam, { permission: "accounts:review", returnTo: "/notifications" });
-  // The Developer has no notifications (user decision 2026-12-26); the account requests are on their Users page.
+  // Not for the Developer (user decision 2026-12-26), whose own page at this address is about the system only (clean-routes.ts).
   if (user.role === "developer") redirect("/users");
   const [messages, pendingRequests, recoveryRequests, feed] = await Promise.all([
     getMessages(localeParam),

@@ -404,8 +404,6 @@
   .suc-ds .panel.fleet-vehicle-events { height: auto; max-height: none; overflow: clip; scrollbar-gutter: auto; }
   .suc-ds .panel[data-card="list"] > .panel-head { position: static; }
   .suc-ds .panel[data-card="list"] .load-more { position: static; }
-  /* Developer console detail tables: same rule, no vertical cap (they still scroll sideways when wide). */
-  .suc-ds .developer-detail-table { max-block-size: none; }
 }
 
 /* Urgent and critical pop-ups on phones (UX sweep 2026-12-22): three wide banners covered half the screen and the top

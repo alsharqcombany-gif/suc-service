@@ -45,12 +45,13 @@ After those checks pass on `main`, the workflow sends a `POST` to the repository
 |---|---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase dashboard → Project Settings → Data API (`https://<ref>.supabase.co`) | Public |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Project Settings → API Keys → publishable key (`sb_publishable_…`), or the legacy `anon` key | Public (protected by RLS) |
-| `SUPABASE_SECRET_KEY` | Project Settings → API Keys → Secret keys (`sb_secret_…`) | **Server-only.** Used only by registration requests, their review and account setup, and the provisioning scripts |
+| `SUPABASE_SECRET_KEY` | Project Settings → API Keys → Secret keys (`sb_secret_…`) | **Server-only.** Used only by registration requests, their review and account setup, the provisioning scripts, and the Developer health check (server processor, memory and disk) |
 | `ADMIN_EMAIL` | Email of the single Admin account ("Ali") | Server-only, used by `npm run create-admin` |
 | `DEVELOPER_EMAIL` | Email of the single Developer account | **Server-only.** Used by `npm run create-developer`, and by the server to decide which account may hold the Developer role. Leave it empty to disable the role. |
 | `AUDIT_INTEGRITY_KEY` | Random secret key for HMAC-SHA-256 audit record hashes | **Server-only.** Optional but recommended; keep stable and outside the database |
 | `AUDIT_FINGERPRINT_KEY` | Random secret key for failed-login identifier fingerprints | **Server-only.** Optional; without it, attempted identifiers are omitted from audit records |
-| `SUPABASE_PLAN` | `free` (default) or `pro` | Server-only. Plan quotas the Developer health checks compare database and Storage size against. Set `pro` after upgrading |
+| `SUPABASE_ACCESS_TOKEN` | Supabase dashboard → Account → Access Tokens. A scoped token (`sbp_fc…`) with only **Project settings: Read only** (this project) and **Organization settings: Read only** | **Server-only.** Optional. The Developer page reads the real plan and its limits from Supabase with it. Never use a token with full access |
+| `SUPABASE_PLAN` | `free` (default) or `pro` | Server-only. Used only while the plan cannot be read from Supabase; the Developer page then says so |
 | `BACKUP_GPG_RECIPIENT` | GPG public key id | Local backup script only (`.env.local` of the backup machine). Encrypts each verified backup; keep the private key elsewhere |
 | `BACKUP_ALERT_WEBHOOK_URL` | A chat/incident webhook | Local backup script only. Receives a message when a backup fails |
 
@@ -114,13 +115,13 @@ URLs are clean: no locale and no role segment. `http://localhost:3000/` is the s
 | `/` | Signed-in user's own dashboard: Admin, Follow-up, Maintenance Supervisor, Worker, Driver, or the Developer console. Signed out → `/start` (first visit) or `/login` |
 | `/start`, `/login`, `/register`, `/register/pending`, `/forgot-password`, `/reset-password` | Public sign-in, registration, and password pages |
 | `/account/profile` | Signed-in account with an approved role |
-| `/notifications` | Admin/Developer: account requests and notification center. Follow-up and Supervisor: their own notifications page |
+| `/notifications` | Admin: account requests and notification center. Developer: notifications about the system itself. Follow-up and Supervisor: their own notifications page |
 | `/branches`, `/reports` | Admin (and Developer) |
 | `/trips`, `/trips/{id}`, `/trips/{id}/history` | Admin, Follow-up (shared trip pages); Supervisor: own trips |
 | `/saved`, `/communications`, `/support` | The role's own page (Worker and Driver: shared support page) |
 | `/vehicles`, `/vehicles/{id}`, `/cards/{id}`, `/maintenance-centers`, `/worker-evaluation` | Follow-up (Developer can open) |
 | `/maintenance-cards`, `/workshops` (and `/{id}`) | Maintenance Supervisor (Developer can open) |
-| `/users`, `/activity` | Developer console only. The Developer `/` includes **System health** (see [Operations](#operations)) |
+| `/users`, `/activity` | Developer console only (`/notifications` too, for the Developer: the system's own problems and events, see [Operations](#operations)). The Developer's `/settings` holds the system's switches (maintenance, registration, messages, translation, offline work, permanent deletions), runs the daily jobs on request, and names the variables that are missing; values are never shown. Needs migration `20261228210000_system_controls.sql`; a switch that has been used wins over its variable. The Developer `/` includes **System health** (see [Operations](#operations)) |
 | `/dashboards/{admin\|followup\|supervisor\|worker\|driver}` | Developer only: open a business role's dashboard. Everyone else is sent to `/` |
 | `/auth/confirm` | Completes invitation links (`token_hash`); a password recovery link opens nothing and leads to `/forgot-password` |
 | `GET /api/auth/session` | Current user `{ id, email, role, permissions }`; 401 signed out, 403 no role |
@@ -201,6 +202,13 @@ Runbooks are in `docs/operations/`:
 - Scheduled jobs and the delay monitor.
 - GPS retention and backup age.
 - Open trips older than 12 h, the largest tables, Storage per bucket, and daily growth.
+
+**Developer notifications** (`/notifications` for the Developer, 2026-12-28; migration `20261228200000_system_events.sql`): problems of the system and what happened to it, never trips, vehicles, tasks or delays.
+
+- The live app (`VERCEL_ENV=production` only, so a local copy never reports) runs the same health checks at most every 5 minutes while anyone has the app open, and keeps the result in `system_events`. A momentary yellow figure (response time, processor, memory, connections) is told only when a second check finds it again; a red one at once. A solved problem moves to the history by itself.
+- `src/instrumentation.ts` records a page or request that failed: route pattern, error name and Vercel `digest` only. It closes after 24 hours without a repeat.
+- The database job `suc-system-beat` (every 5 minutes) notices that the server stopped or restarted, that the automatic jobs paused, and sign-in attempts blocked by the attempt limit. History is kept for 90 days.
+- Nothing is recorded while the database is down; the stop is told once it is back. Processor and memory are not looked at while nobody has the app open.
 
 A check that cannot be verified shows *Unknown*, never *Healthy*. When live data cannot be read, the panel shows *Disconnected* with the last snapshot this browser received. Egress and API p95/p99 are not available inside the app (Supabase Usage page / Vercel Speed Insights).
 

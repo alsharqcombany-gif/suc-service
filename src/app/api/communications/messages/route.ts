@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { authorizeRequest } from "@/features/auth/session";
-import { ATTACHMENT_MAX_BYTES, isContactId, parseCaption } from "@/features/communications/model";
+import { ATTACHMENT_MAX_BYTES, isContactId, parseCaption, type CommunicationError } from "@/features/communications/model";
 import { errorFromStore, reportCommunicationError, sendAttachmentMessage } from "@/features/communications/server";
 import { isSameOriginRequest } from "@/lib/http/same-origin";
 
 const noStore = { "Cache-Control": "private, no-store" };
 
-function fail(error: "forbidden" | "invalid" | "tooLarge" | "failed") {
-  const status = error === "forbidden" ? 403 : error === "tooLarge" ? 413 : error === "invalid" ? 400 : 503;
+function fail(error: CommunicationError) {
+  const status = error === "forbidden" || error === "messagesClosed" ? 403 : error === "tooLarge" ? 413 : error === "invalid" ? 400 : 503;
   return NextResponse.json({ error }, { status, headers: noStore });
 }
 

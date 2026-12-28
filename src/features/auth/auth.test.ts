@@ -316,7 +316,10 @@ describe("clean routes", () => {
     assert.equal(toInternalPath("/users", "ar", "developer"), "/ar/developer/users");
     assert.equal(toInternalPath("/trips", "ar", "developer"), "/ar/admin/trips");
     assert.equal(toInternalPath("/support", "ar", "developer"), "/ar/admin/support");
-    assert.equal(toInternalPath("/notifications", "ar", "developer"), "/ar/notifications");
+    assert.equal(toInternalPath("/notifications", "ar", "developer"), "/ar/developer/notifications", "the system's own (2026-12-28), not the operational ones");
+    assert.equal(toInternalPath("/settings", "ar", "developer"), "/ar/developer/settings");
+    assert.equal(toInternalPath("/tables/vehicles/record", "ar", "developer"), "/ar/developer/tables/vehicles/record");
+    assert.equal(toInternalPath("/account/settings", "ar", "admin"), "/ar/account/settings", "the Admin's own");
     assert.equal(toInternalPath("/vehicles", "ar", "developer"), "/ar/followup/vehicles", "its owner's page, which refuses the Developer");
     assert.equal(toInternalPath("/workshops/x", "ar", "developer"), "/ar/supervisor/workshops/x");
     assert.equal(toInternalPath("/dashboards/followup", "ar", "developer"), "/ar/roles/followup");

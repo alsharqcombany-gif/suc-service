@@ -165,6 +165,10 @@ export const offline: OfflineMessages = {
     title: "This step needs a connection",
     text: "Nothing was saved or sent. Try again when the connection returns.",
     reason: "The system checks it at that moment.",
+    unreadTitle: "No connection",
+    unreadChat: "You have not opened this conversation on this device before, so its messages do not show now. You can write; your message is sent when the connection returns.",
+    unreadTicket: "You have not opened this ticket on this device before. It shows here when the connection returns.",
+    unreadData: "This information shows when the connection returns.",
   },
   draft: {
     restored: "What you wrote and did not send was restored ({time}).",

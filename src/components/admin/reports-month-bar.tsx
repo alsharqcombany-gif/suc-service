@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ServerLink, useServerView } from "@/components/offline/server-link";
 import { formatMonthKey, isEarliestMonth, reportsHref, shiftMonth, type EmployeeRole, type ReportFocus, type ReportTab } from "@/features/reports/model";
 import type { Messages } from "@/i18n/types";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
@@ -28,6 +28,7 @@ type Props = Readonly<{
  */
 export function ReportsMonthBar({ locale, copy, month, currentMonth, months, tab, branch, focus, role }: Props) {
   const router = useRouter();
+  const openView = useServerView();
   const live = month === currentMonth;
   const hrefFor = (key: string) => reportsHref({ tab, month: key, branch, focus, role });
   const previous = isEarliestMonth(month) ? null : shiftMonth(month, -1);
@@ -41,17 +42,17 @@ export function ReportsMonthBar({ locale, copy, month, currentMonth, months, tab
   return (
     <div className="reports-month-bar">
       {previous
-        ? <Link className="reports-month-step" href={hrefFor(previous)} aria-label={copy.previousMonth} title={copy.previousMonth}>{chevronStart}</Link>
+        ? <ServerLink className="reports-month-step" href={hrefFor(previous)} aria-label={copy.previousMonth} title={copy.previousMonth}>{chevronStart}</ServerLink>
         : <span className="reports-month-step" aria-disabled="true">{chevronStart}</span>}
       <label className="reports-month-picker">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18M8 14h3M8 17h6" /></svg>
         <span aria-hidden="true">{formatMonthKey(month, locale)}</span>
-        <select value={month} aria-label={copy.monthLabel} onChange={(event) => router.push(hrefFor(event.currentTarget.value))}>
+        <select value={month} aria-label={copy.monthLabel} onChange={(event) => { const href = hrefFor(event.currentTarget.value); openView(href, () => router.push(href)); }}>
           {months.map((key) => <option key={key} value={key}>{formatMonthKey(key, locale)}</option>)}
         </select>
       </label>
       {next
-        ? <Link className="reports-month-step" href={hrefFor(next)} aria-label={copy.nextMonth} title={copy.nextMonth}>{chevronEnd}</Link>
+        ? <ServerLink className="reports-month-step" href={hrefFor(next)} aria-label={copy.nextMonth} title={copy.nextMonth}>{chevronEnd}</ServerLink>
         : <span className="reports-month-step" aria-disabled="true">{chevronEnd}</span>}
     </div>
   );

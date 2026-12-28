@@ -3,7 +3,8 @@
 /**
  * Whether the app's server answers. The browser's own word is taken for "no connection"; its "yes" also covers a
  * network without internet, so a failed request counts as offline until something gets through again.
- * Nothing is asked while the connection works: only after a failure, and then less and less often.
+ * Nothing is asked while the connection works: only after a failure, and then less and less often. The question is
+ * then whether the services behind the server answer too: without them it can neither make a page nor store anything.
  */
 
 const PROBE_TIMEOUT_MS = 8_000;
@@ -58,7 +59,8 @@ export async function checkConnection(): Promise<boolean> {
     return false;
   }
   try {
-    await fetch("/api/ping", { method: "HEAD", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    const answer = await fetch("/api/ping?service", { method: "HEAD", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    if (answer.status >= 500) throw new Error("unavailable");
     connectionWorks();
     return true;
   } catch {

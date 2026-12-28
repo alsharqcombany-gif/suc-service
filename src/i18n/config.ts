@@ -12,7 +12,7 @@ export type ApplicationsPageKey = (typeof APPLICATIONS_PAGE_KEYS)[number];
 /** Supervisor sidebar pages; "bank-account" and "inventory" since 2026-12-22. */
 export const SUPERVISOR_PAGE_KEYS = ["maintenance-cards", "workshops", "bank-account", "inventory", "trips", "communications", "notifications", "support"] as const;
 export type SupervisorPageKey = (typeof SUPERVISOR_PAGE_KEYS)[number];
-export const DEVELOPER_PAGE_KEYS = ["overview", "users", "activity"] as const;
+export const DEVELOPER_PAGE_KEYS = ["overview", "notifications", "users", "activity", "tables", "settings"] as const;
 export type DeveloperPageKey = (typeof DEVELOPER_PAGE_KEYS)[number];
 export const ADMIN_SECTION_KEYS = ["branches", "reports", "excellence", "trips", "saved", "communications", "vault", "support"] as const;
 export type AdminSectionKey = (typeof ADMIN_SECTION_KEYS)[number];

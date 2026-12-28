@@ -172,8 +172,8 @@ export const operations: OperationsMessages = {
     },
   },
   holdQueue: {
-    title: "فوری کاموں کی درخواستیں",
-    description: "ورکرز جو زیادہ ترجیح والے کام کے لیے اپنا کام روکنا چاہتے ہیں۔",
+    title: "فوری کام",
+    empty: "فوری کاموں کی کوئی درخواست نہیں۔",
     used: "اس کام کے پچھلے وقفے: {count} ({minutes} منٹ)",
     requestedAt: "درخواست {time}",
     approve: "منظور کریں",

@@ -172,8 +172,8 @@ export const operations: OperationsMessages = {
     },
   },
   holdQueue: {
-    title: "ज़रूरी कामों के अनुरोध",
-    description: "कर्मचारी जो अधिक प्राथमिकता वाले काम के लिए अपना काम रोकना चाहते हैं।",
+    title: "ज़रूरी काम",
+    empty: "ज़रूरी कामों के कोई अनुरोध नहीं।",
     used: "इस काम की पिछली रोक: {count} ({minutes} मिनट)",
     requestedAt: "अनुरोध {time}",
     approve: "स्वीकृत करें",

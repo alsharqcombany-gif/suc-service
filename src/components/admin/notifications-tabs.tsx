@@ -14,6 +14,7 @@ import { GeneralNotificationsFeed } from "./general-notifications-feed";
 import { AlertSoundToggle, pulseNow, stopAlertSound } from "@/components/layout/notification-pulse";
 import { Card } from "@/components/layout/card";
 import { useNavBadges } from "@/components/layout/nav-badges";
+import { useOffline } from "@/components/offline/offline-provider";
 import { badgeText } from "@/features/navigation/model";
 import type { SystemRoleKey } from "@/lib/roles";
 import { TabBar, tabId } from "@/components/layout/tabs";
@@ -165,10 +166,12 @@ export function NotificationsTabs({
   // is open are marked only after the pulse has run, so their sound and pop-up still play. Messages and
   // support tickets are read where they open (Communications / Technical Support), so their red badges
   // keep counting them: opening this page never changes the Messages badge (user decision 2026-12-17).
+  const online = useOffline()?.state.online ?? true;
   const sentRead = useRef<Set<string>>(new Set());
   const openedFeed = useRef(false);
   useEffect(() => {
-    if (!feed || document.visibilityState !== "visible") return;
+    // Without a connection nothing is marked; it is when the connection returns.
+    if (!feed || !online || document.visibilityState !== "visible") return;
     const arrivedWhileOpen = openedFeed.current;
     openedFeed.current = true;
     // Only what the open tab displays (2026-12-17): nothing behind the account-requests tab, only urgent items on the urgent tab.
@@ -184,13 +187,14 @@ export function NotificationsTabs({
         else ids.forEach((id) => remember(id, { read: true }));
       })
       .catch(release);
-  }, [feed, shownItems, activeTab]);
+  }, [feed, shownItems, activeTab, online]);
 
   const setState = (id: string, state: Readonly<{ read: boolean; acked?: boolean }>) => setOverrides((current) => new Map(current).set(id, { ...current.get(id), ...state }));
 
   /** Optimistic: shown as read at once, stored on the server, undone if that fails. Never acknowledges (2026-12-17). */
   function markAsRead(item: FeedItem) {
     const { id, read } = item;
+    if (!online) return;
     setState(id, { read: true });
     void markNotificationRead(id)
       .then((result) => {

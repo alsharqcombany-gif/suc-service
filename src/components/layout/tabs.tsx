@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { cardClass, CardHead, type CardProps } from "@/components/layout/card";
 
 export type TabItem<K extends string = string> = Readonly<{
@@ -84,6 +85,8 @@ export type CardTab<K extends string = string> = TabItem<K> & Readonly<{
   content: ReactNode;
   /** Header controls for this tab only (e.g. "Show all"). */
   actions?: ReactNode;
+  /** The URL parameter that names a record of this tab (`useFocusTarget`): a link carrying it opens the card on this tab. */
+  focusParam?: string;
 }>;
 
 /**
@@ -111,10 +114,14 @@ export function TabbedCard<K extends string>({ id, tabs, tabsLabel, footer, layo
   layout?: "head" | "bar";
   intro?: ReactNode;
 }>) {
-  const [own, setOwn] = useState<K | undefined>(tabs[0]?.key);
-  const activeKey = controlled ?? own;
+  // A direct link to a record opens its tab, until the reader picks a tab themselves.
+  const params = useSearchParams();
+  const linked = tabs.find((tab) => tab.focusParam && params.get(tab.focusParam));
+  const link = linked?.focusParam ? `${linked.focusParam}:${params.get(linked.focusParam)}` : null;
+  const [own, setOwn] = useState<Readonly<{ key: K | undefined; link: string | null }>>({ key: tabs[0]?.key, link: null });
+  const activeKey = controlled ?? (linked && own.link !== link ? linked.key : own.key);
   const current = tabs.find((tab) => tab.key === activeKey) ?? tabs[0];
-  const select = (key: K) => { setOwn(key); onSelect?.(key); };
+  const select = (key: K) => { setOwn({ key, link }); onSelect?.(key); };
   const card = useRef<HTMLElement>(null);
   // The height kept only grows (a tab fitted or grown later never shrinks the card) until the window size or
   // the card's filter changes.

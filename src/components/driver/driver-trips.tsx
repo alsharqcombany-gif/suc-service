@@ -82,7 +82,7 @@ export function DriverTrips({ locale, messages, data: serverData, initialTaskId 
           }} />} />
 
       {active ? (
-        <Card as="article" titleId="driver-active-title" title={copy.activeTitle} description={format.dateTime(active.startedAt)} actions={<span className={`status sm ${TRIP_TONE[active.status]}`}>{fleet.statuses[active.status]}</span>} aria-labelledby="driver-active-title"><TripLines trip={active} messages={messages} format={format} task={activeTask} />{activeTask ? <p className="notice fleet-panel-note" role="note">{fill(copy.taskNotCompletedNote, { task: activeTask })}</p> : null}<div className="form-actions fleet-panel-note">
+        <Card as="article" className="current-trip-card" titleId="driver-active-title" title={copy.activeTitle} description={format.dateTime(active.startedAt)} actions={<span className={`status sm ${TRIP_TONE[active.status]}`}>{fleet.statuses[active.status]}</span>} aria-labelledby="driver-active-title"><TripLines trip={active} messages={messages} format={format} task={activeTask} />{activeTask ? <p className="notice fleet-panel-note" role="note">{fill(copy.taskNotCompletedNote, { task: activeTask })}</p> : null}<div className="form-actions fleet-panel-note">
             {viewOnly ? null : <button type="button" className="btn primary" onClick={() => setEnding(true)}>{copy.end}</button>}
           </div></Card>
       ) : endedTask ? (

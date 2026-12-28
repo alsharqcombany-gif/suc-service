@@ -2,15 +2,15 @@
 
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { fill } from "@/components/fleet/format";
-import { partSteps, tourSentences, tourTextParts } from "@/features/tour/model";
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { partSteps } from "@/features/tour/model";
 import type { Locale } from "@/i18n/config";
 import { loadTourMessages, type TourMessages } from "@/i18n/messages/tour";
 import type { Messages } from "@/i18n/types";
 import { isPhoneFixed, missingDetail, profileView } from "./profile-steps";
 import { appDialog, boxOf, bringIntoView, placeCard, prepareScreen, seen, visibleArea, type Box } from "./tour-screen";
 import { finishTour, giveUpTour, goToTourStep, isDrawerLayout, setTourOpen, type TourPage, type TourRun } from "./tour-store";
+import { greetingOf, TourWords } from "./tour-words";
 
 /** Only the steps on the example task need it; without it they are explained in words alone. */
 const Practice = dynamic(() => import("./tour-practice").then((module) => module.TourPractice).catch(() => () => null), { ssr: false });
@@ -31,16 +31,6 @@ const FITS = ["huge", "larger", "large", "medium", "small"] as const;
 
 type Shown = Readonly<{ step: string; lit: boolean; problem: "refused" | "blocked" | null; phoneFixed: boolean }>;
 
-/** The words, with the app's own labels standing out as they do on the buttons. */
-function Words({ text, messages }: Readonly<{ text: string; messages: Messages }>): ReactNode {
-  return tourTextParts(text, messages).map((part, index) => (part.label ? <strong className="tour-label" key={index}>{part.text}</strong> : part.text));
-}
-
-/** Each sentence on a line of its own. */
-function Sentences({ text, messages }: Readonly<{ text: string; messages: Messages }>) {
-  return tourSentences(text).map((sentence) => <span className="tour-sentence" key={sentence}><Words text={sentence} messages={messages} />{" "}</span>);
-}
-
 /**
  * One step of the tour: everything is dimmed except the control being explained, with a card beside it. In the
  * application it is a modal dialog over the real page, so nothing can be pressed by mistake; on the first-time details
@@ -52,9 +42,12 @@ export function TourView({ run, page }: Readonly<{ run: TourRun; page: TourPage 
   if (page && page.messages !== context?.messages) setContext(page);
   const locale = context?.locale ?? null;
   const [copy, setCopy] = useState<Readonly<{ locale: Locale; words: TourMessages }> | null>(null);
+  // The details page brings the words with it; they are kept for the pages after it.
+  if (page?.words && copy?.locale !== page.locale) setCopy({ locale: page.locale, words: page.words });
+  const missing = copy?.locale !== locale;
 
   useEffect(() => {
-    if (!locale) return;
+    if (!locale || !missing) return;
     let current = true;
     const load = (tries: number) => {
       loadTourMessages(locale).then((words) => { if (current) setCopy({ locale, words }); }, () => {
@@ -65,7 +58,7 @@ export function TourView({ run, page }: Readonly<{ run: TourRun; page: TourPage 
     };
     load(3);
     return () => { current = false; };
-  }, [locale]);
+  }, [locale, missing]);
 
   if (!context || copy?.locale !== context.locale) return null;
   return <TourStage run={run} pageReady={page !== null} words={copy.words} locale={context.locale} messages={context.messages} name={context.name} rtl={context.locale === "ar" || context.locale === "ur"} />;
@@ -80,7 +73,8 @@ function TourStage({ run, pageReady, words, locale, messages, name, rtl }: Reado
   const ring = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLElement>(null);
   const forward = useRef<HTMLButtonElement>(null);
-  const [shown, setShown] = useState<Shown | null>(null);
+  // A first step of words alone waits for nothing on the page: it is there at once.
+  const [shown, setShown] = useState<Shown | null>(() => (modal || step.target ? null : { step: step.id, lit: false, problem: null, phoneFixed: false }));
   const [asked, setAsked] = useState<string | null>(null);
   const ready = shown?.step === step.id;
   /** The part of the details form that can be used now. */
@@ -299,9 +293,8 @@ function TourStage({ run, pageReady, words, locale, messages, name, rtl }: Reado
   }
 
   const problem = ready ? shown.problem : null;
-  const [title, text, ...actions] = words.steps[problem ?? (step.id === "phone" && shown?.phoneFixed ? "phoneFixed" : step.id)];
-  // Kept apart from the words around it: a name may be written in the other direction.
-  const greeting = step.id === "hello" && name ? fill(words.greeting, { name: `\u2068${name}\u2069` }) : null;
+  const lines = words.steps[problem ?? (step.id === "phone" && shown?.phoneFixed ? "phoneFixed" : step.id)];
+  const greeting = step.id === "hello" ? greetingOf(words.greeting, name) : null;
   const before = run.mode === "first" && modal ? partSteps(run.role, "profile", isDrawerLayout()).length : 0;
   const after = modal ? 0 : partSteps(run.role, "app", isDrawerLayout()).length;
   const number = before + run.index + 1;
@@ -314,16 +307,10 @@ function TourStage({ run, pageReady, words, locale, messages, name, rtl }: Reado
     <>
       <div ref={ring} className={lit ? "tour-ring" : "tour-ring is-off"} aria-hidden="true" />
       {ready ? null : <span className="tour-wait" role="status"><span className="sr-only">{words.wait}</span></span>}
-      <section ref={card} data-step={ready ? step.id : undefined} className={`tour-card${ready ? "" : " is-moving"}`} tabIndex={-1} role={modal ? undefined : "dialog"} aria-labelledby={`${id}-title`} aria-describedby={`${id}-text`}>
+      <section ref={card} data-step={ready ? step.id : undefined} className={`tour-card${ready ? "" : " is-moving"}`} data-fit="full" tabIndex={-1} role={modal ? undefined : "dialog"} aria-labelledby={`${id}-title`} aria-describedby={`${id}-text`}>
         <div className="tour-progress" hidden={step.id === "hello"} role="progressbar" aria-label={words.progress} aria-valuemin={1} aria-valuemax={total} aria-valuenow={number}><span style={{ inlineSize: `${(number / total) * 100}%` }} /></div>
         {run.mode === "replay" ? <div className="tour-card-head"><button type="button" className="btn sm secondary" onClick={finishTour}>{words.close}</button></div> : null}
-        <div className="tour-words" aria-live="polite">
-          <h2 id={`${id}-title`}>{greeting ?? <Words text={title} messages={messages} />}</h2>
-          <div id={`${id}-text`}>
-            <p><Sentences text={text} messages={messages} /></p>
-            {actions.length > 0 ? <ol>{actions.map((action) => <li key={action}><span><Sentences text={action} messages={messages} /></span></li>)}</ol> : null}
-          </div>
-        </div>
+        <TourWords id={id} lines={lines} title={greeting} messages={messages} />
         {missing ? <p className="notice tone-danger" role="alert">{missing}</p> : null}
         {step.press && !problem ? <p className="tour-press">{words.press}</p> : null}
         <div className="tour-actions">

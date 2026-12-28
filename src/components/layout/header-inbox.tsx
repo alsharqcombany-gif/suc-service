@@ -7,6 +7,8 @@ import { describe, NotificationIcon, timeLabel } from "@/components/admin/genera
 import { feedItemHref, marksReadOnOpen, type FeedLinkSection } from "@/components/admin/feed-item-href";
 import { fetchOperationalFeed, markNotificationRead, markNotificationsRead } from "@/features/notifications/actions";
 import { readOnView, sortFeed, type Feed, type FeedItem, type FeedPulse } from "@/features/notifications/model";
+import { useOffline } from "@/components/offline/offline-provider";
+import { feedHere, keepFeed } from "@/features/offline/client/threads";
 import { pulseNow } from "./notification-pulse";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -47,6 +49,9 @@ export function HeaderInboxProvider({ value, children }: Readonly<{ value: Heade
   return <HeaderInboxContext.Provider value={value}>{children}</HeaderInboxContext.Provider>;
 }
 
+/** The count on a bell that is only a link: the Developer's unread notifications about the system, as in the sidebar. */
+export const HeaderBellCount = createContext(0);
+
 type Panel = "notifications" | "messages";
 type FeedState = Readonly<{ status: "loading" } | { status: "failed" } | { status: "ready"; feed: Feed }>;
 
@@ -71,6 +76,7 @@ export function HeaderInbox({ messages, accountRequests = 0, fallbackHref }: Rea
   fallbackHref?: string;
 }>) {
   const context = useContext(HeaderInboxContext);
+  const linkCount = useContext(HeaderBellCount);
   const controls = messages.headerControls;
   const [open, setOpen] = useState<Panel | null>(null);
   const [state, setState] = useState<FeedState>({ status: "loading" });
@@ -79,24 +85,38 @@ export function HeaderInbox({ messages, accountRequests = 0, fallbackHref }: Rea
   const panelId = useId();
   const router = useRouter();
 
-  // Load the feed each time a pop-up opens.
+  const offline = useOffline();
+  const reader = offline?.userId ?? null;
+  const online = offline?.state.online ?? true;
+
+  // Load the feed each time a pop-up opens; without a connection, as this device last read it.
   useEffect(() => {
     if (!open) return;
     let active = true;
-    void fetchOperationalFeed().then(
-      (result) => { if (active) setState(result.ok ? { status: "ready", feed: result.data } : { status: "failed" }); },
-      () => { if (active) setState({ status: "failed" }); },
+    const show = (next: FeedState) => { if (active) setState(next); };
+    const failed = async () => {
+      const kept = reader ? await feedHere(reader).catch(() => null) : null;
+      show(kept ? { status: "ready", feed: kept } : { status: "failed" });
+    };
+    if (!online) void failed();
+    else void fetchOperationalFeed().then(
+      (result) => {
+        if (!result.ok) return void failed();
+        show({ status: "ready", feed: result.data });
+        if (reader) void keepFeed(reader, result.data).catch(() => {});
+      },
+      () => void failed(),
     );
     return () => { active = false; };
-  }, [open]);
+  }, [open, reader, online]);
 
   // The bell's pop-up displayed its notifications: mark them read (not critical ones), then refresh the badges.
   useEffect(() => {
-    if (open !== "notifications" || state.status !== "ready") return;
+    if (open !== "notifications" || state.status !== "ready" || !online) return;
     const ids = readOnView(panelItems(state.feed, "notifications"), { skipCritical: true });
     if (ids.length === 0) return;
     void markNotificationsRead(ids).then((result) => { if (result.ok && result.marked > 0) void pulseNow(); }, () => undefined);
-  }, [open, state]);
+  }, [open, state, online]);
 
   // Close on a click outside or Escape (focus back to the icon).
   useEffect(() => {
@@ -122,10 +142,11 @@ export function HeaderInbox({ messages, accountRequests = 0, fallbackHref }: Rea
 
   if (!context) {
     if (!fallbackHref) return null;
+    const waiting = accountRequests + linkCount;
     return (
-      <Link className="intro-notification" href={fallbackHref} aria-label={accountRequests ? `${controls.notifications}, ${controls.unreadCount.replace("{count}", String(accountRequests))}` : controls.notifications} title={controls.notifications}>
+      <Link className="intro-notification" href={fallbackHref} aria-label={waiting ? `${controls.notifications}, ${controls.unreadCount.replace("{count}", String(waiting))}` : controls.notifications} title={controls.notifications}>
         <BellIcon />
-        {accountRequests ? <i aria-hidden="true">{count(accountRequests)}</i> : null}
+        {waiting ? <i aria-hidden="true">{count(waiting)}</i> : null}
       </Link>
     );
   }
@@ -140,7 +161,7 @@ export function HeaderInbox({ messages, accountRequests = 0, fallbackHref }: Rea
 
   function openItem(item: FeedItem) {
     // Opening an item reads it; it never acknowledges a critical alarm.
-    if (!item.read && marksReadOnOpen(item)) void markNotificationRead(item.id).then(() => pulseNow(), () => undefined);
+    if (online && !item.read && marksReadOnOpen(item)) void markNotificationRead(item.id).then(() => pulseNow(), () => undefined);
     setOpen(null);
     const href = feedItemHref(item, context!.linkSection);
     router.push(href ?? "/notifications");

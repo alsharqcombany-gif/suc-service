@@ -3,6 +3,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { AccountReviewControls } from "./account-review-controls";
 import { SAUDI_TIME_ZONE } from "@/components/fleet/format";
+import { FocusRow } from "@/components/layout/focus-target";
 
 type Props = Readonly<{ locale: Locale; messages: Messages; result: RegistrationQueueResult }>;
 
@@ -33,7 +34,7 @@ export function AccountRequestsPanel({ locale, messages, result }: Props) {
             </thead>
             <tbody>
               {result.requests.map((request) => (
-                <tr key={request.id}>
+                <FocusRow as="tr" param="request" id={request.id} key={request.id}>
                   <td className="cell-primary"><strong>{request.fullName}</strong></td>
                   <td dir="ltr" data-label={copy.username}>{request.username}</td>
                   <td className="cell-primary" dir="ltr" data-label={copy.contact}>
@@ -49,7 +50,7 @@ export function AccountRequestsPanel({ locale, messages, result }: Props) {
                       <AccountReviewControls locale={locale} requestId={request.id} requestedRole={request.requestedRole} messages={messages} />
                     )}
                   </td>
-                </tr>
+                </FocusRow>
               ))}
             </tbody>
           </table>

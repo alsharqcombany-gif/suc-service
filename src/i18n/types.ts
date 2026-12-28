@@ -2,7 +2,12 @@ import type { CameraProblem } from "@/components/media/camera-capture";
 import type { AccessPlatform, DevicePermission } from "@/features/device-access/model";
 import type { PhotoProblem } from "@/features/id-scan/quality";
 import type { DashboardMetricKey } from "@/data/dashboard-metrics";
-import type { HealthCheckKey } from "@/features/developer/health";
+import type { ReportedCheck, SystemEventKind, SystemEventLevel } from "@/features/developer/events";
+import type { ControlKey } from "@/features/controls/model";
+import type { SetupKey } from "@/features/developer/settings";
+import type { SettingsError } from "@/features/developer/settings-actions";
+import type { WaitingKind } from "@/features/developer/waiting";
+import type { HealthCheckKey, PlanName, PlanSource, SystemState } from "@/features/developer/health";
 import type { RegistrationReviewError } from "@/features/registration/model";
 import type { RecoveryCreateError, RecoveryRefuseResult } from "@/features/auth/recovery";
 import type { AuthErrorCode } from "@/features/auth/errors";
@@ -186,7 +191,10 @@ export type Messages = {
       pendingReviews: string;
       evaluationRequests: string;
       newTasks: string;
+      systemEvents: string;
     };
+    /** Above every page of the Admin and the Developer while the system is closed. */
+    maintenance: { title: string; note: string; open: string };
     hideSidebar: string;
     showSidebar: string;
     openMenu: string;
@@ -209,12 +217,7 @@ export type Messages = {
       latency: string;
       usedOf: string;
       connectionsValue: string;
-      cronFailing: string;
-      cronNotRun: string;
-      cronOk: string;
       monitorValue: string;
-      gpsValue: string;
-      gpsNever: string;
       /** The app's daily jobs. filesValue: {photos} and {voice} hold jobPreview or jobDeleted ({count}); erasureValue: {accounts} the same. */
       filesValue: string;
       erasureValue: string;
@@ -223,79 +226,101 @@ export type Messages = {
       jobDeleted: string;
       backupValue: string;
       backupNone: string;
-      staleValue: string;
       /** Google Translation: these two replace the status word; nothing more is shown (2026-12-27). */
       connected: string;
       notConnected: string;
       translationOn: string;
       translationOff: string;
-      tablesTitle: string;
-      table: string;
-      size: string;
-      rows: string;
-      bucketsTitle: string;
-      bucket: string;
-      objects: string;
-      cronTitle: string;
-      job: string;
-      schedule: string;
-      lastRun: string;
-      failures: string;
-      failuresValue: string;
-      notRun: string;
-      growthTitle: string;
-      day: string;
-      database: string;
-      storage: string;
-      growthNone: string;
-      egressTitle: string;
-      egressUnavailable: string;
-      apiLatencyTitle: string;
-      apiLatencyUnavailable: string;
-      notMeasured: string;
       statuses: Record<"healthy" | "warning" | "critical" | "disconnected" | "unknown", string>;
+      /** The system in one word, and what makes it at risk or collapsed. */
+      states: Record<SystemState, string>;
+      stateCause: string;
+      hostUnreadable: string;
       checks: Record<HealthCheckKey, string>;
-      plans: Record<"free" | "pro", string>;
+      plans: Record<PlanName, string>;
+      /** Beside the plan when Supabase did not name it, so the setting is never taken for a fact. */
+      planNotes: Record<Exclude<PlanSource, "supabase">, string>;
       connectionsIdle: string;
       monitorNever: string;
       monitorOk: string;
       monitorFailures: string;
       jobFailed: string;
-      staleNone: string;
       notStarted: string;
-      followUp: string;
-      groupFollowUp: string;
-      groupHealthy: string;
-      groupIdle: string;
-      incomplete: string;
       nextStep: string;
+      /** Health charts: the line under each meter ({placeholders} as in the check's values); a check missing here uses its sentence. */
+      tile: Partial<Record<HealthCheckKey, string>>;
+      limitAt: string;
       /** What to do about a check: `start` when its job has never run, `fix` when it has a problem. */
       start: Partial<Record<HealthCheckKey, string>>;
-      fix: Record<HealthCheckKey, string>;
-      everyMinute: string;
-      daily: string;
-      runsOk: string;
-      runsNone: string;
-      /** Plain names by technical name; one that is missing here is shown as its technical name. */
-      jobs: Readonly<Record<string, string>>;
-      buckets: Readonly<Record<string, string>>;
-      tables: Readonly<Record<string, string>>;
+      fix: Partial<Record<HealthCheckKey, string>>;
     };
+    /** The Developer's notifications: the system itself, never the daily work (2026-12-28). */
+    events: {
+      title: string;
+      description: string;
+      openTitle: string;
+      openDescription: string;
+      openEmpty: string;
+      openEmptyNote: string;
+      pastTitle: string;
+      pastDescription: string;
+      pastEmpty: string;
+      lastCheck: string;
+      neverChecked: string;
+      unavailable: string;
+      isNew: string;
+      solved: string;
+      levels: Record<SystemEventLevel, string>;
+      /** {time}: a date; {duration}: how long ("3 hours"); {count}: a number. */
+      since: string;
+      at: string;
+      lasted: string;
+      repeated: string;
+      show: string;
+      /** The title of each check's problem, and the line with its figures. */
+      checks: Record<ReportedCheck, string>;
+      used: string;
+      reached: string;
+      response: string;
+      lastBackup: string;
+      jobs: string;
+      route: string;
+      /** What to do where the health check has no words of its own. */
+      fix: Record<"cronJobs" | "gpsRetention" | "page_error" | "sign_in_blocked" | "stopped" | "jobs_paused", string>;
+      kinds: Record<Exclude<SystemEventKind, "check">, { title: string; body: string }>;
+    };
+    /** What waits for the Developer's answer, on the overview. kinds: what each one is; {number}: the ticket's. */
+    waiting: { title: string; description: string; empty: string; emptyNote: string; incomplete: string; kinds: Record<WaitingKind, string> };
+    /** The Developer's Settings: the switches of the system, the jobs that can be run at once, and the keys still missing (2026-12-28). */
+    settings: {
+      openVercel: string;
+      openSupabase: string;
+      saving: string;
+      saved: string;
+      cancel: string;
+      /** The switches could not be read. */
+      unusable: string;
+      needsKey: string;
+      needsTable: string;
+      /** {count} */
+      dueNow: string;
+      offlineRoles: string;
+      /** The word beside a switch: for what people come through, and for what runs. */
+      door: Record<"on" | "off", string>;
+      service: Record<"on" | "off", string>;
+      errors: Record<SettingsError, string>;
+      groups: Record<"access" | "services" | "deletion" | "jobs", { title: string; description: string }>;
+      /** on, off: what holds while the switch is so. `maintenance` is worded as staff access, so on is open. */
+      controls: Record<ControlKey, { title: string; on: string; off: string }>;
+      /** openTrips, due: {count} */
+      confirms: { maintenance: { title: string; body: string; confirm: string }; deletion: { body: string; confirm: string }; run: { body: string; confirm: string }; openTrips: string; due: string; dueUnknown: string };
+      /** last, lastFailed: {time}; counted, deleted, translated: {count} */
+      jobs: Record<"run" | "running" | "last" | "lastFailed" | "never" | "counted" | "deleted" | "translated", string> & { items: Record<"translations" | "file_retention" | "account_erasure", { title: string; does: string }> };
+      missing: { title: string; description: string; items: Record<SetupKey, { title: string; next: string }> };
+    };
+    settingsDescription: string;
     overviewTitle: string;
     overviewDescription: string;
-    statusTitle: string;
-    versionLabel: string;
-    runtimeLabel: string;
-    localesLabel: string;
-    rolesLabel: string;
-    permissionsLabel: string;
-    authLabel: string;
-    auditLabel: string;
-    connected: string;
-    unavailable: string;
-    memoryOnly: string;
-    retentionLabel: string;
-    retentionDays: string;
     usersTitle: string;
     usersDescription: string;
     userCount: string;
@@ -344,6 +369,8 @@ export type Messages = {
       passwordRecoveryConfirmed: string;
       passwordRecoveryRefused: string;
       announcementSent: string;
+      settingsChanged: string;
+      jobStarted: string;
       passwordResetRequested: string;
       passwordReset: string;
     };
@@ -351,7 +378,7 @@ export type Messages = {
     recovery: Readonly<Record<"column" | "button" | "title" | "description" | "sendTo" | "create" | "creating" | "code" | "copy" | "copied" | "expiresIn" | "expired" | "warning" | "close" | "cancel", string>
       & { steps: readonly string[]; errors: Record<RecoveryCreateError, string> }>;
     /** Developer console layout (2026-12-16). */
-    console: Record<"glanceLabel" | "glanceStatus" | "glanceStatusNote" | "glanceAttention" | "glanceAttentionNote" | "glanceAllClear" | "glanceDatabase" | "glanceStorage" | "glanceUsage" | "glanceAudit" | "glanceAuditNote" | "checksTitle" | "checksDescription" | "detailsTitle" | "detailsDescription" | "otherTitle" | "configTitle" | "activityRecentTitle" | "viewAll" | "searchLabel" | "searchPlaceholder" | "roleFilter" | "allRoles" | "noRole" | "apply" | "clear" | "totalAccounts" | "matchingAccounts" | "byRole" | "pageOf" | "filtersLabel" | "sourceColumn" | "filteredHint", string>;
+    console: Record<"glanceLabel" | "glanceStatus" | "glanceStatusNote" | "glanceAttention" | "glanceAttentionNote" | "glanceAttentionIncluding" | "glanceAllClear" | "glanceAudit" | "glanceAuditNote" | "checksTitle" | "checksDescription" | "activityRecentTitle" | "viewAll" | "searchLabel" | "searchPlaceholder" | "roleFilter" | "allRoles" | "noRole" | "apply" | "clear" | "totalAccounts" | "matchingAccounts" | "byRole" | "pageOf" | "filtersLabel" | "sourceColumn" | "filteredHint", string>;
   };
   headerControls: {
     searchButton: string;
@@ -1151,6 +1178,7 @@ export type Messages = {
     attachmentUnavailable: string;
     /** A photo or recording deleted after 90 days (2026-12-24), shown wherever its record is. */
     fileExpired: string;
+    messagesClosed: string;
     attachmentTooLarge: string;
     attachmentInvalid: string;
     voiceUnsupported: string;

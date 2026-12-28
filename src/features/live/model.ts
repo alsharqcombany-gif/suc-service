@@ -12,6 +12,8 @@ export const LIVE_AREAS = [
   "inventory",
   // Appeals against a poor evaluation (2026-12-22): to the Admins, Follow-up and the credited Workers.
   "appeals",
+  // The Developer's notifications about the system itself (2026-12-28).
+  "system",
 ] as const;
 export type LiveArea = (typeof LIVE_AREAS)[number];
 

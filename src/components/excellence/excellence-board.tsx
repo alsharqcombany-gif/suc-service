@@ -1,5 +1,6 @@
 "use client";
 
+import { useServerView } from "@/components/offline/server-link";
 import { browserLiveEnv } from "@/components/layout/live-updates";
 import { pageReadAt, refreshPage } from "@/components/layout/page-refresh";
 import { LiveTask, type LiveState } from "@/features/live/task";
@@ -145,6 +146,7 @@ export function ExcellenceBoard({ locale, messages, branchId, branches, branchNa
     };
   }, [ownBranch, router]);
 
+  const openView = useServerView();
   const rating = (value: number | null) => (value === null ? copy.notRated : fill(copy.ratingValue, { value: format.number(value) }));
 
   // Every branch can be hundreds of employees: shown in batches like the other registers.
@@ -157,7 +159,7 @@ export function ExcellenceBoard({ locale, messages, branchId, branches, branchNa
     <div className="excellence-toolbar" role="status" aria-live="polite" aria-label={copy.toolbarLabel}>
       {branches ? (
         <select className="input excellence-branch" aria-label={copy.chooseBranch} value={branchId ?? ""} disabled={choosing} aria-busy={choosing || undefined}
-          onChange={(event) => { const next = event.currentTarget.value; startChoosing(() => router.push(next ? `/excellence?branch=${next}` : "/excellence", { scroll: false })); }}>
+          onChange={(event) => { const next = event.currentTarget.value; const href = next ? `/excellence?branch=${next}` : "/excellence"; openView(href, () => startChoosing(() => router.push(href, { scroll: false }))); }}>
           <option value="">{copy.allBranches}</option>
           {branches.map((branch) => <option key={branch.id} value={branch.id}>{tx(branch.name)}</option>)}
         </select>

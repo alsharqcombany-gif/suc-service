@@ -20,6 +20,8 @@ import { avatarUrlOf } from "../avatars/model";
 import { readTourState, type TourState } from "../tour/model";
 import { limitedByActiveTask } from "../availability/model";
 import { loadTaskLock } from "../availability/server";
+import { worksInMaintenance } from "../controls/model";
+import { loadControls } from "../controls/server";
 
 /**
  * Server-side authentication and authorization (data access layer).
@@ -41,6 +43,9 @@ import { loadTaskLock } from "../availability/server";
  * `authorize()` refuses them everything except callers that declare
  * `duringTask` (their task card and the actions on it), so a new page, action
  * or route is closed to them by default. Pages send them to their task card.
+ *
+ * Maintenance (user request 2026-12-28): while the Developer has closed the
+ * system, `authorize()` refuses everyone but the Admin and the Developer.
  */
 
 
@@ -79,17 +84,27 @@ export type AuthorizeOptions = Readonly<{
    * answer a Worker or Driver who has an active task.
    */
   duringTask?: boolean;
+  /** Also answered while the system is closed for maintenance: the locations of a trip already under way, which would be lost. */
+  duringMaintenance?: boolean;
 }>;
 
 export type AuthorizationResult =
   | { ok: true; user: CurrentUser & { role: SystemRoleKey } }
-  | { ok: false; reason: "unauthenticated" | "forbidden" | "activeTask" | "unavailable" };
+  | { ok: false; reason: "unauthenticated" | "forbidden" | "activeTask" | "unavailable" | "maintenance" };
 
 /** The Auth server could not be reached or did not answer in time: who is asking is unknown, which is not "signed out". */
 export class AuthUnavailableError extends Error {
   constructor() {
     super("The Auth server did not answer");
     this.name = "AuthUnavailableError";
+  }
+}
+
+/** The Developer closed the system. The proxy shows the maintenance page; this is for the seconds until it has read the switch. */
+export class MaintenanceError extends Error {
+  constructor() {
+    super("The system is closed for maintenance");
+    this.name = "MaintenanceError";
   }
 }
 
@@ -212,6 +227,8 @@ export async function authorize(permission?: Permission, options?: AuthorizeOpti
   if (!user) return { ok: false, reason: "unauthenticated" };
   // A signed-in account without an approved role has no access at all.
   if (!user.role) return { ok: false, reason: "forbidden" };
+  // A viewed account is looked at by an Admin or the Developer, who stay in.
+  if (!options?.duringMaintenance && !user.viewedBy && !worksInMaintenance(user.role) && (await loadControls()).maintenance) return { ok: false, reason: "maintenance" };
   // The view tab never changes anything, even when its view is no longer valid.
   if (!options?.readOnly && (user.viewedBy || (await isViewTabRequest())) && (await headers()).has("next-action")) return { ok: false, reason: "forbidden" };
   if (permission && !hasPermission(user.role, permission)) return { ok: false, reason: "forbidden" };
@@ -243,6 +260,7 @@ export async function requireUser(locale: Locale, options?: { permission?: Permi
   }
   // Shown by `app/[locale]/error.tsx`; sending the person to sign in would be wrong.
   if (result.reason === "unavailable") throw new AuthUnavailableError();
+  if (result.reason === "maintenance") throw new MaintenanceError();
 
   // A view that is no longer valid (expired, account changed) or a page the
   // viewed account may not open: leave the view rather than redirect in a loop.
@@ -265,11 +283,11 @@ export async function authorizeRequest(permission?: Permission, options?: Author
     return { ok: false, response: NextResponse.json({ error: "View only" }, { status: 403, headers: { "Cache-Control": "private, no-store" } }) };
   }
   if (result.ok) return result;
-  const status = result.reason === "unauthenticated" ? 401 : result.reason === "unavailable" ? 503 : 403;
+  const status = result.reason === "unauthenticated" ? 401 : result.reason === "unavailable" || result.reason === "maintenance" ? 503 : 403;
   return {
     ok: false,
     response: NextResponse.json(
-      { error: result.reason === "unauthenticated" ? "Authentication required" : result.reason === "activeTask" ? "activeTask" : result.reason === "unavailable" ? "Unavailable" : "Forbidden" },
+      { error: result.reason === "unauthenticated" ? "Authentication required" : result.reason === "activeTask" || result.reason === "maintenance" ? result.reason : result.reason === "unavailable" ? "Unavailable" : "Forbidden" },
       { status, headers: { "Cache-Control": "private, no-store" } },
     ),
   };

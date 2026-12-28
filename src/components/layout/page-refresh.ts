@@ -1,6 +1,7 @@
 "use client";
 
 import { NOT_NOW } from "@/features/live/task";
+import { isOnline } from "@/features/offline/client/connection";
 import { pageIdle } from "./page-idle";
 
 const PROBE_URL = "/api/ping";
@@ -19,7 +20,8 @@ export async function serverReachable(): Promise<boolean> {
 
 /** The version the server runs ("" when it names none); null when it cannot be reached. */
 async function serverVersion(): Promise<string | null> {
-  if (typeof navigator !== "undefined" && navigator.onLine === false) return null;
+  // Also while the services behind the server are known not to answer (`connection.ts` asks again by itself).
+  if (!isOnline()) return null;
   try {
     const answer = await fetch(PROBE_URL, { method: "HEAD", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
     return answer.headers.get("X-App-Version") ?? "";

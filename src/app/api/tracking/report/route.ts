@@ -15,7 +15,7 @@ const noStore = { "Cache-Control": "private, no-store" };
  */
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: noStore });
-  const auth = await authorizeRequest("tracking:report", { duringTask: true });
+  const auth = await authorizeRequest("tracking:report", { duringTask: true, duringMaintenance: true });
   if (!auth.ok) return auth.response;
 
   const declared = Number(request.headers.get("content-length") ?? "0");

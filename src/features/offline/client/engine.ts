@@ -367,7 +367,9 @@ async function sendBatch(batch: readonly OfflineOp[]): Promise<boolean> {
   }
   if (!response.ok || !Array.isArray(body?.answers)) {
     requestFailures += 1;
-    await back((op) => failedOnce(op, "failed"));
+    // Closed for maintenance is nobody's failure: everything waits on the device until the system opens.
+    const closed = response.status === 503 && (body as { error?: string } | null)?.error === "maintenance";
+    await back((op) => (closed ? {} : failedOnce(op, "failed")));
     await reload();
     return false;
   }

@@ -8,6 +8,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { SystemRoleKey } from "@/lib/roles";
 import { accountLabel } from "@/features/auth/display-name";
 import {
+  ACTIVE_SUPPORT_STATUSES,
   canCreateTicket,
   canChangeStatus,
   canReply,
@@ -201,6 +202,18 @@ export async function loadUnreadTickets(actor: SupportActor): Promise<SupportTic
   if (unreadRows.length === 0) return [];
   const directory = await loadDirectory(client, unreadRows);
   return unreadRows.map((row) => toSummary(row, directory, actor, reads.get(row.id) ?? null));
+}
+
+/** Unfinished tickets whose last word is not the reader's own: support still has to answer them. The longest wait first. */
+export async function loadTicketsToAnswer(actor: SupportActor): Promise<SupportTicketSummary[]> {
+  if (!actor.manage) return [];
+  const client = createSupabaseAdminClient();
+  const { data, error } = await client.from("support_tickets").select(TICKET_COLUMNS).in("status", [...ACTIVE_SUPPORT_STATUSES]).order("updated_at", { ascending: true }).limit(LIST_LIMIT);
+  if (error) throw new SupportStoreError("toAnswer", error.code);
+  const rows = ((data ?? []) as TicketRow[]).filter((row) => activity(row).by !== actor.id);
+  if (rows.length === 0) return [];
+  const directory = await loadDirectory(client, rows);
+  return rows.map((row) => toSummary(row, directory, actor, null));
 }
 
 export type SupportFeedTicket = SupportTicketSummary & Readonly<{ isNew: boolean }>;

@@ -1,4 +1,6 @@
 import "server-only";
+import { worksInMaintenance } from "@/features/controls/model";
+import { loadControls } from "@/features/controls/server";
 import { fileKey, putFile, syncContext } from "@/features/offline/context";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -59,6 +61,8 @@ export function communicationFailureReason(error: unknown): CommunicationLoadFai
 /** What the caller is told about a failed read or send. */
 export function errorFromStore(error: unknown): CommunicationError {
   if (!(error instanceof CommunicationStoreError)) return "failed";
+  // The Developer closed the messages (migration 20261228210000).
+  if (error.code === "SUC01") return "messagesClosed";
   // 55000: the group was closed meanwhile (read-only).
   if (error.code === "42501" || error.code === "55000") return "forbidden";
   // 23505: the stored file is already attached to a message (cannot happen for a fresh upload).
@@ -309,6 +313,8 @@ export type CommunicationsData = Readonly<{
   pins?: ChatPin[];
   /** May make and manage groups and moderate messages (the database checks the same). */
   isAdmin: boolean;
+  /** The Developer closed the messages: the reader may read and not send (Admin and Developer still may). */
+  messagesClosed?: boolean;
   /** Replies, forwarding, and read ticks are available (migration 20261221180000 is applied). */
   threadFeatures: boolean;
 }>;
@@ -329,7 +335,7 @@ export async function loadCommunications(scope: CommunicationsScope = {}): Promi
   if (auth.user.viewedBy) return { ok: false, reason: "viewOnly" };
   try {
     const client = await createSupabaseServerClient();
-    const base = { currentUserId: auth.user.id, isAdmin: auth.user.role === "admin" };
+    const base = { currentUserId: auth.user.id, isAdmin: auth.user.role === "admin", messagesClosed: !worksInMaintenance(auth.user.role) && !(await loadControls()).messages };
     if (scope.only) {
       return { ok: true, data: { ...base, contacts: [], threadFeatures: true, groups: await fetchGroups(client, scope.only === "closedGroups") } };
     }

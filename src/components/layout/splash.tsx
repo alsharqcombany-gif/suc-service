@@ -24,7 +24,8 @@ export function Splash() {
 
   return (
     <>
-      <script dangerouslySetInnerHTML={{ __html: START }} />
+      {/* Only the server's copy runs. Where React makes the page in the browser it is plain data, so React does not warn about it. */}
+      <script type={typeof window === "undefined" ? "text/javascript" : "text/plain"} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: START }} />
       <div className="app-splash" aria-hidden="true">
         {/* eslint-disable-next-line @next/next/no-img-element -- a 5 KB copy of the app icon (public/icons/icon-512.png), first to load on a slow network */}
         <img src="/icons/splash.webp" alt="" width={252} height={252} fetchPriority="high" />

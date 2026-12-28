@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, type ReactNode, type Ref } from "react";
 import { useSearchParams } from "next/navigation";
 
 /**
@@ -20,4 +20,14 @@ export function useFocusTarget(param: string, ready: unknown): string | null {
     row?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [id, param, ready]);
   return id;
+}
+
+/** A row of a list rendered on the server that a direct link can name: scrolled to and highlighted like the lists above. */
+export function FocusRow({ as: Tag, param, id, className, children }: Readonly<{ as: "tr" | "article"; param: string; id: string; className?: string; children: ReactNode }>) {
+  const ref = useRef<HTMLElement>(null);
+  const focused = useSearchParams().get(param) === id;
+  useEffect(() => {
+    if (focused) ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [focused]);
+  return <Tag ref={ref as Ref<never>} data-focus={`${param}:${id}`} className={[className, focused ? "is-focused" : ""].filter(Boolean).join(" ") || undefined}>{children}</Tag>;
 }

@@ -12,6 +12,8 @@ import { staleParts, withParts, type PartsRecord } from "@/features/live/parts";
 export type SharedParts<V> = Readonly<{
   /** The last value known here, whatever its age. */
   peek: (userId: string) => V | null;
+  /** The last value known to this browser, whatever its age: for when nothing newer can be read. */
+  last: (userId: string) => V | null;
   /** The value with `parts` read since `since` (ms), from another tab when it has them. null: could not be read. */
   read: (userId: string, parts: readonly string[], since: number) => Promise<V | null>;
   /** Another tab read a newer value. Returns the unsubscribe. */
@@ -60,6 +62,7 @@ export function sharedParts<V>(options: Readonly<{
 
   return {
     peek: (userId) => (memory?.userId === userId ? memory.value : null),
+    last: (userId) => load(userId)?.value ?? null,
     read: (userId, parts, since) => {
       const run = () => readNow(userId, parts, since);
       const locked = async (): Promise<V | null> => (navigator.locks ? await navigator.locks.request(options.key, run) : run());
@@ -82,5 +85,10 @@ export function sharedParts<V>(options: Readonly<{
 /** GET of a JSON `{ value }` answer; null when refused or failed. */
 export async function fetchValue<V>(path: string): Promise<V | null> {
   const response = await fetch(path, { cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(15_000) });
+  // The system was closed for maintenance: the page is loaded again, and the server answers with the notice.
+  if (response.status === 503 && ((await response.json().catch(() => null)) as { error?: string } | null)?.error === "maintenance") {
+    window.location.reload();
+    return null;
+  }
   return response.ok ? ((await response.json()) as { value: V | null }).value : null;
 }

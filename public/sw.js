@@ -1,7 +1,7 @@
 /*
  * SUC Services without a connection (2026-12-27): opens the pages this account opened or was prepared for.
  *
- * - Pages: always from the server when it answers. A copy is kept only when the server marks the page as this
+ * - Pages: always from the server when it answers; its copy when it does not, or answers that it cannot make the page. A copy is kept only when the server marks the page as this
  *   account's (`X-Offline-Page: <account id>`), apart for each account, and is removed when the account signs out.
  * - The app's own files never change under their name: kept once.
  * - Photos of the pages (signed addresses): kept by their path, without the signature.
@@ -61,14 +61,20 @@ async function keepPage(url, response) {
   const owner = response.headers.get("X-Offline-Page");
   if (!owner || response.status !== 200 || response.redirected || owner !== await account()) return false;
   const html = await response.clone().text();
+  // A page whose content failed on the way (React's mark for it) never replaces a good copy.
+  if (/<template[^>]*\sdata-dgst="(?!BAILOUT)/.test(html)) return false;
   const cache = await caches.open(PAGES + owner);
+  // Its files first: a browser closed half-way must not keep a page that cannot run.
+  await keepFiles(html);
   // Put last, so the oldest are the first to go.
   await cache.delete(pageKey(url));
   await cache.put(pageKey(url), response);
-  await keepFiles(html);
   await trim(PAGES + owner, PAGES_MAX);
   return true;
 }
+
+/** The server says that this file never changes. */
+const lasting = (file) => Boolean(file) && /immutable/.test(file.headers.get("Cache-Control") || "");
 
 /** The scripts, styles and fonts named in a page, and those named in them. */
 async function keepFiles(text) {
@@ -81,9 +87,10 @@ async function keepFiles(text) {
       await Promise.all(next.slice(at, at + 6).map(async (file) => {
         if (seen.has(file)) return;
         seen.add(file);
-        if (await cache.match(file)) return;
-        const response = await fetch(file).catch(() => null);
-        if (!response || response.status !== 200) return;
+        if (lasting(await cache.match(file))) return;
+        // No connection: this ends here, and the page is not kept either.
+        const response = await fetch(file);
+        if (response.status !== 200) return;
         if (/\.(js|css)$/.test(file)) found.push(...filesIn(await response.clone().text(), file));
         await cache.put(file, response).catch(() => {});
       }));
@@ -98,8 +105,15 @@ function filesIn(text, base) {
   for (const [match] of text.matchAll(/\/_next\/static\/[\w\-./~]+\.(?:js|css|woff2?)/g)) files.add(new URL(match, base).href);
   if (base.endsWith(".js")) for (const [, match] of text.matchAll(/["'](static\/chunks\/[\w\-./~]+\.(?:js|css))["']/g)) files.add(new URL("/_next/" + match, base).href);
   if (base.endsWith(".css")) for (const [, match] of text.matchAll(/url\(["']?(\.\.?\/[\w\-./~]+)["']?\)/g)) files.add(new URL(match, base).href);
-  return [...files];
+  // Named in Next's own code, but this app has no such files: asking for one only prints an error on a development server.
+  return [...files].filter((file) => !file.includes("/_next/static/chunks/pages/"));
 }
+
+/** Pages that arrived but failed on the way ask for their copy (`openCopy`): the next opening of the address is the copy. */
+const wanted = new Set();
+
+/** Pages opened from their copy because the server could not make them: each asks about itself once (`fromCopy`). */
+const copies = new Set();
 
 async function pageFor(event) {
   const url = event.request.url;
@@ -110,6 +124,13 @@ async function pageFor(event) {
     // The same page with another filter is better than none.
     return (await cache.match(pageKey(url))) || (await cache.match(pageKey(url), { ignoreSearch: true })) || null;
   };
+  if (wanted.delete(pageKey(url))) {
+    const copy = await saved();
+    if (copy) {
+      copies.add(event.resultingClientId);
+      return copy;
+    }
+  }
   const network = fetch(event.request).then((response) => {
     if (user) event.waitUntil(keepPage(url, response.clone()).catch(() => {}));
     return response;
@@ -118,7 +139,11 @@ async function pageFor(event) {
   try {
     if (!copy) return await network;
     const late = new Promise((resolve) => setTimeout(resolve, PAGE_WAIT_MS, null));
-    return (await Promise.race([network, late])) || copy;
+    const answer = await Promise.race([network, late]);
+    // Closed for maintenance is an answer, not a failure.
+    if (answer && (answer.status < 500 || answer.headers.has("X-Suc-Closed"))) return answer;
+    if (answer) copies.add(event.resultingClientId);
+    return copy;
   } catch {
     if (copy) return copy;
     const offline = await caches.match(OFFLINE_PAGE);
@@ -131,8 +156,10 @@ async function pageFor(event) {
 async function fileFor(request) {
   const cache = await caches.open(STATIC);
   const saved = await cache.match(request);
-  if (saved) return saved;
-  const response = await fetch(request);
+  // Files of a development server change under their name: asked for again, the copy is for when there is no answer.
+  if (saved && (lasting(saved) || !new URL(request.url).pathname.startsWith("/_next/static/"))) return saved;
+  const response = await fetch(request).catch((error) => { if (saved) return null; throw error; });
+  if (!response) return saved;
   if (response.status === 200) await cache.put(request, response.clone()).catch(() => {});
   return response;
 }
@@ -180,28 +207,46 @@ self.addEventListener("fetch", (event) => {
 
 /** Prepares pages one after another, so the page in front of the person is never slowed down. */
 let preparing = Promise.resolve();
-async function prepare(paths, onlyMissing) {
+const CARD_LINK = /href="(\/maintenance-cards\/[0-9a-f]{8}-[0-9a-f-]{27})"/g;
+const CARDS_MAX = 15;
+/** false: ended early, without a connection. `cards`: also the page of each card a prepared page links to; without it, only cards not here yet. */
+async function prepare(paths, cards) {
   const user = await account();
-  if (!user) return;
+  if (!user) return false;
   const cache = await caches.open(PAGES + user);
-  for (const path of paths) {
-    const url = new URL(path, self.location.origin).href;
-    if (onlyMissing && await cache.match(pageKey(url))) continue;
+  const linked = new Set();
+  const queue = [...paths];
+  for (let at = 0; at < queue.length; at += 1) {
+    const url = new URL(queue[at], self.location.origin).href;
+    const card = at >= paths.length;
+    if (card && !cards && await cache.match(pageKey(url))) continue;
     try {
       const response = await fetch(url, { headers: { Accept: "text/html" }, credentials: "same-origin", redirect: "follow", cache: "no-store" });
-      await keepPage(url, response);
+      if (response.status >= 500) return false;
+      const html = card ? "" : await response.clone().text();
+      if (!await keepPage(url, response)) continue;
+      for (const [, link] of html.matchAll(CARD_LINK)) if (linked.size < CARDS_MAX && !linked.has(link) && !paths.includes(link)) { linked.add(link); queue.push(link); }
     } catch {
-      return;
+      return false;
     }
   }
+  return true;
 }
 
 self.addEventListener("message", (event) => {
   const message = event.data || {};
   const reply = (value) => event.ports[0] && event.ports[0].postMessage(value);
   if (message.type === "account") event.waitUntil(setAccount(String(message.id || "")).then(() => reply(true)));
+  if (message.type === "fromCopy") reply(Boolean(event.source) && copies.delete(event.source.id));
+  if (message.type === "openCopy") event.waitUntil(account().then(async (user) => {
+    const key = pageKey(String(message.url));
+    const cache = user ? await caches.open(PAGES + user) : null;
+    const here = Boolean(cache && ((await cache.match(key)) || (await cache.match(key, { ignoreSearch: true }))));
+    if (here) wanted.add(key);
+    reply(here);
+  }).catch(() => reply(false)));
   if (message.type === "prepare" && Array.isArray(message.paths)) {
-    preparing = preparing.then(() => prepare(message.paths.filter((path) => typeof path === "string" && path.startsWith("/")), Boolean(message.onlyMissing))).catch(() => {});
-    event.waitUntil(preparing.then(() => reply(true)));
+    preparing = preparing.then(() => prepare(message.paths.filter((path) => typeof path === "string" && path.startsWith("/")), Boolean(message.cards))).catch(() => false);
+    event.waitUntil(preparing.then(reply));
   }
 });

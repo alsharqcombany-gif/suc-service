@@ -6,12 +6,16 @@ import { fill } from "@/components/fleet/format";
 import { ProgressiveList } from "@/components/layout/load-more";
 import type { AuditPage } from "@/features/audit/store";
 import type { AuditRecord } from "@/features/audit/types";
-import type { DeveloperAccount, DeveloperAccountRoleFilter, DeveloperAccountsPage, DeveloperActivityFilter, DeveloperSystemSummary } from "@/features/developer/server";
+import type { DeveloperAccount, DeveloperAccountRoleFilter, DeveloperAccountsPage, DeveloperActivityFilter, DeveloperRecentActivity } from "@/features/developer/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { SystemHealth } from "@/features/developer/health";
 import { ROLE_BY_KEY, type SystemRoleKey } from "@/lib/roles";
+import { AccountSwitch } from "@/components/view-as/account-switch";
+import type { ViewAsOptions } from "@/features/view-as/server";
+import type { DeveloperWaiting } from "@/features/developer/waiting";
 import { SystemHealthPanel } from "./system-health-panel";
+import { DeveloperWaitingCard } from "./waiting-card";
 import { Card } from "@/components/layout/card";
 import { SAUDI_TIME_ZONE } from "@/components/fleet/format";
 
@@ -34,44 +38,30 @@ function href(path: string, params: Record<string, string | number | null | unde
   return text ? `${path}?${text}` : path;
 }
 
-/** Developer console home: live health first, then recent activity and configuration. */
-export function DeveloperOverview({ locale, messages, summary, health }: CommonProps & { summary: DeveloperSystemSummary; health: SystemHealth }) {
+/** Developer console home: live health first, then recent activity and what waits for an answer. */
+export function DeveloperOverview({ locale, messages, activity, waiting, health, viewAs }: CommonProps & { activity: DeveloperRecentActivity; waiting: DeveloperWaiting; health: SystemHealth; /** "Switch account" choices; null when they could not be loaded. */ viewAs: ViewAsOptions | null }) {
   const copy = messages.developerPage;
   const ui = copy.console;
-  const numberFormat = new Intl.NumberFormat(locale);
-  const status = (value: boolean) => <span className={`status sm ${value ? "tone-success" : "tone-warning"}`}>{value ? copy.connected : copy.unavailable}</span>;
-  const auditStatus = summary.auditMode === "memory" ? <span className="status sm tone-warning">{copy.memoryOnly}</span> : status(summary.auditConnected && summary.auditMode === "database");
   return <>
-    <DashboardHeader title={copy.overviewTitle} description={copy.overviewDescription} messages={messages} showControls={false} showHeaderImage={false} />
+    {/* The full header of every role's dashboard: car, search, bell, language and "Switch account" (user request 2026-12-28). */}
+    <DashboardHeader title={copy.overviewTitle} description={copy.overviewDescription} messages={messages} notificationsHref="/notifications"
+      filters={<div className="intro-account-switch-wrap"><AccountSwitch messages={messages} options={viewAs} /></div>} />
     <SystemHealthPanel locale={locale} messages={messages} initial={health} />
 
     <section className="content-grid developer-overview-grid">
-      <Card as="article" className="developer-recent-panel" titleId="developer-recent-title" title={ui.activityRecentTitle} description={copy.activityDescription} actions={<Link className="text-link" href="/activity">{ui.viewAll} <span aria-hidden="true">{locale === "ar" || locale === "ur" ? "←" : "→"}</span></Link>} aria-labelledby="developer-recent-title">{summary.recentActivity?.items.length ? (
+      <Card as="article" className="developer-recent-panel" titleId="developer-recent-title" title={ui.activityRecentTitle} description={copy.activityDescription} actions={<Link className="text-link" href="/activity">{ui.viewAll} <span aria-hidden="true">{locale === "ar" || locale === "ur" ? "←" : "→"}</span></Link>} aria-labelledby="developer-recent-title">{activity.page?.items.length ? (
           <ProgressiveList className="developer-activity-list" id="developer-recent-list" pageSize={5} locale={locale} messages={messages}>
-            {summary.recentActivity.items.map((record) => <ActivityRow key={record.id} record={record} actorNames={summary.actorNames} locale={locale} messages={messages} />)}
+            {activity.page.items.map((record) => <ActivityRow key={record.id} record={record} actorNames={activity.actorNames} locale={locale} messages={messages} />)}
           </ProgressiveList>
         ) : (
-          <div className="empty-state centered developer-empty"><strong>{summary.auditConnected ? copy.activityEmpty : copy.activityError}</strong>
-            {!summary.auditConnected ? <p>{copy.activityNotConfigured}</p> : null}
+          <div className="empty-state centered developer-empty"><strong>{activity.page ? copy.activityEmpty : copy.activityError}</strong>
+            {!activity.page ? <p>{copy.activityNotConfigured}</p> : null}
           </div>
         )}</Card>
 
-      <Card as="article" className="developer-system-panel" titleId="developer-system-title" title={ui.configTitle} description={copy.statusTitle} aria-labelledby="developer-system-title"><dl className="developer-config-list">
-          <ConfigRow label={copy.authLabel}>{status(summary.authConnected)}</ConfigRow>
-          <ConfigRow label={copy.auditLabel}>{auditStatus}</ConfigRow>
-          <ConfigRow label={copy.retentionLabel}>{copy.retentionDays}</ConfigRow>
-          <ConfigRow label={copy.versionLabel}><code>{summary.version}</code></ConfigRow>
-          <ConfigRow label={copy.runtimeLabel}><code>{summary.runtime}</code></ConfigRow>
-          <ConfigRow label={copy.localesLabel}>{summary.locales.join(" · ")}</ConfigRow>
-          <ConfigRow label={copy.rolesLabel}>{numberFormat.format(summary.roleCount)}</ConfigRow>
-          <ConfigRow label={copy.permissionsLabel}>{numberFormat.format(summary.developerPermissionCount)}</ConfigRow>
-        </dl></Card>
+      <DeveloperWaitingCard locale={locale} messages={messages} initial={waiting} />
     </section>
   </>;
-}
-
-function ConfigRow({ label, children }: Readonly<{ label: string; children: ReactNode }>) {
-  return <div className="developer-config-row"><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
 /** Previous / "Page X of Y" / Next, shown above and below long tables. */
@@ -265,6 +255,8 @@ function activityAction(record: AuditRecord, labels: Messages["developerPage"]["
     "security.access_denied": labels.accessDenied,
     "audit.logs_viewed": labels.auditViewed,
     "notification.announcement_sent": labels.announcementSent,
+    "settings.changed": labels.settingsChanged,
+    "system.job_started": labels.jobStarted,
   };
   return labelByAction[record.action] ?? record.action;
 }

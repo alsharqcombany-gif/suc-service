@@ -58,7 +58,7 @@ import { mayWrite } from "@/features/auth/permissions";
 import { useNotificationPulse } from "@/components/layout/notification-pulse";
 import { NotificationPopups } from "@/components/layout/notification-popups";
 import type { PulseArrival } from "@/features/notifications/model";
-import { HeaderInbox, HeaderInboxProvider } from "@/components/layout/header-inbox";
+import { HeaderBellCount, HeaderInbox, HeaderInboxProvider } from "@/components/layout/header-inbox";
 import { GlobalSearchProvider } from "@/components/layout/global-search";
 import { MobileTopbarSearch } from "@/components/layout/mobile-topbar-search";
 import type { FeedLinkSection } from "@/components/admin/feed-item-href";
@@ -90,6 +90,8 @@ type AppShellProps = Readonly<{
   taskOnly?: boolean;
   /** Offline work for this account (`page-shell.tsx`); null where it is off. */
   offline?: OfflineSetup | null;
+  /** The Developer closed the system to staff (`page-shell.tsx`); told to the Admin and the Developer, who still see it. */
+  maintenance?: boolean;
 }>;
 
 function AdminNavigationIcon({ page }: Readonly<{ page: AdminPageKey }>) {
@@ -152,9 +154,16 @@ function SupervisorNavigationIcon({ page }: Readonly<{ page: SupervisorPageKey |
   return <AdminNavigationIcon page={icons[page]} />;
 }
 
+function SettingsIcon() {
+  return <><path d="M4 7h9M19 7h1M4 17h1M11 17h9" /><circle cx="16" cy="7" r="3" /><circle cx="8" cy="17" r="3" /></>;
+}
+
 function DeveloperNavigationIcon({ page }: Readonly<{ page: DeveloperPageKey }>) {
+  if (page === "notifications") return <AdminNavigationIcon page="notifications" />;
   if (page === "users") return <><path d="M16 20v-1.5a4.5 4.5 0 0 0-4.5-4.5h-3A4.5 4.5 0 0 0 4 18.5V20" /><circle cx="10" cy="7" r="4" /><path d="M20 20v-1.5a4.5 4.5 0 0 0-3-4.25M16 3.2a4 4 0 0 1 0 7.6" /></>;
+  if (page === "settings") return <SettingsIcon />;
   if (page === "activity") return <><path d="M3 12h4l3-8 4 16 3-8h4" /></>;
+  if (page === "tables") return <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9.5h18M3 15h18M9 9.5V20" /></>;
   return <><rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="13" y="3" width="8" height="5" rx="1.5" /><rect x="13" y="10" width="8" height="11" rx="1.5" /><rect x="3" y="13" width="8" height="8" rx="1.5" /></>;
 }
 
@@ -187,7 +196,7 @@ export function AppShell({ offline = null, ...props }: AppShellProps) {
   return <OfflineProvider setup={offline} messages={props.messages.offline}><ShellFrame {...props} /></OfflineProvider>;
 }
 
-function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeApplicationsPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeSettings = false, activeFieldPage, user, taskOnly = false }: Omit<AppShellProps, "offline">) {
+function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeApplicationsPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeSettings = false, activeFieldPage, user, taskOnly = false, maintenance = false }: Omit<AppShellProps, "offline">) {
   const tx = useContentText();
   const currentRole = activeRole ?? user.role ?? "followup";
   // Changes made by others show at once (user request 2026-12-21): the badges, the feed, and the page itself.
@@ -218,6 +227,16 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
   /** A page's own badge (rules in `features/navigation/model.ts`), else the shared ones. */
   const badge = (key: NavBadgeKey, label: string) => <NavCount value={badges?.[key]} label={label} />;
   const badgeLabels = messages.navigation.badges;
+  /** The Developer's own pages; Settings comes last, like the Admin's. */
+  const developerLink = (page: DeveloperPageKey) => {
+    const active = activeDeveloperPage === page;
+    return (
+      <Link className={active ? "active" : ""} href={getDeveloperPagePath(locale, page)} aria-current={active ? "page" : undefined} key={page} onClick={() => setMobileOpen(false)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><DeveloperNavigationIcon page={page} /></svg>
+        {messages.navigation.developerPages[page]}{page === "users" ? badge("accountRequests", badgeLabels.accountRequests) : page === "notifications" ? badge("systemEvents", badgeLabels.systemEvents) : null}
+      </Link>
+    );
+  };
   const adminNavCount = (page: AdminPageKey) => {
     switch (page) {
       case "trips": return badge("onTheRoad", badgeLabels.onTheRoad);
@@ -348,6 +367,7 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
       {/* Header bell and chat icon (2026-12-13): the same pulse as the sidebar badges, for roles with a notifications feed.
           Around the whole shell so the mobile top bar (2026-12-14) and the page headers share it. */}
       <HeaderInboxProvider value={feedEnabled ? { locale, pulse, linkSection: feedLinkSection(currentRole), canChat: user.permissions.includes("communications:manage") } : null}>
+      <HeaderBellCount.Provider value={badges?.systemEvents ?? 0}>
       <GlobalSearchProvider value={user.role ? { locale, messages, role: user.role } : null}>
       <AuthSessionListener locale={locale} />
       {/* Phones and tablets: app bar with the menu button (hidden on desktop by CSS); name and role, no logo (user request 2026-12-14). */}
@@ -375,7 +395,7 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
             the page header capsule and the drawer's profile card are hidden at this width (responsive.css). */}
         <div className="mobile-topbar-actions">
           <MobileTopbarSearch messages={messages} />
-          <div className="mobile-topbar-inbox"><HeaderInbox messages={messages} /></div>
+          <div className="mobile-topbar-inbox"><HeaderInbox messages={messages} fallbackHref={user.role === "developer" ? getDeveloperPagePath(locale, "notifications") : undefined} /></div>
           <ProfileMenu
             variant="topbar"
             locale={locale}
@@ -406,16 +426,8 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
 
         <nav className="nav" aria-label={messages.navigation.label}>
           {user.role === "developer" ? <>
-            {DEVELOPER_PAGE_KEYS.map((page) => {
-              const active = activeDeveloperPage === page;
-              return (
-                <Link className={active ? "active" : ""} href={getDeveloperPagePath(locale, page)} aria-current={active ? "page" : undefined} key={page} onClick={() => setMobileOpen(false)}>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><DeveloperNavigationIcon page={page} /></svg>
-                  {messages.navigation.developerPages[page]}{page === "users" ? badge("accountRequests", badgeLabels.accountRequests) : null}
-                </Link>
-              );
-            })}
-            {/* No notifications for the Developer (user decision 2026-12-26), so no header chat icon either: this link opens the chat with the Admin. */}
+            {DEVELOPER_PAGE_KEYS.filter((page) => page !== "settings").map(developerLink)}
+            {/* The Developer has no notifications feed, so its bell is a link to its own page about the system (2026-12-28) and there is no header chat icon: this link opens the chat with the Admin. */}
             <Link className={onDeveloperMessages ? "active" : ""} href={getAdminPagePath(locale, "communications")} aria-current={onDeveloperMessages ? "page" : undefined} onClick={() => setMobileOpen(false)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page="communications" /></svg>
               {messages.navigation.adminPages.communications}
@@ -424,6 +436,7 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
               <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page="support" /></svg>
               {messages.navigation.adminPages.support}{supportBadge}
             </Link>
+            {developerLink("settings")}
           </> : user.role === "admin" ? <>{ADMIN_PAGE_KEYS.map((page) => (
             <Link
             className={!activeProfile && activeAdminPage === page ? "active" : ""}
@@ -439,7 +452,7 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
           ))}
             {/* The system settings (moved here from the profile menu, user request 2026-12-23). */}
             <Link className={activeSettings ? "active" : ""} href={getLocalizedPath(locale, "account-settings")} aria-current={activeSettings ? "page" : undefined} onClick={() => setMobileOpen(false)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9" /><circle cx="16" cy="7" r="3" /><circle cx="8" cy="17" r="3" /></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><SettingsIcon /></svg>
               {messages.onboarding.settingsTitle}
             </Link>
           </> : user.role === "followup" ? (["dashboard", ...FOLLOWUP_PAGE_KEYS] as const).map((page) => {
@@ -535,6 +548,13 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
             </a>
           </div>
         ) : null}
+        {maintenance && !user.viewedBy ? (
+          <div className="view-as-banner is-warning" role="status">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3M12 15v2" /></svg>
+            <p><strong>{messages.navigation.maintenance.title}</strong><span>{messages.navigation.maintenance.note}</span></p>
+            {user.role === "developer" && activeDeveloperPage !== "settings" ? <Link className="btn primary sm" href="/settings">{messages.navigation.maintenance.open}</Link> : null}
+          </div>
+        ) : null}
         <main>
           <OfflineBar />
           {/* The Developer only looks at the field dashboards (R2, 2026-12-22): the server refuses its field writes, and the pages hide them. */}
@@ -548,6 +568,7 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
       </div>
       {feedEnabled && !user.viewedBy ? <NotificationPopups arrival={arrival} alarm={pulse?.alarm ?? null} userId={user.id} locale={locale} messages={messages} linkSection={feedLinkSection(currentRole)} /> : null}
       </GlobalSearchProvider>
+      </HeaderBellCount.Provider>
       </HeaderInboxProvider>
     </div>
   );

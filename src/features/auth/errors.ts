@@ -29,6 +29,7 @@ export const AUTH_ERROR_CODES = [
   "contactRequired",
   "invalidIdentifier",
   "phoneLoginUnavailable",
+  "registrationClosed",
   "setupRequired",
   "unavailable",
 ] as const;

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useServerView } from "@/components/offline/server-link";
 import { MovementHistoryMap } from "@/components/admin/movement-history-map";
 import { fetchHistoryRoute } from "@/features/tracking/actions";
 import { formatDuration } from "@/features/tracking/diagnostics";
@@ -85,9 +86,11 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
     if (window.matchMedia("(max-width: 1100px)").matches) mapRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  const openView = useServerView();
   function goToMonth(key: string | null) {
     if (!key) return;
-    startNavigation(() => router.push(`${base}/history?month=${key}`));
+    const href = `${base}/history?month=${key}`;
+    openView(href, () => startNavigation(() => router.push(href)));
   }
 
   const monthTitle = monthFormat.format(history.month.start + 15 * 24 * 60 * 60_000);

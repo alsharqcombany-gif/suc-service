@@ -12,11 +12,14 @@ import {
   toInternalPath,
 } from "@/features/auth/clean-routes";
 import { loginPath } from "@/features/auth/routes";
+import { worksInMaintenance } from "@/features/controls/model";
+import { readControls } from "@/features/controls/server";
 import { getDirection, getLocalizedPath, type Locale } from "@/i18n/config";
 import { STATUS_TEXT } from "@/i18n/status-text";
 import { REGISTRATION_DEVICE_COOKIE } from "@/features/registration/device";
 import { decodeViewAs, isViewReferer, stripViewPrefix, viewAsActive, VIEW_AS_COOKIE, VIEW_AS_HEADER, withViewPrefix } from "@/features/view-as/model";
 import { mayKeepPage, OFFLINE_PAGE_HEADER, offlineRoles } from "@/features/offline/switch";
+import { serviceReachable } from "@/lib/supabase/reachable";
 import { updateSupabaseSession, withSessionCookies } from "@/lib/supabase/proxy";
 
 /**
@@ -74,7 +77,16 @@ export async function proxy(request: NextRequest) {
   // refresh home. Pages still authorize every request; a page the role may not open redirects there.
 
   // The Auth server did not answer: say so instead of sending a signed-in person to sign in again.
-  if (session.unavailable && !isPublicPath(pathname)) return finish(unavailableResponse(locale));
+  if (session.unavailable && !isPublicPath(pathname)) return finish(noticeResponse(locale, "unavailable"));
+
+  const read = session.userId ? await readControls() : null;
+  // The database cannot be reached (user report 2026-12-28): said before the page starts, while the answer can still be a failure.
+  // A page that fails half-way arrives as a success, and the device would not open its own copy (`public/sw.js`).
+  if (read && !read.answered && request.method === "GET" && !isPublicPath(pathname) && !(await serviceReachable())) return finish(noticeResponse(locale, "unavailable"));
+
+  // Closed by the Developer (user request 2026-12-28). The Admin and the Developer stay in; the server refuses the others' requests too.
+  const controls = read?.controls ?? null;
+  if (controls?.maintenance && session.role && !worksInMaintenance(session.role) && !isPublicPath(pathname)) return finish(noticeResponse(locale, "maintenance"));
 
   if (!session.userId) {
     if (pathname === "/") return redirectTo(getLocalizedPath(locale, "login"));
@@ -108,7 +120,7 @@ export async function proxy(request: NextRequest) {
   const response = finish(NextResponse.rewrite(internal, { request: { headers } }));
 
   // Marks a page the device may keep for opening without a connection (`public/sw.js`), and whose it is.
-  if (session.userId && !inView && offlineRoles(process.env.OFFLINE_MODE)(session.role) && mayKeepPage(pathname)) response.headers.set(OFFLINE_PAGE_HEADER, session.userId);
+  if (session.userId && !inView && offlineRoles(controls?.offline)(session.role) && mayKeepPage(pathname)) response.headers.set(OFFLINE_PAGE_HEADER, session.userId);
 
   // Signed in (approval completed, or another account): the device link is obsolete.
   if (waitingDevice && session.userId) response.cookies.delete(REGISTRATION_DEVICE_COOKIE);
@@ -116,14 +128,19 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-/** A plain page: the app's own pages need the session that could not be read. The retry link opens the same address. */
-function unavailableResponse(locale: Locale): NextResponse {
-  const text = STATUS_TEXT[locale];
+/** A forced refresh (Ctrl+Shift+R) goes past the device's copies (`public/sw.js`): loaded once more, as usual, the copy opens. */
+const TRY_COPY = `<script>(function(){try{var w=navigator.serviceWorker,k="suc-forced",t=+sessionStorage.getItem(k)||0;if(w&&!w.controller&&Date.now()-t>30000)w.getRegistration("/").then(function(r){if(r&&r.active){sessionStorage.setItem(k,Date.now());location.reload()}})}catch(e){}})()</script>`;
+
+/** A plain page: the app's own pages need the session that could not be read, or are closed for maintenance (it looks again by itself: every minute then, else every 10 seconds). The retry link opens the same address. */
+function noticeResponse(locale: Locale, kind: "unavailable" | "maintenance"): NextResponse {
+  const words = STATUS_TEXT[locale];
+  const closed = kind === "maintenance";
+  const text = { title: closed ? words.maintenanceTitle : words.title, description: closed ? words.maintenanceDescription : words.description, retry: words.retry };
   return new NextResponse(
-    `<!doctype html><html lang="${locale}" dir="${getDirection(locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SUC Services</title></head>`
+    `<!doctype html><html lang="${locale}" dir="${getDirection(locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="${closed ? 60 : 10}"><title>SUC Services</title></head>`
     + `<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f6f9;color:#14213d;font:16px/1.7 Tahoma,sans-serif;text-align:center"><main style="max-width:420px;padding:24px"><h1 style="font-size:22px">${text.title}</h1><p>${text.description}</p>`
-    + `<p><a href="" style="display:inline-block;padding:10px 28px;border-radius:12px;background:#253d93;color:#fff;text-decoration:none">${text.retry}</a></p></main></body></html>`,
-    { status: 503, headers: { "content-type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "Retry-After": "10" } },
+    + `<p><a href="" style="display:inline-block;padding:10px 28px;border-radius:12px;background:#253d93;color:#fff;text-decoration:none">${text.retry}</a></p></main>${closed ? "" : TRY_COPY}</body></html>`,
+    { status: 503, headers: { "content-type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "Retry-After": closed ? "60" : "10", ...(closed ? { "X-Suc-Closed": "1" } : {}) } },
   );
 }
 

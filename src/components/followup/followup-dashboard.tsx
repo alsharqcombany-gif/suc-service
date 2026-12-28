@@ -27,12 +27,14 @@ import type { ActivityFilter, ActivityPage, DelayQueue, FollowupDashboardData } 
 import { ActivityFeed } from "@/components/dashboard/activity-feed";
 import { DelayList, ExtensionDecisions } from "@/components/delays/delay-list";
 import { TabbedCard } from "@/components/layout/tabs";
+import { holdRequestsTab } from "@/components/followup/hold-requests-tab";
+import type { HoldRequest } from "@/features/work/holds";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
 import { HeaderInbox } from "@/components/layout/header-inbox";
 import { faultTypeLabel } from "@/features/maintenance/fault-types";
-import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
+import { useRefreshButton, useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
 import { Card } from "@/components/layout/card";
 import { useContentText } from "@/components/i18n/content-text";
@@ -56,8 +58,8 @@ type Props = Readonly<{
   initialPeriod: DashboardPeriod;
   /** Links the viewer may open; omitted when their permissions do not allow the page. */
   links: Readonly<{ vehicles?: string; cards?: string; notifications?: string; centers?: string; trips?: string }>;
-  /** Workers' requests for a further hold on their task. */
-  holdRequests?: ReactNode;
+  /** Workers' requests to pause their task for an urgent one; null when unavailable, omitted when the viewer does not decide them. */
+  holdRequests?: HoldRequest[] | null;
 }>;
 
 /** First batch and each "Load more" (2026-12-16) of the vehicles table and the support queue (the activity: ACTIVITY_PAGE_SIZE, from the server). */
@@ -73,7 +75,7 @@ function Dots() {
 type Metric = Readonly<{ key: string; label: string; value: ReactNode; notes: [string, string][]; href?: string; title?: string }>;
 
 /** Follow-up dashboard (design: prime-branch-design/new dash, #dashboard-view). Every figure comes from `data`; no costs are received. */
-export function FollowupDashboard({ locale, messages, data, queue, activity, activityFilter, decisions, feed, initialBranch, initialPeriod, links, holdRequests = null }: Props) {
+export function FollowupDashboard({ locale, messages, data, queue, activity, activityFilter, decisions, feed, initialBranch, initialPeriod, links, holdRequests }: Props) {
   const tx = useContentText();
   const copy = messages.monitor.dashboard;
   const fleet = messages.fleet;
@@ -89,6 +91,7 @@ export function FollowupDashboard({ locale, messages, data, queue, activity, act
   // Never earlier than the data itself (after a refresh the data is newer than the last tick).
   const clock = Math.max(tick, generatedAt);
   const [refreshing, startRefresh] = useTransition();
+  const refreshNow = useRefreshButton(startRefresh);
   const searchInput = useRef<HTMLInputElement>(null);
 
   // Relative "last updated" label, and a quiet refresh while the page is visible.
@@ -186,7 +189,7 @@ export function FollowupDashboard({ locale, messages, data, queue, activity, act
           {DASHBOARD_PERIODS.map((days) => <option key={days} value={days}>{periodLabel[days]}</option>)}
         </select>
       </label>
-      <button type="button" className="intro-last-updated followup-refresh" onClick={() => startRefresh(() => router.refresh())} disabled={refreshing} title={copy.refresh} aria-label={`${copy.refresh} · ${fill(copy.updated, { time: format.ago(data.generatedAt, clock) })}`}>
+      <button type="button" className="intro-last-updated followup-refresh" onClick={refreshNow} disabled={refreshing} title={copy.refresh} aria-label={`${copy.refresh} · ${fill(copy.updated, { time: format.ago(data.generatedAt, clock) })}`}>
         <svg viewBox="0 0 24 24" aria-hidden="true" className={refreshing ? "is-spinning" : undefined}><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2" /></svg>
         <span aria-live="polite">{refreshing ? copy.refreshing : fill(copy.updated, { time: format.ago(data.generatedAt, clock) })}</span>
       </button>
@@ -258,7 +261,6 @@ export function FollowupDashboard({ locale, messages, data, queue, activity, act
       </section>
 
       <section className="content-grid">
-        {holdRequests}
         <Card as="article" span className="followup-vehicles-panel" id="followup-vehicles" aria-busy={refreshing} title={copy.table.title} description={<>{copy.table.description}{allRows.length ? ` · ${fill(copy.table.shown, { count: n(rows.length) })}` : ""}</>} actions={<div className="followup-table-tools">
               {allRows.length > 0 ? (
                 <div className="followup-table-filters" role="group" aria-label={copy.table.filters.label}>
@@ -348,7 +350,7 @@ export function FollowupDashboard({ locale, messages, data, queue, activity, act
       </section>
 
       <section className="content-grid">
-        {/* Two tabs (user request 2026-12-15): Activities and Extension requests; the requests left the Support card. */}
+        {/* Tabs (user requests 2026-12-15, 2026-12-28): Activities, Extension requests, and Urgent task requests. */}
         <TabbedCard
           id="followup-activity"
           sizeKey={`${branchId}|${period}`}
@@ -387,6 +389,7 @@ export function FollowupDashboard({ locale, messages, data, queue, activity, act
                 </div>
               ),
             },
+            ...holdRequestsTab(locale, messages, holdRequests),
           ]}
         />
 

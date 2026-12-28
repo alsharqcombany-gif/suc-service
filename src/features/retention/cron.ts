@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { runJob, type AppJob } from "./jobs";
 
 /** Shared by the app's daily jobs (vercel.json `crons`). Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`. */
 
@@ -18,14 +18,8 @@ export function refuseCron(request: Request): NextResponse | null {
   return null;
 }
 
-/** Records the run for the Developer's System health and answers with its figures; a failure answers 500, so Vercel's log shows it too. */
-export async function finishCron(job: "file_retention" | "account_erasure" | "translations", startedAt: Date, details: Record<string, unknown>, errors: readonly string[]): Promise<NextResponse> {
-  const failed = errors.length > 0;
-  if (failed) console.error(JSON.stringify({ level: "error", source: `cron:${job}`, errors: errors.slice(0, 10) }));
-  const logged = await createSupabaseAdminClient().rpc("record_app_job_run", {
-    p_job: job, p_status: failed ? "failed" : "succeeded", p_started_at: startedAt.toISOString(),
-    p_details: { ...details, duration_ms: Date.now() - startedAt.getTime() }, p_error: failed ? errors.join("; ") : null,
-  }).then((result) => result.error?.code ?? null, () => "unreachable");
-  if (logged) console.error(JSON.stringify({ level: "error", source: `cron:${job}`, message: "run not recorded", code: logged }));
-  return cronAnswer({ ok: !failed && !logged, ...details, ...(failed ? { errors } : {}) }, failed || logged ? 500 : 200);
+/** Runs the job, records the run and answers with its figures; a failure answers 500, so Vercel's log shows it too. */
+export async function answerCron(job: AppJob): Promise<NextResponse> {
+  const { ok, details, errors } = await runJob(job);
+  return cronAnswer({ ok, ...details, ...(errors.length > 0 ? { errors } : {}) }, ok ? 200 : 500);
 }

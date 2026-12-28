@@ -2,10 +2,18 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { useOffline } from "@/components/offline/offline-provider";
 import { LiveTask } from "@/features/live/task";
 import { liveState, onLive } from "./live-connection";
 import { browserLiveEnv } from "./live-updates";
 import { pageReadAt, refreshPage } from "./page-refresh";
+
+/** The refresh a person presses: says so when there is no connection to read from. `run`: the button's transition. */
+export function useRefreshButton(run: (refresh: () => void) => void): () => void {
+  const router = useRouter();
+  const offline = useOffline();
+  return () => (offline && !offline.state.online ? offline.needsConnection() : run(() => router.refresh()));
+}
 
 type Options = Readonly<{
   /** Off: no timer (for example a past month that never changes). Default on. */

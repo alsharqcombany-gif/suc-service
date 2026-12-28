@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, MegaphoneIcon, PlusIcon, SendIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
+import { useOffline } from "@/components/offline/offline-provider";
 import { announce, announcementAudience } from "@/features/notifications/announcement-actions";
 import { ANNOUNCEMENT_BODY_MAX, ANNOUNCEMENT_ROLES, ANNOUNCEMENT_TITLE_MAX, audienceSize, isWholeSystem, type AnnouncementError, type AudienceCounts } from "@/features/notifications/announcements";
 import type { Locale } from "@/i18n/config";
@@ -18,9 +19,10 @@ export function AnnouncementButton({ locale, messages }: Props) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
+  const offline = useOffline();
   return (
     <>
-      <button type="button" className="btn compact primary" title={copy.button} aria-label={copy.button} aria-haspopup="dialog" onClick={() => setOpen(true)}><PlusIcon /><span>{copy.button}</span></button>
+      <button type="button" className="btn compact primary" title={copy.button} aria-label={copy.button} aria-haspopup="dialog" onClick={() => (offline && !offline.state.online ? offline.needsConnection() : setOpen(true))}><PlusIcon /><span>{copy.button}</span></button>
       <FleetModal open={open} onClose={() => setOpen(false)} busy={busy} titleId="announcement-title" title={copy.title} description={copy.description}
         icon={<MegaphoneIcon />}>
         <AnnouncementForm locale={locale} messages={messages} busy={busy} setBusy={setBusy} onClose={() => setOpen(false)}

@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { fill } from "@/components/fleet/format";
 import { AdminDashboardFilters } from "@/components/dashboard/admin-dashboard-filters";
@@ -8,6 +7,7 @@ import type { ViewAsOptions } from "@/features/view-as/server";
 import type { FeedSummary } from "@/components/followup/followup-dashboard";
 import type { AdminDashboardData } from "@/features/monitor/server";
 import { DEFAULT_PERIOD } from "@/features/monitor/dashboard";
+import type { HoldRequest } from "@/features/work/holds";
 import type { Locale } from "@/i18n/config";
 import type { AdminDashboardMetricId, Messages } from "@/i18n/types";
 
@@ -22,8 +22,8 @@ type AdminDashboardProps = Readonly<{
   notificationCount?: number;
   /** "Switch account" choices: omitted without `accounts:view-as`; null when they could not be loaded. */
   viewAs?: ViewAsOptions | null;
-  /** Workers' requests for a further hold, above the reports. */
-  holdRequests?: ReactNode;
+  /** Workers' requests to pause their task for an urgent one: a tab of the activity card. */
+  holdRequests?: HoldRequest[] | null;
 }>;
 
 /**

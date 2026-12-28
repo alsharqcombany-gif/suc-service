@@ -43,7 +43,7 @@ import { isUnsent, needsPerson } from "@/features/offline/model";
 export type CommunicationsState =
   | { kind: "loading" }
   | { kind: "error"; reason: "forbidden" | "notConfigured" | "unavailable" | "viewOnly" }
-  | { kind: "ready"; currentUserId: string; contacts: CommunicationContact[]; directory?: ContactDirectory | null; groups: CommunicationGroup[]; pins?: ChatPin[]; isAdmin: boolean; threadFeatures: boolean };
+  | { kind: "ready"; currentUserId: string; contacts: CommunicationContact[]; directory?: ContactDirectory | null; groups: CommunicationGroup[]; pins?: ChatPin[]; isAdmin: boolean; messagesClosed?: boolean; threadFeatures: boolean };
 
 /** `initialContactId`: open this contact's conversation on load (e.g. from Admin Trips), if it is an eligible contact. */
 type Props = Readonly<{ messages: Messages; locale: Locale; state: CommunicationsState; retryHref?: string; initialContactId?: string; }>;
@@ -68,7 +68,7 @@ async function sendAttachment(chat: ChatRef, body: string, file: Blob, replyTo: 
     const data = (await response.json().catch(() => null)) as { message?: CommunicationMessage; error?: string } | null;
     if (response.ok && data?.message) return { ok: true, message: data.message };
     const error = data?.error;
-    return { ok: false, error: error === "forbidden" || error === "invalid" || error === "tooLarge" ? error : "failed" };
+    return { ok: false, error: error === "forbidden" || error === "invalid" || error === "tooLarge" || error === "messagesClosed" ? error : "failed" };
   } catch {
     return { ok: false, error: "failed" };
   }
@@ -475,7 +475,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
     const chat = chatOf(contactId);
     void record!([{ kind: "chat.send", payload: { [chat.kind === "group" ? "groupId" : "contactId"]: chat.id, body, replyTo: replyTo?.id ?? null }, files: file ? [{ field: "attachment", blob: file }] : [], label: body.slice(0, 60) || null, view: { replyTo } }], { onStored, ...(body ? { draft: `chat.send:${chat.id}` } : {}) }).then((sent) => {
       if (sent.ok) return;
-      if (file) return setSendError(sent.error === "forbidden" || sent.error === "invalid" || sent.error === "tooLarge" ? sent.error : "failed");
+      if (file) return setSendError(sent.error === "forbidden" || sent.error === "invalid" || sent.error === "tooLarge" || sent.error === "messagesClosed" ? sent.error : "failed");
       setOutgoing((current) => [...current, { id: crypto.randomUUID(), contactId, body, createdAt: new Date().toISOString(), replyTo, failed: true }]);
     });
   }
@@ -508,6 +508,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
       const result = await sendTextTo(chatOf(message.contactId), message.body, message.replyTo?.id ?? null);
       if (!result.ok) {
         setOutgoing((current) => current.map((entry) => (entry.id === message.id ? { ...entry, failed: true } : entry)));
+        if (result.error === "messagesClosed") setSendError(result.error);
         return;
       }
       setOutgoing((current) => current.filter((entry) => entry.id !== message.id));
@@ -593,6 +594,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
       setThread(kept ? { status: "ready", messages: [...kept.messages] } : { status: "error" });
       if (kept) setThreadNames(kept.names);
     };
+    if (!online) return void failed();
     void loadThread(chatOf(contactId)).then(
       (result) => {
         if (request !== requestRef.current) return;
@@ -879,7 +881,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
       <section className={`communications-layout chat-layout${selected ? " has-thread" : ""}${listCollapsed ? " is-list-collapsed" : ""}`} aria-label={copy.title}>
         <Card as="aside" kind="content" className="communications-list-panel" titleId="communications-list-title" title={copy.title} description={copy.listDescription} actions={<div className="communications-list-actions">
             <span className="status tone-brand communications-count" aria-label={copy.conversationCount.replace("{count}", String(conversationCount))}>{conversationCount}</span>
-            {isAdmin ? <button type="button" className="communications-icon-button is-quiet" onClick={() => setNewGroupOpen(true)} aria-label={copy.groupChat.newGroup} title={copy.groupChat.newGroup}><NewGroupIcon /></button> : null}
+            {isAdmin ? <button type="button" className="communications-icon-button is-quiet" onClick={() => (offline && !online ? offline.needsConnection() : setNewGroupOpen(true))} aria-label={copy.groupChat.newGroup} title={copy.groupChat.newGroup}><NewGroupIcon /></button> : null}
             <button type="button" className="communications-icon-button is-quiet communications-list-toggle" onClick={toggleList} aria-expanded={!listCollapsed} aria-controls="communications-list-body" aria-label={listCollapsed ? copy.expandList : copy.collapseList} title={listCollapsed ? copy.expandList : copy.collapseList}><SidebarIcon /></button>
           </div>} aria-labelledby="communications-list-title"><div className="communications-search-wrap communications-list-tools">
             <label className="search-control communications-search">
@@ -1018,7 +1020,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
               onDiscard={discard}
             />
           ) : (
-            <div className="communications-thread-empty" role={thread?.status === "error" ? "alert" : "status"} aria-busy={thread?.status === "loading" || undefined}>
+            <div className="communications-thread-empty" role={thread?.status === "error" && online ? "alert" : "status"} aria-busy={thread?.status === "loading" || undefined}>
               <span className="communications-empty-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.8 8.8 0 0 1-3.5-.7L4 20l1.2-3.5A7.2 7.2 0 0 1 4 12a7.5 7.5 0 0 1 8-7.5 7.5 7.5 0 0 1 8 7Z" /><path d="M8 12h.01M12 12h.01M16 12h.01" /></svg>
               </span>
@@ -1033,21 +1035,27 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
               ) : thread?.status === "loading" ? (
                 <strong>{copy.threadLoading}</strong>
               ) : thread?.status === "error" ? (
-                <>
-                  <strong>{copy.threadLoadError}</strong>
-                  <button className="btn secondary" type="button" onClick={() => openContact(selected.id)}>{copy.retry}</button>
-                </>
+                offline && !online ? (
+                  <><strong>{offline.copy.live.unreadTitle}</strong><p>{offline.copy.live.unreadChat}</p></>
+                ) : (
+                  <>
+                    <strong>{copy.threadLoadError}</strong>
+                    <button className="btn secondary" type="button" onClick={() => openContact(selected.id)}>{copy.retry}</button>
+                  </>
+                )
               ) : (
                 <><strong>{copy.noMessagesTitle}</strong><p>{copy.noMessagesDescription}</p></>
               )}
             </div>
           )}{/* The composer exists only for an open conversation one may write in. */}{selectedGroup?.closed ? (
             <p className="communications-send-error communications-closed-notice" role="status">{copy.groupChat.closedNotice}</p>
+          ) : selected && state.kind === "ready" && state.messagesClosed ? (
+            <p className="communications-send-error communications-closed-notice" role="status">{copy.messagesClosed}</p>
           ) : selected && !mustJoin ? (
             <>
               {sendError ? (
                 <p className="communications-send-error" role="alert">
-                  {sendError === "invalid" ? (image || voice ? copy.attachmentInvalid : copy.invalidMessage) : sendError === "tooLarge" ? copy.attachmentTooLarge : sendError === "forbidden" ? copy.forbidden : formError(copy.sendFailed)}
+                  {sendError === "invalid" ? (image || voice ? copy.attachmentInvalid : copy.invalidMessage) : sendError === "tooLarge" ? copy.attachmentTooLarge : sendError === "forbidden" ? copy.forbidden : sendError === "messagesClosed" ? copy.messagesClosed : formError(copy.sendFailed)}
                 </p>
               ) : null}
               {image ? (

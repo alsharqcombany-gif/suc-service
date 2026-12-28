@@ -30,7 +30,7 @@ const NAMESPACE_SEGMENTS: Readonly<Record<Namespace, ReadonlySet<string>>> = {
   // Applications Department (2026-12-22): Drivers and their trips.
   applications: new Set(["drivers", "trips", "notifications", "communications", "support"]),
   supervisor: new Set(["maintenance-cards", "workshops", "bank-account", "inventory", "trips", "communications", "notifications", "support"]),
-  developer: new Set(["users", "activity"]),
+  developer: new Set(["notifications", "users", "activity", "tables", "settings"]),
   field: new Set(["work", "excellence", "trips", "vehicle", "communications", "notifications"]),
 };
 
@@ -50,7 +50,6 @@ const ROLE_NAMESPACES: Readonly<Record<SystemRoleKey, readonly Namespace[]>> = {
 /** Segments that always use the shared (non-namespaced) page for these roles. */
 const SHARED_FOR_ROLE: Readonly<Partial<Record<SystemRoleKey, ReadonlySet<string>>>> = {
   admin: new Set(["notifications"]),
-  developer: new Set(["notifications"]),
   // The shared field dashboard (Worker, Driver) serves its pages from the shared tree.
   ...Object.fromEntries(FIELD_ROLE_KEYS.map((role) => [role, new Set(["support"])])),
 };

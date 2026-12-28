@@ -115,7 +115,7 @@ const CONFLICTS = new Set([
 /** How an error of the app's own functions is treated when the operation arrives later than it was recorded. */
 export function answerFor(error: string): "retry" | "wait" | "conflict" | "rejected" {
   if (error === "failed" || error === "unavailable") return "retry";
-  if (error === "activeTask") return "wait";
+  if (error === "activeTask" || error === "messagesClosed") return "wait";
   return CONFLICTS.has(error) ? "conflict" : "rejected";
 }
 

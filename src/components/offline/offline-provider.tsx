@@ -8,7 +8,8 @@ import { refreshPage } from "@/components/layout/page-refresh";
 import { NOT_NOW } from "@/features/live/task";
 import { getOfflineState, getServerOfflineState, onApplied, saveOps, startOffline, subscribeOffline, type OfflineState, type SaveOptions, type SaveResult } from "@/features/offline/client/engine";
 import type { NewOp, Owner } from "@/features/offline/client/db";
-import { forgetPages, keepPages, removeWorker, startWorker } from "@/features/offline/client/worker";
+import { connectionFailed, onConnection } from "@/features/offline/client/connection";
+import { forgetPages, keepPages, copyReplaced, openedFromCopy, removeWorker, startWorker } from "@/features/offline/client/worker";
 import { countOps } from "@/features/offline/model";
 import type { OfflineMessages } from "@/i18n/types";
 
@@ -54,6 +55,12 @@ export function OfflineProvider({ setup, messages, children }: Readonly<{ setup:
   const router = useRouter();
   const pathname = usePathname();
   const [failedAction, setFailedAction] = useState(false);
+  /** When something was last stored on the device: what the person pressed was kept, whatever else the page asked for then. */
+  const storedAt = useRef(0);
+  const save = useCallback((items: readonly NewOp[], options?: SaveOptions) => saveOps(items, {
+    ...options,
+    onStored: () => { storedAt.current = Date.now(); setFailedAction(false); options?.onStored?.(); },
+  }), []);
 
   useEffect(() => (userId ? startOffline({ userId, role, branchId }) : undefined), [userId, role, branchId]);
 
@@ -63,6 +70,24 @@ export function OfflineProvider({ setup, messages, children }: Readonly<{ setup:
     const timer = window.setTimeout(() => { void startWorker(userId, pages.split("\n")).catch(() => {}); }, 2_500);
     return () => window.clearTimeout(timer);
   }, [userId, on, pages, pathname]);
+
+  // Opened from its copy because the server could not make it: said as "no connection", and read again when that is over.
+  useEffect(() => {
+    if (!userId || !on) return;
+    let stop: (() => void) | undefined;
+    let ended = false;
+    void openedFromCopy().then((copied) => {
+      if (!copied || ended) return;
+      stop = onConnection((online) => {
+        if (!online) return;
+        stop?.();
+        copyReplaced();
+        void refreshPage(() => router.refresh());
+      });
+      connectionFailed();
+    }).catch(() => {});
+    return () => { ended = true; stop?.(); };
+  }, [userId, on, router]);
 
   // What was sent is now in the server's own data: read it, and keep the page as it is now.
   useEffect(() => {
@@ -85,7 +110,7 @@ export function OfflineProvider({ setup, messages, children }: Readonly<{ setup:
   // An action that needs the server got no answer (`public/sw.js`).
   useEffect(() => {
     if (!on || !("serviceWorker" in navigator)) return;
-    const heard = (event: MessageEvent<{ type?: string }>) => { if (event.data?.type === "suc-action-failed" && Date.now() - pressedAt < ASKED_WITHIN_MS) setFailedAction(true); };
+    const heard = (event: MessageEvent<{ type?: string }>) => { if (event.data?.type === "suc-action-failed" && Date.now() - pressedAt < ASKED_WITHIN_MS && Date.now() - storedAt.current > ASKED_WITHIN_MS) setFailedAction(true); };
     // What the page asks for by itself (counts, new messages) fails quietly: only an answer to a press is said.
     let pressedAt = 0;
     const pressed = () => { pressedAt = Date.now(); };
@@ -104,7 +129,7 @@ export function OfflineProvider({ setup, messages, children }: Readonly<{ setup:
   }, [failedAction]);
 
   const dataAt = setup?.dataAt ?? 0;
-  const value = useMemo<OfflineContext | null>(() => (userId ? { on, userId, dataAt, copy: messages, state, save: saveOps, liveFailed: failedAction, needsConnection: () => setFailedAction(true) } : null), [userId, on, dataAt, messages, state, failedAction]);
+  const value = useMemo<OfflineContext | null>(() => (userId ? { on, userId, dataAt, copy: messages, state, save, liveFailed: failedAction, needsConnection: () => setFailedAction(true) } : null), [userId, on, dataAt, messages, state, save, failedAction]);
   return (
     <Context.Provider value={value}>
       {children}

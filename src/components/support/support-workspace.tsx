@@ -38,6 +38,7 @@ import { OnDeviceRows } from "@/components/offline/on-device";
 import { useOffline } from "@/components/offline/offline-provider";
 import { FormDraft } from "@/components/offline/form-draft";
 import { useFormError, useRecord } from "@/components/offline/use-local";
+import { keepTicket, ticketHere } from "@/features/offline/client/threads";
 import { isUnsent, type OfflineOp } from "@/features/offline/model";
 
 export type SupportState =
@@ -181,6 +182,9 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
     resolved: tickets.filter((ticket) => ticket.status === "resolved").length,
   };
   const selectedId = pane.kind === "ticket" ? pane.id : null;
+  const offline = useOffline();
+  const reader = offline?.userId ?? null;
+  const online = offline?.state.online ?? true;
   const selectedIdRef = useRef(selectedId);
   useEffect(() => { selectedIdRef.current = selectedId; }, [selectedId]);
 
@@ -225,17 +229,31 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
         if (window.matchMedia("(max-width: 760px)").matches) detailRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
       });
     }
+    /** Without a connection: the ticket as this device last read it. */
+    const failed = async (error: SupportError) => {
+      if (options?.quiet) return;
+      const kept = reader && error === "failed" ? await ticketHere(reader, ticketId).catch(() => null) : null;
+      if (request === requestRef.current) setDetail(kept ? { status: "ready", data: kept } : { status: "error", error });
+    };
+    if (!online) return void failed("failed");
     void fetchSupportTicket(ticketId).then(
       (result) => {
         if (request !== requestRef.current) return;
-        if (result.ok) showDetail(result.detail);
-        else if (!options?.quiet) setDetail({ status: "error", error: result.error });
+        if (!result.ok) return void failed(result.error);
+        showDetail(result.detail);
+        if (reader) void keepTicket(reader, result.detail).catch(() => {});
       },
-      () => {
-        if (request === requestRef.current && !options?.quiet) setDetail({ status: "error", error: "failed" });
-      },
+      () => void failed("failed"),
     );
-  }, [showDetail]);
+  }, [showDetail, reader, online]);
+
+  // A ticket that could not be shown without a connection is opened when it returns.
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    const returned = online && !wasOnline.current;
+    wasOnline.current = online;
+    if (returned && selectedId && detail?.status === "error") openTicket(selectedId);
+  }, [online, selectedId, detail, openTicket]);
 
   function startNewTicket() {
     requestRef.current++;
@@ -383,12 +401,14 @@ export function SupportWorkspace({ locale, messages, title, currentUserId, canMa
                   <p>{copy.detailDescription}</p>
                 </div>
               </header>
-              <div className="communications-thread-empty" role={detail?.status === "error" ? "alert" : "status"} aria-busy={detail?.status === "loading" || undefined}>
+              <div className="communications-thread-empty" role={detail?.status === "error" && online ? "alert" : "status"} aria-busy={detail?.status === "loading" || undefined}>
                 <span className="communications-empty-icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24"><path d="M4 13v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="12" width="4" height="7" rx="2" /><rect x="17" y="12" width="4" height="7" rx="2" /><path d="M17 19a5 3 0 0 1-5 3h-2" /></svg>
                 </span>
                 {detail?.status === "loading" ? (
                   <strong>{copy.detailLoading}</strong>
+                ) : detail?.status === "error" && selectedId && offline && !online ? (
+                  <><strong>{offline.copy.live.unreadTitle}</strong><p>{offline.copy.live.unreadTicket}</p></>
                 ) : detail?.status === "error" && selectedId ? (
                   <>
                     <strong>{detail.error === "notFound" ? copy.errors.notFound : copy.detailLoadError}</strong>

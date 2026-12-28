@@ -5,7 +5,8 @@ import type { FaultBasics } from "@/features/faults/server";
 import { DEFAULT_FAULT_ACTION, type FaultAction, type FaultReportCategory } from "@/features/faults/model";
 import { isOnline } from "./connection";
 import { readMeta, writeMeta } from "./db";
-import { forgetThreads } from "./threads";
+import { fetchOperationalFeed } from "@/features/notifications/actions";
+import { forgetRead, keepFeed } from "./threads";
 
 /** The service worker (`public/sw.js`): opens the prepared pages without a connection. */
 
@@ -15,10 +16,10 @@ const RENEW_MS = 6 * 60 * 60_000;
 /** The page in front of the person is kept again at most this often. */
 const KEEP_EVERY_MS = 60_000;
 
-function tell(worker: ServiceWorker, message: unknown): Promise<void> {
+function tell(worker: ServiceWorker, message: unknown): Promise<unknown> {
   return new Promise((resolve) => {
     const { port1, port2 } = new MessageChannel();
-    port1.onmessage = () => resolve();
+    port1.onmessage = (event: MessageEvent<unknown>) => resolve(event.data);
     worker.postMessage(message, [port2]);
   });
 }
@@ -26,6 +27,29 @@ function tell(worker: ServiceWorker, message: unknown): Promise<void> {
 async function active(): Promise<ServiceWorker | null> {
   if (!supported()) return null;
   return (await navigator.serviceWorker.ready).active;
+}
+
+let fromCopy: Promise<boolean> | null = null;
+/** This page is its kept copy: the server answered, but could not make the page. The worker answers once, so the answer is remembered here. */
+export function openedFromCopy(): Promise<boolean> {
+  const worker = supported() ? navigator.serviceWorker.controller : null;
+  fromCopy ??= worker ? tell(worker, { type: "fromCopy" }).then((answer) => answer === true) : Promise.resolve(false);
+  return fromCopy;
+}
+/** The page was read again from the server. */
+export const copyReplaced = () => { fromCopy = Promise.resolve(false); };
+
+/** The page in front of the person failed: whether the device has a copy, which the next loading of this address then opens. */
+export async function copyWanted(): Promise<boolean> {
+  // Not the page's controller: a forced refresh (Ctrl+Shift+R) has none, and the next loading does.
+  const worker = supported() ? (await navigator.serviceWorker.getRegistration("/"))?.active : null;
+  return Boolean(worker) && (await tell(worker!, { type: "openCopy", url: window.location.href })) === true;
+}
+
+/** Whether this very address, filter included, is kept on the device (`PAGES` in `public/sw.js`). */
+export async function pageHere(userId: string, href: string): Promise<boolean> {
+  const cache = await caches.open(`suc-pages-v1:${userId}`);
+  return (await cache.match(new URL(href, window.location.origin).href)) !== undefined;
 }
 
 let accountTold = "";
@@ -40,18 +64,23 @@ export async function startWorker(userId: string, pages: readonly string[]): Pro
     accountTold = userId;
   }
   const version = process.env.APP_VERSION ?? "";
-  const last = await readMeta<{ at: number; version: string }>(`prepared:${userId}`);
-  if (last && last.version === version && Date.now() - last.at < RENEW_MS) return keepPages([window.location.pathname + window.location.search]);
+  const last = await readMeta<{ at: number; version: string; pages?: string }>(`prepared:${userId}`);
+  if (last && last.version === version && last.pages === pages.join(" ") && Date.now() - last.at < RENEW_MS) return keepPages([window.location.pathname + window.location.search]);
   await prepareAll(userId, pages);
 }
 
 export async function prepareAll(userId: string, pages: readonly string[]): Promise<void> {
   const worker = await active();
   if (!worker || !isOnline()) return;
-  await tell(worker, { type: "prepare", paths: [...new Set([window.location.pathname + window.location.search, ...pages])] });
-  await writeMeta(`prepared:${userId}`, { at: Date.now(), version: process.env.APP_VERSION ?? "" });
+  const done = await tell(worker, { type: "prepare", paths: [...new Set([window.location.pathname + window.location.search, ...pages])], cards: true });
+  // The connection was lost half-way: prepared again next time.
+  if (done !== true) return;
+  await writeMeta(`prepared:${userId}`, { at: Date.now(), version: process.env.APP_VERSION ?? "", pages: pages.join(" ") });
   const basics = await readFaultBasics(document.documentElement.lang).catch(() => null);
   if (basics) await writeMeta(basicsKey(), basics);
+  // The bell opens without a connection too, even if it was never pressed before.
+  const feed = await fetchOperationalFeed().catch(() => null);
+  if (feed?.ok) await keepFeed(userId, feed.data);
 }
 
 const basicsKey = () => `faultBasics:${document.documentElement.lang}`;
@@ -73,7 +102,7 @@ export async function keepPages(paths: readonly string[], now = false): Promise<
 
 /** Signing out: no page of the account stays readable on the device. Unsent work does stay, unseen by others. */
 export async function forgetPages(userId: string): Promise<void> {
-  await forgetThreads(userId).catch(() => {});
+  await forgetRead(userId).catch(() => {});
   if (!supported() || !navigator.serviceWorker.controller) return;
   accountTold = "";
   await tell(navigator.serviceWorker.controller, { type: "account", id: "" });

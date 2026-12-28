@@ -25,7 +25,6 @@ import { loadAdminDashboard, reportMonitorError } from "@/features/monitor/serve
 import { loadPageHeaderContext } from "@/features/header/server";
 import { feedSummary } from "@/features/notifications/model";
 import { loadFeedFor, reportNotificationError } from "@/features/notifications/server";
-import { HoldRequestsCard } from "@/components/followup/hold-requests";
 import { listHoldRequests, reportHoldError } from "@/features/work/holds-server";
 import { loadTaskLock } from "@/features/availability/server";
 import { getMessages } from "@/i18n/dictionaries";
@@ -143,7 +142,7 @@ export async function RoleDashboardView({ locale, role, query, returnTo }: { loc
           notificationsHref={header.notificationsHref}
           notificationCount={header.notificationCount}
           viewAs={header.viewAs}
-          holdRequests={holds === undefined ? null : <HoldRequestsCard locale={locale} messages={messages} requests={holds} />}
+          holdRequests={holds}
         />
       </TranslatedContent>
     </AppShell>

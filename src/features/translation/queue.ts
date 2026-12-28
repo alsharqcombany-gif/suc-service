@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { after } from "next/server";
+import { loadControls } from "@/features/controls/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { translateTexts, translationConfigured } from "./google";
 import { groupJobs, type Job } from "./model";
@@ -26,6 +27,8 @@ export async function drainTranslations(budgetMs = BUDGET_MS): Promise<DrainResu
   let translated = 0;
   let requests = 0;
   if (!translationConfigured()) return { translated, requests, failures: ["not_configured"] };
+  // Switched off by the Developer: the texts wait in the queue and are translated once it is on again.
+  if (!(await loadControls()).translation) return { translated, requests, failures: [] };
   const client = createSupabaseAdminClient();
   const deadline = Date.now() + budgetMs;
   while (Date.now() < deadline) {

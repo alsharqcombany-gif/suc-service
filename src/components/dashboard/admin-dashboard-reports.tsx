@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { TabbedCard } from "@/components/layout/tabs";
 import { DASHBOARD_PAGE_SIZE } from "@/components/layout/load-more";
 import { ActivityFeed } from "@/components/dashboard/activity-feed";
@@ -11,6 +10,8 @@ import type { ActivityPage, AdminDashboardData, AdminDashboardFilter } from "@/f
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { Card } from "@/components/layout/card";
+import { holdRequestsTab } from "@/components/followup/hold-requests-tab";
+import type { HoldRequest } from "@/features/work/holds";
 
 type AdminDashboardReportsProps = Readonly<{
   locale: Locale;
@@ -28,8 +29,8 @@ type AdminDashboardReportsProps = Readonly<{
   /** Pending and recently decided extension requests; null when unavailable. */
   extensions: ExtensionRequest[] | null;
   decisions: AdminDashboardData["decisions"] | null;
-  /** Workers' requests for a further hold, above the activity card. */
-  holdRequests?: ReactNode;
+  /** Workers' requests to pause their task for an urgent one; null when unavailable, omitted when the viewer does not decide them. */
+  holdRequests?: HoldRequest[] | null;
 }>;
 
 export function AdminDashboardReports({ locale, messages, summary, events, filter, generatedAt, escalations, extensions, decisions, holdRequests }: AdminDashboardReportsProps) {
@@ -44,8 +45,7 @@ export function AdminDashboardReports({ locale, messages, summary, events, filte
       <AdminDashboardCharts locale={locale} messages={messages} summary={summary} />
 
       <section className="content-grid admin-dashboard-activity" aria-label={`${activity.activitiesTitle} ${activity.supportTitle}`}>
-        {holdRequests}
-        {/* One card (user request 2026-12-13), two tabs (user request 2026-12-15): Activities and Extension requests. */}
+        {/* One card (user request 2026-12-13), tabs (user requests 2026-12-15, 2026-12-28): Activities, Extension requests, and Urgent task requests. */}
         <TabbedCard
           id="admin-activity"
           sizeKey={`${filter.branchId}|${filter.period}`}
@@ -85,6 +85,7 @@ export function AdminDashboardReports({ locale, messages, summary, events, filte
                 </div>
               ),
             },
+            ...holdRequestsTab(locale, messages, holdRequests),
           ]}
         />
 

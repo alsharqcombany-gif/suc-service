@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { toggleSavedItem } from "@/features/saved/actions";
+import { isOnline } from "@/features/offline/client/connection";
 import type { SavedKind } from "@/features/saved/model";
 import type { Messages } from "@/i18n/types";
 
@@ -33,7 +34,8 @@ export function SaveToggle({ kind, id, initial, messages, compact = false, onCha
         onChange?.(next);
       } else {
         setSaved(!next);
-        onError?.(copy.failed);
+        // Without a connection the page says so by itself.
+        if (isOnline()) onError?.(copy.failed);
       }
     });
   }

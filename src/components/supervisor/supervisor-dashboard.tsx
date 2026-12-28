@@ -14,7 +14,7 @@ import type { Messages } from "@/i18n/types";
 import { HeaderLocaleSwitcher } from "@/components/i18n/header-locale-switcher";
 import { HeaderInbox } from "@/components/layout/header-inbox";
 import { faultTypeLabel } from "@/features/maintenance/fault-types";
-import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
+import { useRefreshButton, useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { LoadMoreButton, useLoadMore } from "@/components/layout/load-more";
 import { Card } from "@/components/layout/card";
 import { useContentText } from "@/components/i18n/content-text";
@@ -63,6 +63,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
   const [tick, setTick] = useState(now);
   const clock = Math.max(tick, now);
   const [refreshing, startRefresh] = useTransition();
+  const refreshNow = useRefreshButton(startRefresh);
   const searchInput = useRef<HTMLInputElement>(null);
 
   // Relative "last updated" label, and a quiet refresh while the page is visible.
@@ -102,7 +103,7 @@ export function SupervisorDashboard({ locale, messages, cards, workshops, genera
   const refreshLabel = refreshing ? copy.refreshing : fill(copy.updated, { time: format.ago(generatedAt, clock) });
   const filters = (
     <div className="intro-filter-controls">
-      <button type="button" className="intro-last-updated followup-refresh" onClick={() => startRefresh(() => router.refresh())} disabled={refreshing} title={copy.refresh} aria-label={`${copy.refresh} · ${refreshLabel}`}>
+      <button type="button" className="intro-last-updated followup-refresh" onClick={refreshNow} disabled={refreshing} title={copy.refresh} aria-label={`${copy.refresh} · ${refreshLabel}`}>
         <svg viewBox="0 0 24 24" aria-hidden="true" className={refreshing ? "is-spinning" : undefined}><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2" /></svg>
         <span aria-live="polite">{refreshLabel}</span>
       </button>

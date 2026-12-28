@@ -174,8 +174,8 @@ export const operations = {
     },
   },
   holdQueue: {
-    title: "طلبات المهام العاجلة",
-    description: "عمال يطلبون إيقاف مهامهم مؤقتًا لتنفيذ مهمة ذات أولوية أعلى.",
+    title: "المهام العاجلة",
+    empty: "لا توجد طلبات مهام عاجلة.",
     used: "توقفات سابقة لهذه المهمة: {count} ({minutes} د)",
     requestedAt: "طُلب {time}",
     approve: "موافقة",

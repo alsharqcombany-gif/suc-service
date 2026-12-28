@@ -412,7 +412,10 @@ export function useNotificationPulse(enabled: boolean, userId: string, sound: bo
     // Known since the last change is known well enough: a new page or another window reads nothing.
     const since = signals ? lastChangeAt(signals.map((signal) => signal.area)) : Math.max(Date.now() - maxAge + 1_000, lastChangeAt(FEED_AREAS));
     const value = await store.read(userId, sourcesOf(signals), since);
-    if (value) applyRef.current(value);
+    if (value) return applyRef.current(value);
+    // No connection: the counts as last known, without sounding or showing anything again.
+    const last = store.last(userId);
+    if (last) setPulse((current) => current ?? { ...last, alarm: [] });
   }, {
     enabled,
     immediate: true,

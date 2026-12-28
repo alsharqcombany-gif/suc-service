@@ -1,5 +1,5 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
+import { ServerLink } from "@/components/offline/server-link";
 import { ReportsEmployeesTable } from "@/components/admin/reports-employees-table";
 import { ReportsFilters } from "@/components/admin/reports-filters";
 import { ReportsMonthBar } from "@/components/admin/reports-month-bar";
@@ -149,10 +149,10 @@ function ReportsTabs({ copy, active, month }: Readonly<{ copy: Messages["reports
   return (
     <nav className="reports-tabs" aria-label={copy.tabsLabel}>
       {REPORT_TABS.map((key) => (
-        <Link key={key} href={reportsHref({ tab: key, month })} className={key === active ? "is-active" : undefined} aria-current={key === active ? "page" : undefined}>
+        <ServerLink key={key} href={reportsHref({ tab: key, month })} className={key === active ? "is-active" : undefined} aria-current={key === active ? "page" : undefined}>
           <svg viewBox="0 0 24 24" aria-hidden="true">{TAB_ICONS[key]}</svg>
           {copy.tabs[key]}
-        </Link>
+        </ServerLink>
       ))}
     </nav>
   );

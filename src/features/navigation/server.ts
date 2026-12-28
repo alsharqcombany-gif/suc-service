@@ -76,6 +76,13 @@ async function countNewTasks(client: Client, userId: string): Promise<number> {
     .eq("status", "new").or(`assignee_id.eq.${userId},backup_id.eq.${userId}`));
 }
 
+/** Notifications about the system that the Developer has not read (one Developer account, so one reading time). */
+async function countSystemEvents(client: Client): Promise<number> {
+  const { data, error } = await client.rpc("system_events_unseen");
+  if (error) throw new NavBadgeStoreError("systemEvents", error.code);
+  return Number(data ?? 0);
+}
+
 /** Which of these workshops are active (an inactive workshop is never "late"). */
 async function activeCenters(client: Client, ids: ReadonlySet<string>): Promise<Set<string>> {
   if (ids.size === 0) return new Set();
@@ -120,7 +127,7 @@ export async function loadNavBadges(user: Pick<CurrentUser, "id"> & { role: Syst
   const client = createSupabaseAdminClient();
   const reader: Reader = { id: user.id, role: user.role };
   const supervisor = supervisorRole(user.role) && (keys.has("openCards") || keys.has("lateWorkshops"));
-  const [support, accountRequests, delayed, onTheRoad, fleet, own, pendingReviews, evaluationRequests, newTasks] = await Promise.all([
+  const [support, accountRequests, delayed, onTheRoad, fleet, own, pendingReviews, evaluationRequests, newTasks, systemEvents] = await Promise.all([
     keys.has("support") ? settle("support", async () => (await loadUnreadTickets(supportActorOf(reader))).length) : null,
     keys.has("accountRequests") ? settle("accountRequests", () => countAccountRequests(client)) : null,
     keys.has("delayedVehicles") ? settle("delayedVehicles", async () => sumCounts(await delayedVehicleCounts())) : null,
@@ -130,6 +137,7 @@ export async function loadNavBadges(user: Pick<CurrentUser, "id"> & { role: Syst
     keys.has("pendingReviews") ? settle("pendingReviews", () => countPendingReviews(client)) : null,
     keys.has("evaluationRequests") ? settle("evaluationRequests", () => countEvaluationRequests(client)) : null,
     keys.has("newTasks") ? settle("newTasks", () => countNewTasks(client, reader.id)) : null,
+    keys.has("systemEvents") ? settle("systemEvents", () => countSystemEvents(client)) : null,
   ]);
   const badges: Partial<Record<NavBadgeKey, number | null>> = {};
   if (keys.has("support")) badges.support = support;
@@ -143,5 +151,6 @@ export async function loadNavBadges(user: Pick<CurrentUser, "id"> & { role: Syst
   if (keys.has("pendingReviews")) badges.pendingReviews = pendingReviews;
   if (keys.has("evaluationRequests")) badges.evaluationRequests = evaluationRequests;
   if (keys.has("newTasks")) badges.newTasks = newTasks;
+  if (keys.has("systemEvents")) badges.systemEvents = systemEvents;
   return badges;
 }

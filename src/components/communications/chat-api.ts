@@ -5,11 +5,11 @@ import { readTimeout } from "@/lib/http/read-timeout";
 
 const post = (path: string, body: unknown, signal?: AbortSignal) => fetch(path, { method: "POST", signal, credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-function asResult<T extends { ok: true }>(data: unknown): T | { ok: false; error: "failed" | "forbidden" | "invalid" } {
+function asResult<T extends { ok: true }>(data: unknown): T | { ok: false; error: "failed" | "forbidden" | "invalid" | "messagesClosed" } {
   const result = data as T | { ok: false; error?: string } | null;
   if (result?.ok === true) return result;
   const error = result?.ok === false ? result.error : undefined;
-  return { ok: false, error: error === "forbidden" || error === "invalid" ? error : "failed" };
+  return { ok: false, error: error === "forbidden" || error === "invalid" || error === "messagesClosed" ? error : "failed" };
 }
 
 /** The conversation's address for the routes: `contactId`, or `groupId` for a group. */

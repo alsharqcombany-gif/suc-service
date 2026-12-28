@@ -15,7 +15,7 @@ import { getAuditLogger, getAuditRequestContext } from "@/features/audit/server"
  */
 export async function recordDeveloperActivity(
   userId: string,
-  activity: { kind: "authorization"; permission: string | null } | { kind: "sign_in" },
+  activity: { kind: "authorization"; permission: string | null } | { kind: "table"; table: string } | { kind: "sign_in" },
 ): Promise<void> {
   try {
     const request = getAuditRequestContext(await headers());
@@ -28,7 +28,7 @@ export async function recordDeveloperActivity(
       action: "security.privileged_access",
       actor,
       outcome: "success",
-      metadata: { permission: activity.permission ?? "authenticated" },
+      metadata: activity.kind === "table" ? { table: activity.table } : { permission: activity.permission ?? "authenticated" },
       request,
     });
   } catch (error) {

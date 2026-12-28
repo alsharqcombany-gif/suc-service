@@ -172,8 +172,8 @@ export const operations: OperationsMessages = {
     },
   },
   holdQueue: {
-    title: "Requests for urgent tasks",
-    description: "Workers asking to pause their task for one of higher priority.",
+    title: "Urgent tasks",
+    empty: "No requests for urgent tasks.",
     used: "Earlier pauses of this task: {count} ({minutes} min)",
     requestedAt: "Requested {time}",
     approve: "Approve",

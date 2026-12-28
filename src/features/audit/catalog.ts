@@ -108,6 +108,8 @@ export const AUDIT_ACTIONS = {
   "approval.approved": def({ category: "user_activity", severity: "notice", outcome: "either", entity: "required", failClosed: true }),
   "approval.rejected": def({ category: "user_activity", severity: "notice", outcome: "either", entity: "required", failClosed: true }),
   "settings.changed": def({ category: "user_activity", severity: "critical", outcome: "either", entity: "required", entityTypes: ["system_setting"], failClosed: true }),
+  /** The Developer ran a daily job at once; metadata names it. */
+  "system.job_started": def({ category: "user_activity", severity: "notice", outcome: "success", entity: "none", failClosed: true }),
   /** An Admin sent a notification to chosen roles or to everyone; metadata names the title, the audience and how many people. */
   "notification.announcement_sent": def({ category: "user_activity", severity: "notice", outcome: "success", entity: "none", failClosed: false }),
   "audit.logs_viewed": def({ category: "security", severity: "info", outcome: "success", entity: "optional", entityTypes: ["audit_log"], failClosed: false }),

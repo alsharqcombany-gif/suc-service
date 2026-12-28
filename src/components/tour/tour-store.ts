@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
 import type { CurrentUser } from "@/features/auth/session";
 import { partSteps, resumeStep, tourIsDue, type TourPart } from "@/features/tour/model";
-import { isTourRole, type RoleTourStep, type TourRole } from "@/features/tour/steps";
+import { TOUR_STARTED_COOKIE, isTourRole, type RoleTourStep, type TourRole } from "@/features/tour/steps";
 import type { Locale } from "@/i18n/config";
+import { loadTourMessages, type TourMessages } from "@/i18n/messages/tour";
 import type { Messages } from "@/i18n/types";
 
 /**
@@ -11,7 +12,7 @@ import type { Messages } from "@/i18n/types";
  */
 
 /** The page on screen, for an account that has a tour. */
-export type TourPage = Readonly<{ userId: string; name: string | null; role: TourRole; part: TourPart; tour: CurrentUser["tour"]; locale: Locale; messages: Messages }>;
+export type TourPage = Readonly<{ userId: string; name: string | null; role: TourRole; part: TourPart; tour: CurrentUser["tour"]; locale: Locale; messages: Messages; words?: TourMessages }>;
 
 export type TourRun = Readonly<{
   userId: string;
@@ -58,6 +59,7 @@ const tab = () => window.sessionStorage;
 /** In place of a step: the end was reached here. */
 const DONE = "done!";
 
+const STARTED_MAX_AGE = 60 * 60 * 24 * 30;
 const SAVE_AFTER_MS = 700;
 const RETRY_MS = 4_000;
 let timer: number | undefined;
@@ -77,6 +79,8 @@ function keep(run: TourRun) {
   const step = run.steps[run.index].id;
   if (run.mode === "replay") return write(tab, replayKey(run.userId), step);
   write(device, localKey(run.userId), step);
+  // For the server, which draws the first screen (`TourOpening`): this person is past it.
+  if (run.part === "profile") document.cookie = `${TOUR_STARTED_COOKIE}=${run.index > 0 ? run.userId : ""}; path=/; max-age=${STARTED_MAX_AGE}; samesite=lax${window.location.protocol === "https:" ? "; secure" : ""}`;
   // The server is told only once the details are saved (`saveTourProgress`).
   if (run.part === "app") report(run.userId, { step, done: false }, SAVE_AFTER_MS);
 }
@@ -99,6 +103,8 @@ export function enterTourPage(page: TourPage) {
     else next = open(page, "first", page.tour?.step, local);
   }
   if (!next && replayed) next = open(page, "replay", replayed);
+  // Side by side with the view, not after it; the view asks again if this fails.
+  if (next && !page.words) void loadTourMessages(page.locale).catch(() => undefined);
   set({ page, run: next });
   if (next) keep(next);
 }

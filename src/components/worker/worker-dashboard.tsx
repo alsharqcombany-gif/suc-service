@@ -67,7 +67,7 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
   const assignedCounts = assignments ? countByStatus(assignments) : null;
   const ownTasks = usePagedList({ initial: tasks?.reports ?? NO_TASKS, initialHasMore: tasks?.hasMore ?? false, fetchPage: nextOwnTasks });
   const items = useLocalReports(ownTasks.items);
-  // Started on this device without a connection: the server does not show the active-task page yet, so its card is here.
+  // Started on this device without a connection: the server does not show the active-task page yet, so its card is here, alone as on that page.
   const known = new Set(ownTasks.items.map((report) => report.id));
   const startedHere = items.filter((report) => report.status === "in_progress" && !known.has(report.id));
   useHoldRefresh(items);
@@ -89,25 +89,25 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
     { key: "minutes", label: copy.metrics.minutesToday, value: data ? n(data.minutesToday) : unavailable, note: copy.notes.minutesToday },
   ];
 
+  // The page of an active task, from the first moment: the server shows the same one as soon as it has the task.
+  const lock = startedHere.length > 0 ? messages.operations.lock : null;
+
   return (
     <>
       <DashboardHeader
-        title={roleName}
-        description={messages.roleDashboards.worker.description}
+        title={lock?.title ?? roleName}
+        description={lock?.description ?? messages.roleDashboards.worker.description}
         messages={messages}
         showControls={false}
-        // The same short header as the page of an active task: that is what this is until the server has it.
-        showHeaderImage={startedHere.length === 0}
-        compact={startedHere.length > 0}
-        action={startedHere.length > 0 ? undefined : addTask.button}
+        showHeaderImage={!lock}
+        action={lock ? undefined : addTask.button}
       />
 
-      {startedHere.length > 0 ? (
-        <section className="active-task-cards" aria-label={messages.operations.lock.title}>
+      {lock ? (
+        <section className="active-task-cards" aria-label={lock.title}>
           {startedHere.map((report) => <ActiveReportCard key={report.id} report={report} behind={null} locale={locale} messages={messages} actions={taskActions} addTask={null} />)}
         </section>
-      ) : null}
-
+      ) : <>
       <section className="metrics" aria-label={copy.metricsLabel}>
         {metrics.map((metric) => (
           <article className="metric" key={metric.key}>
@@ -145,7 +145,9 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
         )}
 
       </section>
+      </>}
 
+      {/* Always in the same place: a start the server refuses returns to the open form with everything in it. */}
       {addTask.node}
       {taskActions.node}
     </>

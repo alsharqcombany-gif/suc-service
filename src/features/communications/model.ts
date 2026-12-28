@@ -166,7 +166,7 @@ export type CommunicationMessage = Readonly<{
 /** How many conversations one message can be forwarded to at once (as in WhatsApp). */
 export const FORWARD_MAX_CONTACTS = 5;
 
-export type CommunicationError = "forbidden" | "invalid" | "tooLarge" | "failed";
+export type CommunicationError = "forbidden" | "invalid" | "tooLarge" | "messagesClosed" | "failed";
 
 export function isCommunicationContactRole(value: unknown): value is CommunicationContactRole {
   return typeof value === "string" && isSystemRoleKey(value) && COMMUNICATION_CONTACT_ROLES.some((role) => role === value);
