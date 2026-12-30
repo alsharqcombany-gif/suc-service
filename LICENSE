@@ -1,0 +1,121 @@
+ترخيص ملكية خاصة — جميع الحقوق محفوظة
+PROPRIETARY LICENSE — ALL RIGHTS RESERVED
+
+حقوق النشر © 2026 شركة الشرق المتحدة لتأجير السيارات (SUC). جميع الحقوق محفوظة.
+Copyright © 2026 SUC (شركة الشرق المتحدة لتأجير السيارات). All rights reserved.
+
+
+================================================================================
+النص العربي
+================================================================================
+
+1. الملكية
+هذا المشروع، المعروف باسم "SUC Services"، ملك خاص لشركة الشرق المتحدة لتأجير
+السيارات (SUC)، ويشار إليها فيما يلي بـ"الشركة". يشمل ذلك الكود المصدري والنسخ
+المبنية منه، وقواعد البيانات وملفات ترحيلها، والتصاميم والواجهات والصور والشعارات،
+والنصوص والترجمات والوثائق، وأي جزء منها أو نسخة عنها (ويشار إليها بـ"البرنامج").
+
+2. لا يوجد إذن بالاستخدام
+هذا البرنامج ليس مفتوح المصدر. لا يُمنح أي شخص أو جهة أي ترخيص أو حق فيه، صراحةً أو
+ضمنًا. ووجود الكود في مستودع يمكن الوصول إليه، أو الحصول على نسخة منه بأي طريقة،
+لا يعني الإذن باستخدامه.
+
+3. ما هو ممنوع
+يُمنع بأي شكل من الأشكال، كليًا أو جزئيًا، ودون إذن كتابي مسبق من الشركة:
+   أ. استخدام البرنامج أو تشغيله أو نشره على أي خادم أو جهاز، لغرض تجاري أو غير تجاري.
+   ب. نسخه أو تنزيله أو الاحتفاظ بنسخة منه.
+   ج. مشاركته أو نشره أو توزيعه أو إرساله إلى أي طرف آخر أو إتاحته له.
+   د. تعديله أو ترجمته أو دمجه في عمل آخر أو إنشاء أعمال مشتقة منه.
+   هـ. بيعه أو تأجيره أو إعارته أو ترخيصه للغير أو تقديمه كخدمة.
+   و. فك تجميعه أو هندسته عكسيًا لاستخراج الكود أو طريقة العمل.
+   ز. استخدامه أو استخدام بياناته لتدريب نماذج الذكاء الاصطناعي أو تقييمها.
+   ح. استخدام اسم الشركة أو شعاراتها أو علاماتها.
+   ط. حذف أو تغيير إشعارات الملكية أو هذا الترخيص.
+
+4. المصرح لهم
+يقتصر الاستخدام على الشركة، وعلى من تأذن لهم كتابيًا من موظفين ومطورين ومتعاقدين،
+وفي حدود العمل المطلوب منهم لصالح الشركة فقط. لا يجوز لهم نقل هذا الإذن إلى غيرهم،
+وينتهي بانتهاء عملهم مع الشركة أو بسحب الإذن، وعليهم عندئذ حذف كل النسخ التي لديهم.
+
+5. السرية
+الكود والوثائق والبيانات المرتبطة بالبرنامج معلومات سرية تخص الشركة، ولا يجوز
+الإفصاح عنها دون إذن كتابي منها.
+
+6. مكونات الغير
+يستخدم البرنامج مكتبات وخطوطًا وخرائط ومواد أخرى يملكها أصحابها، وتبقى خاضعة
+لتراخيصها الأصلية. لا يقيد هذا الترخيص الحقوق التي تمنحها تلك التراخيص في تلك
+المكونات نفسها.
+
+7. إخلاء المسؤولية
+يُقدَّم البرنامج "كما هو" دون أي ضمان، صريح أو ضمني. ولا تتحمل الشركة، في الحدود التي
+يسمح بها النظام، أي مسؤولية عن أضرار تنتج عن استخدام غير مصرح به.
+
+8. المخالفة
+أي استخدام أو نسخ أو مشاركة دون إذن يُعد انتهاكًا لحقوق الشركة، ولها أن تتخذ جميع
+الإجراءات النظامية وتطالب بالتعويض وفق الأنظمة والقوانين المعمول بها.
+
+9. طلب الإذن
+لا يُعتد بأي إذن ما لم يكن مكتوبًا وصادرًا عن ممثل مفوض من الشركة.
+
+
+================================================================================
+English text
+================================================================================
+
+1. Ownership
+This project, known as "SUC Services", is the private property of SUC
+(شركة الشرق المتحدة لتأجير السيارات), referred to below as the "Company". This
+covers the source code and any build of it, the databases and their migrations,
+the designs, interfaces, images and logos, the texts, translations and
+documentation, and any part or copy of them (together, the "Software").
+
+2. No permission to use
+The Software is not open source. No license or right in it is granted to any
+person or entity, whether expressly or by implication. The fact that the code is
+in a repository that can be reached, or that a copy was obtained by any means,
+is not permission to use it.
+
+3. What is prohibited
+Without the Company's prior written permission, it is prohibited, in any form
+and in whole or in part, to:
+   a. use, run, deploy or host the Software, for commercial or non-commercial
+      purposes;
+   b. copy, download or keep a copy of it;
+   c. share, publish, distribute or send it, or make it available to anyone else;
+   d. modify or translate it, merge it into other work, or create derivative
+      works from it;
+   e. sell, rent, lend or sublicense it, or offer it as a service;
+   f. decompile or reverse engineer it to obtain its code or how it works;
+   g. use it or its data to train or evaluate artificial intelligence models;
+   h. use the Company's name, logos or marks;
+   i. remove or change ownership notices or this license.
+
+4. Authorized persons
+Use is limited to the Company and to the employees, developers and contractors it
+authorizes in writing, and only as far as their work for the Company requires.
+They may not pass this permission on to others. It ends when their work with the
+Company ends or when the permission is withdrawn, and they must then delete every
+copy they hold.
+
+5. Confidentiality
+The code, documentation and data related to the Software are confidential
+information of the Company and may not be disclosed without its written permission.
+
+6. Third-party components
+The Software uses libraries, fonts, maps and other material that belong to their
+own owners and remain under their original licenses. This license does not limit
+the rights those licenses grant in those components themselves.
+
+7. Disclaimer
+The Software is provided "as is", without warranty of any kind, express or
+implied. To the extent permitted by law, the Company is not liable for damage
+arising from unauthorized use.
+
+8. Violations
+Any use, copying or sharing without permission infringes the Company's rights. The
+Company may take all legal measures and claim compensation under the applicable
+laws and regulations.
+
+9. Requesting permission
+Permission is valid only if it is in writing and given by an authorized
+representative of the Company.
