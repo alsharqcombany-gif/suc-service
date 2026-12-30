@@ -83,6 +83,8 @@ const FULL_LOADS = [
   "layout/page-status.tsx", // the page already failed
   "layout/shared-parts.ts", // maintenance: only while nothing is filled in
   "support/support-workspace.tsx", // "Try again"
+  "terms/terms-gate-page.tsx", // the agreement was given: the page it stood in place of opens
+  "terms/terms-gate.tsx", // newer terms, or signed out: the window cannot be answered as it is
   "view-as/account-switch.tsx", // opening the view of another account
 ];
 

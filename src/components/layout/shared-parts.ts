@@ -83,6 +83,9 @@ export function sharedParts<V>(options: Readonly<{
   };
 }
 
+/** The server refused a read because the account has not agreed to the terms. */
+export const TERMS_EVENT = "suc-terms";
+
 /** GET of a JSON `{ value }` answer; null when refused or failed. */
 export async function fetchValue<V>(path: string): Promise<V | null> {
   const response = await fetch(path, { cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(15_000) });
@@ -90,6 +93,11 @@ export async function fetchValue<V>(path: string): Promise<V | null> {
   // something being filled in (2026-12-29): the next read asks again, and what was typed can be sent once it is open.
   if (response.status === 503 && ((await response.json().catch(() => null)) as { error?: string } | null)?.error === "maintenance") {
     if (pageIdle()) window.location.reload();
+    return null;
+  }
+  // The terms must be agreed to first (`terms-watch.tsx`).
+  if (response.status === 403 && ((await response.json().catch(() => null)) as { error?: string } | null)?.error === "terms") {
+    window.dispatchEvent(new Event(TERMS_EVENT));
     return null;
   }
   return response.ok ? ((await response.json()) as { value: V | null }).value : null;

@@ -7,7 +7,7 @@
  */
 
 export const TABLE_GROUPS = {
-  people: ["account_status", "account_status_events", "registration_requests", "registration_handoffs", "password_recovery_requests", "password_recovery_codes", "work_shifts", "person_shifts", "personal_notes", "saved_items"],
+  people: ["account_status", "account_status_events", "registration_requests", "registration_handoffs", "password_recovery_requests", "password_recovery_codes", "terms_versions", "terms_acceptances", "terms_enforcement", "work_shifts", "person_shifts", "personal_notes", "saved_items"],
   fleet: ["branches", "vehicles", "vehicle_supervisor_assignments", "maintenance_centers", "workshop_ratings"],
   maintenance: ["maintenance_cards", "maintenance_card_events", "maintenance_tasks", "maintenance_photos", "maintenance_fault_types", "card_extension_requests", "vehicle_fault_reports", "vehicle_fault_photos", "vehicle_fault_categories", "delays", "delay_events", "delay_settings", "vehicle_services", "vehicle_service_settings", "inventory_items", "inventory_movements"],
   trips: ["trips", "trip_notes", "tracking_state", "tracking_events", "location_reports"],

@@ -12,6 +12,7 @@ import {
   toInternalPath,
 } from "@/features/auth/clean-routes";
 import { loginPath } from "@/features/auth/routes";
+import { pendingTerms } from "@/features/terms/pending";
 import { worksInMaintenance } from "@/features/controls/model";
 import { readControls } from "@/features/controls/server";
 import { getDirection, getLocalizedPath, type Locale } from "@/i18n/config";
@@ -108,14 +109,21 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  // Not agreed to the terms yet (user request 2026-12-30): the agreement window in place of every page, at the same address.
+  // Whoever is signed in is asked, also in the view tab. An action is not a page: the server refuses it by itself.
+  if (session.userId && session.role && !isPublicPath(pathname) && !request.headers.has("next-action")
+    // Not known now: the page checks again on the server, and does not open on a guess.
+    && (await pendingTerms(session.userId).catch(() => null)) !== null) {
+    return finish(NextResponse.rewrite(new URL(`/${locale}/agreement`, request.nextUrl), { request: { headers: withoutViewMark(request) } }));
+  }
+
   // Business dashboards other than the user's own are a Developer-only view; `/` is everyone's dashboard.
   if (pathname.split("/")[1] === DEVELOPER_DASHBOARD_PREFIX && role !== "developer") return redirectTo("/");
 
   const internal = new URL(`${toInternalPath(pathname, locale, role)}${search}`, request.nextUrl);
   // Forward the refreshed request cookies to the rendered page, as NextResponse.next({ request }) does.
   // Only the proxy marks a request as a view; a client-sent marker is dropped.
-  const headers = new Headers(request.headers);
-  headers.delete(VIEW_AS_HEADER);
+  const headers = withoutViewMark(request);
   if (inView) headers.set(VIEW_AS_HEADER, "1");
   const response = finish(NextResponse.rewrite(internal, { request: { headers } }));
 
@@ -126,6 +134,12 @@ export async function proxy(request: NextRequest) {
   if (waitingDevice && session.userId) response.cookies.delete(REGISTRATION_DEVICE_COOKIE);
 
   return response;
+}
+
+function withoutViewMark(request: NextRequest): Headers {
+  const headers = new Headers(request.headers);
+  headers.delete(VIEW_AS_HEADER);
+  return headers;
 }
 
 /** A forced refresh (Ctrl+Shift+R) goes past the device's copies (`public/sw.js`): loaded once more, as usual, the copy opens. */

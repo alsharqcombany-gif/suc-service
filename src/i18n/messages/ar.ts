@@ -11,6 +11,7 @@ import { wallet } from "@/i18n/messages/wallet/ar";
 import { delays } from "@/i18n/messages/delays/ar";
 import { operations } from "@/i18n/messages/operations/ar";
 import { appeals } from "@/i18n/messages/appeals/ar";
+import { terms } from "@/i18n/messages/terms/ar";
 import { faults } from "@/i18n/messages/faults/ar";
 import { vehicleService } from "@/i18n/messages/vehicle-service/ar";
 import { search } from "@/i18n/messages/search/ar";
@@ -33,6 +34,7 @@ export const messages: Messages = {
   delays,
   operations,
   appeals,
+  terms,
   search,
   faults,
   vehicleService,

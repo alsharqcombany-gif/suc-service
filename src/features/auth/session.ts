@@ -22,6 +22,7 @@ import { limitedByActiveTask } from "../availability/model";
 import { loadTaskLock } from "../availability/server";
 import { worksInMaintenance } from "../controls/model";
 import { loadControls } from "../controls/server";
+import { pendingTerms } from "../terms/pending";
 
 /**
  * Server-side authentication and authorization (data access layer).
@@ -46,6 +47,11 @@ import { loadControls } from "../controls/server";
  *
  * Maintenance (user request 2026-12-28): while the Developer has closed the
  * system, `authorize()` refuses everyone but the Admin and the Developer.
+ *
+ * Terms (user request 2026-12-30): an account that has not agreed to the
+ * current terms is refused everything here, whatever its role, and so is
+ * whatever it does through "view as". Code that reads `getSignedInUser()`
+ * instead of `authorize()` must use `getAgreedUser()`.
  */
 
 
@@ -86,11 +92,13 @@ export type AuthorizeOptions = Readonly<{
   duringTask?: boolean;
   /** Also answered while the system is closed for maintenance: the locations of a trip already under way, which would be lost. */
   duringMaintenance?: boolean;
+  /** Also answered before the terms are agreed to: the locations of a trip already under way. The caller checks that there is one. */
+  beforeTerms?: boolean;
 }>;
 
 export type AuthorizationResult =
   | { ok: true; user: CurrentUser & { role: SystemRoleKey } }
-  | { ok: false; reason: "unauthenticated" | "forbidden" | "activeTask" | "unavailable" | "maintenance" };
+  | { ok: false; reason: "unauthenticated" | "forbidden" | "activeTask" | "unavailable" | "maintenance" | "terms" };
 
 /** The Auth server could not be reached or did not answer in time: who is asking is unknown, which is not "signed out". */
 export class AuthUnavailableError extends Error {
@@ -154,6 +162,12 @@ export const getSignedInUser = cache(async (): Promise<CurrentUser | null> => {
   if (error || !data.user) return null;
   return toCurrentUser(data.user);
 });
+
+/** `getSignedInUser()`, or null while that account has not agreed to the terms (or it cannot be checked). */
+export async function getAgreedUser(): Promise<CurrentUser | null> {
+  const user = await getSignedInUser();
+  return user && (await pendingTerms(user.id)) === null ? user : null;
+}
 
 /**
  * The request belongs to the view tab: a page or action the proxy marked
@@ -229,6 +243,11 @@ export async function authorize(permission?: Permission, options?: AuthorizeOpti
   if (!user.role) return { ok: false, reason: "forbidden" };
   // A viewed account is looked at by an Admin or the Developer, who stay in.
   if (!options?.duringMaintenance && !user.viewedBy && !worksInMaintenance(user.role) && (await loadControls()).maintenance) return { ok: false, reason: "maintenance" };
+  if (!options?.beforeTerms) {
+    // The person at the screen: the viewer, not the viewed account.
+    const pending = await pendingTerms(user.viewedBy?.id ?? user.id).catch(() => undefined);
+    if (pending !== null) return { ok: false, reason: pending === undefined ? "unavailable" : "terms" };
+  }
   // The view tab never changes anything, even when its view is no longer valid.
   if (!options?.readOnly && (user.viewedBy || (await isViewTabRequest())) && (await headers()).has("next-action")) return { ok: false, reason: "forbidden" };
   if (permission && !hasPermission(user.role, permission)) return { ok: false, reason: "forbidden" };
@@ -261,6 +280,8 @@ export async function requireUser(locale: Locale, options?: { permission?: Permi
   // Shown by `app/[locale]/error.tsx`; sending the person to sign in would be wrong.
   if (result.reason === "unavailable") throw new AuthUnavailableError();
   if (result.reason === "maintenance") throw new MaintenanceError();
+  // The proxy shows it in place of every page; this is for the moments before it knows.
+  if (result.reason === "terms") redirect(getLocalizedPath(locale, "agreement"));
 
   // A view that is no longer valid (expired, account changed) or a page the
   // viewed account may not open: leave the view rather than redirect in a loop.
@@ -287,7 +308,7 @@ export async function authorizeRequest(permission?: Permission, options?: Author
   return {
     ok: false,
     response: NextResponse.json(
-      { error: result.reason === "unauthenticated" ? "Authentication required" : result.reason === "activeTask" || result.reason === "maintenance" ? result.reason : result.reason === "unavailable" ? "Unavailable" : "Forbidden" },
+      { error: result.reason === "unauthenticated" ? "Authentication required" : result.reason === "activeTask" || result.reason === "maintenance" || result.reason === "terms" ? result.reason : result.reason === "unavailable" ? "Unavailable" : "Forbidden" },
       { status, headers: { "Cache-Control": "private, no-store" } },
     ),
   };

@@ -100,6 +100,12 @@ export async function keepPages(paths: readonly string[], now = false): Promise<
   if (worker) await tell(worker, { type: "prepare", paths: due });
 }
 
+/** The account must agree to the terms first: its kept pages go, and are prepared again once it has. Unsent work stays. */
+export async function forgetCopies(userId: string): Promise<void> {
+  if (typeof caches !== "undefined") await caches.delete(`suc-pages-v1:${userId}`);
+  if (await readMeta(`prepared:${userId}`)) await writeMeta(`prepared:${userId}`, null);
+}
+
 /** Signing out: no page of the account stays readable on the device. Unsent work does stay, unseen by others. */
 export async function forgetPages(userId: string): Promise<void> {
   await forgetRead(userId).catch(() => {});

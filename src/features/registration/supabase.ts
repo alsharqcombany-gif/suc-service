@@ -211,7 +211,13 @@ export function createSupabaseAccountGateway(client: SupabaseClient): AccountGat
         app_metadata: { ...appMetadata, full_name: fullName },
       });
       if (error) return { ok: false, reason: error.code === "email_exists" || error.code === "user_already_exists" ? "exists" : "failed" };
-      return data.user ? { ok: true, userId: data.user.id } : { ok: false, reason: "failed" };
+      if (!data.user) return { ok: false, reason: "failed" };
+      // The agreement given on the request form, kept with the others. Without it the account is asked again at its first sign-in.
+      if (appMetadata.terms) {
+        const kept = await client.rpc("terms_from_registration", { p_user: data.user.id });
+        if (kept.error) console.error(JSON.stringify({ level: "error", source: "registration:terms", code: kept.error.code }));
+      }
+      return { ok: true, userId: data.user.id };
     },
 
     async welcome(userId, fullName) {

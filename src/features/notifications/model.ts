@@ -268,7 +268,7 @@ export function feedSummary(items: readonly FeedItem[]): Readonly<{ unread: numb
 export function isCritical(item: FeedItem): boolean {
   if (item.priority !== "urgent") return false;
   // A fault report in a critical category (2026-12-22): stored urgent, addressed to the vehicle's supervisor.
-  if (item.source === "direct") return item.entityType === "vehicle_fault";
+  if (item.source === "direct") return item.entityType === "vehicle_fault" || item.title === TERMS_NOTICE;
   return item.source === "delay" && (item.level === 3 || item.kind === "road");
 }
 
@@ -277,6 +277,9 @@ export function isCritical(item: FeedItem): boolean {
  * registration is approved. A key, written in the reader's language where shown; the body holds the name.
  */
 export const WELCOME_TITLE = "welcome:new";
+
+/** The terms must be agreed to (2026-12-30): left by `terms_notify()`, done by the agreement itself. A key; the body holds the version. */
+export const TERMS_NOTICE = "terms:required";
 
 export function isWelcome(item: FeedItem): boolean {
   return item.source === "direct" && item.title === WELCOME_TITLE;

@@ -64,6 +64,7 @@ import { MobileTopbarSearch } from "@/components/layout/mobile-topbar-search";
 import type { FeedLinkSection } from "@/components/admin/feed-item-href";
 import { OfflineBar } from "@/components/offline/offline-bar";
 import { OfflineProvider, type OfflineSetup } from "@/components/offline/offline-provider";
+import { TermsWatch } from "@/components/terms/terms-watch";
 import { TourSession } from "@/components/tour/tour-session";
 import { ViewOnlyProvider } from "./view-only";
 import { useContentText } from "@/components/i18n/content-text";
@@ -82,6 +83,8 @@ type AppShellProps = Readonly<{
   activeProfile?: boolean;
   /** The Admin's Settings page is open. */
   activeSettings?: boolean;
+  /** The page that follows the agreements to the terms is open (Admin, Developer). */
+  activeTerms?: boolean;
   /** Active page of the shared field-staff dashboard (Worker and Driver). */
   activeFieldPage?: FieldPageKey;
   /** Server-verified user. Navigation only mirrors server permissions; it does not enforce them. */
@@ -196,13 +199,13 @@ export function AppShell({ offline = null, ...props }: AppShellProps) {
   return <OfflineProvider setup={offline} messages={props.messages.offline}><ShellFrame {...props} /></OfflineProvider>;
 }
 
-function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeApplicationsPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeSettings = false, activeFieldPage, user, taskOnly = false, maintenance = false }: Omit<AppShellProps, "offline">) {
+function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = "dashboard", activeFollowupPage = "dashboard", activeApplicationsPage = "dashboard", activeSupervisorPage = "dashboard", activeDeveloperPage, activeProfile = false, activeSettings = false, activeTerms = false, activeFieldPage, user, taskOnly = false, maintenance = false }: Omit<AppShellProps, "offline">) {
   const tx = useContentText();
   const currentRole = activeRole ?? user.role ?? "followup";
   // Changes made by others show at once (user request 2026-12-21): the badges, the feed, and the page itself.
   useLiveConnection({ id: user.id, role: user.role, branchId: user.branchId, viewed: Boolean(user.viewedBy) });
   const livePage = currentRole === "admin" || currentRole === "developer" ? activeAdminPage : currentRole === "followup" ? activeFollowupPage : currentRole === "applications" ? activeApplicationsPage : currentRole === "supervisor" ? activeSupervisorPage : activeFieldPage;
-  useLivePage(livePageAreas(currentRole, activeProfile || activeSettings || activeDeveloperPage || (activeFieldPage === "support") ? null : livePage));
+  useLivePage(livePageAreas(currentRole, activeProfile || activeSettings || activeTerms || activeDeveloperPage || (activeFieldPage === "support") ? null : livePage));
   // Every other sidebar badge (2026-12-17): one request for the role's counts, checked on the server.
   const badges = useNavBadges(user.role !== null && !taskOnly, user.id, user.role);
   const supportUnread = badges?.support ?? 0;
@@ -348,10 +351,19 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
     }
   }
 
+  /** Who has agreed to the terms (user request 2026-12-30): the Admin and the Developer. */
+  const termsLink = (
+    <Link className={activeTerms ? "active" : ""} href={getLocalizedPath(locale, "terms-approvals")} aria-current={activeTerms ? "page" : undefined} onClick={() => setMobileOpen(false)}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H6V3Z" /><path d="M14 3v5h5M9 13.5l2 2 4-4" /></svg>
+      {messages.terms.approvals.title}
+    </Link>
+  );
+
   if (taskOnly) {
     return (
       <div className={`suc-ds locale-${locale} sidebar-closed`}>
         <AuthSessionListener locale={locale} />
+        <TermsWatch copy={messages.terms.gate} userId={user.viewedBy?.id ?? user.id} />
         <div className="workspace">
           <main><OfflineBar /><FieldAccessProvider messages={messages} userId={user.id}>{children}</FieldAccessProvider></main>
         </div>
@@ -362,6 +374,7 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
   return (
     <div className={shellClassName}>
       <NavigationTracker />
+      <TermsWatch copy={messages.terms.gate} userId={user.viewedBy?.id ?? user.id} />
       {/* First-use tour (user request 2026-12-28). Not beside an active task: the tour goes on once it is finished. */}
       <TourSession user={user} hasProfile={user.profile !== null} locale={locale} messages={messages} />
       {/* Header bell and chat icon (2026-12-13): the same pulse as the sidebar badges, for roles with a notifications feed.
@@ -436,6 +449,7 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
               <svg viewBox="0 0 24 24" aria-hidden="true"><AdminNavigationIcon page="support" /></svg>
               {messages.navigation.adminPages.support}{supportBadge}
             </Link>
+            {termsLink}
             {developerLink("settings")}
           </> : user.role === "admin" ? <>{ADMIN_PAGE_KEYS.map((page) => (
             <Link
@@ -450,6 +464,7 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
               {adminNavCount(page)}
             </Link>
           ))}
+            {termsLink}
             {/* The system settings (moved here from the profile menu, user request 2026-12-23). */}
             <Link className={activeSettings ? "active" : ""} href={getLocalizedPath(locale, "account-settings")} aria-current={activeSettings ? "page" : undefined} onClick={() => setMobileOpen(false)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><SettingsIcon /></svg>

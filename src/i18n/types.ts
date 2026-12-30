@@ -33,6 +33,7 @@ import type { wallet as walletSource } from "@/i18n/messages/wallet/ar";
 import type { delays as delaysSource } from "@/i18n/messages/delays/ar";
 import type { operations as operationsSource } from "@/i18n/messages/operations/ar";
 import type { appeals as appealsSource } from "@/i18n/messages/appeals/ar";
+import type { terms as termsSource } from "@/i18n/messages/terms/ar";
 import type { translation as translationSource } from "@/i18n/messages/translation/ar";
 import type { vehicleService as vehicleServiceSource } from "@/i18n/messages/vehicle-service/ar";
 import type { faults as faultsSource } from "@/i18n/messages/faults/ar";
@@ -64,6 +65,7 @@ export type DelayMessages = typeof delaysSource;
 export type OperationsMessages = typeof operationsSource;
 /** Appeals against a poor evaluation (2026-12-22); the Arabic dictionary defines the keys. */
 export type AppealMessages = typeof appealsSource;
+export type TermsMessages = typeof termsSource;
 /** Automatic translation of what people type (2026-12-27); the Arabic dictionary defines the keys. */
 export type TranslationMessages = typeof translationSource;
 /** Fault reports «اكتشاف عطل» (2026-12-22); the Arabic dictionary defines the keys. */
@@ -104,6 +106,7 @@ export type Messages = {
   delays: DelayMessages;
   operations: OperationsMessages;
   appeals: AppealMessages;
+  terms: TermsMessages;
   translation: TranslationMessages;
   faults: FaultMessages;
   vehicleService: VehicleServiceMessages;

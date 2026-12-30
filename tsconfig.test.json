@@ -27,6 +27,8 @@
     "src/features/developer/host-metrics.test.ts",
     "src/features/controls/model.ts",
     "src/features/controls/model.test.ts",
+    "src/features/terms/approvals.ts",
+    "src/features/terms/approvals.test.ts",
     "src/features/developer/settings.ts",
     "src/features/developer/settings.test.ts",
     "src/features/developer/tables.ts",

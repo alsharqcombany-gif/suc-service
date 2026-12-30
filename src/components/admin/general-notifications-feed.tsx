@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useContentText } from "@/components/i18n/content-text";
 import type { ContentText } from "@/features/translation/model";
 import { serviceNotice } from "@/features/vehicle-service/model";
-import { FEED_TIME_ZONE, feedPeriod, isAlarming, isWelcome, messagePreview, type FeedItem } from "@/features/notifications/model";
+import { FEED_TIME_ZONE, feedPeriod, isAlarming, isWelcome, messagePreview, TERMS_NOTICE, type FeedItem } from "@/features/notifications/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
@@ -109,6 +109,7 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale, tra
       if (service) return { title: messages.vehicleService.feed[service.kind].replace("{plate}", () => service.plate), description: messages.vehicleService.feed[service.kind === "due" ? "dueHint" : "soonHint"].replace("{km}", number.format(service.km)) };
       if (item.entityType === "wallet_entry") return describeWallet(item.title, item.body, messages, locale) ?? { title: item.title, description: "" };
       if (isWelcome(item)) return { title: copy.welcome.title.replace("{name}", () => nameIn(item.body)), description: copy.welcome.hint };
+      if (item.title === TERMS_NOTICE) return { title: messages.terms.notice.title, description: messages.terms.notice.text };
       // Password recovery (2026-12-24): keys, like the bank account's.
       if (item.title === "recovery:own") return { title: copy.recovery.own, description: copy.recovery.ownHint };
       if (item.title === "recovery:asked") return { title: copy.recovery.asked, description: copy.recovery.askedHint };

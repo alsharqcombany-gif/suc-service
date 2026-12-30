@@ -13,7 +13,7 @@ import { ROLE_BY_KEY, type SystemRoleKey } from "@/lib/roles";
 import { accountDisplayName, accountLabel } from "./display-name";
 import { mapAuthError, validateNewPassword, type AuthErrorCode } from "./errors";
 import { newRecoveryCode, newRecoveryTicket, parseRecoveryCode, RECOVERY_ACCOUNT_COOKIE, RECOVERY_ACCOUNT_SECONDS, RECOVERY_COOKIE, RECOVERY_REQUESTS_COOKIE, RECOVERY_REQUESTS_WAIT_SECONDS, recoveryCodeHash, recoveryCookieOptions, recoveryRequests, recoveryRequestsCookie, recoveryTicketHash, type RecoveryCreateResult, type RecoveryRefuseResult } from "./recovery";
-import { effectiveRoleOf, getSignedInUser, isViewTabRequest } from "./session";
+import { effectiveRoleOf, getAgreedUser, isViewTabRequest } from "./session";
 import { attemptAllowed, throttleBucket } from "./throttle";
 
 /** Database calls of password recovery (migrations 20261224210000, 20261226120000, 20261227150000 and 20261227170000). No code or password is ever logged. */
@@ -36,7 +36,7 @@ async function audit(event: Omit<AuditEventInput, "request">): Promise<boolean> 
 
 /** Who manages recoveries: the real, signed-in Admin or Developer; never while viewing as someone. */
 async function recoveryManager() {
-  const user = await getSignedInUser().catch(() => null);
+  const user = await getAgreedUser().catch(() => null);
   if (!user || (user.role !== "admin" && user.role !== "developer") || (await isViewTabRequest())) return null;
   return { id: user.id, actor: { type: "user", userId: user.id, role: ROLE_BY_KEY[user.role] } as const };
 }

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { authorizeRequest } from "@/features/auth/session";
 import { parseReportPayload } from "@/features/tracking/model";
-import { ingestReport, reportTrackingError } from "@/features/tracking/server";
+import { hasOpenTrip, ingestReport, reportTrackingError } from "@/features/tracking/server";
+import { pendingTerms } from "@/features/terms/pending";
 import { isSameOriginRequest } from "@/lib/http/same-origin";
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -15,8 +16,14 @@ const noStore = { "Cache-Control": "private, no-store" };
  */
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: noStore });
-  const auth = await authorizeRequest("tracking:report", { duringTask: true, duringMaintenance: true });
+  const auth = await authorizeRequest("tracking:report", { duringTask: true, duringMaintenance: true, beforeTerms: true });
   if (!auth.ok) return auth.response;
+  // Before the terms are agreed to, only a trip already under way goes on being recorded: its road would be lost.
+  try {
+    if ((await pendingTerms(auth.user.id)) !== null && !(await hasOpenTrip(auth.user.id))) return NextResponse.json({ error: "terms" }, { status: 403, headers: noStore });
+  } catch {
+    return NextResponse.json({ error: "Unavailable" }, { status: 503, headers: noStore });
+  }
 
   const declared = Number(request.headers.get("content-length") ?? "0");
   if (declared > MAX_BODY_BYTES) return NextResponse.json({ error: "Payload too large" }, { status: 413, headers: noStore });

@@ -188,6 +188,13 @@ type TripRow = {
 
 export type ActiveTrip = Readonly<{ id: string; destination: string | null; startedAt: string | null; route: PlannedRoute | null }>;
 
+/** Whether this account is on a trip now. */
+export async function hasOpenTrip(userId: string): Promise<boolean> {
+  const { data, error } = await createSupabaseAdminClient().from("trips").select("id").eq("driver_id", userId).is("ended_at", null).limit(1);
+  if (error) throw new TrackingStoreError("openTrip", error.code);
+  return data.length > 0;
+}
+
 /** The person's open trip, or (`tripId`) the trip of theirs that points recorded without a connection belong to. */
 export async function fetchActiveTrip(client: SupabaseClient, userId: string, tripId?: string): Promise<ActiveTrip | null> {
   const own = client
