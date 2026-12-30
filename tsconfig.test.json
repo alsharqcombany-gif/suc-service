@@ -158,6 +158,8 @@
     "src/features/saved/model.test.ts",
     "src/features/work/model.ts",
     "src/features/work/model.test.ts",
+    "src/features/work/timeline.ts",
+    "src/features/work/timeline.test.ts",
     "src/features/availability/model.ts",
     "src/features/availability/model.test.ts",
     "src/features/vehicles/plate.ts",

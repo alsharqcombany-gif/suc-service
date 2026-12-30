@@ -238,6 +238,8 @@ const findTrips: Finder = async ({ user, client, pattern, texts, code, people, v
     .or([...typed("destination", { pattern, texts }), ...typed("origin", { pattern, texts }), ...(code ? [`trip_number.eq.${code.number}`] : []), ...anyOf("vehicle_id", vehicleIds), ...anyOf("driver_id", peopleIds)].join(","));
   if (monitors) read = read.in("traveler_role", [...travelers]);
   else if (supervised !== "all") read = withScope(read, ownOrSupervised(user.id, supervised));
+  // The Worker's trips are among their tasks on "My work" (2026-12-30).
+  const amongTasks = hasPermission(user.role, "work:submit");
   type Row = { id: string; trip_number: number | null; driver_id: string; origin: string | null; destination: string | null; ended_at: string | null; vehicle: { plate_number: string } | null };
   const rows = rowsOf<Row>("trip", await read.order("started_at", { ascending: false }).limit(READ));
   const travelerNames = monitors || supervises ? await names(rows.map((row) => row.driver_id)) : new Map<string, string>();
@@ -246,7 +248,7 @@ const findTrips: Finder = async ({ user, client, pattern, texts, code, people, v
     return {
       kind: "trip", id: row.id, title: [label, row.vehicle?.plate_number].filter(Boolean).join(" · ") || null,
       details: details(travelerNames.get(row.driver_id), row.destination),
-      href: monitors ? tripHref(row.driver_id, row.id, row.ended_at !== null) : label ? `/trips?q=${label}` : "/trips",
+      href: monitors ? tripHref(row.driver_id, row.id, row.ended_at !== null) : amongTasks ? `/work?trip=${row.id}` : label ? `/trips?q=${label}` : "/trips",
     };
   });
 };

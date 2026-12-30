@@ -18,6 +18,8 @@
 
 /* The light: a hole in the dimming, which is the ring's own shadow. */
 .tour-ring { position: fixed; border-radius: var(--suc-radius-control); outline: 4px solid var(--suc-color-focus-on-brand); box-shadow: 0 0 0 7px var(--suc-color-brand), 0 0 0 200vmax var(--suc-color-backdrop); pointer-events: none; }
+/* The link to the next page: pressing it opens that page. */
+.tour-ring.is-door { pointer-events: auto; cursor: pointer; }
 .tour-ring.is-off { inset: 0 !important; width: auto !important; height: auto !important; border-radius: 0; outline: 0; box-shadow: none; background: var(--suc-color-backdrop); }
 
 .tour-card {

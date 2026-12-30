@@ -143,7 +143,8 @@ const SUPERVISOR_PAGES: Readonly<Record<string, readonly LiveArea[]>> = {
 };
 const FIELD_PAGES: Readonly<Record<string, readonly LiveArea[]>> = {
   dashboard: ["work", "holds", "tasks", "trips", "delays", "appeals"],
-  work: ["work", "holds", "tasks", "appeals"],
+  // The Worker's trips are listed there too (2026-12-30).
+  work: ["work", "holds", "tasks", "appeals", "trips"],
   trips: ["trips", "tasks"],
   vehicle: ["trips"],
 };

@@ -2,7 +2,7 @@ import type { ExcellenceMessages } from "@/i18n/types";
 
 export const excellence: ExcellenceMessages = {
   board: {
-    title: "Excellence & evaluation board",
+    title: "Evaluations board",
     description: "Employee performance evaluation and ranking based on achievements.",
     branch: "{branch} branch",
     updated: "Updated {time}",

@@ -2,7 +2,7 @@ import type { ExcellenceMessages } from "@/i18n/types";
 
 export const excellence: ExcellenceMessages = {
   board: {
-    title: "نمایاں کارکردگی اور جائزے کا بورڈ",
+    title: "جائزوں کا بورڈ",
     description: "کامیابیوں کی بنیاد پر ملازمین کی کارکردگی کا جائزہ اور درجہ بندی۔",
     branch: "برانچ {branch}",
     updated: "آخری اپڈیٹ {time}",

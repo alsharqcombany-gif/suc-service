@@ -42,6 +42,12 @@ export function isTourStepId(role: TourRole, value: unknown): value is TourStepI
   return tourSteps(role).some((step) => step.id === value);
 }
 
+/** The lit control is the link to the page the tour opens next: pressing it goes on, as "Next" does (user report 2026-12-30). */
+export function opensNextPage(step: RoleTourStep, next: RoleTourStep | undefined): boolean {
+  const link = /\[href="([^"]+)"\]$/.exec(step.target ?? "")?.[1];
+  return link !== undefined && next?.page === link && step.page !== link;
+}
+
 /** What a report from the page changes; null: nothing (finished already, or an account the tour was never opened for). */
 export function nextTourState(current: TourState | null, report: Readonly<{ step: string; done: boolean }>): TourState | null {
   if (current?.status !== "active") return null;

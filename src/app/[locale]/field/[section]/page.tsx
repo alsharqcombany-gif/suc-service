@@ -29,6 +29,8 @@ export default async function FieldSectionPage({ params, searchParams }: { param
   const taskId = typeof query.task === "string" && /^[0-9a-f-]{36}$/i.test(query.task) ? query.task.toLowerCase() : undefined;
   // My work: /work?work={id} (a search result, a decision) shows that task, however old.
   const workId = typeof query.work === "string" && /^[0-9a-f-]{36}$/i.test(query.work) ? query.work.toLowerCase() : undefined;
+  // The same for a trip, /work?trip={id}.
+  const tripId = typeof query.trip === "string" && /^[0-9a-f-]{36}$/i.test(query.trip) ? query.trip.toLowerCase() : undefined;
   // Communications: /communications?contact={id} opens that conversation (the server and database re-check the contact).
   const contactId = typeof query.contact === "string" ? query.contact : undefined;
   if (!isLocale(localeValue) || !FIELD_PAGE_KEYS.includes(section as FieldPageKey)) notFound();
@@ -37,7 +39,10 @@ export default async function FieldSectionPage({ params, searchParams }: { param
 
   const user = await requireUser(localeValue);
   if (!isFieldRole(user.role)) redirect(getRoleHomePath(localeValue, user.role));
-  if (!fieldNavigation(user.role, user.role).includes(page)) redirect(getRoleHomePath(localeValue, user.role));
+  if (!fieldNavigation(user.role, user.role).includes(page)) {
+    // The Worker's trips are part of "My work" (user request 2026-12-30); older links still say /trips.
+    redirect(page === "trips" && hasPermission(user.role, "work:submit") && hasPermission(user.role, "trips:own") ? "/work" : getRoleHomePath(localeValue, user.role));
+  }
   const messages = await getMessages(localeValue);
   const title = fieldPageTitle(messages, page, user.role);
   // Worker and Driver notifications (2026-12-09): notifications addressed to them, e.g. assigned tasks.
@@ -60,12 +65,12 @@ export default async function FieldSectionPage({ params, searchParams }: { param
           </Suspense>
         ) : page === "work" ? (
           // My work: renders its own header with the add-task button.
-          <WorkerWorkContent locale={localeValue} messages={messages} userId={user.id} role={user.role} branchId={user.branchId} focusId={workId} />
+          <WorkerWorkContent locale={localeValue} messages={messages} userId={user.id} role={user.role} branchId={user.branchId} focusId={workId} focusTripId={tripId} />
         ) : page === "excellence" ? (
           // لوحة التميز والتقييم (2026-12-09): replaces the empty "نقاط التميز والتقييم" page at the same route.
           <ExcellencePage locale={localeValue} messages={messages} user={user} />
         ) : page === "trips" && hasPermission(user.role, "trips:own") ? (
-          // Worker trips (2026-12-09) and Driver trips (2026-12-10): the shared My Trips page; Drivers get the start/end form with odometer.
+          // Driver trips (2026-12-10): the shared My Trips page, with the start/end form with odometer.
           <MyTripsPage locale={localeValue} messages={messages} user={user} taskId={taskId} />
         ) : page === "vehicle" && hasPermission(user.role, "trips:own") ? (
           <DriverVehicleView locale={localeValue} messages={messages} vehicle={vehicle} />

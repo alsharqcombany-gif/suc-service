@@ -17,7 +17,6 @@ import { CardDelayPanel } from "@/components/delays/card-delay-panel";
 import { RoadIncidentsSection } from "@/components/delays/road-incidents-section";
 import { loadCardDelays, reportDelayError } from "@/features/delays/server";
 import { CardsWorkspace } from "./cards-workspace";
-import { WorkerTrips } from "@/components/worker/worker-trips";
 import { MyTripsWorkspace } from "./my-trips-workspace";
 import { FieldOperationsPanel } from "@/components/supervisor/field-operations-panel";
 import { loadPhotoCards, reportPhotoError } from "@/features/photos/server";
@@ -196,8 +195,6 @@ export async function MyTripsPage({ locale, messages, user, taskId }: Base & Rea
   const incidents = <RoadIncidentsSection locale={locale} messages={messages} />;
   // Driver: start with vehicle and odometer (from an assigned task or a branch vehicle), end with the arrival reading.
   if (scope === "driver") return <TranslatedContent locale={locale}><>{incidents}<DriverTrips locale={locale} messages={messages} data={result.value} initialTaskId={taskId ?? null} /></></TranslatedContent>;
-  // Worker (scope "own"): the trip log from the Worker prototype.
-  if (scope === "own") return <TranslatedContent locale={locale}><>{incidents}<WorkerTrips locale={locale} messages={messages} data={result.value} /></></TranslatedContent>;
   // Field work (location, trip, maintenance photos): only while a trip is open (user request 2026-12-13; it was on the Supervisor dashboard).
   const fieldPanel = result.value.activeTripId !== null && allowed(user, "tracking:report") ? await fieldOperationsPanel(locale, messages, user) : null;
   return <TranslatedContent locale={locale}><>{incidents}{fieldPanel}<MyTripsWorkspace locale={locale} messages={messages} data={result.value} canStart={allowed(user, "tracking:report")} /></></TranslatedContent>;

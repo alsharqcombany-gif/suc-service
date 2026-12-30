@@ -162,7 +162,7 @@ URLs are clean: no locale and no role segment. `http://localhost:3000/` is the s
 | `/drivers` | Applications Department (Developer can open) |
 | `/saved` | Admin, Follow-up |
 | `/communications`, `/support` | The role's own page |
-| `/work` | Worker, Car Wash |
+| `/work` | Worker (own tasks and trips in one list; `/trips` leads here), Car Wash (tasks) |
 | `/vehicles`, `/vehicles/{id}`, `/cards/{id}`, `/maintenance-centers`, `/worker-evaluation` | Follow-up |
 | `/maintenance-cards`, `/workshops` (and `/{id}`), `/bank-account`, `/inventory` | Maintenance Supervisor |
 | `/users`, `/activity`, `/tables`, `/settings` | Developer console only (`/notifications` too, for the Developer: the system's own problems and events, see [Operations](#operations)). The Developer's `/settings` holds the system's switches (maintenance, registration, messages, translation, offline work, permanent deletions), runs the daily jobs on request, and names the variables that are missing; values are never shown. Needs migration `20261228210000_system_controls.sql`; a switch that has been used wins over its variable. The Developer `/` includes **System health** (see [Operations](#operations)) |

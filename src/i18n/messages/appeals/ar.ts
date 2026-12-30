@@ -38,7 +38,7 @@ export const appeals = {
     failed: "تعذّر الحفظ. حاول مرة أخرى.",
   } satisfies Record<AppealError, string>,
   /** The Admin's Excellence page. */
-  tabs: { label: "أقسام لوحة التميز والتقييم", board: "اللوحة", requests: "طلبات إعادة التقييم" },
+  tabs: { label: "أقسام لوحة التقييمات", board: "اللوحة", requests: "طلبات إعادة التقييم" },
   queue: {
     open: "الطلبات المفتوحة",
     loading: "جارٍ تحميل الطلبات…",

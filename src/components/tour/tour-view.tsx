@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
-import { partSteps } from "@/features/tour/model";
+import { opensNextPage, partSteps } from "@/features/tour/model";
 import type { Locale } from "@/i18n/config";
 import { loadTourMessages, type TourMessages } from "@/i18n/messages/tour";
 import type { Messages } from "@/i18n/types";
@@ -301,11 +301,13 @@ function TourStage({ run, pageReady, words, locale, messages, name, rtl }: Reado
   const total = before + run.steps.length + after;
   const last = modal && run.index === run.steps.length - 1;
   const lit = ready && shown.lit;
+  const door = lit && modal && opensNextPage(step, run.steps[run.index + 1]);
   const missing = asked === step.id ? messages.onboarding.firstTime.missing[asked as keyof typeof messages.onboarding.firstTime.missing] : null;
 
   const content = (
     <>
-      <div ref={ring} className={lit ? "tour-ring" : "tour-ring is-off"} aria-hidden="true" />
+      {/* Over the page's own link, which the dialog keeps from being pressed. With a keyboard, "Next" does the same. */}
+      <div ref={ring} className={`tour-ring${lit ? "" : " is-off"}${door ? " is-door" : ""}`} aria-hidden="true" onClick={door ? next : undefined} />
       {ready ? null : <span className="tour-wait" role="status"><span className="sr-only">{words.wait}</span></span>}
       <section ref={card} data-step={ready ? step.id : undefined} className={`tour-card${ready ? "" : " is-moving"}`} data-fit="full" tabIndex={-1} role={modal ? undefined : "dialog"} aria-labelledby={`${id}-title`} aria-describedby={`${id}-text`}>
         <div className="tour-progress" hidden={step.id === "hello"} role="progressbar" aria-label={words.progress} aria-valuemin={1} aria-valuemax={total} aria-valuenow={number}><span style={{ inlineSize: `${(number / total) * 100}%` }} /></div>

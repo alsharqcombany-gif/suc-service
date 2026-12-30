@@ -5,7 +5,7 @@ import type { Locale } from "@/i18n/config";
 /** Excellence & evaluation dashboard (Worker) and evaluation cards (Admin Settings). Source of the `ExcellenceMessages` type. */
 export const excellence = {
   board: {
-    title: "لوحة التميز والتقييم",
+    title: "لوحة التقييمات",
     description: "تقييم أداء الموظفين وترتيبهم حسب الإنجازات.",
     branch: "فرع {branch}",
     updated: "آخر تحديث {time}",

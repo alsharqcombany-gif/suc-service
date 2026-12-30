@@ -108,11 +108,11 @@ const WORKER_STEPS = [
   { id: "goWork", page: "/", target: menuLink("/work"), open: "menu" },
   { id: "workList", page: "/work", target: ".workspace main .panel[data-card=\"page\"]" },
   { id: "workReview", page: "/work", target: ".workspace main .panel[data-card=\"page\"]" },
+  // The trips are in the same list (2026-12-30).
+  { id: "workerTrips", page: "/work", target: ".workspace main .panel[data-card=\"page\"]" },
   { id: "goExcellence", page: "/work", target: menuLink("/excellence"), open: "menu" },
   { id: "excellenceTop", page: "/excellence", target: ".excellence-top" },
   { id: "excellenceDaily", page: "/excellence", target: ".excellence-daily" },
-  { id: "goTrips", page: "/excellence", target: menuLink("/trips"), open: "menu" },
-  { id: "workerTrips", page: "/trips", target: ".workspace main .panel[data-card=\"page\"]" },
 ] as const satisfies readonly TourStep[];
 
 const DRIVER_STEPS = [
@@ -176,7 +176,7 @@ const SUPERVISOR_STEPS = [
 ] as const satisfies readonly TourStep[];
 
 const SHARED_STEPS = [
-  { id: "goChat", page: "/trips", target: menuLink("/communications"), open: "menu" },
+  { id: "goChat", page: "/", target: menuLink("/communications"), open: "menu" },
   { id: "chatList", page: "/communications", target: ".communications-list-panel" },
   { id: "chatSearch", page: "/communications", target: ".communications-search" },
   { id: "chatWrite", page: "/communications", target: ".communications-thread-panel" },
@@ -208,10 +208,13 @@ export type TourStepId =
 
 export type RoleTourStep = TourStep<TourStepId>;
 
+/** The shared steps, their first one on the page the role's own steps end on. */
+const sharedAfter = (page: string): readonly RoleTourStep[] => SHARED_STEPS.map((step) => (step.id === "goChat" ? { ...step, page } : step));
+
 const ROLE_STEPS: Readonly<Record<TourRole, readonly RoleTourStep[]>> = {
-  worker: [...PROFILE_STEPS, ...START_STEPS, ...WORKER_STEPS, ...SHARED_STEPS],
-  driver: [...PROFILE_STEPS, ...START_STEPS, ...DRIVER_STEPS, ...SHARED_STEPS],
-  supervisor: [...PROFILE_STEPS, ...START_STEPS, ...SUPERVISOR_STEPS, ...SHARED_STEPS],
+  worker: [...PROFILE_STEPS, ...START_STEPS, ...WORKER_STEPS, ...sharedAfter("/excellence")],
+  driver: [...PROFILE_STEPS, ...START_STEPS, ...DRIVER_STEPS, ...sharedAfter("/trips")],
+  supervisor: [...PROFILE_STEPS, ...START_STEPS, ...SUPERVISOR_STEPS, ...sharedAfter("/trips")],
 };
 
 /** The whole tour of a role, first screen included. */

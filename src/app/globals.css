@@ -1892,10 +1892,12 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .reports-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px var(--suc-layout-grid-gap); border-top: 1px solid var(--suc-color-border-subtle); color: var(--suc-color-text-tertiary); font-size: var(--suc-text-caption); }
 .suc-ds .reports-pagination-controls { display: flex; align-items: center; gap: 10px; }
 .suc-ds .reports-archive-list { display: grid; gap: 10px; padding: var(--suc-layout-grid-gap); }
-.suc-ds .reports-archive-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px; padding: 13px 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); background: var(--suc-color-surface); }
+.suc-ds .reports-archive-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 13px 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); background: var(--suc-color-surface); }
 .suc-ds .reports-archive-copy strong, .suc-ds .reports-archive-copy small { display: block; }
 .suc-ds .reports-archive-copy strong { color: var(--suc-color-text-emphasis); font-weight: var(--suc-weight-bold); }
 .suc-ds .reports-archive-copy small { margin-top: 4px; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-caption); }
+.suc-ds .reports-archive-copy { flex: 1 1 240px; min-width: 0; }
+.suc-ds .reports-archive-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .suc-ds .reports-archive-row .btn { white-space: nowrap; }
 /* Monthly reports: month bar, tabs, and the monthly branch and Worker tables. */
 .suc-ds .reports-month-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -1954,8 +1956,7 @@ form.developer-toolbar { justify-content: flex-start; }
   .suc-ds .reports-toolbar .reports-filters { flex-wrap: wrap; padding: 0; }
   .suc-ds .reports-toolbar .reports-filters .field { flex: 1 1 100%; min-width: 0; }
   .suc-ds .reports-filters .field { flex: 1 1 100%; }
-  .suc-ds .reports-archive-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .suc-ds .reports-archive-row .btn { grid-column: 1 / -1; justify-self: start; }
+  .suc-ds .reports-archive-actions { flex-basis: 100%; }
 }
 
 /* ── Maintenance cards, workshops, My Trips (Maintenance Supervisor) ── */

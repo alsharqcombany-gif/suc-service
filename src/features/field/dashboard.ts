@@ -30,7 +30,8 @@ const FIELD_PAGES: Readonly<Record<FieldPageKey, Gate>> = {
   work: { permission: "work:submit", dashboards: ["worker", "carwash"] },
   excellence: { permission: "excellence:view", dashboards: ["worker"] },
   // Not on the Car Wash dashboard (user decision 2026-12-19).
-  trips: { permission: "own-dashboard", dashboards: ["worker", "driver"] },
+  // The Worker's trips are listed on "My work" (user request 2026-12-30); `/trips` leads there.
+  trips: { permission: "own-dashboard", dashboards: ["driver"] },
   // Removed from the Driver sidebar at the user's request (2026-12-12); no dashboard lists it, so its route redirects home.
   vehicle: { permission: "own-dashboard", dashboards: [] },
   // Communications (user request 2026-12-17): Worker and Driver chat too, within their branch.

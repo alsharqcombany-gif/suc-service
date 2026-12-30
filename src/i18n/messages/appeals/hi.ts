@@ -37,7 +37,7 @@ export const appeals: AppealMessages = {
     failed: "सहेजा नहीं जा सका। फिर कोशिश करें।",
   },
   /** The Admin's Excellence page. */
-  tabs: { label: "उत्कृष्टता और मूल्यांकन के अनुभाग", board: "बोर्ड", requests: "पुनर्मूल्यांकन अनुरोध" },
+  tabs: { label: "मूल्यांकन बोर्ड के अनुभाग", board: "बोर्ड", requests: "पुनर्मूल्यांकन अनुरोध" },
   queue: {
     open: "खुले अनुरोध",
     loading: "अनुरोध लोड हो रहे हैं…",

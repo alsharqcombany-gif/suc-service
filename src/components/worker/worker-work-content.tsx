@@ -1,11 +1,14 @@
 import "server-only";
 import { dueCounts, type AssignedTask } from "@/features/assignments/model";
 import { MyWork } from "@/components/worker/my-work";
+import { RoadIncidentsSection } from "@/components/delays/road-incidents-section";
+import { TRIP_PAGE_SIZE, tripScopeOf } from "@/features/trips/model";
+import { loadMyTrips, reportTripsError } from "@/features/trips/server";
 import { WorkerDashboard } from "@/components/worker/worker-dashboard";
 import { MY_WORK_PAGE, OWN_TASKS_PAGE } from "@/features/work/model";
 import { countOwnReports, listOwnReports, loadStartChoices, loadWorkerDashboard, reportWorkError, workBranchIds } from "@/features/work/server";
 import type { SystemRoleKey } from "@/lib/roles";
-import { hasPermission } from "@/features/auth/permissions";
+import { hasPermission, permissionsForRole } from "@/features/auth/permissions";
 import { loadWorkerAppeals, reportAppealError } from "@/features/appeals/server";
 import { AppealsProvider } from "@/components/worker/appeal-controls";
 import type { Locale } from "@/i18n/config";
@@ -18,28 +21,44 @@ function workerAppeals(userId: string, role: SystemRoleKey | null) {
   return loadWorkerAppeals(userId).catch((error: unknown) => { reportAppealError("worker", error); return null; });
 }
 
-/** The first page of own tasks; when a link names an older one (`?work=`), enough of them to reach it. */
-async function ownWork(userId: string, focusId: string | undefined) {
-  const first = await listOwnReports(userId, MY_WORK_PAGE);
-  if (!focusId || !first.truncated || first.reports.some((report) => report.id === focusId)) return first;
-  return listOwnReports(userId);
+/** Read when a link names a record that is not on the first page. */
+const FOCUS_PAGE = 500;
+
+/**
+ * The first pages of own tasks and own trips (undefined: a role without trips); when a link names an older one (`?work=`,
+ * `?trip=`), enough of both to reach it. Each is null when it could not be read.
+ */
+async function ownWork(userId: string, role: SystemRoleKey | null, branchId: string | null, focusId: string | undefined, focusTripId: string | undefined) {
+  const read = (long: boolean) => Promise.all([
+    listOwnReports(userId, long ? FOCUS_PAGE : MY_WORK_PAGE).catch((error: unknown) => { reportWorkError("own", error); return null; }),
+    hasPermission(role, "trips:own")
+      ? loadMyTrips({ id: userId, unrestricted: false }, undefined, tripScopeOf(permissionsForRole(role), role), branchId, undefined, long ? FOCUS_PAGE : TRIP_PAGE_SIZE).catch((error: unknown) => { reportTripsError("page", error); return null; })
+      : Promise.resolve(undefined),
+  ]);
+  const first = await read(false);
+  const [own, trips] = first;
+  const further = (focusId && own?.truncated && !own.reports.some((report) => report.id === focusId))
+    || (focusTripId && trips?.page.hasMore && !trips.page.items.some((trip) => trip.id === focusTripId));
+  return further ? read(true) : first;
 }
 
-/** Loads the "My work" page (Worker, Car Wash): the newest own tasks, grouped by day (more on demand), and the vehicles and Workers a task may involve for the add-task form. */
-export async function WorkerWorkContent({ locale, messages, userId, role, branchId, focusId }: Readonly<{ locale: Locale; messages: Messages; userId: string; role: SystemRoleKey | null; branchId: string | null; focusId?: string }>) {
+/** Loads the "My work" page (Worker, Car Wash): the newest own tasks, and the Worker's own trips among them, grouped by day (more on demand), and the vehicles and Workers a task may involve for the add-task form. */
+export async function WorkerWorkContent({ locale, messages, userId, role, branchId, focusId, focusTripId }: Readonly<{ locale: Locale; messages: Messages; userId: string; role: SystemRoleKey | null; branchId: string | null; focusId?: string; focusTripId?: string }>) {
   const generatedAt = new Date().toISOString();
   const branchIds = await workBranchIds(role, branchId).catch((error: unknown) => { reportWorkError("branches", error); return []; });
-  const [choices, own, total, appeals] = await Promise.all([
+  const [choices, [own, trips], total, appeals] = await Promise.all([
     loadStartChoices(userId, branchId, branchIds, role === "carwash"),
-    ownWork(userId, focusId).catch((error: unknown) => { reportWorkError("own", error); return null; }),
+    ownWork(userId, role, branchId, focusId, focusTripId),
     countOwnReports(userId).catch((error: unknown) => { reportWorkError("ownCount", error); return null; }),
     workerAppeals(userId, role),
   ]);
 
   return (
     <TranslatedContent locale={locale}>
+      {/* Road incidents on the person's own trips (reason entry), above the list. */}
+      {trips === undefined ? null : <RoadIncidentsSection locale={locale} messages={messages} />}
       <AppealsProvider value={appeals ? { state: appeals, workerId: userId } : null}>
-        <MyWork locale={locale} messages={messages} {...choices} reports={own?.reports ?? null} hasMore={own?.truncated ?? false} total={total} generatedAt={generatedAt} />
+        <MyWork locale={locale} messages={messages} {...choices} reports={own?.reports ?? null} hasMore={own?.truncated ?? false} total={total} trips={trips} generatedAt={generatedAt} />
       </AppealsProvider>
     </TranslatedContent>
   );

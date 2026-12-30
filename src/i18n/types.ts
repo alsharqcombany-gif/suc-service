@@ -765,6 +765,13 @@ export type Messages = {
     historyFinancial: string;
     historyAllBranches: string;
     historyFailed: string;
+    historyDelete: string;
+    historyDeleteTitle: string;
+    /** {title}, {scope} */
+    historyDeleteMessage: string;
+    historyDeleting: string;
+    historyDeleted: string;
+    historyDeleteFailed: string;
     notReported: string;
     /** {count} */
     unattributedTrips: string;

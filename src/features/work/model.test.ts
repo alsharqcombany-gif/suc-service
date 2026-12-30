@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   AUTO_CLOSE_TIMES, detectVoiceType, durationMinutes, isWashTaskType, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoRuleText, parseDecision, parseFinishInput, finishReadingsAsked, readingsAsked, takeReadings, parseTaskEdit, parseReviewNote, parseReviewRating, parseStartInput,
-  isFinished, isSubmitted, reviewCursor, sortForReview, sortWorkers, summarizeToday, TASK_TYPES, taskTypeName, RECENT_VEHICLES, recentVehiclesFirst, usualTypesFirst, type WorkReport, timeLeftMs } from "./model";
+  isFinished, isSubmitted, reviewCursor, sortForReview, sortWorkers, summarizeToday, taskTime, TASK_TYPES, taskTypeName, RECENT_VEHICLES, recentVehiclesFirst, usualTypesFirst, type WorkReport, timeLeftMs } from "./model";
 import { NO_HOLDS, summarizeHolds, type Hold } from "./holds";
 
 // 2026-12-07 12:00 Saudi time.
@@ -207,8 +207,8 @@ test("groupByDay: Saudi days by finish (else start), today and yesterday labelle
   const active = report({ id: "active", status: "in_progress", completedAt: null, durationMinutes: null, startedAt: "2026-12-07T08:00:00Z" });
   const yesterday = report({ id: "y", completedAt: "2026-12-06T12:00:00Z" });
   const old = report({ id: "o", completedAt: "2026-12-01T12:00:00Z" });
-  const days = groupByDay([old, early, yesterday, active, early], NOW);
-  assert.deepEqual(days.map((day) => [day.key, day.when, day.reports.map((item) => item.id)]), [
+  const days = groupByDay([old, early, yesterday, active, early], NOW, taskTime);
+  assert.deepEqual(days.map((day) => [day.key, day.when, day.items.map((item) => item.id)]), [
     ["2026-12-07", "today", ["active", "early"]],
     ["2026-12-06", "yesterday", ["y"]],
     ["2026-12-01", "earlier", ["o"]],

@@ -37,7 +37,7 @@ export const appeals: AppealMessages = {
     failed: "محفوظ نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
   },
   /** The Admin's Excellence page. */
-  tabs: { label: "نمایاں کارکردگی کے حصے", board: "بورڈ", requests: "دوبارہ تشخیص کی درخواستیں" },
+  tabs: { label: "جائزوں کے بورڈ کے حصے", board: "بورڈ", requests: "دوبارہ تشخیص کی درخواستیں" },
   queue: {
     open: "کھلی درخواستیں",
     loading: "درخواستیں لوڈ ہو رہی ہیں…",

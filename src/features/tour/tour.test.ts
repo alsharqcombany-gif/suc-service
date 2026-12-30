@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { locales, SUPERVISOR_PAGE_KEYS, type Locale } from "../../i18n/config";
 import { fieldNavigation } from "../field/dashboard";
-import { isTourStepId, labelAt, nextTourState, partSteps, readTourState, resumeStep, tourIsDue, tourSentences, tourTextParts } from "./model";
+import { isTourStepId, labelAt, nextTourState, opensNextPage, partSteps, readTourState, resumeStep, tourIsDue, tourSentences, tourTextParts } from "./model";
 import { TOUR_FORMS, TOUR_ROLES, isTourRole, tourSteps, type TourRole } from "./steps";
 
 /* The dictionaries import each other through "@/", which only the application's bundler resolves. */
@@ -68,6 +68,17 @@ test("every step has its words in every language, and the labels they name exist
     }
     // The supervisor's menu says the same words for the pages every role has.
     for (const page of ["communications", "support"]) assert.equal(labelAt(messages, `navigation.supervisorPages.${page}`), labelAt(messages, `navigation.fieldPages.${page}`), `${locale} ${page}`);
+  }
+});
+
+test("a step that lights the link to the next page goes on when the link is pressed, and asks for one press", () => {
+  for (const role of TOUR_ROLES) {
+    for (const drawer of [true, false]) {
+      const steps = partSteps(role, "app", drawer);
+      const doors = steps.filter((step, index) => opensNextPage(step, steps[index + 1])).map((step) => step.id as string);
+      assert.deepEqual(doors, steps.map((step) => step.id as string).filter((id) => /^go[A-Z]/.test(id) || id === "accountProfile"), role);
+      for (const locale of locales) for (const id of doors) assert.equal(wordsOf(locale).steps[id].length, 3, `${locale} ${id}`);
+    }
   }
 });
 

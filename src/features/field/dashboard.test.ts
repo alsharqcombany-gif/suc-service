@@ -13,7 +13,8 @@ test("field roles: exactly Worker, Driver and Car Wash (2026-12-19)", () => {
 
 test("field navigation: Worker and Driver get their own sidebar pages", () => {
   // Communications for Worker and Driver: user request 2026-12-17. The car wash directory was removed (2026-12-19).
-  assert.deepEqual(fieldNavigation("worker", "worker"), ["dashboard", "work", "excellence", "trips", "communications", "notifications", "support"]);
+  // The Worker's trips are on "My work" (user request 2026-12-30).
+  assert.deepEqual(fieldNavigation("worker", "worker"), ["dashboard", "work", "excellence", "communications", "notifications", "support"]);
   assert.deepEqual(fieldNavigation("driver", "driver"), ["dashboard", "trips", "communications", "notifications", "support"]);
   // Car Wash (2026-12-19): like the Worker without trips or the excellence board.
   assert.deepEqual(fieldNavigation("carwash", "carwash"), ["dashboard", "work", "communications", "notifications", "support"]);

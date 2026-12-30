@@ -560,21 +560,21 @@ export function summarizeToday(reports: readonly WorkReport[], now: number): { t
   return { today: unique, completedToday: finished.filter((report) => !report.autoClosed).length, minutesToday: finished.reduce((sum, report) => sum + (report.durationMinutes ?? 0), 0) };
 }
 
-export type WorkDay = Readonly<{ key: string; when: "today" | "yesterday" | "earlier"; reports: WorkReport[] }>;
+export type WorkDay<T> = Readonly<{ key: string; when: "today" | "yesterday" | "earlier"; items: T[] }>;
 
-/** Groups reports by the Saudi day they happened (`taskTime`), newest day and newest task first; each report once. */
-export function groupByDay(reports: readonly WorkReport[], now: number): WorkDay[] {
+/** Groups records by the Saudi day they happened (`timeOf`), newest day and newest record first; each record once. */
+export function groupByDay<T extends { id: string }>(records: readonly T[], now: number, timeOf: (record: T) => string): WorkDay<T>[] {
   const today = riyadhDateKey(now);
   const yesterday = riyadhDateKey(now - 86_400_000);
-  const days = new Map<string, WorkReport[]>();
-  const unique = [...new Map(reports.map((report) => [report.id, report])).values()].sort((a, b) => Date.parse(taskTime(b)) - Date.parse(taskTime(a)));
-  for (const report of unique) {
-    const key = riyadhDateKey(Date.parse(taskTime(report)));
-    days.set(key, [...(days.get(key) ?? []), report]);
+  const days = new Map<string, T[]>();
+  const unique = [...new Map(records.map((record) => [record.id, record])).values()].sort((a, b) => Date.parse(timeOf(b)) - Date.parse(timeOf(a)));
+  for (const record of unique) {
+    const key = riyadhDateKey(Date.parse(timeOf(record)));
+    days.set(key, [...(days.get(key) ?? []), record]);
   }
   return [...days.entries()]
     .sort(([a], [b]) => (a < b ? 1 : -1))
-    .map(([key, list]) => ({ key, when: key === today ? "today" : key === yesterday ? "yesterday" : "earlier", reports: list }));
+    .map(([key, list]) => ({ key, when: key === today ? "today" : key === yesterday ? "yesterday" : "earlier", items: list }));
 }
 
 /** Voice recording type from the file's own bytes; null when not a supported audio file. */

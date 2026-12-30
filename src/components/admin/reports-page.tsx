@@ -83,7 +83,7 @@ export async function ReportsPage({ locale, messages, query }: Props) {
   ]);
   if (!result.ok) return shell(<ReportsError copy={copy} reason={result.reason} />);
   const { report, branchSummary, employees, branches, branchId, includeFinancial } = result.data;
-  const previous = <ReportsHistory copy={copy} roleLabels={roleLabels} locale={locale} dir={dir} history={history} />;
+  const previous = <ReportsHistory copy={copy} cancelLabel={messages.fleet.common.cancel} roleLabels={roleLabels} locale={locale} dir={dir} history={history} />;
 
   if (tab === "employees") {
     const filters = <ReportsFilters action={ACTION} tab={tab} month={month} branchId={branchId} branches={branches} role={role} roleLabels={roleLabels} copy={copy} />;

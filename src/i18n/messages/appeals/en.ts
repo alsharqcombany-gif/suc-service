@@ -37,7 +37,7 @@ export const appeals: AppealMessages = {
     failed: "Could not save. Try again.",
   },
   /** The Admin's Excellence page. */
-  tabs: { label: "Excellence & evaluation sections", board: "Board", requests: "Re-evaluation requests" },
+  tabs: { label: "Evaluations board sections", board: "Board", requests: "Re-evaluation requests" },
   queue: {
     open: "Open requests",
     loading: "Loading requests…",

@@ -319,3 +319,11 @@ export async function readReportDownload(userId: string, id: string): Promise<un
   }
   return (data as { document: unknown } | null)?.document ?? null;
 }
+
+/** Deletes one of `userId`'s stored reports for good. One that is already gone, or is not theirs, deletes nothing. */
+export async function deleteReportDownload(userId: string, id: string): Promise<boolean> {
+  if (!UUID.test(id)) return false;
+  const { error } = await createSupabaseAdminClient().from("report_downloads").delete().eq("id", id.toLowerCase()).eq("user_id", userId);
+  if (error) reportError(new ReportStoreError("delete download", error.code));
+  return !error;
+}

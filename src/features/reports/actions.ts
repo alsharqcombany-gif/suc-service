@@ -8,7 +8,7 @@ import type { ExportDocument } from "@/features/reports/export";
 import { isLocale } from "@/i18n/config";
 import { getMessages } from "@/i18n/dictionaries";
 import { isEmployeeRole, isReportTab } from "./model";
-import { loadMonthReport, readReportDownload, recordReportDownload, resolveReportPeriod } from "./server";
+import { deleteReportDownload, loadMonthReport, readReportDownload, recordReportDownload, resolveReportPeriod } from "./server";
 
 export type ReportDownloadResult =
   | { ok: true; document: ExportDocument; /** False when the history could not record it (the report still prints). */ saved: boolean }
@@ -58,4 +58,13 @@ export async function downloadSavedReport(id: unknown): Promise<ReportDownloadRe
   } catch {
     return { ok: false, error: "failed" };
   }
+}
+
+/** Deletes one of the caller's own previous reports (user request 2026-12-30). */
+export async function deleteSavedReport(id: unknown): Promise<{ ok: boolean }> {
+  const auth = await authorize("reports:view");
+  if (!auth.ok || typeof id !== "string") return { ok: false };
+  const ok = await deleteReportDownload(auth.user.id, id).catch(() => false);
+  if (ok) revalidatePath("/[locale]", "layout");
+  return { ok };
 }

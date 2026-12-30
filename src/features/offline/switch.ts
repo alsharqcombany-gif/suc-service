@@ -25,7 +25,7 @@ export const OFFLINE_PAGE_HEADER = "X-Offline-Page";
 
 /** Pages prepared for each role before the connection is lost, the most needed first. */
 const PREPARED: Readonly<Record<string, readonly string[]>> = {
-  worker: ["/", "/work", "/trips", "/excellence", "/communications", "/notifications", "/account/sync", "/support", "/account/profile"],
+  worker: ["/", "/work", "/excellence", "/communications", "/notifications", "/account/sync", "/support", "/account/profile"],
   carwash: ["/", "/work", "/communications", "/notifications", "/account/sync", "/support", "/account/profile"],
   driver: ["/", "/trips", "/communications", "/notifications", "/account/sync", "/support", "/account/profile"],
   supervisor: ["/", "/maintenance-cards", "/trips", "/bank-account", "/inventory", "/workshops", "/communications", "/notifications", "/account/sync", "/support", "/account/profile"],
