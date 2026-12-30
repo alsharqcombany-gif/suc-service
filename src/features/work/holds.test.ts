@@ -10,7 +10,7 @@ const request = (start: number, status: Hold["status"]): Hold => ({ reason: "Wai
 test("the first hold needs nobody; after it every hold needs approval", () => {
   assert.deepEqual(summarizeHolds([], T0), NO_HOLDS);
   const running = summarizeHolds([granted(0)], T0 + 5 * 60_000);
-  assert.deepEqual(running, { count: 1, minutes: 5, paused: true, until: at(15), requested: false, rejected: false, priorityOpen: false, needsApproval: true, entries: [{ reason: "Waiting for parts", voiceUrl: null, status: "granted", at: at(0), minutes: 5, decidedBy: null, openEnded: false }] });
+  assert.deepEqual(running, { count: 1, minutes: 5, paused: true, until: at(15), requested: false, rejected: false, priorityOpen: false, needsApproval: true, entries: [{ reason: "Waiting for parts", voiceUrl: null, status: "granted", at: at(0), until: at(15), minutes: 5, decidedBy: null, openEnded: false }] });
   assert.equal(summarizeHolds([granted(0)], T0 + 15 * 60_000).until, null, "over after 15 minutes");
 });
 

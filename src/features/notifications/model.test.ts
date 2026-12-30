@@ -75,7 +75,7 @@ test("assigned task ids carry the alert and its time", () => {
   assert.equal(id, `a:${ID}:l:1765000000000`);
   assert.deepEqual(parseFeedId(id), { source: "task", id: ID, key: id });
   assert.notEqual(taskItemId(ID, "started", 5), taskItemId(ID, "completed", 5));
-  for (const bad of [`a:${ID}:x:5`, `a:${ID}:s`, `a:${ID}:s:0`, "a:42:s:5"]) assert.equal(parseFeedId(bad), null, bad);
+  for (const bad of [`a:${ID}:z:5`, `a:${ID}:s`, `a:${ID}:s:0`, "a:42:s:5"]) assert.equal(parseFeedId(bad), null, bad);
 });
 
 test("the pulse counts unread notifications apart from messages (conversations), and a new message is a new id", () => {
@@ -252,7 +252,7 @@ test("trip start: urgent with a tone and a 15-second pop-up, never critical", ()
 
 test("offers, missed offers, long trips and hold requests have their own ids (2026-12-20)", () => {
   const id = "0b6e3c8a-6d1f-4c1e-9a0e-2f9d4c3b2a10";
-  for (const [key, source] of [[taskItemId(id, "offer", 5), "task"], [taskItemId(id, "missed", 5), "task"], [tripItemId(id), "trip"], [tripItemId(id, true), "trip"], [holdItemId(id, "pending"), "hold"], [holdItemId(id, "rejected"), "hold"]] as const) {
+  for (const [key, source] of [[taskItemId(id, "offer", 5), "task"], [taskItemId(id, "missed", 5), "task"], [taskItemId(id, "autoClosed", 5), "task"], [tripItemId(id), "trip"], [tripItemId(id, true), "trip"], [holdItemId(id, "pending"), "hold"], [holdItemId(id, "rejected"), "hold"]] as const) {
     assert.deepEqual(parseFeedId(key), { source, id, key });
   }
   assert.notEqual(tripItemId(id), tripItemId(id, true));

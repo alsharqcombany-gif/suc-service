@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import type { AssignedTask } from "@/features/assignments/model";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
@@ -186,6 +186,16 @@ function say(message: string | null) {
   sayListeners.forEach((listener) => listener());
 }
 const listenToSaid = (listener: () => void) => { sayListeners.add(listener); return () => { sayListeners.delete(listener); }; };
+
+/**
+ * For a form that closes as soon as its work is on the device: whether it can still open again to show a refusal. Not
+ * once it is gone, nor over another dialog: the refusal then waits in the line above the page.
+ */
+export function useCanReopen(): () => boolean {
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  return useCallback(() => here.current && document.querySelector("dialog[open]:not([data-message])") === null, []);
+}
 
 /** For forms that show an error by its code: what the device itself said about the last save (it is full) instead of "could not save". */
 export function useFormError(): (text: string) => string {

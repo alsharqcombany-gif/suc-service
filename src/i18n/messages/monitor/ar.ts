@@ -202,9 +202,14 @@ export const monitor = {
   durationValue: "{minutes} دقيقة",
   onTime: "ضمن الوقت المحدد",
   late: "تجاوز الوقت المحدد",
+  /** A task the system closed after three times its time (2026-12-29); {minutes}: that limit. */
+  autoClosed: "أُغلقت تلقائيًا",
+  autoClosedHint: "أغلقها النظام تلقائيًا بعد {minutes} دقيقة من العمل لأنها لم تُنهَ.",
   work: {
     title: "مهمة جديدة",
-    description: "اختر نوع المهمة والسيارة ثم أضف التفاصيل المطلوبة. يُحسب الوقت تلقائيًا من «ابدأ المهمة».",
+    description: "اتبع الخطوات بالترتيب. يُحسب الوقت تلقائيًا من «ابدأ المهمة».",
+    /** The start form's steps: the heading of each. */
+    steps: { chooseType: "اختر نوع العمل", chooseVehicle: "اختر السيارة", choosePeople: "من يعمل معك؟", alone: "أعمل وحدي", withPerson: "مع {name}", takePhotos: "صوّر السيارة قبل العمل", takePhotosAfter: "صوّر السيارة بعد العمل" },
     fields: {
       taskType: "نوع المهمة",
       vehicle: "السيارة",
@@ -225,6 +230,9 @@ export const monitor = {
     photoOptional: "الصور اختيارية لهذه المهمة.",
     chooseTypeHint: "اختر نوع المهمة لمعرفة الصور المطلوبة.",
     allottedHint: "الوقت المحدد لهذه المهمة {minutes} دقيقة.",
+    /** The countdown on the current task, and what replaces it when the time is over (2026-12-29). */
+    timeLeft: "الوقت المتبقي",
+    lateNow: "متأخر!",
     beforePhotos: "صور قبل البدء",
     afterPhotos: "صور بعد الإنهاء",
     optional: "اختيارية",
@@ -232,9 +240,9 @@ export const monitor = {
     handoverNote: "يشمل فحص السيارة عند الإنهاء: العداد والوقود والحالة والأضرار.",
     newVehicle: { add: "إضافة سيارة", plate: "رقم اللوحة", branch: "الفرع", back: "الاختيار من القائمة" },
     chooseTaskType: "اختر نوع المهمة",
-    participantsPlaceholder: "اختر المشاركين",
-    participantPill: "{count} مشارك",
-    removeParticipant: "إزالة {name}",
+    /** The arrows that turn a line of tiles. */
+    turnBack: "السابق",
+    turnNext: "التالي",
     carWashChip: "{name} · مغسلة",
     dropTitleBefore: "إضافة صور قبل البدء",
     dropTitleAfter: "إضافة صور بعد الإنهاء",

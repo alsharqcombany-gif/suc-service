@@ -13,11 +13,13 @@ import type { NotificationPriority } from "@/i18n/types";
  *   - `dueSoon`: an open task's due time is near (until it is due; then `late`);
  *   - `startsSoon`: a task starts at `startsAt`: the start time the Admin set (2026-12-22),
  *     or, without one, the shift a waiting task is offered in (the backup person is not told).
+ * User request 2026-12-29 (a task closes by itself after three times its time): the person who assigned it and the one
+ * who started it are told so (`autoClosed`), in place of "completed".
  * Maintenance card alerts are delay records since 2026-12-13 (see
  * `features/delays/model.ts` and the database monitor).
  */
 
-export type TaskAlertKind = "started" | "completed" | "late" | "offer" | "missed" | "dueSoon" | "startsSoon";
+export type TaskAlertKind = "started" | "completed" | "late" | "offer" | "missed" | "dueSoon" | "startsSoon" | "autoClosed";
 
 export type TaskAlertInput = Readonly<{
   status: "new" | "in_progress" | "completed";
@@ -26,6 +28,9 @@ export type TaskAlertInput = Readonly<{
   backupId: string | null;
   startedAt: string | null;
   completedAt: string | null;
+  /** Closed by the system, and who had started it. */
+  autoClosed?: boolean;
+  startedBy?: string | null;
   dueAt: string | null;
   acceptBy: string | null;
   acceptedAt: string | null;
@@ -59,8 +64,9 @@ export function taskAlertsFor(readerId: string, task: TaskAlertInput, now: numbe
   const recent = (value: string | null) => value !== null && Date.parse(value) >= since && Date.parse(value) <= now;
   if (assigner && !doer) {
     if (recent(task.startedAt)) alerts.push({ kind: "started", priority: "normal", at: Date.parse(task.startedAt!) });
-    if (recent(task.completedAt)) alerts.push({ kind: "completed", priority: "normal", at: Date.parse(task.completedAt!) });
+    if (recent(task.completedAt) && !task.autoClosed) alerts.push({ kind: "completed", priority: "normal", at: Date.parse(task.completedAt!) });
   }
+  if (task.autoClosed && (assigner || task.startedBy === readerId) && recent(task.completedAt)) alerts.push({ kind: "autoClosed", priority: "normal", at: Date.parse(task.completedAt!) });
   if (task.status === "new" && task.assigneeId === readerId && task.acceptBy !== null) {
     // Kept (as normal) once accepted: it is also how the person first heard of the task.
     const at = Date.parse(task.acceptBy) - OFFER_MS;

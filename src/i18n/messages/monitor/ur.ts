@@ -201,9 +201,14 @@ export const monitor: MonitorMessages = {
   durationValue: "{minutes} منٹ",
   onTime: "وقت پر",
   late: "وقت سے زیادہ",
+  /** A task the system closed after three times its time (2026-12-29); {minutes}: that limit. */
+  autoClosed: "خودکار طور پر بند",
+  autoClosedHint: "مکمل نہ ہونے کی وجہ سے سسٹم نے اسے {minutes} منٹ کام کے بعد بند کر دیا۔",
   work: {
     title: "نیا کام",
-    description: "کام کی قسم اور گاڑی منتخب کریں، پھر تفصیلات شامل کریں۔ «کام شروع کریں» سے وقت خود بخود گنا جاتا ہے۔",
+    description: "ترتیب سے مراحل پورے کریں۔ وقت «کام شروع کریں» سے خود شروع ہوتا ہے۔",
+    /** The start form's steps: the heading of each. */
+    steps: { chooseType: "کام کی قسم چنیں", chooseVehicle: "گاڑی چنیں", choosePeople: "آپ کے ساتھ کون ہے؟", alone: "اکیلے کام", withPerson: "{name} کے ساتھ", takePhotos: "کام سے پہلے گاڑی کی تصویر لیں", takePhotosAfter: "کام کے بعد گاڑی کی تصویر لیں" },
     fields: {
       taskType: "کام کی قسم",
       vehicle: "گاڑی",
@@ -224,6 +229,9 @@ export const monitor: MonitorMessages = {
     photoOptional: "اس کام کے لیے تصاویر اختیاری ہیں۔",
     chooseTypeHint: "درکار تصاویر دیکھنے کے لیے کام کی قسم منتخب کریں۔",
     allottedHint: "اس کام کے لیے مقررہ وقت: {minutes} منٹ۔",
+    /** The countdown on the current task, and what replaces it when the time is over (2026-12-29). */
+    timeLeft: "باقی وقت",
+    lateNow: "تاخیر!",
     beforePhotos: "پہلے کی تصاویر",
     afterPhotos: "بعد کی تصاویر",
     optional: "اختیاری",
@@ -231,9 +239,9 @@ export const monitor: MonitorMessages = {
     handoverNote: "ختم کرتے وقت گاڑی کا معائنہ شامل ہے: میٹر، ایندھن، حالت اور نقصان۔",
     newVehicle: { add: "گاڑی شامل کریں", plate: "نمبر پلیٹ", branch: "شاخ", back: "فہرست سے منتخب کریں" },
     chooseTaskType: "کام کی قسم منتخب کریں",
-    participantsPlaceholder: "شرکاء منتخب کریں",
-    participantPill: "{count} شریک",
-    removeParticipant: "{name} ہٹائیں",
+    /** The arrows that turn a line of tiles. */
+    turnBack: "پچھلا",
+    turnNext: "اگلا",
     carWashChip: "{name} · کار واش",
     dropTitleBefore: "شروع کرنے سے پہلے کی تصاویر شامل کریں",
     dropTitleAfter: "ختم کرنے کے بعد کی تصاویر شامل کریں",

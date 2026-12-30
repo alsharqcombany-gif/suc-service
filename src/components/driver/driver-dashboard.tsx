@@ -12,6 +12,7 @@ import type { DriverSummary } from "@/features/driver/model";
 import type { MyTripsData } from "@/features/trips/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
+import { showTaskDone, TaskDonePopup } from "@/components/dashboard/task-done";
 import { DriverAddTripButton } from "./driver-start-trip";
 import { TripLines } from "./driver-trips";
 import { LoadMoreButton } from "@/components/layout/load-more";
@@ -80,7 +81,7 @@ export function DriverDashboard({ locale, messages, summary, tripsData: serverTr
     { key: "distance", label: copy.metrics.distance, value: summary ? fill(copy.metrics.km, { km: format.number(summary.distanceTodayKm) }) : "—", note: copy.metrics.distanceNote },
   ];
   const addTripButton = <DriverAddTripButton locale={locale} messages={messages} data={tripsData}
-    onStarted={(saved) => { toast.show(saved && offline ? offline.copy.saved.toast : trips.started); refresh(true); }} />;
+    onStarted={(saved) => { showTaskDone(false); toast.show(saved && offline ? offline.copy.saved.toast : trips.started); refresh(true); }} />;
 
   return (
     <>
@@ -135,6 +136,7 @@ export function DriverDashboard({ locale, messages, summary, tripsData: serverTr
 
         {assignedPanel}
       </section>
+      <TaskDonePopup messages={messages} action={addTripButton} />
       {toast.node}
     </>
   );

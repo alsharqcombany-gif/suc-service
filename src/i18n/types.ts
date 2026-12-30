@@ -34,6 +34,7 @@ import type { delays as delaysSource } from "@/i18n/messages/delays/ar";
 import type { operations as operationsSource } from "@/i18n/messages/operations/ar";
 import type { appeals as appealsSource } from "@/i18n/messages/appeals/ar";
 import type { translation as translationSource } from "@/i18n/messages/translation/ar";
+import type { vehicleService as vehicleServiceSource } from "@/i18n/messages/vehicle-service/ar";
 import type { faults as faultsSource } from "@/i18n/messages/faults/ar";
 import type { search as searchSource } from "@/i18n/messages/search/ar";
 
@@ -66,6 +67,7 @@ export type AppealMessages = typeof appealsSource;
 /** Automatic translation of what people type (2026-12-27); the Arabic dictionary defines the keys. */
 export type TranslationMessages = typeof translationSource;
 /** Fault reports «اكتشاف عطل» (2026-12-22); the Arabic dictionary defines the keys. */
+export type VehicleServiceMessages = typeof vehicleServiceSource;
 export type FaultMessages = typeof faultsSource;
 /** Global search (2026-12-23); the Arabic dictionary defines the keys. */
 export type SearchMessages = typeof searchSource;
@@ -104,6 +106,7 @@ export type Messages = {
   appeals: AppealMessages;
   translation: TranslationMessages;
   faults: FaultMessages;
+  vehicleService: VehicleServiceMessages;
   search: SearchMessages;
   adminDashboardMetrics: readonly {
     /** Which live figure the card shows (see `components/dashboard/admin-dashboard.tsx`). */

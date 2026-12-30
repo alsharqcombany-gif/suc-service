@@ -12,6 +12,7 @@ import { delays } from "@/i18n/messages/delays/ar";
 import { operations } from "@/i18n/messages/operations/ar";
 import { appeals } from "@/i18n/messages/appeals/ar";
 import { faults } from "@/i18n/messages/faults/ar";
+import { vehicleService } from "@/i18n/messages/vehicle-service/ar";
 import { search } from "@/i18n/messages/search/ar";
 import { driver } from "@/i18n/messages/driver/ar";
 import { applications } from "@/i18n/messages/applications/ar";
@@ -34,6 +35,7 @@ export const messages: Messages = {
   appeals,
   search,
   faults,
+  vehicleService,
   driver,
   applications,
   branchProfiles,

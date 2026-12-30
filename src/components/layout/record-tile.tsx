@@ -7,7 +7,7 @@ export type RecordMeta = Readonly<{ key: string; icon?: ReactNode; text: ReactNo
  * mockup): an icon tile, the title with its badges, info lines each with an icon, and the actions at the end of the
  * title row. Task types, evaluations and fault categories use it; put tiles in a `RecordGrid`.
  */
-export function RecordTile({ icon, title, badges, meta, actions, footer, muted }: Readonly<{
+export function RecordTile({ icon, title, badges, meta, actions, footer, muted, focus }: Readonly<{
   icon?: ReactNode;
   title: ReactNode;
   badges?: ReactNode;
@@ -18,9 +18,11 @@ export function RecordTile({ icon, title, badges, meta, actions, footer, muted }
   footer?: ReactNode;
   /** A hidden or paused record. */
   muted?: boolean;
+  /** The record a direct link can name (`useFocusTarget`), and whether it was named. */
+  focus?: Readonly<{ key: string; active: boolean }>;
 }>) {
   return (
-    <li className={`record-tile${muted ? " is-muted" : ""}`}>
+    <li className={`record-tile${muted ? " is-muted" : ""}${focus?.active ? " is-focused" : ""}`} data-focus={focus?.key}>
       {icon ? <span className="icon-tile lg record-tile-icon" aria-hidden="true">{icon}</span> : null}
       <div className="record-tile-body">
         <div className="record-tile-head">

@@ -31,7 +31,7 @@ export const faults: FaultMessages = {
   levels: { critical: "سنگین", normal: "عام" },
   actions: { transfer: "کام مینٹیننس کو منتقل کریں", continue: "کام جاری رکھیں" },
   /** Admin Settings: the card holding both kinds of fault categories. */
-  manage: { title: "خرابیوں کا انتظام", description: "مینٹیننس کارڈ کی درجہ بندیاں، اور وہ اقسام جن کے تحت کارکن خرابی کی اطلاع دیتا ہے۔", tabsLabel: "خرابیوں کے انتظام کے حصے" },
+  manage: { title: "خرابیوں کا انتظام", description: "مینٹیننس کارڈ کی درجہ بندیاں، اور وہ اقسام جن کے تحت کارکن خرابی کی اطلاع دیتا ہے، اور باقاعدہ دیکھ بھال۔", tabsLabel: "خرابیوں کے انتظام کے حصے" },
   admin: {
     title: "خرابی اطلاع کی اقسام",
     description: "\"خرابی ملی\" میں کارکن ان اقسام میں سے انتخاب کرتا ہے۔ قسم کی سطح طے کرتی ہے کہ مینٹیننس سپروائزر کو کیسی تنبیہ ملے۔",

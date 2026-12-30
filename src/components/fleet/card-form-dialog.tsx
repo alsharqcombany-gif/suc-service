@@ -65,7 +65,7 @@ type Props = Readonly<{
   locale: Locale;
   card?: EditableCard;
   /** A new card opened from a Worker's fault report (2026-12-22): its vehicle and reason, editable. */
-  prefill?: Readonly<{ plate: string | null; description: string }>;
+  prefill?: Readonly<{ plate: string | null; description: string; /** Chosen at first, when it is offered: periodic service (2026-12-29). */ faultType?: FaultType }>;
 }>;
 
 /** Uploads photos to a card through the existing maintenance-photos API; returns how many failed. */
@@ -99,7 +99,7 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
   const choices: Pick<FaultCategory, "key" | "names">[] = card && !categories.some((category) => category.key === card.faultType)
     ? [{ key: card.faultType, names: card.faultTypeNames ?? null }, ...categories]
     : categories;
-  const [faultType, setFaultType] = useState<FaultType>(card?.faultType ?? (categories.find((category) => category.key === "damage") ?? categories[0])?.key ?? "");
+  const [faultType, setFaultType] = useState<FaultType>(card?.faultType ?? (categories.find((category) => category.key === (prefill?.faultType ?? "damage")) ?? categories[0])?.key ?? "");
   const category = faultTypes.find((item) => item.key === faultType);
   const [days, setDays] = useState(String(category?.defaultDays ?? ""));
   // Hours are offered only when the category's minimum is in hours (2026-12-17).

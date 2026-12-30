@@ -17,6 +17,8 @@
   },
   "include": [
     "src/features/audit/**/*.ts",
+    "src/lib/phone.ts",
+    "src/lib/phone.test.ts",
     "src/features/developer/events.ts",
     "src/features/developer/events.test.ts",
     "src/features/developer/health.ts",

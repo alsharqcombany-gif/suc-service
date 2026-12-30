@@ -13,6 +13,7 @@ import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { SaveToggle } from "./save-toggle";
 import { BackIcon, RouteIcon, WrenchIcon } from "@/components/fleet/modal-icons";
+import { serviceText } from "@/components/fleet/service-panel";
 import { faultTypeLabel } from "@/features/maintenance/fault-types";
 import { LoadMoreButton, useFittedLoadMore } from "@/components/layout/load-more";
 import { Card } from "@/components/layout/card";
@@ -73,6 +74,7 @@ export function VehicleDetailView({ locale, messages, detail, showMoney, back, c
       [vehicleColumns.entry, format.date(vehicle.workshopEntryAt)],
       [vehicleColumns.due, `${format.date(vehicle.dueAt)}${vehicle.late ? ` · ${messages.monitor.vehicles.late}` : ""}`],
     ] as [string, string][] : []),
+    ...(detail.service ? [[messages.vehicleService.title, serviceText(detail.service, messages.vehicleService, format.number)] as [string, string]] : []),
     [copy.info.updated, `${format.dateTime(vehicle.lastActivityAt)} · ${format.ago(vehicle.lastActivityAt, now)}`],
   ];
 

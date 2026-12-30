@@ -14,7 +14,7 @@ import { loadDriverOverview } from "@/features/driver/server";
 import { loadMyTrips, reportTripsError } from "@/features/trips/server";
 import { tripScopeOf } from "@/features/trips/model";
 import { ActiveTaskView } from "@/components/dashboard/active-task-view";
-import { listOwnBranchChoice, listParticipantChoices, listTaskTypeOptions, listVehicleChoices, loadActiveReports, reportWorkError, workBranchIds } from "@/features/work/server";
+import { loadActiveReports, loadStartChoices, reportWorkError, workBranchIds } from "@/features/work/server";
 import { MyAssignmentsPanel } from "@/components/assignments/assignments";
 import { canAccept, countByStatus, type AssignedTask } from "@/features/assignments/model";
 import { listMyAssignments, reportAssignmentError } from "@/features/assignments/server";
@@ -158,6 +158,8 @@ async function myAssignments(user: { id: string; role: Parameters<typeof hasPerm
   return listMyAssignments(user.id).catch((error: unknown) => { reportAssignmentError("dashboard", error); return null; });
 }
 
+const NO_START_CHOICES = { vehicles: null, participants: null, branches: null, taskTypes: null };
+
 /** The task card alone: what is active (`loadTaskLock`), each part loaded only when it is. */
 async function ActiveTaskDashboard({ locale, messages, user, role }: { locale: Locale; messages: Messages; user: CurrentUser; role: "worker" | "driver" }) {
   const lock = await loadTaskLock(user.id);
@@ -165,8 +167,7 @@ async function ActiveTaskDashboard({ locale, messages, user, role }: { locale: L
   const has = (kind: "work" | "trip") => Boolean(lock?.some((active) => active.kind === kind));
   const worker = role === "worker";
   const branchIds = worker ? await workBranchIds(role, user.branchId).catch((error: unknown) => { reportWorkError("branches", error); return []; }) : [];
-  const choice = <T,>(source: string, load: () => Promise<T>): Promise<T | null> => (worker ? load().catch((error: unknown) => { reportWorkError(source, error); return null; }) : Promise.resolve(null));
-  const [reports, assignments, trips, vehicles, participants, branches, taskTypes] = await Promise.all([
+  const [reports, assignments, trips, choices] = await Promise.all([
     has("work") ? loadActiveReports(user.id).catch((error: unknown) => { reportWorkError("activeTask", error); return null; }) : undefined,
     // Besides the active ones, a task the Admin gave a time: the Worker may accept it, which pauses their own.
     worker || taskIds.size > 0 ? myAssignments(user).then((tasks) => tasks?.filter((task) => taskIds.has(task.id) || (worker && task.durationMinutes !== null && canAccept(task, user.id))) ?? null) : undefined,
@@ -175,15 +176,12 @@ async function ActiveTaskDashboard({ locale, messages, user, role }: { locale: L
       ? loadMyTrips({ id: user.id, unrestricted: false }, undefined, tripScopeOf(user.permissions, role), user.branchId, undefined, 0).catch((error: unknown) => { reportTripsError("activeTask", error); return null; })
       : undefined,
     // For the higher-priority task a paused one makes room for.
-    choice("vehicles", () => listVehicleChoices(branchIds)),
-    choice("participants", () => listParticipantChoices(user.id, branchIds)),
-    choice("branches", () => listOwnBranchChoice(branchIds)),
-    choice("types", () => listTaskTypeOptions(user.branchId)),
+    worker ? loadStartChoices(user.id, user.branchId, branchIds) : NO_START_CHOICES,
   ]);
   return (
     <AppShell locale={locale} messages={messages} activeRole={role} activeFieldPage="dashboard" user={user} taskOnly>
       <TranslatedContent locale={locale}>
-        <ActiveTaskView locale={locale} messages={messages} role={role} userId={user.id} reports={reports} assignments={assignments} trips={trips} choices={{ vehicles, participants, branches, taskTypes }} />
+        <ActiveTaskView locale={locale} messages={messages} role={role} userId={user.id} reports={reports} assignments={assignments} trips={trips} choices={choices} />
       </TranslatedContent>
     </AppShell>
   );

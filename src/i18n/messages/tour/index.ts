@@ -16,7 +16,7 @@ export type TourMessages = Readonly<{
   finish: string;
   close: string;
   /** The example task and trip: their name, and what a person would have written in them. */
-  practice: Readonly<Record<"badge" | "name" | "description" | "notes" | "urgent" | "faultType" | "fault" | "from" | "to", string>>;
+  practice: Readonly<Record<"badge" | "name" | "notes" | "urgent" | "faultType" | "fault" | "from" | "to", string>>;
   /** Under a step where the person presses the lit button itself. */
   press: string;
   wait: string;

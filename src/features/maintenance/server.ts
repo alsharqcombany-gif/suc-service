@@ -206,7 +206,7 @@ export type CardVehicleChoice = Readonly<{ id: string; plate: string; hasOpenCar
  * Vehicles the actor may open a card for, by plate, with the rule `maintenance_card_create` enforces: their own branch's
  * vehicles, all of them for the branch's Supervisor, otherwise those assigned to them or to nobody.
  */
-async function listCardVehicles(client: Client, actor: Actor): Promise<CardVehicleChoice[]> {
+export async function listCardVehicles(client: Client, actor: Actor): Promise<CardVehicleChoice[]> {
   const scope = await loadScope(client, actor);
   if (scope === "none") return [];
   const { data, error } = await readAll((from, to) => {

@@ -10,6 +10,7 @@ import { listEvaluations, listEvaluationWorkerChoices, loadStarValues } from "@/
 import { listTaskTypeCards, reportExcellenceError } from "@/features/excellence/server";
 import { listFaultReportCategories, reportFaultError } from "@/features/faults/server";
 import { listFaultCategories, reportFaultTypeError } from "@/features/maintenance/fault-types-server";
+import { loadServiceSettings, reportServiceError } from "@/features/vehicle-service/server";
 import { listBranchChoices, reportWorkError } from "@/features/work/server";
 import { getLocalizedPath, isLocale } from "@/i18n/config";
 import { getMessages } from "@/i18n/dictionaries";
@@ -36,7 +37,7 @@ export default async function AccountSettingsPage({ params }: { params: Promise<
   const canManageFaultTypes = hasPermission(user.role, "fault-types:manage");
   const canManageEvaluations = hasPermission(user.role, "evaluations:manage");
 
-  const [workShifts, faultCategories, faultReportCategories, taskTypes, branches, evaluations, stars, workers] = await Promise.all([
+  const [workShifts, faultCategories, faultReportCategories, taskTypes, branches, evaluations, stars, workers, service] = await Promise.all([
     // The shifts every employee picks from in their own profile (2026-12-20).
     load(canManageShifts, listWorkShifts, (error) => reportAvailabilityError("adminShifts", error)),
     // Days per category for a new maintenance card's expected completion date (2026-12-13).
@@ -49,6 +50,8 @@ export default async function AccountSettingsPage({ params }: { params: Promise<
     load(canManageEvaluations, listEvaluations, (error) => reportExcellenceError("evaluations", error)),
     load(canManageEvaluations, loadStarValues, (error) => reportExcellenceError("stars", error)),
     load(canManageEvaluations, () => listEvaluationWorkerChoices(locale), (error) => reportExcellenceError("evaluationWorkers", error)),
+    // Kilometres between periodic services, and how early the Supervisor is told (2026-12-29).
+    load(canManageFaultTypes, loadServiceSettings, (error) => reportServiceError("settings", error)),
   ]);
 
   return (
@@ -59,7 +62,7 @@ export default async function AccountSettingsPage({ params }: { params: Promise<
             <div><h1>{messages.onboarding.settingsTitle}</h1><p>{messages.onboarding.settingsDescription}</p></div>
           </header>
           {workShifts !== undefined ? <WorkShiftsCard locale={locale} messages={messages} shifts={workShifts} /> : null}
-          {faultCategories !== undefined ? <FaultManagementAdmin locale={locale} messages={messages} categories={faultCategories} reportCategories={faultReportCategories ?? null} /> : null}
+          {faultCategories !== undefined ? <FaultManagementAdmin locale={locale} messages={messages} categories={faultCategories} reportCategories={faultReportCategories ?? null} service={service ?? null} /> : null}
           {taskTypes !== undefined ? <TaskEvaluationAdmin locale={locale} messages={messages} types={taskTypes} branches={branches ?? null} evaluations={evaluations ?? null} stars={stars ?? null} workers={workers ?? null} /> : null}
         </section>
       </TranslatedContent>

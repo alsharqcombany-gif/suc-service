@@ -261,9 +261,9 @@ type AlertTaskRow = {
   id: string; branch_id: string; description: string; status: "new" | "in_progress" | "completed";
   created_by: string; assignee_id: string; backup_id: string | null;
   started_at: string | null; started_by: string | null; completed_at: string | null; completed_by: string | null; due_at: string | null;
-  maintenance_card_id: string | null; accept_by: string | null; accepted_at: string | null; created_at: string; awaits_shift: boolean; scheduled_at: string | null;
+  maintenance_card_id: string | null; accept_by: string | null; accepted_at: string | null; created_at: string; awaits_shift: boolean; scheduled_at: string | null; close_reason: string | null;
 };
-const TASK_ALERT_COLUMNS = "id,branch_id,description,status,created_by,assignee_id,backup_id,started_at,started_by,completed_at,completed_by,due_at,maintenance_card_id,accept_by,accepted_at,created_at,awaits_shift,scheduled_at";
+const TASK_ALERT_COLUMNS = "id,branch_id,description,status,created_by,assignee_id,backup_id,started_at,started_by,completed_at,completed_by,due_at,maintenance_card_id,accept_by,accepted_at,created_at,awaits_shift,scheduled_at,close_reason";
 
 /**
  * Assigned tasks (`taskAlertsFor`): for the person who assigned them, tasks
@@ -272,11 +272,12 @@ const TASK_ALERT_COLUMNS = "id,branch_id,description,status,created_by,assignee_
  * offer; for each person who did not accept in time, that the task moved on. For the
  * responsible and backup person, reminders (2026-12-22): open tasks due within the
  * reminder lead; for the responsible person, tasks starting within it (the start time the Admin
- * set, or the shift a waiting task is offered in).
+ * set, or the shift a waiting task is offered in). For the person who assigned a task and the one who
+ * started it, that the system closed it when its time ran out (2026-12-29).
  */
 async function taskItems(client: Client, readerId: string, now: number): Promise<FeedItem[]> {
   const since = now - MESSAGE_WINDOW_DAYS * DAY_MS;
-  const [assigned, late, offered, missed, waiting] = await Promise.all([
+  const [assigned, late, offered, missed, waiting, closed] = await Promise.all([
     client.from("assigned_tasks").select(TASK_ALERT_COLUMNS).eq("created_by", readerId).neq("status", "new")
       .gte("updated_at", new Date(since).toISOString()).order("updated_at", { ascending: false }).limit(LIMIT),
     client.from("assigned_tasks").select(TASK_ALERT_COLUMNS).or(`created_by.eq.${readerId},assignee_id.eq.${readerId},backup_id.eq.${readerId}`)
@@ -287,12 +288,15 @@ async function taskItems(client: Client, readerId: string, now: number): Promise
       .gte("resolved_at", new Date(since).toISOString()).order("resolved_at", { ascending: false }).limit(LIMIT),
     client.from("assigned_tasks").select(TASK_ALERT_COLUMNS).eq("assignee_id", readerId).eq("status", "new")
       .or(`awaits_shift.eq.true,scheduled_at.gt.${new Date(now).toISOString()}`).order("created_at", { ascending: true }).limit(LIMIT),
+    client.from("assigned_tasks").select(TASK_ALERT_COLUMNS).eq("started_by", readerId).eq("close_reason", "auto")
+      .gte("completed_at", new Date(since).toISOString()).order("completed_at", { ascending: false }).limit(LIMIT),
   ]);
   if (assigned.error) throw new NotificationStoreError("tasks", assigned.error.code);
   if (late.error) throw new NotificationStoreError("lateTasks", late.error.code);
   if (offered.error) throw new NotificationStoreError("offeredTasks", offered.error.code);
   if (missed.error) throw new NotificationStoreError("missedTasks", missed.error.code);
   if (waiting.error) throw new NotificationStoreError("waitingTasks", waiting.error.code);
+  if (closed.error) throw new NotificationStoreError("closedTasks", closed.error.code);
   // A task with a start time to come starts then; the others waiting for the reader's shift when it begins: one lookup, only when there are some.
   const later = (row: AlertTaskRow) => row.scheduled_at !== null && Date.parse(row.scheduled_at) > now;
   let nextShift: string | null = null;
@@ -302,7 +306,7 @@ async function taskItems(client: Client, readerId: string, now: number): Promise
     nextShift = typeof shift.data === "string" ? shift.data : null;
   }
   const rows = new Map<string, AlertTaskRow>();
-  for (const row of [...(assigned.data ?? []), ...(late.data ?? []), ...(offered.data ?? []), ...(waiting.data ?? [])] as AlertTaskRow[]) rows.set(row.id, row);
+  for (const row of [...(assigned.data ?? []), ...(late.data ?? []), ...(offered.data ?? []), ...(waiting.data ?? []), ...(closed.data ?? [])] as AlertTaskRow[]) rows.set(row.id, row);
   const missedRows = (missed.data ?? []) as unknown as { resolved_at: string; penalty_stars: number; task: AlertTaskRow }[];
   const missedItems = missedRows.map((row): FeedItem => ({
     id: taskItemId(row.task.id, "missed", Date.parse(row.resolved_at)), source: "task", category: "tasks", priority: "normal",
@@ -318,7 +322,7 @@ async function taskItems(client: Client, readerId: string, now: number): Promise
 
   return [...missedItems, ...[...rows.values()].flatMap((row) => taskAlertsFor(readerId, {
     status: row.status, createdBy: row.created_by, assigneeId: row.assignee_id, backupId: row.backup_id,
-    startedAt: row.started_at, completedAt: row.completed_at, dueAt: row.due_at, acceptBy: row.accept_by, acceptedAt: row.accepted_at,
+    startedAt: row.started_at, completedAt: row.completed_at, autoClosed: row.close_reason === "auto", startedBy: row.started_by, dueAt: row.due_at, acceptBy: row.accept_by, acceptedAt: row.accepted_at,
     createdAt: row.created_at, startsAt: row.assignee_id !== readerId ? null : later(row) ? row.scheduled_at : row.awaits_shift ? nextShift : null,
   }, now, since).map((alert): FeedItem => ({
     id: taskItemId(row.id, alert.kind, alert.at),

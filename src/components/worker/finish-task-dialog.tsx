@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { fill } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, FlagIcon } from "@/components/fleet/modal-icons";
 import { finishWorkTask } from "@/features/work/actions";
 import { CONDITION_ITEMS, DAMAGE_NOTES_MAX, finishReadingsAsked, FUEL_LEVELS, isHandover, NOTES_MAX, photoRuleText, ODOMETER_MAX, PHOTO_PHASES, type WorkError, type WorkReport } from "@/features/work/model";
 import { FormDraft } from "@/components/offline/form-draft";
-import { useLocalReport, useRecord } from "@/components/offline/use-local";
+import { useCanReopen, useLocalReport, useRecord } from "@/components/offline/use-local";
 import type { Messages } from "@/i18n/types";
 import { TaskDescription } from "./task-description";
 import { ReadingFields } from "./reading-fields";
@@ -20,14 +20,19 @@ type Props = Readonly<{ messages: Messages; report: WorkReport | null; onClose: 
  * (each uploaded as soon as it is chosen, so a closed dialog loses nothing),
  * the readings the type asks for after the work, the inspection for handover types, and notes. Both sides must reach the
  * type's minimum; the server checks again and records the finish time and
- * the duration.
+ * the duration. With offline work on, it closes as soon as the finish is on the device; the photos are sent behind it, and
+ * a refusal opens it again.
  */
 export function FinishTaskDialog({ messages, report, onClose, onFinished }: Props) {
   const copy = messages.monitor.work;
   const [busy, setBusy] = useState(false);
+  /** The task whose finish is on the device and not answered yet: its form is closed, not gone. */
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const sending = report !== null && report.id === sendingId;
   return (
     <FleetModal
-      open={report !== null}
+      open={report !== null && !sending}
+      keep={sending}
       onClose={onClose}
       titleId="worker-finish-task-title"
       title={copy.finishTitle}
@@ -36,14 +41,17 @@ export function FinishTaskDialog({ messages, report, onClose, onFinished }: Prop
       busy={busy}
       icon={<FlagIcon />}
     >
-      {report ? <FinishTaskForm key={report.id} messages={messages} report={report} onBusyChange={setBusy} onFinished={onFinished} onCancel={onClose} /> : null}
+      {report ? <FinishTaskForm key={report.id} messages={messages} report={report} onBusyChange={setBusy} onSending={(on) => setSendingId(on ? report.id : null)} onFinished={onFinished} onCancel={onClose} /> : null}
     </FleetModal>
   );
 }
 
-function FinishTaskForm({ messages, report: opened, onBusyChange, onFinished, onCancel }: Readonly<{ messages: Messages; report: WorkReport; onBusyChange: (busy: boolean) => void; onFinished: Props["onFinished"]; onCancel: () => void }>) {
+function FinishTaskForm({ messages, report: opened, onBusyChange, onSending, onFinished, onCancel }: Readonly<{ messages: Messages; report: WorkReport; onBusyChange: (busy: boolean) => void; onSending: (sending: boolean) => void; onFinished: Props["onFinished"]; onCancel: () => void }>) {
   const copy = messages.monitor.work;
   const record = useRecord();
+  const canReopen = useCanReopen();
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   const report = useLocalReport(opened);
   const inspection = copy.inspection;
   // The minimums the task started with (per side).
@@ -74,7 +82,10 @@ function FinishTaskForm({ messages, report: opened, onBusyChange, onFinished, on
     setSaving(true);
     setError(null);
     if (record) {
-      const sent = await record([{ kind: "work.finish", entityId: report.id, payload: input, label: report.vehicle }], { draft: `work.finish:${report.id}` }).catch(() => null);
+      const sent = await record([{ kind: "work.finish", entityId: report.id, payload: input, label: report.vehicle }], { draft: `work.finish:${report.id}`, onStored: () => onSending(true), onForm: canReopen }).catch(() => null);
+      // Another task's form took its place meanwhile.
+      if (!here.current) return;
+      onSending(false);
       setSaving(false);
       if (!sent?.ok) return setError(sent?.message ?? copy.errors[(sent && sent.error in copy.errors ? sent.error : "failed") as WorkError]);
       return onFinished(sent.result.status === "recorded" ? "recorded" : "pending", sent.saved);

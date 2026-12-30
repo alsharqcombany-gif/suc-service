@@ -76,3 +76,12 @@ describe("bank account notifications (2026-12-22)", () => {
     assert.equal(feedItemHref(item, "followup"), null);
   });
 });
+
+describe("periodic service reminders (2026-12-29)", () => {
+  it("open that vehicle in the supervisor's periodic service list", () => {
+    const VEHICLE = "2d2c3b4a-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+    const item: FeedItem = { ...base, category: "maintenance", priority: "urgent", id: "n:10", source: "direct", title: "service:due", body: '{"plate":"1234","km":200}', entityType: "vehicle", entityId: VEHICLE };
+    assert.equal(feedItemHref(item, "supervisor"), `/maintenance-cards?service=${VEHICLE}`);
+    assert.equal(feedItemHref(item, "admin"), null);
+  });
+});

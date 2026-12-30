@@ -8,7 +8,7 @@ import { VoiceNote } from "@/components/media/voice-note";
 import { TaskDescription } from "@/components/worker/task-description";
 import type { ContentText } from "@/features/translation/model";
 import type { HoldSummary } from "@/features/work/holds";
-import { CONDITION_ITEMS, finishedOnTime, isFuelLevel, participantNames, readingsAsked, taskTypeName, type WorkReport } from "@/features/work/model";
+import { AUTO_CLOSE_TIMES, CONDITION_ITEMS, finishedOnTime, isFuelLevel, participantNames, readingsAsked, taskTypeName, type WorkReport } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 
@@ -60,6 +60,7 @@ export function WorkReportDetails({ locale, messages, report, now, children }: R
               <dd>
                 {fill(messages.monitor.durationValue, { minutes: format.number(report.allottedMinutes) })}
                 {finishedOnTime(report) !== null ? <> <span className={`status sm no-dot ${finishedOnTime(report) ? "tone-success" : "tone-danger"}`}>{finishedOnTime(report) ? messages.monitor.onTime : messages.monitor.late}</span></> : null}
+                {report.autoClosed ? <small className="hold-entry">{fill(messages.monitor.autoClosedHint, { minutes: format.number(report.allottedMinutes * AUTO_CLOSE_TIMES) })}</small> : null}
               </dd>
             </div>
           ) : null}

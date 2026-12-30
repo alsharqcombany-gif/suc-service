@@ -15,10 +15,10 @@ import { loadTaskTypeImages } from "@/features/excellence/task-type-images";
 import { accountLabel } from "@/features/auth/display-name";
 import { avatarUrlOf } from "@/features/avatars/model";
 import {
-  defaultPhotoMinimums, detectVoiceType, durationMinutes, isWashTaskType, MAX_PHOTOS, parseFinishInput, parseTaskEdit, SUBMITTED_STATUSES, summarizeToday, TASK_TYPES, VOICE_MAX_BYTES, WORK_STATUSES,
+  AUTO_CLOSE_TIMES, defaultPhotoMinimums, detectVoiceType, durationMinutes, isWashTaskType, MAX_PHOTOS, parseFinishInput, parseTaskEdit, SUBMITTED_STATUSES, summarizeToday, TASK_TYPES, VOICE_MAX_BYTES, WORK_STATUSES,
   type ConditionItem, type ConditionValue, type FuelLevel, type ReviewError, type StartInput, type TaskType, type PhotoMinimums, type TaskTypeNames, type TaskTypeOption,
   type PhotoPhase, type WorkDecision, type WorkError, type WorkerDashboardData, type WorkerSummary, type WorkReport, type WorkStatus,
-  REVIEW_PAGE, readingsAsked, takeReadings, type ReadingRule, type TaskReadings,
+  REVIEW_PAGE, readingsAsked, recentVehiclesFirst, takeReadings, usualTypesFirst, type OwnHabit, type ReadingRule, type TaskReadings,
   type ReviewCursor,
 } from "./model";
 import { loadAccounts } from "@/features/auth/account-directory";
@@ -96,9 +96,11 @@ type ReportRow = {
   interrupts: string | null;
   /** Times the task went back to Follow-up after an appeal (migration 20261223110000). */
   reopened_count?: number | null;
+  /** 'auto': closed by the database when its time ran out (migration 20261229120000). */
+  close_reason: string | null;
 };
 
-const REPORT_COLUMNS = "id,worker_id,title,task_type,started_at,duration_minutes,completed_at,notes,photo_path,voice_path,final_voice_path,odometer_km,fuel_level,condition_check,damage_notes,participant_ids,car_wash_participants,status,review_note,followup_rating,followup_stars,reviewed_by,reviewed_at,created_at,task_type_names,min_photos_before,min_photos_after,allotted_minutes,interrupts,reopened_count,vehicle:vehicles(plate_number)";
+const REPORT_COLUMNS = "id,worker_id,title,task_type,started_at,duration_minutes,completed_at,notes,photo_path,voice_path,final_voice_path,odometer_km,fuel_level,condition_check,damage_notes,participant_ids,car_wash_participants,status,review_note,followup_rating,followup_stars,reviewed_by,reviewed_at,created_at,task_type_names,min_photos_before,min_photos_after,allotted_minutes,interrupts,reopened_count,close_reason,vehicle:vehicles(plate_number)";
 
 /** The task's own photo minimums; older reports use their type's defaults. */
 function taskMinimums(row: Pick<ReportRow, "task_type" | "min_photos_before" | "min_photos_after">): PhotoMinimums {
@@ -192,6 +194,7 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
     holds: summarizeHolds(holds.get(row.id) ?? [], now),
     ...(row.voice_path && signedVoices.gone.has(row.voice_path) ? { voiceGone: true } : {}),
     ...(row.final_voice_path && signedVoices.gone.has(row.final_voice_path) ? { notesVoiceGone: true } : {}),
+    ...(row.close_reason === "auto" ? { autoClosed: true } : {}),
     ...(transferred.has(row.id) ? { transferred: true } : {}),
   }));
 }
@@ -217,6 +220,7 @@ export async function listTaskTypeOptions(branchId: string | null, washOnly = fa
     .map((row) => ({ key: row.key, names: row.names, minPhotos: { before: row.min_photos_before, after: row.min_photos_after }, allottedMinutes: row.allotted_minutes, readings: row.readings, imageUrl: images.get(row.key) ?? null }));
 }
 
+/** `recent`: among the last vehicles the Worker worked on, offered as one press in the Start form. */
 export type VehicleChoice = Readonly<{ id: string; plate: string; branch: string | null }>;
 
 const NO_BRANCH = "00000000-0000-0000-0000-000000000000";
@@ -260,7 +264,7 @@ export async function listOwnBranchChoice(branchIds: readonly string[]): Promise
   return (data ?? []) as BranchChoice[];
 }
 
-export type ParticipantChoice = Readonly<{ id: string; name: string }>;
+export type ParticipantChoice = Readonly<{ id: string; name: string; avatarUrl: string | null }>;
 
 /**
  * Other Worker accounts of the given branches (see `workBranchIds`: the caller's own branch, or the
@@ -279,8 +283,33 @@ export async function listParticipantChoices(workerId: string, branchIds: readon
       const branch = serverBranchId(user.app_metadata);
       return user.id !== workerId && !isBannedUntil(user.banned_until, now) && resolveRoleFromAppMetadata(user.app_metadata) === "worker" && branch !== null && branches.has(branch);
     })
-    .map((user) => ({ id: user.id, name: personOf(user).name }))
+    .map((user) => ({ id: user.id, name: personOf(user).name, avatarUrl: avatarUrlOf(user) }))
     .sort((a, b) => a.name.localeCompare(b.name, "ar"));
+}
+
+/** Own tasks looked at to know what the Worker usually does. */
+const HABIT_TASKS = 60;
+
+/**
+ * What the Start form offers, the Worker's own habits first (2026-12-29): the types they do most and the last
+ * vehicles they worked on. A list that cannot be read is null; without the habits the lists keep their usual order.
+ */
+export async function loadStartChoices(workerId: string, branchId: string | null, branchIds: readonly string[], washOnly = false) {
+  const read = <T,>(source: string, load: Promise<T>): Promise<T | null> => load.catch((error: unknown) => { reportWorkError(source, error); return null; });
+  const [vehicles, participants, branches, taskTypes, habits] = await Promise.all([
+    read("vehicles", listVehicleChoices(branchIds)),
+    read("participants", listParticipantChoices(workerId, branchIds)),
+    read("branches", listOwnBranchChoice(branchIds)),
+    read("types", listTaskTypeOptions(branchId, washOnly)),
+    read("habits", listOwnHabits(workerId)),
+  ]);
+  return { vehicles: vehicles && recentVehiclesFirst(vehicles, habits ?? []), participants, branches, taskTypes: taskTypes && usualTypesFirst(taskTypes, habits ?? []) };
+}
+
+async function listOwnHabits(workerId: string): Promise<OwnHabit[]> {
+  const { data, error } = await createSupabaseAdminClient().from("worker_work_reports").select("task_type,vehicle_id").eq("worker_id", workerId).neq("status", "cancelled").order("created_at", { ascending: false }).limit(HABIT_TASKS);
+  if (error) throw new WorkStoreError("habits", error.code);
+  return ((data ?? []) as { task_type: string | null; vehicle_id: string | null }[]).map((row) => ({ taskType: row.task_type, vehicleId: row.vehicle_id }));
 }
 
 /** Most tasks read at once: a link to an older task on the "My work" page. */
@@ -468,11 +497,22 @@ async function sameTaskToday(client: Client, vehicleId: string, taskType: TaskTy
 }
 
 /** The caller's own task, or null. */
-type OwnTask = { status: WorkStatus; task_type: TaskType | null; started_at: string | null; min_photos_before: number | null; min_photos_after: number | null };
+type OwnTask = { status: WorkStatus; task_type: TaskType | null; started_at: string | null; min_photos_before: number | null; min_photos_after: number | null; allotted_minutes: number | null; /** Set while a task that closed by itself is taken up again for work that arrived late. */ close_after: string | null };
 async function ownTask(client: Client, workerId: string, reportId: string): Promise<OwnTask | null> {
-  const { data, error } = await client.from("worker_work_reports").select("status,task_type,started_at,min_photos_before,min_photos_after").eq("id", reportId).eq("worker_id", workerId).maybeSingle();
+  const { data, error } = await client.from("worker_work_reports").select("status,task_type,started_at,min_photos_before,min_photos_after,allotted_minutes,close_after").eq("id", reportId).eq("worker_id", workerId).maybeSingle();
   if (error) throw new WorkStoreError("task", error.code);
   return data as OwnTask | null;
+}
+
+/**
+ * Work recorded on the device without a connection may arrive after the task closed by itself (2026-12-29). The task is
+ * then taken up again for a few minutes, so that its photos, notes and finish are stored like any others. False when it
+ * did not close by itself, was reviewed since, or the Worker started another task.
+ */
+export async function reopenForLateWork(workerId: string, reportId: string): Promise<boolean> {
+  const { data, error } = await createSupabaseAdminClient().rpc("work_report_reopen_late", { p_report: reportId, p_worker: workerId });
+  if (error) throw new WorkStoreError("reopenLate", error.code);
+  return data === true;
 }
 
 async function photoCount(client: Client, reportId: string, phase: PhotoPhase): Promise<number> {
@@ -543,10 +583,15 @@ export async function finishTask(workerId: string, reportId: string, raw: Readon
 
   const holds = (await loadHolds(client, [reportId])).get(reportId) ?? [];
   const now = Math.max(eventNow(), Date.parse(task.started_at));
+  const taken = durationMinutes(task.started_at, now, heldMs(holds, now));
+  // Taken up again for work that arrived late, but finished after its time had run out: it stays closed at that moment.
+  const limit = task.close_after !== null && task.allotted_minutes !== null ? task.allotted_minutes * AUTO_CLOSE_TIMES : Infinity;
+  const over = taken > limit;
   const { data, error } = await client.from("worker_work_reports").update({
     status: "pending",
-    completed_at: new Date(now).toISOString(),
-    duration_minutes: durationMinutes(task.started_at, now, heldMs(holds, now)),
+    completed_at: new Date(over ? Math.max(now - (taken - limit) * 60_000, Date.parse(task.started_at)) : now).toISOString(),
+    duration_minutes: over ? limit : taken,
+    ...(over ? { close_reason: "auto" } : {}),
     notes: input.notes,
     odometer_km: input.inspection?.odometerKm ?? null,
     fuel_level: input.inspection?.fuelLevel ?? null,

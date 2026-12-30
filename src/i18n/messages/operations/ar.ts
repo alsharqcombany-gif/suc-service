@@ -95,6 +95,10 @@ export const operations = {
   lock: {
     title: "مهمتك الحالية",
     description: "أكمل مهمتك النشطة لفتح بقية النظام.",
+    /** After the last piece of work was finished on this device (2026-12-29). */
+    doneTitle: "تم الإنهاء",
+    doneHeading: "أحسنت! انتهى عملك الحالي.",
+    doneText: "يمكنك بدء عمل جديد الآن. عملك السابق يُرسل وحده.",
     unknown: "تعذّر التحقق من مهمتك الحالية. ستُعاد المحاولة تلقائيًا.",
     trip: "رحلتك الجارية",
     tripDescription: "أنهِ الرحلة عند الوصول.",
@@ -206,6 +210,8 @@ export const operations = {
     missed: "لم تقبل المهمة خلال 10 دقائق",
     /** Reminders before a scheduled task (2026-12-22). */
     dueSoon: "تذكير: مهمة مسندة إليك موعد تسليمها {time}",
+    autoClosed: "أغلق النظام مهمة {name} لأنها تجاوزت 3 أضعاف وقتها",
+    autoClosedMine: "أغلق النظام مهمتك لأنها تجاوزت 3 أضعاف وقتها",
     startsSoon: "تذكير: مهمة مسندة إليك تبدأ مع ورديتك {time}",
     holdPendingTask: "{name} يطلب إيقاف مهمة مسندة مؤقتًا",
     holdApprovedTask: "تمت الموافقة: مهمتك متوقفة مؤقتًا",

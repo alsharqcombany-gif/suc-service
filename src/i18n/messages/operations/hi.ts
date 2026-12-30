@@ -93,6 +93,10 @@ export const operations: OperationsMessages = {
   lock: {
     title: "आपका मौजूदा काम",
     description: "बाकी सिस्टम खोलने के लिए अपना जारी काम पूरा करें।",
+    /** After the last piece of work was finished on this device (2026-12-29). */
+    doneTitle: "काम पूरा हुआ",
+    doneHeading: "शाबाश! आपका मौजूदा काम पूरा हुआ।",
+    doneText: "अब आप नया काम शुरू कर सकते हैं। पिछला काम अपने आप भेजा जाता है।",
     unknown: "आपके मौजूदा काम की जाँच नहीं हो सकी। अपने आप फिर कोशिश होगी।",
     trip: "आपकी जारी यात्रा",
     tripDescription: "पहुँचने पर यात्रा समाप्त करें।",
@@ -204,6 +208,8 @@ export const operations: OperationsMessages = {
     missed: "आपने 10 मिनट में काम स्वीकार नहीं किया",
     /** Reminders before a scheduled task (2026-12-22). */
     dueSoon: "याद दिलाना: आपको सौंपा गया कार्य {time} तक देय है",
+    autoClosed: "सिस्टम ने {name} का कार्य बंद कर दिया: वह अपने समय से 3 गुना आगे निकल गया",
+    autoClosedMine: "सिस्टम ने आपका कार्य बंद कर दिया: वह अपने समय से 3 गुना आगे निकल गया",
     startsSoon: "याद दिलाना: आपको सौंपा गया कार्य आपकी शिफ्ट के साथ {time} शुरू होगा",
     holdPendingTask: "{name} एक सौंपे गए कार्य को रोकने का अनुरोध करते हैं",
     holdApprovedTask: "स्वीकृत: आपका कार्य रुका हुआ है",

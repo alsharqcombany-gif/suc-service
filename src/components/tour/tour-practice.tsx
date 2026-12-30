@@ -37,7 +37,7 @@ const AFTER = [picture(side + wheels), picture(front)];
 
 function exampleReport(words: TourMessages["practice"]): WorkReport {
   return {
-    id: "tour-practice", workerId: "tour-practice", title: words.description, taskType: "tour_practice", taskTypeNames: inEvery(words.name), minPhotos: { before: BEFORE.length, after: AFTER.length },
+    id: "tour-practice", workerId: "tour-practice", title: null, taskType: "tour_practice", taskTypeNames: inEvery(words.name), minPhotos: { before: BEFORE.length, after: AFTER.length },
     startedAt: ago(25), durationMinutes: null, allottedMinutes: null, completedAt: null, notes: null, vehicle: PLATE, status: "in_progress",
     reviewNote: null, followupRating: null, followupStars: null, reviewedBy: null, reviewedAt: null, createdAt: ago(25),
     beforePhotoUrls: BEFORE, afterPhotoUrls: AFTER, participants: [], carWashParticipants: [], voiceUrl: null, notesVoiceUrl: null, inspection: null, interrupts: null, holds: NO_HOLDS,

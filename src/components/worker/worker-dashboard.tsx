@@ -17,7 +17,9 @@ import type { WorkReport } from "@/features/work/model";
 import { LoadMoreButton, usePagedList } from "@/components/layout/load-more";
 import { Card } from "@/components/layout/card";
 import { useLocalAssignments, useLocalReports } from "@/components/offline/use-local";
-import { ActiveReportCard } from "./active-report-card";
+import { showTaskDone, TaskDonePopup } from "@/components/dashboard/task-done";
+import { PlusIcon } from "@/components/fleet/modal-icons";
+import { ActiveTaskAlone, startedHere } from "./active-task-alone";
 
 type Props = Readonly<{
   locale: Locale;
@@ -68,8 +70,7 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
   const ownTasks = usePagedList({ initial: tasks?.reports ?? NO_TASKS, initialHasMore: tasks?.hasMore ?? false, fetchPage: nextOwnTasks });
   const items = useLocalReports(ownTasks.items);
   // Started on this device without a connection: the server does not show the active-task page yet, so its card is here, alone as on that page.
-  const known = new Set(ownTasks.items.map((report) => report.id));
-  const startedHere = items.filter((report) => report.status === "in_progress" && !known.has(report.id));
+  const started = startedHere(items, ownTasks.items);
   useHoldRefresh(items);
   // A direct link (`?work=`, from the decision on a hold request) shows that task, highlighted.
   const focusId = useFocusTarget("work", items);
@@ -90,7 +91,7 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
   ];
 
   // The page of an active task, from the first moment: the server shows the same one as soon as it has the task.
-  const lock = startedHere.length > 0 ? messages.operations.lock : null;
+  const lock = started.length > 0 ? messages.operations.lock : null;
 
   return (
     <>
@@ -104,9 +105,7 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
       />
 
       {lock ? (
-        <section className="active-task-cards" aria-label={lock.title}>
-          {startedHere.map((report) => <ActiveReportCard key={report.id} report={report} behind={null} locale={locale} messages={messages} actions={taskActions} addTask={null} />)}
-        </section>
+        <ActiveTaskAlone reports={started} locale={locale} messages={messages} actions={taskActions} />
       ) : <>
       <section className="metrics" aria-label={copy.metricsLabel}>
         {metrics.map((metric) => (
@@ -148,6 +147,7 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
       </>}
 
       {/* Always in the same place: a start the server refuses returns to the open form with everything in it. */}
+      <TaskDonePopup messages={messages} action={addTask.button ? <button type="button" className="btn primary" onClick={() => { showTaskDone(false); addTask.show(); }}><PlusIcon />{copy.addTask}</button> : null} />
       {addTask.node}
       {taskActions.node}
     </>

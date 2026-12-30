@@ -17,6 +17,10 @@ type Props = Readonly<{
   /** Header tile colour: brand (default), danger (delete, reject), or success. */
   tone?: "brand" | "danger" | "success";
   className?: string;
+  /** Keeps what is inside while closed: a form that waits for its answer. */
+  keep?: boolean;
+  /** Only says something, nothing to fill in: the page is still read again under it. */
+  message?: boolean;
   children: ReactNode;
 }>;
 
@@ -28,7 +32,7 @@ type Props = Readonly<{
  * corner × button; Cancel, Escape and the backdrop close it unless a save is
  * in progress. Focus moves in on open and back to the trigger on close.
  */
-export function FleetModal({ open, onClose, titleId, title, description, wide, busy, icon, tone = "brand", className, children }: Props) {
+export function FleetModal({ open, onClose, titleId, title, description, wide, busy, icon, tone = "brand", className, keep, message, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const trigger = useRef<Element | null>(null);
 
@@ -54,6 +58,7 @@ export function FleetModal({ open, onClose, titleId, title, description, wide, b
       ref={ref}
       className={`modal-card fleet-modal${wide ? " fleet-modal-wide" : ""}${className ? ` ${className}` : ""}`}
       aria-labelledby={titleId}
+      data-message={message || undefined}
       onCancel={(event) => {
         // Only this dialog's own Escape or Back: React also passes on the cancel of a dialog opened over it (the camera)
         // and of a file picker inside it, which must not close the form.
@@ -64,18 +69,20 @@ export function FleetModal({ open, onClose, titleId, title, description, wide, b
       onClick={(event) => { if (event.target === event.currentTarget) requestClose(); }}
     >
       <ModalHeader titleId={titleId} title={title} description={description} icon={icon} tone={tone} />
-      <div className="modal-body">{open ? children : null}</div>
+      <div className="modal-body">{open || keep ? children : null}</div>
     </dialog>
   );
 }
 
 /** The standard dialog header; also used by the few native dialogs that keep their own open/close logic. */
-export function ModalHeader({ titleId, title, description, descriptionId, icon, tone = "brand" }: Readonly<{
+export function ModalHeader({ titleId, title, description, descriptionId, icon, aside, tone = "brand" }: Readonly<{
   titleId?: string;
   title: string;
   description?: ReactNode;
   descriptionId?: string;
   icon?: ReactNode;
+  /** Shown at the far end of the header. */
+  aside?: ReactNode;
   tone?: "brand" | "danger" | "success";
 }>) {
   return (
@@ -85,6 +92,7 @@ export function ModalHeader({ titleId, title, description, descriptionId, icon, 
         <h2 id={titleId}>{title}</h2>
         {description ? <p id={descriptionId}>{description}</p> : null}
       </div>
+      {aside}
     </header>
   );
 }

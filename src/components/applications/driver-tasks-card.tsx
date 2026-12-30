@@ -43,7 +43,7 @@ export function DriverTasksCard({ locale, messages, driverId, tasks, generatedAt
                 task.plate ? fill(text.mine.vehicle, { plate: task.plate }) : null,
                 task.cardNumber !== null ? fill(text.mine.card, { number: String(task.cardNumber) }) : null,
               ].filter(Boolean).join(" · ");
-              const when = task.completedAt ? fill(text.completedAt, { time: format.dateTime(task.completedAt) })
+              const when = task.completedAt ? fill(task.autoClosed ? text.autoClosedAt : text.completedAt, { time: format.dateTime(task.completedAt) })
                 : task.startedAt ? fill(text.startedAt, { time: format.dateTime(task.startedAt) })
                   : fill(text.assignedAt, { time: format.dateTime(task.createdAt) });
               const due = task.dueAt && task.status !== "completed" ? fill(text.dueAt, { time: format.dateTime(task.dueAt) }) : null;

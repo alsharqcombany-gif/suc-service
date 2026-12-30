@@ -159,7 +159,15 @@ test("the live stage follows the start time, shift, acceptance, hold and status 
   assert.equal(taskStage(running, now), "in_progress");
   assert.equal(taskStage({ ...running, hold: { ...NO_HOLDS, paused: true } }, now), "on_hold");
   assert.equal(taskStage(task("c", "completed", "2026-12-20T08:00:00.000Z", "2026-12-20T09:00:00.000Z"), now), "completed");
-  assert.deepEqual(countByStage([base, scheduled, running, { ...running, hold: { ...NO_HOLDS, paused: true } }], now), { scheduled: 1, awaiting_shift: 0, awaiting_acceptance: 0, not_started: 1, in_progress: 1, on_hold: 1, completed: 0 });
+  assert.deepEqual(countByStage([base, scheduled, running, { ...running, hold: { ...NO_HOLDS, paused: true } }], now), { scheduled: 1, awaiting_shift: 0, awaiting_acceptance: 0, not_started: 1, in_progress: 1, on_hold: 1, completed: 0, auto_closed: 0 });
+});
+
+test("a task the system closed when its time ran out is not shown as completed", () => {
+  const closed = { ...task("c", "completed", "2026-12-20T08:00:00.000Z", "2026-12-20T09:00:00.000Z"), autoClosed: true };
+  const now = Date.parse("2026-12-20T10:00:00.000Z");
+  assert.equal(taskStage(closed, now), "auto_closed");
+  assert.equal(countByStage([closed], now).completed, 0);
+  assert.equal(nextStatus(closed.status), null, "nothing is left to do on it");
 });
 
 test("a start time: nobody starts the task before it; only a new task waits", () => {

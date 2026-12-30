@@ -16,7 +16,7 @@ import { sendHoldWithVoice } from "@/features/work/send-hold-voice";
 import { HoldDialog } from "@/components/worker/hold-dialog";
 import { awaitsAcceptance, canAccept, canAdvance, canHold, canResume, countByStage, DESCRIPTION_MAX, handover, mustAccept, sortAssignments, startsLater, TASK_MINUTES_MAX, TASK_MINUTES_MIN, taskStage, waitsForShift, TASK_STAGES, type AssignedTask, type AssignmentError, type TaskStage } from "@/features/assignments/model";
 import type { BranchTeamMember } from "@/features/assignments/server";
-import { taskTypeName, type TaskTypeOption } from "@/features/work/model";
+import { AUTO_CLOSE_TIMES, taskTypeName, type TaskTypeOption } from "@/features/work/model";
 import { IconSelect } from "@/components/fleet/icon-select";
 import { TaskTypeIcon } from "@/components/excellence/task-type-icon";
 import type { Locale } from "@/i18n/config";
@@ -33,7 +33,7 @@ import { useLocalAssignments, useRecord, useRefresh, useTripTask } from "@/compo
 import { useContentText } from "@/components/i18n/content-text";
 
 /** Tone per live stage: scheduled is neutral, waiting for a reply is pending (brand), as in the design system's badge mapping. */
-export const STAGE_TONE: Record<TaskStage, string> = { scheduled: "tone-neutral", awaiting_shift: "tone-neutral", awaiting_acceptance: "tone-brand", not_started: "tone-info", in_progress: "tone-warning", on_hold: "tone-violet", completed: "tone-success" };
+export const STAGE_TONE: Record<TaskStage, string> = { scheduled: "tone-neutral", awaiting_shift: "tone-neutral", awaiting_acceptance: "tone-brand", not_started: "tone-info", in_progress: "tone-warning", on_hold: "tone-violet", completed: "tone-success", auto_closed: "tone-danger" };
 
 /** While a task is on hold, waits for a decision on a hold, or starts later, the list is read again this often (a 15-minute hold ends by itself). */
 const HOLD_REFRESH_MS = 30_000;
@@ -96,9 +96,11 @@ function LateBadge({ task, now, messages }: Readonly<{ task: AssignedTask; now: 
   return isTaskLate(task, now) ? <span className="status sm tone-danger">{messages.assignments.overdue}</span> : null;
 }
 
-/** "Time: 30 min", when the Admin gave the task one. */
+/** "Time: 30 min", when the Admin gave the task one; until it is done, also when it closes by itself (2026-12-29). */
 function minutesLine(task: AssignedTask, messages: Messages, format: ReturnType<typeof formatters>): string | null {
-  return task.durationMinutes === null ? null : fill(messages.operations.lock.minutesLine, { minutes: format.number(task.durationMinutes) });
+  if (task.durationMinutes === null) return null;
+  const time = fill(messages.operations.lock.minutesLine, { minutes: format.number(task.durationMinutes) });
+  return task.status === "completed" || task.multiDay ? time : `${time} · ${fill(messages.assignments.closesAfter, { minutes: format.number(task.durationMinutes * AUTO_CLOSE_TIMES) })}`;
 }
 
 /** For the Admin: whether a task was accepted, until when it waits, and who did not accept it in time. */
@@ -114,7 +116,7 @@ function acceptanceLine(task: AssignedTask, now: number, locale: Locale, message
 /** The latest step of a task, for its meta line. */
 function timeline(task: AssignedTask, messages: Messages, format: ReturnType<typeof formatters>): string {
   const copy = messages.assignments;
-  if (task.completedAt) return fill(copy.completedAt, { time: format.dateTime(task.completedAt) });
+  if (task.completedAt) return fill(task.autoClosed ? copy.autoClosedAt : copy.completedAt, { time: format.dateTime(task.completedAt) });
   if (task.startedAt) return fill(copy.startedAt, { time: format.dateTime(task.startedAt) });
   return fill(copy.assignedAt, { time: format.dateTime(task.createdAt) });
 }

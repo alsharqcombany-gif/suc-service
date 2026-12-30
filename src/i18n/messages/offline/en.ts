@@ -7,9 +7,6 @@ export const offline: OfflineMessages = {
     operations: "operations: {count}",
     files: "photos and files: {count}",
     and: ", ",
-    syncing: "Sending — {summary}",
-    waiting: "Waiting to be sent — {summary}.",
-    synced: "Everything saved on your device was sent.",
     person: "Operations that need your decision: {count}.",
     failed: "Operations that could not be sent: {count}. They are tried again automatically.",
     signIn: "Your session ended. Your work is safe on this device. Sign in to send it.",
@@ -169,9 +166,5 @@ export const offline: OfflineMessages = {
     unreadChat: "You have not opened this conversation on this device before, so its messages do not show now. You can write; your message is sent when the connection returns.",
     unreadTicket: "You have not opened this ticket on this device before. It shows here when the connection returns.",
     unreadData: "This information shows when the connection returns.",
-  },
-  draft: {
-    restored: "What you wrote and did not send was restored ({time}).",
-    clear: "Start over",
   },
 };

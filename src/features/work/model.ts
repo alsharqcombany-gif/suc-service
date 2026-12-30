@@ -51,6 +51,27 @@ export type PhotoMinimums = Readonly<{ before: number; after: number }>;
 /** A task type as Workers choose it: built-in types have no stored names (translated in the app). */
 export type TaskTypeOption = Readonly<{ key: TaskType; names: TaskTypeNames | null; minPhotos: PhotoMinimums; /** Target time in minutes; null = none. */ allottedMinutes: number | null; /** Readings the Worker gives, and when; absent = none. */ readings?: ReadingRule; /** Signed URL of the Admin's image; null = the built-in icon. */ imageUrl: string | null }>;
 
+/** One of the Worker's own tasks, newest first in a list: what it was and on which vehicle. */
+export type OwnHabit = Readonly<{ taskType: string | null; vehicleId: string | null }>;
+
+/** How many of the last vehicles are moved to the front of the Start form. */
+export const RECENT_VEHICLES = 4;
+
+/** The last vehicles the Worker worked on first; the others keep their order. */
+export function recentVehiclesFirst<T extends Readonly<{ id: string }>>(vehicles: readonly T[], habits: readonly OwnHabit[]): T[] {
+  const byId = new Map(vehicles.map((vehicle) => [vehicle.id, vehicle]));
+  const recent = [...new Set(habits.map((habit) => habit.vehicleId))].flatMap((id) => (id !== null && byId.get(id)) || []).slice(0, RECENT_VEHICLES);
+  const taken = new Set(recent.map((vehicle) => vehicle.id));
+  return [...recent, ...vehicles.filter((vehicle) => !taken.has(vehicle.id))];
+}
+
+/** The types the Worker does most first; the others, and equal ones, keep the usual order. */
+export function usualTypesFirst<T extends Readonly<{ key: string }>>(types: readonly T[], habits: readonly OwnHabit[]): T[] {
+  const times = new Map<string | null, number>();
+  for (const { taskType } of habits) times.set(taskType, (times.get(taskType) ?? 0) + 1);
+  return [...types].sort((a, b) => (times.get(b.key) ?? 0) - (times.get(a.key) ?? 0));
+}
+
 /** Display name: the app's translation for built-in types, the Admin's name in this language for added ones. */
 /** Built-in wash types. */
 const WASH_TASK_TYPES: readonly string[] = ["standard_wash", "deep_wash"];
@@ -309,10 +330,29 @@ export function parseFinishInput(raw: Readonly<Record<string, unknown>>, taskTyp
   return { ok: true, value: { notes: notes || null, inspection: { odometerKm, fuelLevel: fuelLevel as FuelLevel, condition, damageNotes: damageNotes || null }, readings: { ...readings, odometer: odometerText, fuel: fuelLevel } } };
 }
 
+/**
+ * A task closes by itself after this many times its time (user request 2026-12-29), pauses not counted. Display only:
+ * the database holds the actual limit (`task_time_monitor_run`, migration 20261229120000).
+ */
+export const AUTO_CLOSE_TIMES = 3;
+
 /** Finished within the allotted time (true), over it (false), or no target / not finished (null). */
 export function finishedOnTime(report: Pick<WorkReport, "durationMinutes" | "allottedMinutes">): boolean | null {
   if (report.durationMinutes === null || report.allottedMinutes === null) return null;
   return report.durationMinutes <= report.allottedMinutes;
+}
+
+/**
+ * Milliseconds left of a task's allotted time at `now`, 0 when it is over; null when the task has none. It stands still
+ * during a pause, as the duration does (`durationMinutes`), so "late" here is late in the record too.
+ */
+export function timeLeftMs(report: Pick<WorkReport, "startedAt" | "allottedMinutes" | "holds">, now: number): number | null {
+  if (report.startedAt === null || report.allottedMinutes === null) return null;
+  const held = report.holds.entries.reduce((total, hold) => hold.status !== "granted" ? total
+    : total + Math.max(0, Math.min(hold.until === null ? Infinity : Date.parse(hold.until), now) - Date.parse(hold.at)), 0);
+  const allotted = report.allottedMinutes * 60_000;
+  // A device clock that is behind never shows more than the whole time.
+  return Math.min(allotted, Math.max(0, allotted - (now - Date.parse(report.startedAt) - held)));
 }
 
 /** Whole minutes from start to finish without the time on hold, at least 1, at most DURATION_MAX_MINUTES. */
@@ -421,6 +461,8 @@ export type WorkReport = Readonly<{
   holds: HoldSummary;
   /** Times the task went back to Follow-up after an appeal (2026-12-22); 0 or absent when never. */
   reopenedCount?: number;
+  /** Closed by the system when three times its time ran out (2026-12-29); absent otherwise. */
+  autoClosed?: boolean;
   /** Ended by a fault report as transferred to maintenance (stored cancelled, 2026-12-22); absent otherwise. */
   transferred?: boolean;
 }>;
@@ -508,14 +550,14 @@ export type WorkerDashboardData = Readonly<{
 
 /**
  * Today's tasks without duplicates (by id), in progress first, then newest;
- * counts and minutes include only tasks finished today.
+ * counts and minutes include only tasks finished today. A task the system closed was not completed: its minutes count, it does not.
  */
 export function summarizeToday(reports: readonly WorkReport[], now: number): { today: WorkReport[]; completedToday: number; minutesToday: number } {
   const todayKey = riyadhDateKey(now);
   const unique = [...new Map(reports.filter((report) => report.status !== "cancelled").map((report) => [report.id, report])).values()]
     .sort((a, b) => Number(b.status === "in_progress") - Number(a.status === "in_progress") || Date.parse(taskTime(b)) - Date.parse(taskTime(a)));
   const finished = unique.filter((report) => isFinished(report.status) && report.completedAt && riyadhDateKey(Date.parse(report.completedAt)) === todayKey);
-  return { today: unique, completedToday: finished.length, minutesToday: finished.reduce((sum, report) => sum + (report.durationMinutes ?? 0), 0) };
+  return { today: unique, completedToday: finished.filter((report) => !report.autoClosed).length, minutesToday: finished.reduce((sum, report) => sum + (report.durationMinutes ?? 0), 0) };
 }
 
 export type WorkDay = Readonly<{ key: string; when: "today" | "yesterday" | "earlier"; reports: WorkReport[] }>;

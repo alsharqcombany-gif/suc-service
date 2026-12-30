@@ -141,7 +141,8 @@ const sizeOf = (op: OfflineOp) => 1_000 + op.files.reduce((sum, file) => sum + f
 
 /**
  * The next operations to send: due, in the order they were made, each after everything it needs (on the server
- * already, or earlier in the same batch). Small ones go before photos, so tasks and trips show at once.
+ * already, or earlier in the same batch). Small ones go before photos, in a request of
+ * their own: whether a task may start is known at once, not when its photos have been sent.
  * An operation no longer on the device was sent long ago: only sent ones are ever removed without what depends on them.
  */
 export function pickBatch(ops: readonly OfflineOp[], now: number, limits: BatchLimits = FULL_BATCH): OfflineOp[] {
@@ -152,6 +153,7 @@ export function pickBatch(ops: readonly OfflineOp[], now: number, limits: BatchL
   let bytes = 0;
   const ready = (op: OfflineOp) => [...op.needs, ...op.after].every((id) => taken.has(id) || (byId.get(id)?.state ?? "synced") === "synced");
   for (const files of [false, true]) {
+    if (batch.length > 0) break;
     for (let added = true; added && batch.length < limits.ops;) {
       added = false;
       for (const op of due) {

@@ -26,6 +26,7 @@ import { WorkshopDetailView } from "./workshop-detail";
 import { WorkshopsWorkspace } from "./workshops-workspace";
 import { listFaultCategories } from "@/features/maintenance/fault-types-server";
 import { getFaultReport, listOpenFaultReports, reportFaultError } from "@/features/faults/server";
+import { listVehicleServices, reportServiceError } from "@/features/vehicle-service/server";
 import { isUuid } from "@/features/maintenance/model";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { Card } from "@/components/layout/card";
@@ -93,7 +94,9 @@ export async function CardsPage({ locale, messages, user, faultId = null }: Base
     faultId && isUuid(faultId) ? getFaultReport(actor, faultId).catch((error: unknown) => { reportFaultError("focused", error); return null; }) : Promise.resolve(null),
   ]);
   if (!result) return <LoadError messages={messages} href={`/maintenance-cards`} />;
-  return <TranslatedContent locale={locale}><CardsWorkspace locale={locale} messages={messages} data={result.value} faults={faults} focusedFault={focused} /></TranslatedContent>;
+  // Periodic service (2026-12-29) of the same vehicles; it fails on its own too.
+  const services = await listVehicleServices(result.value.vehicles).catch((error: unknown) => { reportServiceError("page", error); return null; });
+  return <TranslatedContent locale={locale}><CardsWorkspace locale={locale} messages={messages} data={result.value} faults={faults} focusedFault={focused} services={services} /></TranslatedContent>;
 }
 
 export async function CardDetailPage({ locale, messages, user, cardId }: Base & Readonly<{ cardId: string }>) {

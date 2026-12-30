@@ -111,7 +111,7 @@ export type FeedRef =
 
 /**
  * Feed ids: "m:<contact>", "d:<delay>:<level>", "x:<extension request>:<p|a|r>", "s:<ticket>:<last activity ms>",
- * "n:<notification>", "t:<support ticket>", "a:<assigned task>:<s|c|l|o|m|u|w>:<event ms>" (started, completed, late, offered, missed, due soon, starts soon),
+ * "n:<notification>", "t:<support ticket>", "a:<assigned task>:<s|c|l|o|m|u|w|x>:<event ms>" (started, completed, late, offered, missed, due soon, starts soon, closed by itself),
  * "r:<trip>" (trip started), "r:<trip>:l" (open for more than 3 hours), "h:<hold request>:<p|a|r>",
  * "p:<appeal>:<o|k|m|r>" (open, kept, modified, reopened).
  * A delay's id carries its level, so each escalation is unread again; an extension request's id carries its state
@@ -132,7 +132,7 @@ export function parseFeedId(value: unknown): FeedRef | null {
   if (match) return { source: "hold", id: match[1], key: lower };
   match = new RegExp(`^p:(${UUID}):[okmr]$`).exec(lower);
   if (match) return { source: "appeal", id: match[1], key: lower };
-  match = new RegExp(`^a:(${UUID}):[sclomuw]:([1-9][0-9]{0,15})$`).exec(lower);
+  match = new RegExp(`^a:(${UUID}):[sclomuwx]:([1-9][0-9]{0,15})$`).exec(lower);
   if (match && Number.isSafeInteger(Number(match[2]))) return { source: "task", id: match[1], key: lower };
   match = new RegExp(`^r:(${UUID})(?::l)?$`).exec(lower);
   if (match) return { source: "trip", id: match[1], key: lower };
@@ -170,7 +170,7 @@ export function tripItemId(id: string, long = false): string {
   return `r:${id.toLowerCase()}${long ? ":l" : ""}`;
 }
 
-const TASK_ALERT_CODES: Record<TaskAlertKind, "s" | "c" | "l" | "o" | "m" | "u" | "w"> = { started: "s", completed: "c", late: "l", offer: "o", missed: "m", dueSoon: "u", startsSoon: "w" };
+const TASK_ALERT_CODES: Record<TaskAlertKind, "s" | "c" | "l" | "o" | "m" | "u" | "w" | "x"> = { started: "s", completed: "c", late: "l", offer: "o", missed: "m", dueSoon: "u", startsSoon: "w", autoClosed: "x" };
 
 export function taskItemId(id: string, alert: TaskAlertKind, at: number): string {
   return `a:${id.toLowerCase()}:${TASK_ALERT_CODES[alert]}:${at}`;

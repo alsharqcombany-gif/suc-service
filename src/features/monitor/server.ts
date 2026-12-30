@@ -1,4 +1,6 @@
 import "server-only";
+import type { VehicleService } from "@/features/vehicle-service/model";
+import { listVehicleServices, reportServiceError } from "@/features/vehicle-service/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { DRIVER_TRAVELER_ROLES, STAFF_TRAVELER_ROLES, type SystemRoleKey, type TravelerRole } from "@/lib/roles";
 import { listBranchOptions, listCards, listCenterOptions, loadCardDetail, type Actor, type BranchOption, type CardDetail, type CenterOption } from "@/features/maintenance/server";
@@ -111,6 +113,8 @@ export type VehicleDetail = Readonly<{
   savedCards: string[];
   events: VehicleEvent[];
   trips: VehicleTrip[];
+  /** Periodic service by the odometer (2026-12-29); null: could not be read. */
+  service: VehicleService | null;
   generatedAt: string;
 }>;
 
@@ -122,11 +126,13 @@ export async function loadVehicleDetail(viewer: Viewer, vehicleId: string, now: 
   const vehicle = await client.from("vehicles").select(VEHICLE_COLUMNS).eq("id", vehicleId).maybeSingle();
   if (vehicle.error) throw new MonitorStoreError("vehicle", vehicle.error.code);
   if (!vehicle.data) return null;
-  const [records, cards, savedVehicles, savedCards] = await Promise.all([
+  const plate = (vehicle.data as unknown as VehicleDbRow).plate_number;
+  const [records, cards, savedVehicles, savedCards, services] = await Promise.all([
     toRecords([vehicle.data as unknown as VehicleDbRow]),
     listCards(client, actorOf(viewer), { vehicleId }),
     savedIds(viewer.id, "vehicle"),
     savedIds(viewer.id, "maintenance_card"),
+    listVehicleServices([{ id: vehicleId, plate }]).catch((error: unknown) => { reportServiceError("vehicle", error); return null; }),
   ]);
   const cardIds = cards.map((card) => card.id);
   const visible = cardIds.length ? visibleEventsFilter(await hiddenTripActors(client, viewer.travelers)) : null;
@@ -161,6 +167,7 @@ export async function loadVehicleDetail(viewer: Viewer, vehicleId: string, now: 
     vehicle: buildVehicleRows(records, cards, savedVehicles, now)[0],
     supervisorBranch: supervisorId ? names.get(supervisorId)?.branch ?? null : null,
     cards: money(viewer, cards),
+    service: services?.[0] ?? null,
     savedCards: cardIds.filter((id) => savedCards.has(id)),
     events: eventRows.map((row) => ({ id: row.id, cardId: row.card_id, cardNumber: numberOf.get(row.card_id) ?? 0, kind: row.kind, fromStage: row.from_stage, toStage: row.to_stage, holdReason: row.hold_reason, actor: name(row.actor_id), createdAt: row.created_at })),
     trips: tripRows.map((row) => ({ id: row.id, number: row.trip_number === null ? null : Number(row.trip_number), traveler: name(row.driver_id), destination: row.destination, startedAt: row.started_at, endedAt: row.ended_at })),

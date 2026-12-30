@@ -28,10 +28,10 @@ if (typeof document !== "undefined") {
 }
 
 /**
- * Shown by the page itself: an open dialog, a save or upload on its way, and values that differ from what is saved
+ * Shown by the page itself: an open dialog (unless it only says something), a save or upload on its way, and values that differ from what is saved
  * (`data-unsaved`, for fields that stay on the page after saving).
  */
-const IN_HAND = 'dialog[open], [aria-modal="true"], form[aria-busy="true"], button[aria-busy="true"], [data-unsaved]';
+const IN_HAND = 'dialog[open]:not([data-message]), [aria-modal="true"], form[aria-busy="true"], button[aria-busy="true"], [data-unsaved]';
 
 /**
  * Nothing is being filled in. An automatic refresh may restart a form that follows its record's version, and when the

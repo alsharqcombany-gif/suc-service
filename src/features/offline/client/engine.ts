@@ -133,15 +133,16 @@ export type SaveResult =
   /** The server refused it while the person is still on the form: nothing was kept, the form still has everything. */
   | Readonly<{ state: "refused"; error: string; details: Readonly<Record<string, unknown>> | null }>
   | Readonly<{ state: "full" | "broken" }>;
-/** `onStored`: called once it is safe on the device, before the server is asked. `draft`: the unfinished form this completes. */
-export type SaveOptions = Readonly<{ waitMs?: number; onStored?: () => void; draft?: db.DraftKey }>;
+/** `onStored`: called once it is safe on the device, before the server is asked. `draft`: the unfinished form this completes.
+ * `onForm`: for a form that closes before the answer: whether it can still show a refusal. */
+export type SaveOptions = Readonly<{ waitMs?: number; onStored?: () => void; draft?: db.DraftKey; onForm?: () => boolean }>;
 
 /**
  * Stores what a person did, then sends it. With a connection the answer is the server's own; without one, or when it
  * takes too long, it is `saved` on the device. The first operation is the one that is answered; the others (its
  * photos) need it and follow by themselves.
  */
-export async function saveOps(items: readonly db.NewOp[], { waitMs = 20_000, onStored, draft }: SaveOptions = {}): Promise<SaveResult> {
+export async function saveOps(items: readonly db.NewOp[], { waitMs = 20_000, onStored, draft, onForm }: SaveOptions = {}): Promise<SaveResult> {
   const current = owner;
   if (!current) return { state: "broken" };
   let added: OfflineOp[];
@@ -171,6 +172,8 @@ export async function saveOps(items: readonly db.NewOp[], { waitMs = 20_000, onS
   const answered = await settled(first.id, waitMs + size / 50);
   if (!answered || !isUnsent(answered)) return answered ? { state: "synced", op: answered, result: answered.result ?? {} } : { state: "saved", op: first };
   if (!needsPerson(answered)) return { state: "saved", op: answered };
+  // Nobody is on the form any more, or more was done since: it waits for the person's decision, nothing is dropped.
+  if (onForm && (!onForm() || state.ops.some((op) => op.entityId === first.entityId && op.seq > first.seq && !added.some((item) => item.id === op.id)))) return { state: "saved", op: answered };
   await db.discardOp(current.userId, first.id);
   if (draft && unfinished) await db.saveDraft(current.userId, draft, unfinished.value, unfinished.files).catch(() => {});
   await reload();

@@ -33,7 +33,7 @@ import { startTripOf } from "@/features/trips/start";
 import { parseClassifyInput, parseManualInput } from "@/features/wallet/model";
 import { classifyEntry, recordManualSpending } from "@/features/wallet/server";
 import { parseStartInput, VOICE_MAX_BYTES } from "@/features/work/model";
-import { addTaskPhoto, editTask, finishTask, setNotesVoice, startTask, workBranchIds } from "@/features/work/server";
+import { addTaskPhoto, editTask, finishTask, reopenForLateWork, setNotesVoice, startTask, workBranchIds } from "@/features/work/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { syncContext } from "./context";
 import { recordOfOperation } from "./ledger";
@@ -106,6 +106,13 @@ async function cardAnswer(user: SyncUser, cardId: string, result: CardResult, ev
   return done(cardId, { updatedAt: (data as { updated_at: string } | null)?.updated_at ?? null });
 }
 
+/** Work on the person's own task; when it closed by itself before this arrived, on the task taken up again (2026-12-29). */
+async function onOwnTask<T extends { ok: true } | { ok: false; error: string }>(user: SyncUser, reportId: string, work: () => Promise<T>): Promise<T> {
+  const result = await work();
+  if (result.ok || result.error !== "notActive" || !syncContext()?.late) return result;
+  return await reopenForLateWork(user.id, reportId) ? work() : result;
+}
+
 /** The files as the forms send them, for the functions that read a form. */
 function formOf(files: HandlerInput["files"]): FormData {
   const form = new FormData();
@@ -135,7 +142,7 @@ export const HANDLERS: Readonly<Record<OpKind, Handler>> = {
       const photo = await bytesOf(files, "photo", PHOTO_MAX_BYTES);
       if (photo === "tooLarge") return no("tooLarge");
       if (!photo) return no("invalidFile");
-      const result = await addTaskPhoto(user.id, entityId, payload.phase, photo);
+      const result = await onOwnTask(user, entityId, () => addTaskPhoto(user.id, entityId, payload.phase as "before" | "after", photo));
       return result.ok ? done(entityId, { count: result.count }) : result;
     },
   },
@@ -143,7 +150,7 @@ export const HANDLERS: Readonly<Record<OpKind, Handler>> = {
     permission: "work:submit", duringTask: true,
     async run({ user, entityId, payload }) {
       if (!isUuid(entityId)) return no("notFound");
-      const result = await editTask(user.id, entityId, { notes: payload.notes });
+      const result = await onOwnTask(user, entityId, () => editTask(user.id, entityId, { notes: payload.notes }));
       return result.ok ? done(entityId) : result;
     },
   },
@@ -153,7 +160,7 @@ export const HANDLERS: Readonly<Record<OpKind, Handler>> = {
       if (!isUuid(entityId)) return no("notFound");
       const voice = await bytesOf(files, "voice", VOICE_MAX_BYTES);
       if (voice === "tooLarge") return no("voiceTooLarge");
-      const result = await setNotesVoice(user.id, entityId, voice ? { bytes: voice } : null);
+      const result = await onOwnTask(user, entityId, () => setNotesVoice(user.id, entityId, voice ? { bytes: voice } : null));
       return result.ok ? done(entityId, { url: result.url }) : result;
     },
   },
@@ -161,7 +168,7 @@ export const HANDLERS: Readonly<Record<OpKind, Handler>> = {
     permission: "work:submit", duringTask: true,
     async run({ user, entityId, payload }) {
       if (!isUuid(entityId)) return no("notFound");
-      const result = await finishTask(user.id, entityId, payload);
+      const result = await onOwnTask(user, entityId, () => finishTask(user.id, entityId, payload));
       return result.ok ? done(entityId, { status: result.status }) : result;
     },
   },
@@ -174,7 +181,8 @@ export const HANDLERS: Readonly<Record<OpKind, Handler>> = {
       if (!description.ok) return description;
       const voice = await bytesOf(files, "voice", VOICE_MAX_BYTES);
       if (voice === "tooLarge") return no("voiceTooLarge");
-      const result = await createFaultReport(user.id, entityId, { categoryId: payload.category, description: description.value, voice });
+      const category = payload.category;
+      const result = await onOwnTask(user, entityId, () => createFaultReport(user.id, entityId, { categoryId: category, description: description.value, voice }));
       return result.ok ? done(entityId, { ...result.value }) : result;
     },
   },

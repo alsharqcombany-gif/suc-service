@@ -201,9 +201,14 @@ export const monitor: MonitorMessages = {
   durationValue: "{minutes} min",
   onTime: "On time",
   late: "Over time",
+  /** A task the system closed after three times its time (2026-12-29); {minutes}: that limit. */
+  autoClosed: "Closed automatically",
+  autoClosedHint: "The system closed it after {minutes} min of work because it was not finished.",
   work: {
     title: "New task",
-    description: "Choose the task type and vehicle, then add the details. Time is counted automatically from “Start task”.",
+    description: "Follow the steps in order. The time counts by itself from “Start task”.",
+    /** The start form's steps: the heading of each. */
+    steps: { chooseType: "Choose the job", chooseVehicle: "Choose the car", choosePeople: "Who works with you?", alone: "I work alone", withPerson: "With {name}", takePhotos: "Photograph the car before the work", takePhotosAfter: "Photograph the car after the work" },
     fields: {
       taskType: "Task type",
       vehicle: "Vehicle",
@@ -224,6 +229,9 @@ export const monitor: MonitorMessages = {
     photoOptional: "Photos are optional for this task.",
     chooseTypeHint: "Choose the task type to see the photos it needs.",
     allottedHint: "Time allotted for this task: {minutes} min.",
+    /** The countdown on the current task, and what replaces it when the time is over (2026-12-29). */
+    timeLeft: "Time left",
+    lateNow: "Late!",
     beforePhotos: "Before photos",
     afterPhotos: "After photos",
     optional: "optional",
@@ -231,9 +239,9 @@ export const monitor: MonitorMessages = {
     handoverNote: "Includes a vehicle inspection when finishing: odometer, fuel, condition, and damage.",
     newVehicle: { add: "Add a vehicle", plate: "Plate number", branch: "Branch", back: "Choose from the list" },
     chooseTaskType: "Choose the task type",
-    participantsPlaceholder: "Choose participants",
-    participantPill: "{count} participant(s)",
-    removeParticipant: "Remove {name}",
+    /** The arrows that turn a line of tiles. */
+    turnBack: "Previous",
+    turnNext: "Next",
     carWashChip: "{name} · car wash",
     dropTitleBefore: "Add photos before starting",
     dropTitleAfter: "Add photos after finishing",

@@ -9,7 +9,7 @@
 export const TABLE_GROUPS = {
   people: ["account_status", "account_status_events", "registration_requests", "registration_handoffs", "password_recovery_requests", "password_recovery_codes", "work_shifts", "person_shifts", "personal_notes", "saved_items"],
   fleet: ["branches", "vehicles", "vehicle_supervisor_assignments", "maintenance_centers", "workshop_ratings"],
-  maintenance: ["maintenance_cards", "maintenance_card_events", "maintenance_tasks", "maintenance_photos", "maintenance_fault_types", "card_extension_requests", "vehicle_fault_reports", "vehicle_fault_photos", "vehicle_fault_categories", "delays", "delay_events", "delay_settings", "inventory_items", "inventory_movements"],
+  maintenance: ["maintenance_cards", "maintenance_card_events", "maintenance_tasks", "maintenance_photos", "maintenance_fault_types", "card_extension_requests", "vehicle_fault_reports", "vehicle_fault_photos", "vehicle_fault_categories", "delays", "delay_events", "delay_settings", "vehicle_services", "vehicle_service_settings", "inventory_items", "inventory_movements"],
   trips: ["trips", "trip_notes", "tracking_state", "tracking_events", "location_reports"],
   work: ["assigned_tasks", "assigned_task_offers", "worker_work_reports", "worker_work_photos", "work_task_holds", "worker_task_types", "worker_task_ratings"],
   evaluation: ["branch_evaluations", "evaluation_ranking_changes", "work_report_appeals", "work_report_evaluation_history", "appeal_settings"],

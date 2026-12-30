@@ -151,6 +151,8 @@ export type AssignedTask = Readonly<{
   startedById: string | null;
   completedAt: string | null;
   completedBy: string | null;
+  /** Closed by the system when three times its minutes ran out (2026-12-29); absent otherwise. */
+  autoClosed?: boolean;
   /** Set by the Admin when assigning (optional): not accepted or started before it. */
   scheduledAt: string | null;
   /** Holds of the task (2026-12-22), as for a Worker's own task; NO_HOLDS when none. */
@@ -231,15 +233,15 @@ export function dueCounts(tasks: readonly Pick<AssignedTask, "status" | "dueAt">
  * waiting for the person's shift, waiting to be accepted, accepted (or needing no
  * acceptance) but not started, in progress, completed.
  */
-export const TASK_STAGES = ["scheduled", "awaiting_shift", "awaiting_acceptance", "not_started", "in_progress", "on_hold", "completed"] as const;
+export const TASK_STAGES = ["scheduled", "awaiting_shift", "awaiting_acceptance", "not_started", "in_progress", "on_hold", "completed", "auto_closed"] as const;
 export type TaskStage = (typeof TASK_STAGES)[number];
 
-type StageInput = Pick<AssignedTask, "status" | "awaitsShift" | "acceptBy" | "acceptedAt" | "scheduledAt"> & Readonly<{ hold: Pick<HoldSummary, "paused"> }>;
+type StageInput = Pick<AssignedTask, "autoClosed" | "status" | "awaitsShift" | "acceptBy" | "acceptedAt" | "scheduledAt"> & Readonly<{ hold: Pick<HoldSummary, "paused"> }>;
 
 /** Also: its start time has not come (`scheduled`), and in progress but on hold (`on_hold`). */
 export function taskStage(task: StageInput, now: number): TaskStage {
   if (task.status === "in_progress") return task.hold.paused ? "on_hold" : "in_progress";
-  if (task.status !== "new") return task.status;
+  if (task.status !== "new") return task.autoClosed ? "auto_closed" : task.status;
   if (startsLater(task, now)) return "scheduled";
   if (task.awaitsShift) return "awaiting_shift";
   return awaitsAcceptance(task) ? "awaiting_acceptance" : "not_started";
@@ -275,7 +277,7 @@ export function handover(task: Pick<AssignedTask, "reassigned" | "startedById" |
 }
 
 export function countByStage(tasks: readonly AssignedTask[], now: number): Record<TaskStage, number> {
-  const counts = { scheduled: 0, awaiting_shift: 0, awaiting_acceptance: 0, not_started: 0, in_progress: 0, on_hold: 0, completed: 0 };
+  const counts = { scheduled: 0, awaiting_shift: 0, awaiting_acceptance: 0, not_started: 0, in_progress: 0, on_hold: 0, completed: 0, auto_closed: 0 };
   for (const task of tasks) counts[taskStage(task, now)] += 1;
   return counts;
 }

@@ -31,7 +31,7 @@ const INSIDE_A_FORM = [
   "communications/forward-dialog ForwardForm", "communications/group-dialogs PeoplePicker", "communications/group-dialogs CreateGroupForm", "communications/group-dialogs MembersPanel",
   "communications/group-dialogs EditForm", "communications/location-dialog LocationPicker", "driver/driver-start-trip DestinationPickerBody", "excellence/branch-evaluation-card BranchEvaluationCard",
   "excellence/reading-rule-fields ReadingRuleFields", "excellence/task-type-image-field TaskTypeImageField", "fleet/form-layout LocalizedNameFields", "fleet/multi-select MultiSelect", "fleet/plate-input PlateInput",
-  "support/support-workspace ImagePicker", "wallet/invoice-input InvoiceInput", "worker/reading-fields ReadingFields", "worker/reason-composer ReasonComposer", "worker/start-task-dialog ParticipantPicker",
+  "support/support-workspace ImagePicker", "wallet/invoice-input InvoiceInput", "worker/reading-fields ReadingFields", "worker/reason-composer ReasonComposer",
   "worker/task-photos TaskPhotoField", "worker/voice-recorder DescriptionComposer",
 ];
 const allowed = new Set([...NOTHING_TO_LOSE, ...INSIDE_A_FORM]);
@@ -68,4 +68,26 @@ test("every field of the app is known to the check that holds refreshes back", (
 
 test("the lists name only fields that exist", () => {
   assert.deepEqual([...allowed].filter((field) => !all.includes(field)), []);
+});
+
+/**
+ * Whole-page loads the app starts (2026-12-29). Each one was checked: pressed by the person, held back by `pageIdle`, or
+ * on a page with nothing to fill in. A new one belongs behind `refreshPage`; list it here only when it is one of those.
+ */
+const FULL_LOADS = [
+  "auth/auth-session-listener.tsx", // the session ended: nothing can be saved any more
+  "auth/registration-device-watcher.tsx", // the waiting page of a registration, without fields
+  "i18n/save-locale.ts", // the language was chosen
+  "layout/app-shell.tsx", // leaving the view of another account
+  "layout/page-refresh.ts", // the guard itself
+  "layout/page-status.tsx", // the page already failed
+  "layout/shared-parts.ts", // maintenance: only while nothing is filled in
+  "support/support-workspace.tsx", // "Try again"
+  "view-as/account-switch.tsx", // opening the view of another account
+];
+
+test("no other part of the app loads the whole page again", () => {
+  const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((file) => /\.tsx?$/.test(file) && !/\.test\./.test(file));
+  const loads = files.filter((file) => /\blocation\.(?:reload|assign|replace)\(|\blocation(?:\.href)? = /.test(readFileSync(path.join(root, file), "utf8")));
+  assert.deepEqual(loads.map((file) => file.split(path.sep).join("/")).sort(), FULL_LOADS);
 });

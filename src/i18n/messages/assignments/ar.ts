@@ -7,7 +7,7 @@ export const assignments = {
   roles: { supervisor: "مشرف صيانة", worker: "عامل", driver: "سائق" } satisfies Record<AssignableRole, string>,
   statuses: { new: "جديدة", in_progress: "قيد التنفيذ", completed: "مكتملة" } satisfies Record<AssignmentStatus, string>,
   /** The live stage shown on each task (derived; see `taskStage`). */
-  stages: { scheduled: "مجدولة", awaiting_shift: "بانتظار الوردية", awaiting_acceptance: "بانتظار القبول", not_started: "لم تبدأ", in_progress: "قيد التنفيذ", on_hold: "متوقفة مؤقتًا", completed: "مكتملة" } satisfies Record<TaskStage, string>,
+  stages: { scheduled: "مجدولة", awaiting_shift: "بانتظار الوردية", awaiting_acceptance: "بانتظار القبول", not_started: "لم تبدأ", in_progress: "قيد التنفيذ", on_hold: "متوقفة مؤقتًا", completed: "مكتملة", auto_closed: "أُغلقت تلقائيًا" } satisfies Record<TaskStage, string>,
   handover: { reassigned: "حُوّلت لشخص آخر", backup: "نفّذها البديل" } satisfies Record<"reassigned" | "backup", string>,
   form: {
     title: "إسناد مهمة",
@@ -97,6 +97,8 @@ export const assignments = {
   assignedAt: "أُسندت {time}",
   startedAt: "بدأت {time}",
   completedAt: "اكتملت {time}",
+  autoClosedAt: "أغلقها النظام {time}",
+  closesAfter: "يغلقها النظام بعد {minutes} د",
   dueAt: "الموعد {time}",
   overdue: "متأخرة",
   openLocation: "فتح الموقع في الخرائط",

@@ -6,7 +6,7 @@ export const assignments: AssignmentMessages = {
   roles: { supervisor: "रखरखाव पर्यवेक्षक", worker: "कर्मचारी", driver: "ड्राइवर" },
   statuses: { new: "नया", in_progress: "प्रगति में", completed: "पूर्ण" },
   /** The live stage shown on each task (derived; see `taskStage`). */
-  stages: { scheduled: "निर्धारित", awaiting_shift: "शिफ्ट की प्रतीक्षा", awaiting_acceptance: "स्वीकृति की प्रतीक्षा", not_started: "शुरू नहीं हुआ", in_progress: "प्रगति में", on_hold: "रुका हुआ", completed: "पूर्ण" },
+  stages: { scheduled: "निर्धारित", awaiting_shift: "शिफ्ट की प्रतीक्षा", awaiting_acceptance: "स्वीकृति की प्रतीक्षा", not_started: "शुरू नहीं हुआ", in_progress: "प्रगति में", on_hold: "रुका हुआ", completed: "पूर्ण", auto_closed: "अपने आप बंद हुआ" },
   handover: { reassigned: "किसी और को सौंपा गया", backup: "बैकअप ने संभाला" },
   form: {
     title: "कार्य सौंपें",
@@ -96,6 +96,8 @@ export const assignments: AssignmentMessages = {
   assignedAt: "सौंपा गया {time}",
   startedAt: "शुरू हुआ {time}",
   completedAt: "पूरा हुआ {time}",
+  autoClosedAt: "सिस्टम ने बंद किया {time}",
+  closesAfter: "{minutes} मिनट बाद अपने आप बंद हो जाएगा",
   dueAt: "नियत {time}",
   overdue: "विलंबित",
   openLocation: "स्थान मैप में खोलें",

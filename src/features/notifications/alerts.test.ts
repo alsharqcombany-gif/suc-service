@@ -68,3 +68,12 @@ test("a start time set by the Admin reminds the responsible person 30 minutes be
   assert.deepEqual(taskAlertsFor(ALI, scheduled, T0 + 2.6 * HOUR, 0), [{ kind: "startsSoon", priority: "normal", at: T0 + 2.5 * HOUR }]);
   assert.deepEqual(taskAlertsFor(ALI, { ...scheduled, status: "in_progress", startedAt: at(3) }, T0 + 3.1 * HOUR, 0), [], "started: no reminder");
 });
+
+test("a task the system closed: its assigner and whoever started it are told so, and nobody that it was completed", () => {
+  const closed = task({ status: "completed", startedAt: at(1), startedBy: ALI, completedAt: at(2.5), autoClosed: true });
+  const kinds = (reader: string) => taskAlertsFor(reader, closed, T0 + 4 * HOUR, 0).map((alert) => alert.kind);
+  assert.deepEqual(kinds(ADMIN), ["started", "autoClosed"]);
+  assert.deepEqual(kinds(ALI), ["autoClosed"]);
+  assert.deepEqual(kinds(SARA), [], "the backup person did not start it");
+  assert.deepEqual(taskAlertsFor(ALI, closed, T0 + 4 * HOUR, T0 + 3 * HOUR), [], "an old one drops out of the window");
+});

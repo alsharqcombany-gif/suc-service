@@ -38,7 +38,7 @@ export type HoldSummary = Readonly<{
   /** Even 15 minutes need approval now: the free ones were used, or this is more time. */
   needsApproval: boolean;
   /** Every hold and request, oldest first; `minutes` null when it never took place. */
-  entries: readonly Readonly<{ reason: string; voiceUrl: string | null; voiceGone?: boolean; status: HoldStatus; at: string; minutes: number | null; decidedBy: string | null; openEnded: boolean }>[];
+  entries: readonly Readonly<{ reason: string; voiceUrl: string | null; voiceGone?: boolean; status: HoldStatus; at: string; /** When it ended or will end; null when it never took place, or until the higher-priority task is done. */ until: string | null; minutes: number | null; decidedBy: string | null; openEnded: boolean }>[];
 }>;
 
 export const NO_HOLDS: HoldSummary = { count: 0, minutes: 0, paused: false, until: null, requested: false, rejected: false, priorityOpen: false, needsApproval: false, entries: [] };
@@ -68,7 +68,7 @@ export function summarizeHolds(holds: readonly Hold[], now: number): HoldSummary
     priorityOpen,
     needsApproval: priorityOpen || holds.some((hold) => !hold.needsApproval && !hold.byAdmin),
     entries: [...holds].sort((a, b) => Date.parse(a.requestedAt) - Date.parse(b.requestedAt)).map((hold) => ({
-      reason: hold.reason, voiceUrl: hold.voiceUrl, status: hold.status, at: hold.startedAt ?? hold.requestedAt, minutes: hold.status === "granted" ? Math.round(heldMs([hold], now) / 60_000) : null, decidedBy: hold.decidedBy, openEnded: hold.openEnded, ...(hold.voiceGone ? { voiceGone: true } : {}),
+      reason: hold.reason, voiceUrl: hold.voiceUrl, status: hold.status, at: hold.startedAt ?? hold.requestedAt, until: hold.status === "granted" ? hold.endedAt ?? hold.endsAt : null, minutes: hold.status === "granted" ? Math.round(heldMs([hold], now) / 60_000) : null, decidedBy: hold.decidedBy, openEnded: hold.openEnded, ...(hold.voiceGone ? { voiceGone: true } : {}),
     })),
   };
 }

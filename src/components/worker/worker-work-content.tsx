@@ -3,7 +3,7 @@ import { dueCounts, type AssignedTask } from "@/features/assignments/model";
 import { MyWork } from "@/components/worker/my-work";
 import { WorkerDashboard } from "@/components/worker/worker-dashboard";
 import { MY_WORK_PAGE, OWN_TASKS_PAGE } from "@/features/work/model";
-import { countOwnReports, listOwnBranchChoice, listOwnReports, listParticipantChoices, listTaskTypeOptions, listVehicleChoices, loadWorkerDashboard, reportWorkError, workBranchIds } from "@/features/work/server";
+import { countOwnReports, listOwnReports, loadStartChoices, loadWorkerDashboard, reportWorkError, workBranchIds } from "@/features/work/server";
 import type { SystemRoleKey } from "@/lib/roles";
 import { hasPermission } from "@/features/auth/permissions";
 import { loadWorkerAppeals, reportAppealError } from "@/features/appeals/server";
@@ -29,11 +29,8 @@ async function ownWork(userId: string, focusId: string | undefined) {
 export async function WorkerWorkContent({ locale, messages, userId, role, branchId, focusId }: Readonly<{ locale: Locale; messages: Messages; userId: string; role: SystemRoleKey | null; branchId: string | null; focusId?: string }>) {
   const generatedAt = new Date().toISOString();
   const branchIds = await workBranchIds(role, branchId).catch((error: unknown) => { reportWorkError("branches", error); return []; });
-  const [vehicles, participants, branches, taskTypes, own, total, appeals] = await Promise.all([
-    listVehicleChoices(branchIds).catch((error: unknown) => { reportWorkError("vehicles", error); return null; }),
-    listParticipantChoices(userId, branchIds).catch((error: unknown) => { reportWorkError("participants", error); return null; }),
-    listOwnBranchChoice(branchIds).catch((error: unknown) => { reportWorkError("branches", error); return null; }),
-    listTaskTypeOptions(branchId, role === "carwash").catch((error: unknown) => { reportWorkError("types", error); return null; }),
+  const [choices, own, total, appeals] = await Promise.all([
+    loadStartChoices(userId, branchId, branchIds, role === "carwash"),
     ownWork(userId, focusId).catch((error: unknown) => { reportWorkError("own", error); return null; }),
     countOwnReports(userId).catch((error: unknown) => { reportWorkError("ownCount", error); return null; }),
     workerAppeals(userId, role),
@@ -42,7 +39,7 @@ export async function WorkerWorkContent({ locale, messages, userId, role, branch
   return (
     <TranslatedContent locale={locale}>
       <AppealsProvider value={appeals ? { state: appeals, workerId: userId } : null}>
-        <MyWork locale={locale} messages={messages} vehicles={vehicles} participants={participants} branches={branches} taskTypes={taskTypes} reports={own?.reports ?? null} hasMore={own?.truncated ?? false} total={total} generatedAt={generatedAt} />
+        <MyWork locale={locale} messages={messages} {...choices} reports={own?.reports ?? null} hasMore={own?.truncated ?? false} total={total} generatedAt={generatedAt} />
       </AppealsProvider>
     </TranslatedContent>
   );
@@ -55,11 +52,8 @@ export async function WorkerWorkContent({ locale, messages, userId, role, branch
 export async function WorkerDashboardContent({ locale, messages, userId, role, branchId, assignments }: Readonly<{ locale: Locale; messages: Messages; userId: string; role: SystemRoleKey | null; branchId: string | null; assignments?: AssignedTask[] | null }>) {
   const generatedAt = new Date().toISOString();
   const branchIds = await workBranchIds(role, branchId).catch((error: unknown) => { reportWorkError("branches", error); return []; });
-  const [vehicles, participants, branches, taskTypes, data, tasks, appeals] = await Promise.all([
-    listVehicleChoices(branchIds).catch((error: unknown) => { reportWorkError("vehicles", error); return null; }),
-    listParticipantChoices(userId, branchIds).catch((error: unknown) => { reportWorkError("participants", error); return null; }),
-    listOwnBranchChoice(branchIds).catch((error: unknown) => { reportWorkError("branches", error); return null; }),
-    listTaskTypeOptions(branchId, role === "carwash").catch((error: unknown) => { reportWorkError("types", error); return null; }),
+  const [choices, data, tasks, appeals] = await Promise.all([
+    loadStartChoices(userId, branchId, branchIds, role === "carwash"),
     loadWorkerDashboard(userId, Date.parse(generatedAt)).catch((error: unknown) => { reportWorkError("dashboard", error); return null; }),
     listOwnReports(userId, OWN_TASKS_PAGE).catch((error: unknown) => { reportWorkError("ownFirstPage", error); return null; }),
     workerAppeals(userId, role),
@@ -69,7 +63,7 @@ export async function WorkerDashboardContent({ locale, messages, userId, role, b
   return (
     <TranslatedContent locale={locale}>
       <AppealsProvider value={appeals ? { state: appeals, workerId: userId } : null}>
-        <WorkerDashboard locale={locale} messages={messages} vehicles={vehicles} participants={participants} branches={branches} taskTypes={taskTypes} data={data} tasks={tasks ? { reports: tasks.reports, hasMore: tasks.truncated } : null} userId={userId} assignments={assignments} due={due} />
+        <WorkerDashboard locale={locale} messages={messages} {...choices} data={data} tasks={tasks ? { reports: tasks.reports, hasMore: tasks.truncated } : null} userId={userId} assignments={assignments} due={due} />
       </AppealsProvider>
     </TranslatedContent>
   );

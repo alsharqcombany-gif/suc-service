@@ -32,6 +32,8 @@ export function feedItemHref(item: FeedItem, linkSection: FeedLinkSection): stri
       if (item.entityType === "wallet_entry" && item.entityId) return walletEntryHref(item.entityId, linkSection);
       // A fault report (2026-12-22) opens on the Supervisor's maintenance cards page.
       if (item.entityType === "vehicle_fault" && item.entityId) return linkSection === "supervisor" ? `/maintenance-cards?fault=${encodeURIComponent(item.entityId)}` : null;
+      // A periodic service reminder (2026-12-29) opens that vehicle in the Supervisor's periodic service list.
+      if (item.entityType === "vehicle" && item.title.startsWith("service:") && item.entityId) return linkSection === "supervisor" ? `/maintenance-cards?service=${encodeURIComponent(item.entityId)}` : null;
       if (item.entityType === "inventory_item") return linkSection === "supervisor" ? "/inventory" : null;
       // Someone asks for a password recovery code (2026-12-27; "confirm" until then): the request.
       if (item.title === "recovery:request" || item.title === "recovery:confirm") return linkSection === "admin" ? recoveryHref(item.body) : null;

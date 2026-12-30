@@ -1,6 +1,7 @@
 "use client";
 
 import { staleParts, withParts, type PartsRecord } from "@/features/live/parts";
+import { pageIdle } from "./page-idle";
 
 /**
  * Counts shown on every page (notification pulse, sidebar badges), read once
@@ -85,9 +86,10 @@ export function sharedParts<V>(options: Readonly<{
 /** GET of a JSON `{ value }` answer; null when refused or failed. */
 export async function fetchValue<V>(path: string): Promise<V | null> {
   const response = await fetch(path, { cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(15_000) });
-  // The system was closed for maintenance: the page is loaded again, and the server answers with the notice.
+  // The system was closed for maintenance: the page is loaded again, and the server answers with the notice. Never over
+  // something being filled in (2026-12-29): the next read asks again, and what was typed can be sent once it is open.
   if (response.status === 503 && ((await response.json().catch(() => null)) as { error?: string } | null)?.error === "maintenance") {
-    window.location.reload();
+    if (pageIdle()) window.location.reload();
     return null;
   }
   return response.ok ? ((await response.json()) as { value: V | null }).value : null;

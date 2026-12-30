@@ -131,13 +131,14 @@ type TaskRow = {
   awaits_shift: boolean;
   multi_day_maintenance: boolean;
   duration_minutes: number | null;
+  close_reason: string | null;
   location_lat: number | null;
   location_lng: number | null;
   branch: { name: string } | null;
   vehicle: { plate_number: string } | null;
   card: { card_number: number | string } | null;
 };
-const TASK_COLUMNS = "id,branch_id,task_type,task_type_names,description,assignee_id,backup_id,status,created_by,created_at,started_at,started_by,completed_at,completed_by,vehicle_id,due_at,scheduled_at,accept_by,accepted_at,awaits_shift,multi_day_maintenance,duration_minutes,location_lat,location_lng,branch:branches(name),vehicle:vehicles(plate_number),card:maintenance_cards(card_number)";
+const TASK_COLUMNS = "id,branch_id,task_type,task_type_names,description,assignee_id,backup_id,status,created_by,created_at,started_at,started_by,completed_at,completed_by,vehicle_id,due_at,scheduled_at,accept_by,accepted_at,awaits_shift,multi_day_maintenance,duration_minutes,close_reason,location_lat,location_lng,branch:branches(name),vehicle:vehicles(plate_number),card:maintenance_cards(card_number)";
 
 async function toTasks(client: Client, rows: readonly TaskRow[]): Promise<AssignedTask[]> {
   const people = new Set<string>();
@@ -171,6 +172,7 @@ async function toTasks(client: Client, rows: readonly TaskRow[]): Promise<Assign
     startedById: row.started_by,
     completedAt: row.completed_at,
     completedBy: name(row.completed_by),
+    ...(row.close_reason === "auto" ? { autoClosed: true } : {}),
     dueAt: row.due_at,
     scheduledAt: row.scheduled_at,
     hold: holds.has(row.id) ? summarizeHolds(holds.get(row.id)!, now) : NO_HOLDS,
@@ -377,6 +379,12 @@ export async function advanceAssignment(userId: string, taskId: string, from: As
   const row = current.data as { status: AssignmentStatus; assignee_id: string; backup_id: string | null; accept_by: string | null; accepted_at: string | null; awaits_shift: boolean; scheduled_at: string | null; created_at: string; started_at: string | null; started_by: string | null; completed_by: string | null } | null;
   if (!row || (row.assignee_id !== userId && row.backup_id !== userId)) return { ok: false, error: "notFound" };
   if (syncContext()?.replay && row.status === to && (to === "in_progress" ? row.started_by : row.completed_by) === userId) return { ok: true, status: to };
+  // Completed without a connection, and closed by the system before that arrived (2026-12-29): it ended when the person ended it.
+  if (row.status === "completed" && to === "completed" && syncContext()?.late) {
+    const late = await client.rpc("assigned_task_finish_late", { p_task: taskId, p_actor: userId, p_at: new Date(eventNow()).toISOString() });
+    if (late.error) throw new AssignmentStoreError("finishLate", late.error.code);
+    if (late.data === true) return { ok: true, status: to };
+  }
   if (row.status !== from) return { ok: false, error: "alreadyMoved" };
   // Nobody starts a task before its start time (2026-12-22; also enforced by the database).
   if (from === "new" && row.scheduled_at && Date.parse(row.scheduled_at) > eventNow()) return { ok: false, error: "notYet" };

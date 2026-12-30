@@ -2,6 +2,7 @@ import { messageSummary } from "@/features/communications/text";
 import type { ReactNode } from "react";
 import { useContentText } from "@/components/i18n/content-text";
 import type { ContentText } from "@/features/translation/model";
+import { serviceNotice } from "@/features/vehicle-service/model";
 import { FEED_TIME_ZONE, feedPeriod, isAlarming, isWelcome, messagePreview, type FeedItem } from "@/features/notifications/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -85,6 +86,7 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale, tra
       if (item.alert === "offer") return { title: item.acceptBy ? feed.offer.replace("{time}", deadlineLabel(item.acceptBy, locale)) : copy.taskAssignedTitle, description: tx(item.description) };
       if (item.alert === "dueSoon") return { title: feed.dueSoon.replace("{time}", item.dueAt ? deadlineLabel(item.dueAt, locale) : "—"), description: tx(item.description) };
       if (item.alert === "startsSoon") return { title: (item.scheduled ? feed.scheduledSoon : feed.startsSoon).replace("{time}", item.startsAt ? deadlineLabel(item.startsAt, locale) : "—"), description: tx(item.description) };
+      if (item.alert === "autoClosed") return { title: item.mine ? feed.autoClosedMine : feed.autoClosed.replace("{name}", item.person ?? "—"), description: tx(item.description) };
       if (item.alert === "missed") return { title: feed.missed, description: [item.starLost ? feed.missedStar : null, tx(item.description)].filter(Boolean).join(" · ") };
       const due = item.dueAt ? deadlineLabel(item.dueAt, locale) : "—";
       const key = item.alert === "late" && item.mine ? "lateMine" : item.alert;
@@ -102,6 +104,9 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale, tra
       if (item.entityType === "assigned_task") return { title: copy.taskAssignedTitle, description: [tx(item.title), tx(item.body)].filter(Boolean).join(" · ") };
       // A fault report (2026-12-22) stores the plate as its title and the Worker's reason as its body.
       if (item.entityType === "vehicle_fault") return { title: messages.faults.feed[item.priority === "urgent" ? "critical" : "normal"].replace("{plate}", item.title), description: tx(item.body) ?? "" };
+      // Periodic service reminders (2026-12-29): keys, with the plate and the kilometres.
+      const service = serviceNotice(item.title, item.body);
+      if (service) return { title: messages.vehicleService.feed[service.kind].replace("{plate}", () => service.plate), description: messages.vehicleService.feed[service.kind === "due" ? "dueHint" : "soonHint"].replace("{km}", number.format(service.km)) };
       if (item.entityType === "wallet_entry") return describeWallet(item.title, item.body, messages, locale) ?? { title: item.title, description: "" };
       if (isWelcome(item)) return { title: copy.welcome.title.replace("{name}", () => nameIn(item.body)), description: copy.welcome.hint };
       // Password recovery (2026-12-24): keys, like the bank account's.

@@ -6,7 +6,7 @@ export const assignments: AssignmentMessages = {
   roles: { supervisor: "Maintenance supervisor", worker: "Worker", driver: "Driver" },
   statuses: { new: "New", in_progress: "In progress", completed: "Completed" },
   /** The live stage shown on each task (derived; see `taskStage`). */
-  stages: { scheduled: "Scheduled", awaiting_shift: "Waiting for shift", awaiting_acceptance: "Awaiting acceptance", not_started: "Not started", in_progress: "In progress", on_hold: "On hold", completed: "Completed" },
+  stages: { scheduled: "Scheduled", awaiting_shift: "Waiting for shift", awaiting_acceptance: "Awaiting acceptance", not_started: "Not started", in_progress: "In progress", on_hold: "On hold", completed: "Completed", auto_closed: "Closed automatically" },
   handover: { reassigned: "Handed to someone else", backup: "Taken by backup" },
   form: {
     title: "Assign task",
@@ -96,6 +96,8 @@ export const assignments: AssignmentMessages = {
   assignedAt: "Assigned {time}",
   startedAt: "Started {time}",
   completedAt: "Completed {time}",
+  autoClosedAt: "Closed by the system {time}",
+  closesAfter: "Closes by itself after {minutes} min",
   dueAt: "Due {time}",
   overdue: "Overdue",
   openLocation: "Open location in maps",

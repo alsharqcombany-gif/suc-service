@@ -161,9 +161,9 @@ export async function loadMonthReport(request: Readonly<{ range: ReportRange; br
       // Worker tasks finished in the range.
       fetchAll<WorkRow>("worker_work_reports", (from, to) =>
         select("worker_work_reports", "id,worker_id,status,rating").in("status", ["pending", "approved", "rejected", "recorded"]).gte("completed_at", start).lt("completed_at", end).order("id").range(from, to)),
-      // Assigned tasks completed in the range.
+      // Assigned tasks completed in the range, without those the system closed when their time ran out.
       fetchAll<AssignedRow>("assigned_tasks", (from, to) =>
-        select("assigned_tasks", "id,branch_id,completed_by,completed_at").eq("status", "completed").gte("completed_at", start).lt("completed_at", end).order("id").range(from, to)),
+        select("assigned_tasks", "id,branch_id,completed_by,completed_at").eq("status", "completed").is("close_reason", null).gte("completed_at", start).lt("completed_at", end).order("id").range(from, to)),
       listRoleAccounts(),
     ]);
 

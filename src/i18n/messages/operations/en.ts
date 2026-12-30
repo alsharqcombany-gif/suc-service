@@ -93,6 +93,10 @@ export const operations: OperationsMessages = {
   lock: {
     title: "Your current task",
     description: "Complete your active task to open the rest of the system.",
+    /** After the last piece of work was finished on this device (2026-12-29). */
+    doneTitle: "Finished",
+    doneHeading: "Well done! Your current work is finished.",
+    doneText: "You can start new work now. Your finished work is sent by itself.",
     unknown: "Your current task could not be checked. It is tried again automatically.",
     trip: "Your ongoing trip",
     tripDescription: "End the trip when you arrive.",
@@ -204,6 +208,8 @@ export const operations: OperationsMessages = {
     missed: "You did not accept a task within 10 minutes",
     /** Reminders before a scheduled task (2026-12-22). */
     dueSoon: "Reminder: a task assigned to you is due {time}",
+    autoClosed: "The system closed {name}'s task: it passed 3 times its time",
+    autoClosedMine: "The system closed your task: it passed 3 times its time",
     startsSoon: "Reminder: a task assigned to you starts with your shift {time}",
     holdPendingTask: "{name} asks to put an assigned task on hold",
     holdApprovedTask: "Approved: your task is on hold",

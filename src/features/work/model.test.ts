@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
-  detectVoiceType, durationMinutes, isWashTaskType, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoRuleText, parseDecision, parseFinishInput, finishReadingsAsked, readingsAsked, takeReadings, parseTaskEdit, parseReviewNote, parseReviewRating, parseStartInput,
-  isFinished, isSubmitted, reviewCursor, sortForReview, sortWorkers, summarizeToday, TASK_TYPES, taskTypeName, type WorkReport,
-} from "./model";
-import { NO_HOLDS } from "./holds";
+  AUTO_CLOSE_TIMES, detectVoiceType, durationMinutes, isWashTaskType, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoRuleText, parseDecision, parseFinishInput, finishReadingsAsked, readingsAsked, takeReadings, parseTaskEdit, parseReviewNote, parseReviewRating, parseStartInput,
+  isFinished, isSubmitted, reviewCursor, sortForReview, sortWorkers, summarizeToday, TASK_TYPES, taskTypeName, RECENT_VEHICLES, recentVehiclesFirst, usualTypesFirst, type WorkReport, timeLeftMs } from "./model";
+import { NO_HOLDS, summarizeHolds, type Hold } from "./holds";
 
 // 2026-12-07 12:00 Saudi time.
 const NOW = Date.parse("2026-12-07T09:00:00Z");
@@ -189,6 +190,8 @@ test("summarizeToday: in progress first, each task once, cancelled hidden; only 
   assert.deepEqual(result.today.map((item) => item.id), ["active", "done", "yesterday"]);
   assert.equal(result.completedToday, 1);
   assert.equal(result.minutesToday, 30);
+  const closed = summarizeToday([done, { ...done, id: "closed", durationMinutes: 90, autoClosed: true }], NOW);
+  assert.deepEqual([closed.today.length, closed.completedToday, closed.minutesToday], [2, 1, 120], "closed by the system: shown, not completed");
 });
 
 test("a task recorded without review counts as finished but is not submitted to Follow-up", () => {
@@ -290,4 +293,42 @@ test("readings: a form's fields are kept as typed, unknown ones dropped", () => 
   assert.deepEqual(result.ok && result.value.readings, { odometer: "120500", [PRESSURE]: "32" });
   const finish = parseFinishInput({ readings: { oil: "half" }, odometerKm: "900", fuelLevel: "full", condition: { exterior: "ok", interior: "ok", tires: "ok", lights: "ok", glass: "ok" } }, "vehicle_delivery");
   assert.deepEqual(finish.ok && finish.value.readings, { oil: "half", odometer: "900", fuel: "full" }, "a handover's inspection counts as its readings");
+});
+
+test("the limit people are told is the one the database closes tasks at", () => {
+  const sql = readFileSync(join(process.cwd(), "supabase", "migrations", "20261229120000_task_time_limit.sql"), "utf8");
+  assert.ok(sql.includes(`r.allotted_minutes * ${AUTO_CLOSE_TIMES} AS minutes`));
+  assert.ok(sql.includes(`a.duration_minutes * ${AUTO_CLOSE_TIMES} AS minutes`));
+});
+
+test("start form: the last vehicles come first, once each, and only those still offered", () => {
+  const vehicles = ["a", "b", "c", "d", "e", "f"].map((id) => ({ id }));
+  const on = (...ids: (string | null)[]) => ids.map((vehicleId) => ({ taskType: null, vehicleId }));
+  const ordered = recentVehiclesFirst(vehicles, on("e", null, "gone", "c", "e"));
+  assert.deepEqual(ordered.map((vehicle) => vehicle.id), ["e", "c", "a", "b", "d", "f"]);
+  assert.deepEqual(recentVehiclesFirst(vehicles, on("f", "e", "d", "c", "b", "a")).map((vehicle) => vehicle.id), ["f", "e", "d", "c", "a", "b"], `${RECENT_VEHICLES} at most`);
+  assert.deepEqual(recentVehiclesFirst(vehicles, []), vehicles);
+});
+
+test("start form: the types done most come first, the others keep their order", () => {
+  const types = ["x", "y", "z", "w"].map((key) => ({ key }));
+  const did = (...keys: (string | null)[]) => keys.map((taskType) => ({ taskType, vehicleId: null }));
+  assert.deepEqual(usualTypesFirst(types, did("z", "w", "z", null, "hidden")).map((type) => type.key), ["z", "w", "x", "y"]);
+  assert.deepEqual(usualTypesFirst(types, []), types);
+});
+
+test("the countdown of a task stands still during a pause and ends at zero", () => {
+  const start = Date.parse("2026-12-29T08:00:00Z");
+  const at = (minutes: number) => new Date(start + minutes * 60_000).toISOString();
+  const left = (minutes: number, holds: readonly Hold[] = [], allottedMinutes: number | null = 30) => {
+    const ms = timeLeftMs({ startedAt: at(0), allottedMinutes, holds: summarizeHolds(holds, start + minutes * 60_000) }, start + minutes * 60_000);
+    return ms === null ? null : ms / 60_000;
+  };
+  const hold: Hold = { reason: "Parts", voiceUrl: null, needsApproval: false, decidedBy: null, status: "granted", requestedAt: at(10), startedAt: at(10), endsAt: at(25), endedAt: null, openEnded: false, byAdmin: false, priority: null };
+  assert.deepEqual([left(-2), left(0), left(12.5), left(30), left(45)], [30, 30, 17.5, 0, 0]);
+  assert.equal(left(12, [], null), null, "a task without a time has no countdown");
+  assert.deepEqual([left(10, [hold]), left(20, [hold]), left(25, [hold]), left(30, [hold])], [20, 20, 20, 15]);
+  assert.equal(left(30, [{ ...hold, endedAt: at(14) }]), 4, "ended earlier");
+  assert.equal(left(500, [{ ...hold, endsAt: null, openEnded: true }]), 20, "open-ended");
+  assert.equal(left(20, [{ ...hold, status: "requested", startedAt: null, endsAt: null }]), 10, "a request is not a pause");
 });

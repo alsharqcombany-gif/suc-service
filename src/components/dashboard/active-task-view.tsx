@@ -8,7 +8,7 @@ import { DriverAddTripButton } from "@/components/driver/driver-start-trip";
 import { EndDriverTripDialog, TripLines } from "@/components/driver/driver-trips";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { formatters } from "@/components/fleet/format";
-import { StopIcon } from "@/components/fleet/modal-icons";
+import { CheckIcon, PlusIcon, StopIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
 import { TRIP_TONE } from "@/components/fleet/tones";
 import { Card } from "@/components/layout/card";
@@ -18,6 +18,7 @@ import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { NOT_NOW } from "@/features/live/task";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import { ActiveReportCard } from "@/components/worker/active-report-card";
+import { LeavingTask, showTaskDone, TaskDonePopup } from "@/components/dashboard/task-done";
 import { useStartTaskDialog, type StartTaskChoices } from "@/components/worker/start-task-dialog";
 import { useTaskActions } from "@/components/worker/work-task-row";
 import type { AssignedTask } from "@/features/assignments/model";
@@ -100,6 +101,11 @@ export function ActiveTaskView({ locale, messages, role, userId, reports: server
   // Everything was finished on this device and waits to be sent: the next one can be started from here.
   const allDone = nothing && Boolean(offline?.on && (serverReports?.length || serverAssignments?.length || serverTrips?.activeTripId));
   const unknown = !allDone && (reports === null || assignments === null || trips === null || nothing);
+  // Said in a popup, over the dashboard that comes next (user request 2026-12-29). Refused by the server: the task is back.
+  useEffect(() => { showTaskDone(allDone); }, [allDone]);
+  const nextWork = role === "worker" ? <button type="button" className="btn primary" onClick={() => { showTaskDone(false); addTask.show(); }}><PlusIcon />{messages.monitor.workerDashboard.addTask}</button>
+    : trips ? <DriverAddTripButton locale={locale} messages={messages} data={trips}
+      onStarted={(saved) => { showTaskDone(false); toast.show(saved && offline ? offline.copy.saved.toast : messages.driver.trips.started); refresh(true); }} /> : null;
   /** Driver: the trip of the active task starts from its card; any other trip is refused. */
   const startTrip = (task: AssignedTask) => {
     if (!trips || trip || role !== "driver") return null;
@@ -110,7 +116,7 @@ export function ActiveTaskView({ locale, messages, role, userId, reports: server
 
   return (
     <>
-      <DashboardHeader title={copy.title} description={copy.description} messages={messages} showControls={false} showHeaderImage={false}
+      <DashboardHeader title={allDone ? copy.doneTitle : copy.title} description={allDone ? copy.doneHeading : copy.description} messages={messages} showControls={false} showHeaderImage={false}
         action={(
           <div className="active-task-actions">
             <form action={signOut} onSubmit={signOutGuard.onSubmit}><input type="hidden" name="locale" value={locale} /><button className="btn secondary" type="submit">{messages.auth.signOut}</button></form>
@@ -118,13 +124,15 @@ export function ActiveTaskView({ locale, messages, role, userId, reports: server
         )} />
       {unknown ? <p className="notice tone-warning" role="status">{copy.unknown}</p> : null}
       {allDone && offline ? (
-        <>
-          {offline.state.ops.some(isUnsent) ? <p className="notice tone-success" role="status">{offline.copy.saved.toast} <Link href="/account/sync">{offline.copy.bar.details}</Link></p> : null}
+        <LeavingTask online={offline.state.online}><section className="active-task-done" aria-label={copy.doneTitle}>
+          <span className="active-task-done-icon" aria-hidden="true"><CheckIcon /></span>
+          <p className="active-task-done-text">{copy.doneText}</p>
+          {/* Without a connection the work is still on the device. */}
+          {!offline.state.online && offline.state.ops.some(isUnsent) ? <p className="notice tone-success" role="status">{offline.copy.saved.toast} <Link href="/account/sync">{offline.copy.bar.details}</Link></p> : null}
           <div className="form-actions">
-            {role === "worker" ? addTask.button : trips ? <DriverAddTripButton locale={locale} messages={messages} data={trips}
-              onStarted={(saved) => { toast.show(saved ? offline.copy.saved.toast : messages.driver.trips.started); refresh(true); }} /> : null}
+            {nextWork}
           </div>
-        </>
+        </section></LeavingTask>
       ) : null}
       <section className="active-task-cards" aria-label={copy.title}>
         {shown.map((report) => (
@@ -134,6 +142,7 @@ export function ActiveTaskView({ locale, messages, role, userId, reports: server
         {trip && trips ? <ActiveTripCard locale={locale} messages={messages} role={role} data={trips} onEnded={(message, saved) => { toast.show(saved && offline ? offline.copy.saved.toast : message); refresh(true); }} /> : null}
       </section>
       {signOutGuard.node}
+      <TaskDonePopup messages={messages} action={nextWork} />
       {addTask.node}
       {taskActions.node}
       {toast.node}

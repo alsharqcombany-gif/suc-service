@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
+import { EarlyTyping } from "@/components/layout/early-typing";
 import { fill, formatters } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { BanIcon, CancelIcon, CheckIcon, WarningIcon } from "@/components/fleet/modal-icons";
@@ -214,6 +215,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                   <div className="worker-task-card-controls">
                     {/* Sent back by the Admin after a Worker's appeal (2026-12-22): reviewed again. */}
                     {report.reopenedCount ? <span className="status sm tone-info no-dot">{messages.appeals.reopened}</span> : null}
+                    {report.autoClosed ? <span className="status sm tone-danger no-dot">{messages.monitor.autoClosed}</span> : null}
                     <span className={`status sm ${STATUS_TONE[report.status]}`}>{work.statuses[report.status]}</span>
                     <button
                       type="button"
@@ -265,6 +267,7 @@ export function WorkerJobs({ locale, messages, data, inputs, generatedAt }: Read
                           }}>{copy.approve}</button>
                           <button type="button" className="btn danger" disabled={pending} onClick={() => setConfirm({ report, decision: "rejected" })}>{copy.reject}</button>
                         </div>
+                        <EarlyTyping />
                       </div>
                     )}
                     {errors[report.id] ? <p className="notice tone-danger" role="alert">{errors[report.id]}</p> : null}

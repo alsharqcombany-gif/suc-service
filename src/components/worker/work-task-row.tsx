@@ -112,7 +112,9 @@ export function useTaskActions(messages: Messages, onPaused?: () => void) {
         onClose={() => setFinishing(null)}
         onFinished={(status, saved) => {
           setFinishing(null);
-          toast.show(saved && offline ? offline.copy.saved.toast : status === "recorded" ? copy.recorded : copy.finished);
+          // With a connection, photos still on their way need no word: the page already shows the task as finished.
+          if (!saved) toast.show(status === "recorded" ? copy.recorded : copy.finished);
+          else if (offline && !offline.state.online) toast.show(offline.copy.saved.toast);
           refresh(true);
         }}
       />
@@ -142,8 +144,8 @@ export function WorkTaskRow({ report, locale, messages, actions, focused = false
   const timing = report.status === "in_progress" || report.status === "cancelled"
     ? fill(copy.inProgressSince, { time: format.time(report.startedAt) })
     : [report.durationMinutes ? fill(messages.monitor.durationValue, { minutes: format.number(report.durationMinutes) }) : null,
-      finishedOnTime(report) === null ? null : finishedOnTime(report) ? messages.monitor.onTime : messages.monitor.late,
-      fill(messages.monitor.workerDashboard.completedAt, { time: format.time(report.completedAt) })].filter(Boolean).join(" · ");
+      report.autoClosed ? messages.monitor.autoClosed : finishedOnTime(report) === null ? null : finishedOnTime(report) ? messages.monitor.onTime : messages.monitor.late,
+      report.autoClosed ? null : fill(messages.monitor.workerDashboard.completedAt, { time: format.time(report.completedAt) })].filter(Boolean).join(" · ");
   const photoTotal = (report.photoCounts?.before ?? report.beforePhotoUrls.length) + (report.photoCounts?.after ?? report.afterPhotoUrls.length);
   const photos = photoTotal > 0 ? fill(copy.photosCount, { count: format.number(photoTotal) }) : null;
   const people = participantNames(report, messages.monitor.work.carWashChip);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatPhone, isCompleteSaudiPhone, matchesPhone } from "./phone";
+import { caretAfterDialCode, formatPhone, isCompleteSaudiPhone, keepDialCode, matchesPhone } from "./phone";
 
 test("a Saudi number always shows with +966, however it was written", () => {
   for (const value of ["0556998547", "556998547", "966556998547", "00966556998547", "+966556998547", "+966 55 699 8547", " 055-699-8547 ", "+9660556998547", "9660556998547", "009660556998547"]) {
@@ -25,4 +25,20 @@ test("a search finds the number in either form", () => {
   assert.equal(matchesPhone("0", "+966556998547"), false);
   assert.equal(matchesPhone("Ahmad 55", "+966556998547"), false);
   assert.equal(matchesPhone("055", null), false);
+});
+
+test("the number is typed after the country code, never before it", () => {
+  for (const at of [0, 1, 3]) assert.equal(caretAfterDialCode("+966", at, at), 4);
+  assert.equal(caretAfterDialCode("+966556998547", 0, 0), 4);
+  assert.equal(caretAfterDialCode("+966556998547", 7, 7), null);
+  assert.equal(caretAfterDialCode("+966", 0, 4), null, "a selection stays");
+  assert.equal(caretAfterDialCode("+20100", 0, 0), null);
+  assert.equal(caretAfterDialCode("", 0, 0), null);
+});
+
+test("erasing one character too many keeps the country code", () => {
+  assert.equal(keepDialCode("+966", "+96"), "+966");
+  assert.equal(keepDialCode("+9665", "+966"), "+966");
+  assert.equal(keepDialCode("+966", ""), "");
+  assert.equal(keepDialCode("+96", "+9"), "+9");
 });

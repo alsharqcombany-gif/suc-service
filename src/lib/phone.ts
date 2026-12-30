@@ -25,6 +25,20 @@ export function normalizePhone(value: string): string | null {
 export const SAUDI_DIAL_CODE = "+966";
 
 /**
+ * Where the caret of a phone field belongs when it stands before or inside the country code, so that the number is
+ * typed after it (user report 2026-12-30); null when it may stay. A selection stays, so the whole can be replaced.
+ */
+export function caretAfterDialCode(value: string, start: number | null, end: number | null): number | null {
+  const code = SAUDI_DIAL_CODE.length;
+  return value.startsWith(SAUDI_DIAL_CODE) && start !== null && start === end && start < code ? code : null;
+}
+
+/** Erasing one character too many leaves the country code whole; erasing everything still can, to write another one. */
+export function keepDialCode(before: string, after: string): string {
+  return before.startsWith(SAUDI_DIAL_CODE) && after === SAUDI_DIAL_CODE.slice(0, -1) ? SAUDI_DIAL_CODE : after;
+}
+
+/**
  * A phone number as shown and saved everywhere (user request 2026-12-26): always with its country code, so
  * `0556998547` is `+966556998547`. Besides mobiles, Saudi landlines (`011XXXXXXX`) and a local zero typed after
  * the code (`+966 055…`) are handled. A number of no known form is kept as it was written.

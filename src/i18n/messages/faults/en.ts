@@ -31,7 +31,7 @@ export const faults: FaultMessages = {
   levels: { critical: "Critical", normal: "Normal" },
   actions: { transfer: "Transfer the task to maintenance", continue: "Continue the task" },
   /** Admin Settings: the card holding both kinds of fault categories. */
-  manage: { title: "Fault management", description: "Maintenance card categories, and the categories Workers report a fault under.", tabsLabel: "Fault management sections" },
+  manage: { title: "Fault management", description: "Maintenance card categories, the categories Workers report a fault under, and periodic service.", tabsLabel: "Fault management sections" },
   admin: {
     title: "Fault report categories",
     description: "The categories a worker chooses from under \"Fault detected\". A category's level sets the kind of alert the maintenance supervisor gets.",

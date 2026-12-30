@@ -24,6 +24,8 @@ import type { Messages } from "@/i18n/types";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { CardFormDialog } from "./card-form-dialog";
 import { FaultReportsPanel } from "./fault-reports-panel";
+import { ServicePanel } from "./service-panel";
+import type { VehicleService } from "@/features/vehicle-service/model";
 import type { FaultReport } from "@/features/faults/model";
 import { fill, formatters } from "./format";
 import { FleetModal } from "./modal";
@@ -49,9 +51,11 @@ type Props = Readonly<{
   faults?: FaultReport[] | null;
   /** The report a notification opens (`?fault=`). */
   focusedFault?: FaultReport | null;
+  /** Periodic service of the vehicles (2026-12-29); null: could not be loaded. */
+  services?: readonly VehicleService[] | null;
 }>;
 
-export function CardsWorkspace({ locale, messages, data: serverData, faults, focusedFault = null }: Props) {
+export function CardsWorkspace({ locale, messages, data: serverData, faults, focusedFault = null, services }: Props) {
   const tx = useContentText();
   // Viewing another account: no "new card" (the server refuses writes there anyway).
   const viewOnly = useViewOnly();
@@ -127,6 +131,10 @@ export function CardsWorkspace({ locale, messages, data: serverData, faults, foc
 
       {faults !== undefined ? (
         <FaultReportsPanel locale={locale} messages={messages} reports={faults} focused={focusedFault} vehicles={data.vehicles} centers={data.centers} faultTypes={data.faultTypes} />
+      ) : null}
+
+      {services !== undefined && (services === null || services.length > 0) ? (
+        <ServicePanel locale={locale} messages={messages} services={services} vehicles={data.vehicles} centers={data.centers} faultTypes={data.faultTypes} />
       ) : null}
 
       <Card as="article" kind="page" span className="fleet-register" headClassName="fleet-register-head" title={text.registerTitle} description={fill(text.shown, { count: format.number(filtered.length) })} descriptionLive><div className="fleet-filters">

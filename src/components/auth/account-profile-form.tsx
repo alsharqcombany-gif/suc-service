@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useEffectEvent, useId, useMemo, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { EarlyTyping } from "@/components/layout/early-typing";
 import { keepForm } from "@/components/layout/keep-form";
 import { saveAccountProfile, saveProfileField } from "@/features/auth/profile-actions";
 import { ProfileAutosave } from "@/features/auth/profile-autosave";
@@ -11,7 +12,8 @@ import type { ShiftOption } from "@/features/availability/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import type { BranchOption } from "@/data/branch-directory";
-import { formatPhone, isCompleteSaudiPhone, SAUDI_DIAL_CODE } from "@/lib/phone";
+import { formatPhone, isCompleteSaudiPhone, keepDialCode, SAUDI_DIAL_CODE } from "@/lib/phone";
+import { phoneCaret } from "@/components/people/phone-caret";
 import { profileBranchRule, profileRequiresIdNumber, type SystemRoleKey } from "@/lib/roles";
 import type { Country } from "@/features/auth/countries";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
@@ -238,7 +240,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, picture, co
         <BirthDateSelect id={`${id}-birthDate`} name="birthDate" value={birthDate} locale={locale} messages={messages} onChange={(value) => { setBirthDate(value); changed("birthDate", value); }} />
     ) },
     { key: "phone", icon: "phone", label: copy.phone, control: (
-        <input id={`${id}-phone`} className={phoneLocked ? "input account-profile-phone-locked" : "input"} type="tel" dir="ltr" name="phone" autoComplete={phoneLocked ? "off" : "tel"} inputMode="tel" maxLength={24} placeholder={copy.phonePlaceholder} value={phone} onChange={(event) => { setPhone(event.currentTarget.value); changed("phone", event.currentTarget.value); }} onBlur={() => { if (phoneLocked) return; const value = formatPhone(phone) || SAUDI_DIAL_CODE; setPhone(value); if (value !== phone) changed("phone", value); }} readOnly={phoneLocked} required />
+        <input id={`${id}-phone`} className={phoneLocked ? "input account-profile-phone-locked" : "input"} type="tel" dir="ltr" name="phone" autoComplete={phoneLocked ? "off" : "tel"} inputMode="tel" maxLength={24} placeholder={copy.phonePlaceholder} value={phone} {...phoneCaret} onChange={(event) => { const value = keepDialCode(phone, event.currentTarget.value); setPhone(value); changed("phone", value); }} onBlur={() => { if (phoneLocked) return; const value = formatPhone(phone) || SAUDI_DIAL_CODE; setPhone(value); if (value !== phone) changed("phone", value); }} readOnly={phoneLocked} required />
     ) },
     { key: "nationality", icon: "globe", label: copy.nationality, control: (
         <IconSelect id={`${id}-nationality`} name="nationality" value={nationality} choices={countryOptions} placeholder={copy.nationalityPlaceholder} search={{ label: copy.nationalitySearch, noMatches: copy.nationalityNoMatches }} onChange={(value) => { setNationality(value); changed("nationality", value, true); }} required disabled={pending} />
@@ -350,6 +352,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, picture, co
           </Card>
         </div>
         {confirmNode}
+        <EarlyTyping />
       </form>
     );
   }
@@ -418,6 +421,7 @@ export function AccountProfileForm({ locale, messages, initialPhone, picture, co
         </button>
         {step === "work" ? <button className="btn secondary" type="button" onClick={() => openStep("personal")} disabled={pending}>{messages.fleet.common.previous}</button> : null}
       </div>
+      <EarlyTyping />
     </form>
   );
 }

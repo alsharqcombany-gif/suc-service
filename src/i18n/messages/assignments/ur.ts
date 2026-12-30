@@ -6,7 +6,7 @@ export const assignments: AssignmentMessages = {
   roles: { supervisor: "مینٹیننس نگران", worker: "ملازم", driver: "ڈرائیور" },
   statuses: { new: "نیا", in_progress: "جاری", completed: "مکمل" },
   /** The live stage shown on each task (derived; see `taskStage`). */
-  stages: { scheduled: "طے شدہ", awaiting_shift: "شفٹ کا انتظار", awaiting_acceptance: "قبولیت کا انتظار", not_started: "شروع نہیں ہوا", in_progress: "جاری", on_hold: "عارضی طور پر رکا ہوا", completed: "مکمل" },
+  stages: { scheduled: "طے شدہ", awaiting_shift: "شفٹ کا انتظار", awaiting_acceptance: "قبولیت کا انتظار", not_started: "شروع نہیں ہوا", in_progress: "جاری", on_hold: "عارضی طور پر رکا ہوا", completed: "مکمل", auto_closed: "خودکار طور پر بند" },
   handover: { reassigned: "کسی اور کو منتقل", backup: "بیک اپ نے سنبھالا" },
   form: {
     title: "کام تفویض کریں",
@@ -96,6 +96,8 @@ export const assignments: AssignmentMessages = {
   assignedAt: "تفویض {time}",
   startedAt: "شروع {time}",
   completedAt: "مکمل {time}",
+  autoClosedAt: "سسٹم نے بند کیا {time}",
+  closesAfter: "{minutes} منٹ بعد خود بند ہو جائے گا",
   dueAt: "مقررہ {time}",
   overdue: "تاخیر شدہ",
   openLocation: "مقام نقشے میں کھولیں",

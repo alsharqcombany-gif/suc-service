@@ -6,6 +6,7 @@ import type { WorkshopKind, WorkshopSummary } from "@/features/workshops/model";
 import type { BranchOption } from "@/features/maintenance/server";
 import type { FleetMessages } from "@/i18n/types";
 import { formatPhone } from "@/lib/phone";
+import { phoneCaret } from "@/components/people/phone-caret";
 import { FleetModal, ModalActions } from "./modal";
 import { BranchIcon, CancelIcon, EditIcon, PlusIcon, SaveIcon } from "./modal-icons";
 import { useContentText } from "@/components/i18n/content-text";
@@ -90,7 +91,7 @@ export function WorkshopFormDialog({ open, onClose, onSaved, copy, branches, wor
           </label>
           <label className="field">
             <span className="field-label">{form.contactPhone}</span>
-            <input className="input" name="contactPhone" type="tel" dir="ltr" maxLength={20} pattern="\+?[0-9 \(\)\-]{6,20}" placeholder="+966 5XXXXXXXX" defaultValue={workshop?.contactPhone ?? ""} onBlur={(event) => { event.currentTarget.value = formatPhone(event.currentTarget.value); }} />
+            <input className="input" name="contactPhone" type="tel" dir="ltr" maxLength={20} pattern="\+?[0-9 \(\)\-]{6,20}" placeholder="+966 5XXXXXXXX" defaultValue={workshop?.contactPhone ?? ""} {...phoneCaret} onBlur={(event) => { event.currentTarget.value = formatPhone(event.currentTarget.value); }} />
           </label>
         </div>
         <label className="field">

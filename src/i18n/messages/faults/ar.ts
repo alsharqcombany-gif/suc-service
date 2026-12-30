@@ -32,7 +32,7 @@ export const faults = {
   levels: { critical: "حرج", normal: "عادي" },
   actions: { transfer: "تحويل المهمة للصيانة", continue: "متابعة المهمة" },
   /** Admin Settings: the card holding both kinds of fault categories. */
-  manage: { title: "إدارة الأعطال", description: "تصنيفات بطاقات الصيانة، والفئات التي يبلّغ بها العامل عن عطل.", tabsLabel: "أقسام إدارة الأعطال" },
+  manage: { title: "إدارة الأعطال", description: "تصنيفات بطاقات الصيانة، والفئات التي يبلّغ بها العامل عن عطل، ومواعيد الصيانة الدورية.", tabsLabel: "أقسام إدارة الأعطال" },
   admin: {
     title: "فئات بلاغات الأعطال",
     description: "الفئات التي يختار منها العامل عند «اكتشاف عطل». مستوى الفئة يحدد نوع التنبيه عند مسؤول الصيانة.",

@@ -201,9 +201,14 @@ export const monitor: MonitorMessages = {
   durationValue: "{minutes} मिनट",
   onTime: "समय पर",
   late: "समय से अधिक",
+  /** A task the system closed after three times its time (2026-12-29); {minutes}: that limit. */
+  autoClosed: "अपने आप बंद हुआ",
+  autoClosedHint: "पूरा न होने के कारण सिस्टम ने इसे {minutes} मिनट काम के बाद बंद कर दिया।",
   work: {
     title: "नया कार्य",
-    description: "काम का प्रकार और गाड़ी चुनें, फिर विवरण जोड़ें। «काम शुरू करें» से समय अपने आप गिना जाता है।",
+    description: "क्रम से चरण पूरे करें। समय «काम शुरू करें» से अपने आप शुरू होता है।",
+    /** The start form's steps: the heading of each. */
+    steps: { chooseType: "काम का प्रकार चुनें", chooseVehicle: "गाड़ी चुनें", choosePeople: "आपके साथ कौन है?", alone: "अकेले काम", withPerson: "{name} के साथ", takePhotos: "काम से पहले गाड़ी की फ़ोटो लें", takePhotosAfter: "काम के बाद गाड़ी की फ़ोटो लें" },
     fields: {
       taskType: "कार्य का प्रकार",
       vehicle: "वाहन",
@@ -224,6 +229,9 @@ export const monitor: MonitorMessages = {
     photoOptional: "इस कार्य के लिए फ़ोटो वैकल्पिक हैं।",
     chooseTypeHint: "ज़रूरी फ़ोटो देखने के लिए कार्य का प्रकार चुनें।",
     allottedHint: "इस कार्य के लिए निर्धारित समय: {minutes} मिनट।",
+    /** The countdown on the current task, and what replaces it when the time is over (2026-12-29). */
+    timeLeft: "बचा हुआ समय",
+    lateNow: "देर हो गई!",
     beforePhotos: "पहले की फ़ोटो",
     afterPhotos: "बाद की फ़ोटो",
     optional: "वैकल्पिक",
@@ -231,9 +239,9 @@ export const monitor: MonitorMessages = {
     handoverNote: "समाप्त करते समय वाहन निरीक्षण शामिल है: ओडोमीटर, ईंधन, स्थिति और क्षति।",
     newVehicle: { add: "गाड़ी जोड़ें", plate: "नंबर प्लेट", branch: "शाखा", back: "सूची से चुनें" },
     chooseTaskType: "काम का प्रकार चुनें",
-    participantsPlaceholder: "सहभागी चुनें",
-    participantPill: "{count} सहभागी",
-    removeParticipant: "{name} हटाएँ",
+    /** The arrows that turn a line of tiles. */
+    turnBack: "पिछला",
+    turnNext: "अगला",
     carWashChip: "{name} · कार वॉश",
     dropTitleBefore: "शुरू करने से पहले की फ़ोटो जोड़ें",
     dropTitleAfter: "खत्म करने के बाद की फ़ोटो जोड़ें",

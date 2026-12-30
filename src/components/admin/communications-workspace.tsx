@@ -1076,7 +1076,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
                 <VoiceProblem messages={messages} problem={recorder.problem} unsupported={copy.voiceUnsupported} className="communications-send-error" />
               ) : null}
               <form className="communications-composer" role="group" aria-label={copy.composerLabel} onSubmit={send}>
-                <FormDraft quiet name={`chat.send:${selected.id}`} state={{ text: draft }} restore={(kept) => setDraft((current) => current || kept.text)} />
+                <FormDraft name={`chat.send:${selected.id}`} state={{ text: draft }} restore={(kept) => setDraft((current) => current || kept.text)} />
                 {/* WhatsApp style: a rounded field (text, attach) and one round button: mic while empty, send once there is something to send. */}
                 <div className={`communications-composer-field is-${recorder.state}`}>
                   {recorder.state === "recording" ? (

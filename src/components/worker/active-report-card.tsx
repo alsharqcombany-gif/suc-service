@@ -10,6 +10,8 @@ import type { NewOp } from "@/features/offline/client/db";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { FaultReportButton } from "./fault-report-dialog";
+import { StepRow } from "./start-task-steps";
+import { TaskCountdown } from "./task-countdown";
 import { TaskDescription } from "./task-description";
 import { TaskPhotoField, useTaskPhotos } from "./task-photos";
 import { DescriptionComposer } from "./voice-recorder";
@@ -198,13 +200,12 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
 
   const facts = [
     report.vehicle,
-    fill(copy.inProgressSince, { time: format.time(report.startedAt) }),
     report.holds.count > 0 ? fill(holds.summary, { count: format.number(report.holds.count), minutes: format.number(report.holds.minutes) }) : null,
   ].filter(Boolean).join(" · ");
 
   return (
     <article className="fleet-modal fleet-modal-wide task-modal active-task-card" aria-labelledby={titleId}>
-      <ModalHeader titleId={titleId} title={nameOf(report)} description={<>{facts}{people.length > 0 ? <><br />{copy.fields.participants}: {new Intl.ListFormat(locale).format(people)}</> : null}</>} icon={<ClipboardIcon />} />
+      <ModalHeader titleId={titleId} title={nameOf(report)} description={<>{facts}{people.length > 0 ? <><br />{copy.fields.participants}: {new Intl.ListFormat(locale).format(people)}</> : null}</>} icon={<ClipboardIcon />} aside={<TaskCountdown report={report} locale={locale} messages={messages} />} />
       <div className="modal-body">
         {behind ? (
           <p className={`notice ${behind.holds.paused ? "" : "tone-warning"}`} role="status">
@@ -227,16 +228,22 @@ export function ActiveReportCard({ report, behind, locale, messages, actions, ad
           <>
             <form className="fleet-form" ref={formRef} onSubmit={(event) => { event.preventDefault(); void save(); }} aria-busy={busy || undefined}>
               <fieldset className="fleet-fieldset">
-                <div className="field">
-                  <span className="field-label" id={`task-notes-${report.id}`}>{copy.fields.notes}</span>
-                  <DescriptionComposer messages={messages} labelId={`task-notes-${report.id}`} name="notes" required={false} maxLength={NOTES_MAX} placeholder={copy.notesPlaceholder}
-                    initialText={report.notes ?? ""} savedUrl={voiceUrl} disabled={finishing || savingVoice} onVoiceChange={changeVoice} onTextChange={edited} onTextBlur={() => void save()} onRecordingChange={setRecording} />
+                {/* The same rows as the "New task" form it was started from (user request 2026-12-29). */}
+                <div className="task-rows">
+                  <StepRow id={`notes-${report.id}`} title={copy.fields.notes}>
+                    <DescriptionComposer messages={messages} labelId={`task-step-notes-${report.id}-title`} name="notes" required={false} maxLength={NOTES_MAX} placeholder={copy.notesPlaceholder}
+                      initialText={report.notes ?? ""} savedUrl={voiceUrl} disabled={finishing || savingVoice} onVoiceChange={changeVoice} onTextChange={edited} onTextBlur={() => void save()} onRecordingChange={setRecording} />
+                    <div className="task-step-status">
+                      <small className="field-hint work-save-status" role="status">{saveState === "saving" ? holds.editSaving : saveState === "saved" ? holds.editSaved : null}</small>
+                      <OnDevice record={report} />
+                    </div>
+                  </StepRow>
+                  <StepRow id={`after-${report.id}`} title={copy.steps.takePhotosAfter} required={Boolean(report.minPhotos.after)}>
+                    <TaskPhotoField messages={messages} title={copy.dropTitleAfter} min={report.minPhotos.after} count={photos.counts.after} previews={photos.previews.after} hint={photoRuleText(report.minPhotos, copy, fill)}
+                      busyLabel={photos.uploading ? fill(copy.uploading, photos.uploading) : null} disabled={finishing || savingVoice || actions.pending} onFiles={(files) => void addPhotos(files)} />
+                  </StepRow>
                 </div>
-                <small className="field-hint work-save-status" role="status">{saveState === "saving" ? holds.editSaving : saveState === "saved" ? holds.editSaved : null}</small>
-                <OnDevice record={report} />
                 {saveError ? <p className="notice tone-danger" role="alert">{saveError}</p> : null}
-                <TaskPhotoField messages={messages} title={copy.dropTitleAfter} min={report.minPhotos.after} count={photos.counts.after} previews={photos.previews.after} hint={photoRuleText(report.minPhotos, copy, fill)}
-                  busyLabel={photos.uploading ? fill(copy.uploading, photos.uploading) : null} disabled={finishing || savingVoice || actions.pending} onFiles={(files) => void addPhotos(files)} />
                 {error ?? actionError ? <p className="notice tone-danger" role="alert">{error ?? actionError}</p> : null}
               </fieldset>
             </form>
