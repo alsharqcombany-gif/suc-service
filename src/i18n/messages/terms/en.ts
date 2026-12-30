@@ -2,7 +2,7 @@ import type { TermsMessages } from "@/i18n/types";
 
 export const terms: TermsMessages = {
   gate: {
-    title: "Welcome to SUC Services ❤️",
+    title: "Welcome to SUC Services",
     lines: [
       "We are glad to have you with us, and we wish you an easy and pleasant time working in the system.",
       "To improve our services, organise the work and protect everyone's rights, we have updated the terms and conditions for using the system.",
@@ -25,7 +25,7 @@ export const terms: TermsMessages = {
     description: "Who has agreed to the terms and conditions, and who has not yet. Current version: {version}",
     stats: { total: "All accounts", agreed: "Agreed", waiting: "Not agreed", percent: "Completed" },
     off: "Nobody is asked to agree yet. The window is shown to no account.",
-    trial: "Trial: only {count} accounts are asked to agree now, not everyone.",
+    trial: "{count} accounts are asked to agree now, not everyone.",
     done: "Every account has agreed.",
     left: "Not counted, because they cannot use the system: {closed} suspended or deleted, {noRole} without a role.",
     tabs: { agreed: "Agreed", waiting: "Not agreed" },

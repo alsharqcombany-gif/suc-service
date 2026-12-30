@@ -2038,30 +2038,27 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .fleet-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px; border-top: 1px solid var(--suc-color-border-faint); color: var(--suc-color-text-secondary); font-size: 12px; }
 .suc-ds .fleet-badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
-/* The agreement to the terms (`components/terms/terms-gate.tsx`, 2026-12-30): over the whole screen, one button at the bottom centre. */
-.suc-ds.terms-gate-page { min-height: 100dvh; background: var(--suc-color-canvas); }
-.suc-ds .terms-gate { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; overflow-y: auto; background: linear-gradient(180deg, color-mix(in srgb, var(--suc-color-brand) 12%, var(--suc-color-canvas)), var(--suc-color-canvas)); color: var(--suc-color-text); white-space: normal; }
-.suc-ds .terms-gate[open] { display: grid; }
-.suc-ds .terms-gate-card { display: flex; flex-direction: column; box-sizing: border-box; width: min(680px, 100% - 32px); margin: auto; padding: 32px 40px 0; border: 1px solid var(--suc-color-border); border-radius: 26px; background: var(--suc-color-surface); box-shadow: var(--suc-shadow-card); text-align: center; }
-.suc-ds .terms-gate-icon { display: grid; place-items: center; width: 72px; height: 72px; margin: 0 auto 14px; border-radius: 22px; background: color-mix(in srgb, var(--suc-color-brand) 12%, var(--suc-color-surface)); color: var(--suc-color-brand); }
-.suc-ds .terms-gate svg { width: 38px; height: 38px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.suc-ds .terms-gate h1 { margin: 0 0 12px; color: var(--suc-color-brand-deep); font: var(--suc-weight-extrabold) 28px/1.4 var(--suc-font-display); outline: none; }
-.suc-ds .terms-gate p { margin: 0 0 10px; font-size: 17px; line-height: 1.8; }
-.suc-ds .terms-gate .terms-gate-note { display: flex; align-items: flex-start; gap: 12px; margin: 8px 0 14px; padding: 14px 16px; border: 1px solid var(--suc-tone-danger-border); border-radius: 16px; background: var(--suc-tone-danger-bg); color: var(--suc-tone-danger-text); text-align: start; }
-.suc-ds .terms-gate-note svg { flex: none; width: 28px; height: 28px; }
-.suc-ds .terms-gate-read { align-self: center; padding: 10px 14px; color: var(--suc-color-brand); font-size: 18px; font-weight: 700; text-decoration: underline; text-underline-offset: 5px; }
-/* Always in view, however small the screen: the text scrolls behind it. */
-.suc-ds .terms-gate-foot { position: sticky; bottom: 0; display: grid; justify-items: center; margin: 6px -40px 0; padding: 12px 24px 24px; border-radius: 0 0 26px 26px; background: var(--suc-color-surface); }
-.suc-ds .terms-gate .terms-gate-state { margin: 0 0 10px; color: var(--suc-tone-danger-text); font-weight: 700; }
-.suc-ds .terms-gate .terms-gate-state:empty { display: none; }
-.suc-ds .terms-gate-foot .btn { width: min(100%, 420px); min-height: 60px; border-radius: 16px; font-size: 20px; font-weight: var(--suc-weight-extrabold); white-space: normal; }
+/* The agreement to the terms (`components/terms/terms-gate.tsx`, 2026-12-30): plain text over the whole screen, one button under it. */
+.suc-ds.terms-gate-page { min-height: 100dvh; background: var(--suc-color-surface); }
+.suc-ds .terms-gate { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; overflow-y: auto; background: var(--suc-color-surface); color: var(--suc-color-text); white-space: normal; }
+.suc-ds .terms-gate[open] { display: grid; align-content: start; }
+.suc-ds .terms-gate-text { box-sizing: border-box; width: min(100%, 640px + 48px); margin: 0 auto; padding: clamp(28px, 9vh, 88px) 24px 44px; text-align: start; }
+.suc-ds .terms-gate h1 { margin: 0 0 20px; color: var(--suc-color-brand-deep); font: var(--suc-weight-bold) 34px/1.4 var(--suc-font-display); outline: none; }
+.suc-ds .terms-gate-text p { margin: 0 0 14px; font-size: 18px; line-height: 1.9; }
+.suc-ds .terms-gate-text .terms-gate-note { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--suc-color-border); }
+.suc-ds .terms-gate-note strong { color: var(--suc-tone-danger-text); }
+.suc-ds .terms-gate-read { display: inline-block; padding: 10px 0; color: var(--suc-color-brand); font-size: 18px; font-weight: 700; text-decoration: underline; text-underline-offset: 6px; }
+/* Right under the text; on a screen too small for both it stays in view, and the text scrolls behind it. */
+.suc-ds .terms-gate-foot { position: sticky; bottom: 0; box-sizing: border-box; width: min(100%, 640px + 48px); margin: 0 auto; padding: 12px 24px calc(20px + env(safe-area-inset-bottom)); background: var(--suc-color-surface); box-shadow: 0 -10px 10px var(--suc-color-surface); }
+.suc-ds .terms-gate-state { margin: 0 0 10px; color: var(--suc-tone-danger-text); font-size: 16px; font-weight: 700; line-height: 1.7; }
+.suc-ds .terms-gate-state:empty { display: none; }
+.suc-ds .terms-gate-foot .btn { width: 100%; min-height: 56px; padding-block: 8px; font-size: 19px; line-height: 1.4; white-space: normal; }
 @media (max-width: 640px) {
-  .suc-ds .terms-gate-card { width: 100%; min-height: 100%; padding: 20px 20px 0; border: 0; border-radius: 0; }
-  .suc-ds .terms-gate-icon { width: 56px; height: 56px; margin-bottom: 8px; border-radius: 18px; }
-  .suc-ds .terms-gate-icon svg { width: 30px; height: 30px; }
-  .suc-ds .terms-gate h1 { margin-bottom: 8px; font-size: 23px; }
-  .suc-ds .terms-gate p { margin-bottom: 8px; font-size: 16px; line-height: 1.7; }
-  .suc-ds .terms-gate-foot { margin: auto -20px 0; padding: 10px 20px calc(16px + env(safe-area-inset-bottom)); border-radius: 0; }
+  .suc-ds .terms-gate-text { padding: clamp(22px, 5vh, 44px) 20px 30px; }
+  .suc-ds .terms-gate h1 { margin-bottom: 12px; font-size: clamp(21px, 6.1vw, 25px); }
+  .suc-ds .terms-gate-text p { margin-bottom: 10px; font-size: 17px; line-height: 1.75; }
+  .suc-ds .terms-gate-text .terms-gate-note { margin-top: 16px; padding-top: 14px; }
+  .suc-ds .terms-gate-foot { padding: 10px 20px calc(14px + env(safe-area-inset-bottom)); }
 }
 .suc-ds .terms-scope { margin: 0 0 16px; }
 .suc-ds .terms-left { margin: 0; padding: 14px 20px; color: var(--suc-color-text-secondary); font-size: 14px; }

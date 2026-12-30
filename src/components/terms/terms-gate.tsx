@@ -88,17 +88,17 @@ export function TermsGate({ copy, userId, onAgreed }: Readonly<{ copy: TermsMess
       // A browser may close it all the same (Back or Escape twice): it opens again at once.
       onClose={() => { if (dialog.current?.isConnected && !dialog.current.open) dialog.current.showModal(); }}
     >
-      <div className="terms-gate-card">
-        <span className="terms-gate-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6V3Z" /><path d="M14 3v5h5M9 13.5l2 2 4-4" /></svg></span>
+      {/* Plain text and one button, nothing else (user, 2026-12-30): no logo, colour band, icon or box. */}
+      <div className="terms-gate-text">
         <h1 id={titleId} ref={heading} tabIndex={-1}>{copy.title}</h1>
         {copy.lines.map((line) => <p key={line}>{line}</p>)}
-        <p className="terms-gate-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.5 20h19L12 4Z" /><path d="M12 10v4M12 17h.01" /></svg><span><strong>{copy.noteLabel}</strong> {copy.note}</span></p>
+        <p className="terms-gate-note"><strong>{copy.noteLabel}</strong> {copy.note}</p>
         <a className="terms-gate-read" href="/terms" target="_blank" rel="noopener">{copy.read}</a>
-        <div className="terms-gate-foot">
-          <p className="terms-gate-state" role="status">{state === "failed" ? copy.failed : state === "changed" ? copy.changed : null}</p>
-          <button type="button" className="btn primary" onClick={() => void agree()} aria-busy={state === "saving" || undefined}>{state === "saving" ? copy.saving : copy.agree}</button>
-        </div>
       </div>
+      <footer className="terms-gate-foot">
+        <p className="terms-gate-state" role="status">{state === "failed" ? copy.failed : state === "changed" ? copy.changed : null}</p>
+        <button type="button" className="btn primary" onClick={() => void agree()} aria-busy={state === "saving" || undefined}>{state === "saving" ? copy.saving : copy.agree}</button>
+      </footer>
     </dialog>
   );
 }

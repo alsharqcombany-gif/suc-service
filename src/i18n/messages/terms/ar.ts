@@ -1,7 +1,7 @@
 /** The window that asks every account to agree to the terms (texts from the user, 2026-12-30), and the page that follows the agreements. */
 export const terms = {
   gate: {
-    title: "مرحبًا بك في SUC Services ❤️",
+    title: "مرحبًا بك في SUC Services",
     lines: [
       "نسعد بوجودك معنا، ونتمنى لك تجربة عمل مميزة وسهلة داخل النظام.",
       "حرصًا منا على تطوير خدماتنا وتنظيم العمل وحماية حقوق جميع المستخدمين، قمنا بتحديث الشروط والأحكام الخاصة باستخدام النظام.",
@@ -24,7 +24,7 @@ export const terms = {
     description: "من وافق على الشروط والأحكام، ومن لم يوافق بعد. الإصدار الحالي: {version}",
     stats: { total: "كل الحسابات", agreed: "وافقوا", waiting: "لم يوافقوا", percent: "نسبة الإتمام" },
     off: "طلب الموافقة لم يبدأ بعد. لا تظهر النافذة لأي حساب.",
-    trial: "تجربة: الموافقة مطلوبة الآن من {count} من الحسابات فقط، وليس من الجميع.",
+    trial: "الموافقة مطلوبة الآن من {count} من الحسابات، وليس من الجميع.",
     done: "وافقت كل الحسابات.",
     left: "غير محسوبة لأنها لا تستطيع دخول النظام: {closed} موقوفة أو محذوفة، و{noRole} بلا دور.",
     tabs: { agreed: "وافقت", waiting: "لم توافق" },
