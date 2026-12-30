@@ -111,7 +111,7 @@ export function FaultReportsPanel({ locale, messages, reports, focused, vehicles
                     {report.transferred ? <span className="status sm no-dot tone-warning">{text.transferred}</span> : null}
                   </>}
                   meta={[
-                    { key: "reason", icon: MetaIcons.method, text: tx(report.description) },
+                    { key: "reason", icon: MetaIcons.method, text: tx(report.description) ?? text.voice },
                     { key: "who", icon: MetaIcons.branch, text: [fill(text.reporter, { name: report.reporter }), taskOf(report) ? fill(text.task, { task: taskOf(report)! }) : null, tx(report.branch)].filter(Boolean).join(" · ") },
                     { key: "when", icon: MetaIcons.time, text: `${format.dateTime(report.createdAt)}${report.photoCount > 0 ? ` · ${text.photos}: ${format.number(report.photoCount)}` : ""}` },
                   ]}
@@ -145,13 +145,15 @@ export function FaultReportsPanel({ locale, messages, reports, focused, vehicles
               {taskOf(shown) ? <div><dt>{text.taskLabel}</dt><dd>{taskOf(shown)} · {shown.transferred ? text.transferred : text.continued}</dd></div> : null}
               {shown.branch ? <div><dt>{messages.fleet.cardForm.branch}</dt><dd>{tx(shown.branch)}</dd></div> : null}
             </dl>
-            <section className="field">
-              <span className="field-label">{text.reason}</span>
-              <p className="fault-report-reason" dir="auto">{tx(shown.description)}</p>
-            </section>
+            {shown.description ? (
+              <section className="field">
+                <span className="field-label">{text.reason}</span>
+                <p className="fault-report-reason" dir="auto">{tx(shown.description)}</p>
+              </section>
+            ) : null}
             {shown.voiceUrl || shown.voiceGone ? (
               <section className="field">
-                <span className="field-label">{text.voice}</span>
+                <span className="field-label">{shown.description ? text.voice : text.reason}</span>
                 <VoiceNote url={shown.voiceUrl} gone={shown.voiceGone} label={text.voice} messages={messages} />
               </section>
             ) : null}
@@ -195,7 +197,7 @@ export function FaultReportsPanel({ locale, messages, reports, focused, vehicles
           centers={centers}
           faultTypes={faultTypes}
           locale={locale}
-          prefill={{ plate: creating.plate, description: creating.description }}
+          prefill={{ plate: creating.plate, description: creating.description ?? "" }}
         />
       ) : null}
       {toast.node}

@@ -52,7 +52,8 @@ export type FaultReport = Readonly<{
   reporter: string;
   categoryNames: FaultCategoryNames;
   level: FaultLevel;
-  description: string;
+  /** Null: recorded instead. */
+  description: string | null;
   voiceUrl: string | null;
   /** There was a recording, but its file was deleted after 90 days (2026-12-24). */
   voiceGone?: boolean;
@@ -96,8 +97,9 @@ export function parseFaultCategoryNames(raw: unknown): { ok: true; value: FaultC
   return { ok: true, value: names };
 }
 
-/** The description as stored: trimmed, 2–1000 characters (line breaks kept). */
-export function parseFaultDescription(raw: unknown): { ok: true; value: string } | { ok: false; error: FaultError } {
+/** The description as stored: trimmed, 2–1000 characters (line breaks kept). `recorded`: it was spoken, and the recording takes the text's place (null). */
+export function parseFaultDescription(raw: unknown, recorded = false): { ok: true; value: string | null } | { ok: false; error: FaultError } {
+  if (recorded) return { ok: true, value: null };
   const text = typeof raw === "string" ? raw.trim() : "";
   if (text.length < FAULT_DESCRIPTION_MIN || text.length > FAULT_DESCRIPTION_MAX) return { ok: false, error: "invalidDescription" };
   return { ok: true, value: text };

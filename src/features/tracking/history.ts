@@ -91,6 +91,9 @@ export type HistoryTrip = Readonly<{
   /** Trip reason (Driver trips since 2026-12-12; a `TripPurpose` key) and the written reason for "other"; null when none. */
   purpose: string | null;
   purposeNote: string | null;
+  /** The recorded reason (signed, short-lived), and whether its file was deleted after 90 days. */
+  purposeVoiceUrl?: string | null;
+  purposeVoiceGone?: boolean;
 }>;
 
 export type HistoryDay = Readonly<{ key: string; trips: HistoryTrip[] }>;

@@ -1,3 +1,4 @@
+import { TERMS_VERSION } from "../terms/content";
 import { createHash } from "node:crypto";
 import { isLocale, type Locale } from "../../i18n/config";
 import { isAssignableRole, isRequestableRole, type AssignableRole, type RequestableRole } from "../auth/accounts";
@@ -46,7 +47,7 @@ export type RegistrationInput = Readonly<{
 
 export type RegistrationFieldError = Extract<
   AuthErrorCode,
-  "missingFields" | "invalidName" | "invalidEmail" | "invalidPhone" | "invalidRole" | "contactRequired" | "passwordTooShort" | "passwordTooLong" | "passwordMismatch" | "weakPassword"
+  "missingFields" | "invalidName" | "invalidEmail" | "invalidPhone" | "invalidRole" | "contactRequired" | "termsRequired" | "passwordTooShort" | "passwordTooLong" | "passwordMismatch" | "weakPassword"
 >;
 
 const CONTROL_OR_MARKUP = /[\u0000-\u001f\u007f<>]/;
@@ -76,6 +77,8 @@ export function validateRegistrationInput(input: {
   password: string;
   confirmPassword: string;
   requestedRole: string;
+  /** The version of the terms the box on the form stands for; empty when it is not ticked. */
+  terms: string;
   locale: string;
 }): { ok: true; value: RegistrationInput } | { ok: false; error: RegistrationFieldError } {
   const fullName = input.fullName.trim().replace(/\s+/g, " ");
@@ -97,6 +100,8 @@ export function validateRegistrationInput(input: {
   if (passwordError) return { ok: false, error: passwordError as RegistrationFieldError };
   if (Buffer.byteLength(input.password, "utf8") > MAX_PASSWORD_BYTES) return { ok: false, error: "passwordTooLong" };
   if (!isRequestableRole(input.requestedRole)) return { ok: false, error: "invalidRole" };
+  // Another version (a page left open while the terms changed) is not agreement to these.
+  if (input.terms !== TERMS_VERSION) return { ok: false, error: "termsRequired" };
   return {
     ok: true,
     value: { fullName, email, phone, password: input.password, requestedRole: input.requestedRole, locale: isLocale(input.locale) ? input.locale : "ar" },
@@ -158,8 +163,11 @@ export function parseRegistrationDecision(input: { requestId: string; action: st
 
 /* ---------- Account metadata (Supabase app_metadata, server-writable only) ---------- */
 
-/** Written when the approved account is created. `username` and `contact_phone` are used by the sign-in lookup. */
-export function approvedAppMetadata(input: { role: AssignableRole; username: string; phone: string | null; reviewerId: string; now: Date }) {
+/**
+ * Written when the approved account is created. `username` and `contact_phone` are used by the sign-in lookup. `terms`:
+ * the version agreed to and when, kept here because the request is deleted.
+ */
+export function approvedAppMetadata(input: { role: AssignableRole; username: string; phone: string | null; reviewerId: string; now: Date; terms: Readonly<{ version: string; at: string }> | null }) {
   return {
     role: input.role,
     status: "active",
@@ -167,5 +175,6 @@ export function approvedAppMetadata(input: { role: AssignableRole; username: str
     ...(input.phone ? { contact_phone: input.phone } : {}),
     approved_by: input.reviewerId,
     approved_at: input.now.toISOString(),
+    ...(input.terms ? { terms: input.terms } : {}),
   };
 }

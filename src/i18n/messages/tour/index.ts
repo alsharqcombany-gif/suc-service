@@ -15,6 +15,8 @@ export type TourMessages = Readonly<{
   back: string;
   finish: string;
   close: string;
+  /** Ends the first-time tour before its last step. */
+  skip: string;
   /** The example task and trip: their name, and what a person would have written in them. */
   practice: Readonly<Record<"badge" | "name" | "notes" | "urgent" | "faultType" | "fault" | "from" | "to", string>>;
   /** Under a step where the person presses the lit button itself. */

@@ -3,11 +3,9 @@
 import { useState, type FormEvent } from "react";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, ClockIcon, SendIcon } from "@/components/fleet/modal-icons";
-import { useVoiceRecorder } from "@/components/media/use-voice-recorder";
-import { HOLD_REASON_MAX, HOLD_REASON_MIN } from "@/features/work/holds";
-import { VOICE_MAX_SECONDS } from "@/features/work/model";
+import { HOLD_REASON_MAX } from "@/features/work/holds";
 import type { Messages } from "@/i18n/types";
-import { ReasonComposer } from "./reason-composer";
+import { DescriptionComposer } from "./voice-recorder";
 
 type Props = Readonly<{
   open: boolean;
@@ -16,18 +14,20 @@ type Props = Readonly<{
   quarterHint: string;
   openEndedHint: string;
   reasonPlaceholder: string;
+  /** First-use tour: the example's reason, already written. */
+  exampleReason?: string;
   openEnded: boolean;
   onOpenEndedChange: (openEnded: boolean) => void;
   error: string | null;
   pending: boolean;
-  /** The form's "reason" field holds the reason; `voice` is the recording added to it, if any. */
+  /** The form's "reason" field holds the written reason; `voice` is the recording made instead of it, if any. */
   onSubmit: (event: FormEvent<HTMLFormElement>, voice: Blob | null) => void;
   onClose: () => void;
   messages: Messages;
 }>;
 
 /**
- * The hold form (15 minutes or open-ended, with a reason and an optional recording): a Worker's own task (room for a
+ * The hold form (15 minutes or open-ended, with a reason, written or recorded): a Worker's own task (room for a
  * higher-priority one) and, since 2026-12-22, an assigned task. The texts tell the two apart;
  * the rules are the database's.
  */
@@ -41,11 +41,10 @@ export function HoldDialog(props: Props) {
   );
 }
 
-function HoldForm({ quarterHint, openEndedHint, reasonPlaceholder, openEnded, onOpenEndedChange, error, pending, onSubmit, onClose, messages }: Props) {
+function HoldForm({ quarterHint, openEndedHint, reasonPlaceholder, exampleReason, openEnded, onOpenEndedChange, error, pending, onSubmit, onClose, messages }: Props) {
   const holds = messages.operations.hold;
   const [voice, setVoice] = useState<Blob | null>(null);
-  const recorder = useVoiceRecorder({ maxSeconds: VOICE_MAX_SECONDS, onChange: setVoice });
-  const recording = recorder.state === "recording";
+  const [recording, setRecording] = useState(false);
   return (
     <form className="fleet-form" onSubmit={(event) => { if (recording) event.preventDefault(); else onSubmit(event, voice); }} aria-busy={pending || undefined}>
       <fieldset className="fleet-fieldset" disabled={pending}>
@@ -62,8 +61,8 @@ function HoldForm({ quarterHint, openEndedHint, reasonPlaceholder, openEnded, on
         </div>
         <div className="field">
           <span className="field-label" id="hold-reason-label">{holds.reason} <span className="required">*</span></span>
-          <ReasonComposer messages={messages} labelId="hold-reason-label" name="reason" minLength={HOLD_REASON_MIN} maxLength={HOLD_REASON_MAX} placeholder={reasonPlaceholder}
-            recorder={recorder} disabled={pending} invalid={error !== null} />
+          <DescriptionComposer messages={messages} labelId="hold-reason-label" name="reason" maxLength={HOLD_REASON_MAX} placeholder={reasonPlaceholder} initialText={exampleReason}
+            disabled={pending} invalid={error !== null} onVoiceChange={setVoice} onRecordingChange={setRecording} />
         </div>
         {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
         <ModalActions>

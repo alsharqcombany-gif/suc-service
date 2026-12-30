@@ -1,3 +1,4 @@
+import { TERMS_VERSION } from "../terms/content";
 import assert from "node:assert/strict";
 import { loginEmailByName } from "../auth/login-name";
 import { describe, it } from "node:test";
@@ -25,7 +26,7 @@ import { createRegistrationService, type Reviewer } from "./service";
 const ADMIN: Reviewer = { id: "11111111-1111-4111-8111-111111111111", role: "admin" };
 const ADMIN_2: Reviewer = { id: "22222222-2222-4222-8222-222222222222", role: "developer" };
 const PASSWORD = "longenough1";
-const form = { fullName: "  Sara   Ahmed ", contact: " Sara@Example.com ", password: PASSWORD, confirmPassword: PASSWORD, requestedRole: "worker", locale: "en" };
+const form = { fullName: "  Sara   Ahmed ", contact: " Sara@Example.com ", password: PASSWORD, confirmPassword: PASSWORD, requestedRole: "worker", terms: TERMS_VERSION, locale: "en" };
 const client = { ip: "203.0.113.7" };
 
 function setup(start = new Date("2026-12-05T10:00:00Z")) {
@@ -91,6 +92,10 @@ describe("registration input validation", () => {
     assert.deepEqual(validateRegistrationInput({ ...form, password: long, confirmPassword: long }), { ok: false, error: "passwordTooLong" });
   });
 
+  it("asks for agreement to the terms, and to the version shown now", () => {
+    for (const terms of ["", "on", "0.9"]) assert.deepEqual(validateRegistrationInput({ ...form, terms }), { ok: false, error: "termsRequired" }, terms);
+  });
+
   it("never accepts Admin, Developer, or unknown roles from the public form", () => {
     for (const requestedRole of ["admin", "Admin", "developer", "Developer", "superuser"]) {
       assert.equal(validateRegistrationInput({ ...form, requestedRole }).ok, false, requestedRole);
@@ -139,7 +144,8 @@ describe("Admin decisions", () => {
   });
 
   it("an approved account carries the role, username, and contact phone", () => {
-    const meta = approvedAppMetadata({ role: "driver", username: "emp1001", phone: "+966501234567", reviewerId: ADMIN.id, now: new Date() });
+    const meta = approvedAppMetadata({ role: "driver", username: "emp1001", phone: "+966501234567", reviewerId: ADMIN.id, now: new Date(), terms: null });
+    assert.equal("terms" in meta, false, "a request from before the terms were asked for");
     assert.equal(resolveRoleFromAppMetadata(meta), "driver");
     assert.equal(resolveAccountStatus(meta), "active");
     assert.equal(meta.username, "emp1001");
@@ -181,6 +187,17 @@ describe("registration flow (integration, in-memory adapters)", () => {
     assert.ok(isInternalEmail(user.email));
     assert.deepEqual(env.signIn(request.username, PASSWORD), { authenticated: true, role: "driver" });
     assert.deepEqual(env.signIn("+966 55 987 6543", PASSWORD), { authenticated: true, role: "driver" });
+  });
+
+  it("keeps the version of the terms agreed to, and when, on the approved account", async () => {
+    const env = setup();
+    assert.deepEqual(await env.service.submit({ ...form, terms: "" }, client), { ok: false, error: "termsRequired" });
+    assert.equal(env.repository.rows.size, 0);
+    const request = await submit(env);
+    env.advance(3_600_000);
+    await env.service.review({ action: "approve", requestId: request.id, role: "worker" }, ADMIN);
+    const [user] = env.accounts.users.values();
+    assert.deepEqual(user.appMetadata.terms, { version: TERMS_VERSION, at: "2026-12-05T10:00:00.000Z" });
   });
 
   it("signs in with the person's name while only one account has it", async () => {

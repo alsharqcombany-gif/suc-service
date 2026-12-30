@@ -30,7 +30,7 @@ export type TourPractice = "task" | "hold" | "fault" | "finish" | "trip" | "trip
 /** `button`: opens it; `ready`: there once it is open. */
 export const TOUR_FORMS: Readonly<Record<Exclude<TourOpen, "menu" | "account">, Readonly<{ button: string; ready: string }>>> = {
   task: { button: ".intro-actions .btn.primary", ready: "dialog[open] .task-form" },
-  trip: { button: ".intro-actions .btn.primary", ready: "dialog[open] #driver-plate, dialog[open].driver-trip-modal form" },
+  trip: { button: ".intro-actions .btn.primary", ready: "dialog[open].driver-trip-modal form" },
   card: { button: ".intro-actions .btn.primary", ready: "dialog[open] #fleet-card-tab-info" },
   workshop: { button: ".intro-actions .btn.primary", ready: "dialog[open] input[name=\"contactPhone\"]" },
   bank: { button: ".wallet-connect .btn.primary", ready: "dialog[open] form" },
@@ -121,9 +121,9 @@ const DRIVER_STEPS = [
   { id: "driverAccept", page: "/", target: ".assignment-panel" },
   { id: "driverCurrent", page: "/", target: ".panel:has(#driver-current-title)" },
   { id: "tripAdd", page: "/", target: ADD },
-  { id: "tripPlate", page: "/", target: ".driver-trip-modal .field:has(#driver-plate)", open: "trip" },
-  { id: "tripPurpose", page: "/", target: ".driver-trip-modal .field:has([name=\"purpose\"])", open: "trip" },
-  { id: "tripDestination", page: "/", target: ".driver-trip-modal .field:has(.driver-destination-field)", open: "trip" },
+  { id: "tripPurpose", page: "/", target: "#task-step-trip-purpose", open: "trip" },
+  { id: "tripPlate", page: "/", target: "#task-step-trip-vehicle", open: "trip" },
+  { id: "tripDestination", page: "/", target: "#task-step-trip-destination", open: "trip" },
   { id: "tripOdometer", page: "/", target: ".driver-trip-modal .field:has([name=\"odometer\"])", open: "trip" },
   { id: "tripStart", page: "/", target: ".driver-trip-actions .btn.primary", open: "trip" },
   { id: "tripCancel", page: "/", target: ".driver-trip-actions .btn.secondary", open: "trip" },

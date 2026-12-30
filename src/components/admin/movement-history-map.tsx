@@ -4,6 +4,7 @@ import "leaflet/dist/leaflet.css";
 import { useEffect, useRef } from "react";
 import type * as Leaflet from "leaflet";
 import type { LatLng } from "@/features/tracking/geo";
+import { removeMap } from "@/features/tracking/remove-map";
 import { addSatelliteBasemap } from "./satellite-basemap";
 
 /**
@@ -94,7 +95,7 @@ export function MovementHistoryMap({ label, routeKey, path, ended, startLabel, e
     return () => {
       cancelled = true;
       observer?.disconnect();
-      stateRef.current?.map.remove();
+      removeMap(stateRef.current?.map);
       stateRef.current = null;
     };
   }, []);

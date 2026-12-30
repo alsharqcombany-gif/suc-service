@@ -238,7 +238,7 @@ export async function sendAttachmentMessage(senderId: string, chat: ChatRef, cap
   const failed = await putFile(admin, ATTACHMENT_BUCKET, path, bytes, type.contentType);
   if (failed) throw new CommunicationStoreError("upload", failed);
   const client = await createSupabaseServerClient();
-  const message = await sendStoredAttachment(client, chat, caption, path, { replyTo });
+  const message = await sendStoredAttachment(client, chat, type.kind === "voice" ? "" : caption, path, { replyTo });
   const { error: readError } = await markChatRead(client, chat);
   if (readError) reportCommunicationError("markRead", new CommunicationStoreError("markRead", readError.code));
   return { ok: true, message };

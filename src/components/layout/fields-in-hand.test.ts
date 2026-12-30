@@ -9,7 +9,7 @@ import ts from "typescript";
  * a field by its form or dialog, or by `data-fills` / `data-unsaved` around it. A new field outside all of them fails
  * here: wrap it, or list it below when losing its value costs nothing.
  */
-const FIELDS = new Set(["input", "textarea", "select", "StarRatingInput", "PlateInput", "TaskPhotoField", "MultiSelect", "InvoiceInput", "ReasonComposer", "DescriptionComposer", "DestinationMap", "ReadingFields", "ReadingRuleFields", "HoursFields"]);
+const FIELDS = new Set(["input", "textarea", "select", "StarRatingInput", "PlateInput", "TaskPhotoField", "MultiSelect", "InvoiceInput", "DescriptionComposer", "DestinationMap", "ReadingFields", "ReadingRuleFields", "HoursFields"]);
 const HOLDERS = new Set(["form", "dialog", "FleetModal"]);
 const MARKS = ["data-fills", "data-unsaved"];
 
@@ -29,9 +29,9 @@ const NOTHING_TO_LOSE = [
 const INSIDE_A_FORM = [
   "auth/account-profile-form AccountProfileForm", "auth/birth-date-select BirthDateSelect", "auth/id-number-scanner IdNumberScanner", "auth/password-input PasswordInput", "availability/work-shifts-card HoursFields",
   "communications/forward-dialog ForwardForm", "communications/group-dialogs PeoplePicker", "communications/group-dialogs CreateGroupForm", "communications/group-dialogs MembersPanel",
-  "communications/group-dialogs EditForm", "communications/location-dialog LocationPicker", "driver/driver-start-trip DestinationPickerBody", "excellence/branch-evaluation-card BranchEvaluationCard",
+  "communications/group-dialogs EditForm", "communications/location-dialog LocationPicker", "driver/driver-start-trip DestinationPickerBody", "driver/place-search PlaceSearch", "excellence/branch-evaluation-card BranchEvaluationCard",
   "excellence/reading-rule-fields ReadingRuleFields", "excellence/task-type-image-field TaskTypeImageField", "fleet/form-layout LocalizedNameFields", "fleet/multi-select MultiSelect", "fleet/plate-input PlateInput",
-  "support/support-workspace ImagePicker", "wallet/invoice-input InvoiceInput", "worker/reading-fields ReadingFields", "worker/reason-composer ReasonComposer",
+  "support/support-workspace ImagePicker", "wallet/invoice-input InvoiceInput", "worker/reading-fields ReadingFields",
   "worker/task-photos TaskPhotoField", "worker/voice-recorder DescriptionComposer",
 ];
 const allowed = new Set([...NOTHING_TO_LOSE, ...INSIDE_A_FORM]);

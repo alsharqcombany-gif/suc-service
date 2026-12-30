@@ -109,6 +109,9 @@ test("parseTripPurpose accepts listed reasons and requires a written reason for 
   assert.deepEqual(parseTripPurpose("other", "  نقل   مستندات "), { purpose: "other", note: "نقل مستندات" });
   assert.equal(parseTripPurpose("other", " "), null);
   assert.equal(parseTripPurpose("other", "x".repeat(201)), null);
+  assert.deepEqual(parseTripPurpose("other", "", true), { purpose: "other", note: null }, "a recorded reason needs no text");
+  assert.deepEqual(parseTripPurpose("other", "نقل مستندات", true), { purpose: "other", note: null }, "a recording takes the text's place");
+  assert.equal(parseTripPurpose("vacation", null, true), null);
   assert.equal(parseTripPurpose("vacation", null), null);
   assert.equal(parseTripPurpose(undefined, undefined), null);
 });

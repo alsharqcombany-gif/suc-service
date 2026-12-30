@@ -18,7 +18,7 @@ export type TourRun = Readonly<{
   userId: string;
   role: TourRole;
   part: TourPart;
-  /** `first`: the tour that has to be finished; `replay`: opened again from the account menu, and closed at will. */
+  /** `first`: the tour of a first-time account, until it is finished or skipped; `replay`: opened again from the account menu. */
   mode: "first" | "replay";
   steps: readonly RoleTourStep[];
   index: number;
@@ -75,12 +75,16 @@ function report(userId: string, body: Readonly<{ step: string; done: boolean }>,
   }, delay);
 }
 
+/** For the server, which draws the first screen (`TourOpening`): whether this person is past it. */
+function rememberStarted(userId: string, started: boolean) {
+  document.cookie = `${TOUR_STARTED_COOKIE}=${started ? userId : ""}; path=/; max-age=${STARTED_MAX_AGE}; samesite=lax${window.location.protocol === "https:" ? "; secure" : ""}`;
+}
+
 function keep(run: TourRun) {
   const step = run.steps[run.index].id;
   if (run.mode === "replay") return write(tab, replayKey(run.userId), step);
   write(device, localKey(run.userId), step);
-  // For the server, which draws the first screen (`TourOpening`): this person is past it.
-  if (run.part === "profile") document.cookie = `${TOUR_STARTED_COOKIE}=${run.index > 0 ? run.userId : ""}; path=/; max-age=${STARTED_MAX_AGE}; samesite=lax${window.location.protocol === "https:" ? "; secure" : ""}`;
+  if (run.part === "profile") rememberStarted(run.userId, run.index > 0);
   // The server is told only once the details are saved (`saveTourProgress`).
   if (run.part === "app") report(run.userId, { step, done: false }, SAVE_AFTER_MS);
 }
@@ -98,7 +102,7 @@ export function enterTourPage(page: TourPage) {
   const replayed = page.part === "app" ? read(tab, replayKey(page.userId)) : null;
   const local = read(device, localKey(page.userId));
   if (tourIsDue(page.tour, page.part === "app")) {
-    // Finished here, but the server was not told yet.
+    // Finished or skipped here, but the server was not told yet.
     if (local === DONE) report(page.userId, { step: partSteps(page.role, "app", true)[0].id, done: true }, 0);
     else next = open(page, "first", page.tour?.step, local);
   }
@@ -131,6 +135,18 @@ export function finishTour() {
     write(device, localKey(run.userId), DONE);
     report(run.userId, { step: run.steps[run.index].id, done: true }, 0);
   }
+  set({ run: null });
+}
+
+/**
+ * "Skip" (user request 2026-12-30): the whole tour is over, for good, at any step. On the details form the server is told
+ * only once the details are saved (`enterTourPage`); the form itself still has to be filled in.
+ */
+export function skipTour() {
+  const { run } = snapshot;
+  if (run?.part !== "profile") return finishTour();
+  write(device, localKey(run.userId), DONE);
+  rememberStarted(run.userId, true);
   set({ run: null });
 }
 

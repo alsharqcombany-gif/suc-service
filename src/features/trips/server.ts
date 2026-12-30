@@ -1,14 +1,16 @@
 import "server-only";
-import { eventNow, syncContext } from "@/features/offline/context";
+import { eventNow, fileKey, putFile, syncContext, takeBackFile } from "@/features/offline/context";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { inChunks } from "@/lib/supabase/in-chunks";
+import { signFiles } from "@/lib/supabase/signed-files";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { ownOrSupervised, SCOPE_VEHICLE, withScope, type Scope } from "@/features/maintenance/scope";
 import { loadScope, serverBranchOf, type Actor } from "@/features/maintenance/server";
-import { activeZones, displayNames, endTrip, fetchZoneRecords, startTrip, TrackingStoreError, type TripDestination, type TripError, type TripLinks } from "@/features/tracking/server";
+import { activeZones, displayNames, endTrip, fetchZoneRecords, startTrip, TrackingStoreError, TRIP_VOICE_BUCKET, TRIP_VOICE_SECONDS, withPurposeVoice, type TripDestination, type TripError, type TripLinks } from "@/features/tracking/server";
 import { distanceM, isInServiceRegion, type LatLng } from "@/features/tracking/geo";
 import { findOrRegisterVehicle } from "@/features/vehicles/register";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
+import { detectVoiceType } from "@/features/work/model";
 import { acceptAssignment, advanceAssignment } from "@/features/assignments/server";
 import { estimateArrival, needsTripScan, taskTripReady, NO_TRIP_FILTERS, TRIP_CURSOR, TRIP_PAGE_SIZE, tripMatches, tripStatsOf, tripStatus, type MyTrip, type TripAssignment, type TripFilters, type TripPurpose, type TripScopeKind, type TripStats } from "./model";
 
@@ -68,6 +70,7 @@ type TripRow = {
   assigned_task_id: string | null;
   purpose: TripPurpose | null;
   purpose_note: string | null;
+  purpose_voice_path?: string | null;
   destination_latitude: number | string | null;
   destination_longitude: number | string | null;
   vehicle: { plate_number: string; description: string | null; status: string; branch_id: string } | null;
@@ -80,6 +83,8 @@ export type { TripAssignment };
 
 export type StartOptions = Readonly<{
   destinations: { type: "branch" | "center"; id: string; name: string; lat: number; lng: number }[];
+  /** The person's own branch: the destination map opens on it. */
+  homeBranchId: string | null;
   vehicles: { id: string; plate: string; description: string | null }[];
   cards: { id: string; number: number; vehicleId: string; centerId: string | null }[];
   /** Driver scope only (empty otherwise). */
@@ -171,8 +176,8 @@ async function tripContext(client: Client, actor: Actor, scope: TripScope, now: 
 }
 
 /** Trips in the context's scope: the account's own, plus its supervised vehicles' (all for the Developer). */
-function scopedTrips(ctx: TripContext) {
-  const query = ctx.client.from("trips").select(`${TRIP_COLUMNS},${SCOPE_VEHICLE}`);
+function scopedTrips(ctx: TripContext, voice: string) {
+  const query = ctx.client.from("trips").select(`${TRIP_COLUMNS}${voice},${SCOPE_VEHICLE}`);
   if (ctx.vehicles === "all") return query;
   return withScope(query, ownOrSupervised(ctx.actor.id, ctx.vehicles));
 }
@@ -190,7 +195,7 @@ async function countTrips(ctx: TripContext): Promise<number> {
 async function buildTrips(ctx: TripContext, rows: readonly TripRow[]): Promise<MyTrip[]> {
   const { client, now } = ctx;
   const openTravelers = [...new Set(rows.filter((row) => row.ended_at === null).map((row) => row.driver_id))].filter((id) => !ctx.live.has(id));
-  const [states, speeds, names, branchNames] = await Promise.all([
+  const [states, speeds, names, branchNames, voices] = await Promise.all([
     openTravelers.length
       ? inChunks<StateRow>(openTravelers, (chunk) => client.from("tracking_state").select("user_id,last_latitude,last_longitude,stop_started_at").in("user_id", chunk))
       : Promise.resolve({ data: [], error: null }),
@@ -199,6 +204,7 @@ async function buildTrips(ctx: TripContext, rows: readonly TripRow[]): Promise<M
       : Promise.resolve({ data: [], error: null }),
     displayNames(client, [...new Set(rows.map((row) => row.driver_id))]),
     ctx.branchNames,
+    signFiles(client, TRIP_VOICE_BUCKET, rows.map((row) => row.purpose_voice_path), TRIP_VOICE_SECONDS),
   ]);
   if (states.error) throw new TripsStoreError("states", states.error.code);
   if (speeds.error) reportTripsError("speeds", new TripsStoreError("speeds", speeds.error.code));
@@ -245,6 +251,8 @@ async function buildTrips(ctx: TripContext, rows: readonly TripRow[]): Promise<M
       assignedTaskId: row.assigned_task_id,
       purpose: row.purpose,
       purposeNote: row.purpose_note,
+      purposeVoiceUrl: voices.urls.get(row.purpose_voice_path ?? "") ?? null,
+      purposeVoiceGone: voices.gone.has(row.purpose_voice_path ?? ""),
       status: tripStatus({ endedAt: row.ended_at, expectedArrivalAt: row.expected_arrival_at }, stopped, now),
       remainingM,
       speedMps,
@@ -255,19 +263,21 @@ async function buildTrips(ctx: TripContext, rows: readonly TripRow[]): Promise<M
 
 /** Every open trip in scope, newest first (one per traveler at most, by a unique index). */
 async function openTripRows(ctx: TripContext): Promise<TripRow[]> {
-  const { data, error } = await scopedTrips(ctx).is("ended_at", null)
-    .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1000);
+  const { data, error } = await withPurposeVoice((voice) => scopedTrips(ctx, voice).is("ended_at", null)
+    .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1000));
   if (error) throw new TripsStoreError("open", error.code);
   return (data ?? []) as unknown as TripRow[];
 }
 
 /** Up to `limit` trip rows in scope after `after`, newest first, with the filters a SQL condition gives exactly (status). */
 async function listRows(ctx: TripContext, filters: TripFilters, after: TripCursor | null, limit: number): Promise<TripRow[]> {
-  let query = scopedTrips(ctx);
-  if (filters.status === "completed") query = query.not("ended_at", "is", null);
-  else if (filters.status !== "") query = query.is("ended_at", null);
-  if (after) query = query.or(`created_at.lt."${after.createdAt}",and(created_at.eq."${after.createdAt}",id.lt.${after.id})`);
-  const { data, error } = await query.order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit);
+  const { data, error } = await withPurposeVoice((voice) => {
+    let query = scopedTrips(ctx, voice);
+    if (filters.status === "completed") query = query.not("ended_at", "is", null);
+    else if (filters.status !== "") query = query.is("ended_at", null);
+    if (after) query = query.or(`created_at.lt."${after.createdAt}",and(created_at.eq."${after.createdAt}",id.lt.${after.id})`);
+    return query.order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit);
+  });
   if (error) throw new TripsStoreError("list", error.code);
   return (data ?? []) as unknown as TripRow[];
 }
@@ -398,6 +408,7 @@ export async function loadMyTrips(actor: Actor, now: number = Date.now(), scope:
     activeTripId: open.find((trip) => trip.isMine)?.id ?? null,
     start: {
       destinations: activeZones(zones).map(({ type, id, name, lat, lng }) => ({ type, id, name, lat, lng })),
+      homeBranchId: branchId,
       vehicles: vehicleRows.map((row) => ({ id: row.id, plate: row.plate_number, description: row.description })),
       cards: ((cards.data ?? []) as { id: string; card_number: number | string; vehicle_id: string; maintenance_center_id: string | null }[])
         .map((row) => ({ id: row.id, number: Number(row.card_number), vehicleId: row.vehicle_id, centerId: row.maintenance_center_id })),
@@ -418,8 +429,8 @@ export async function loadDriverSummaryTrips(actor: Actor, now: number, dayStart
   const client = createSupabaseAdminClient();
   const ctx = await tripContext(client, actor, "driver", now);
   const [today, recent] = await Promise.all([
-    scopedTrips(ctx).gte("ended_at", dayStart).lt("ended_at", dayEnd).order("ended_at", { ascending: false }).order("id", { ascending: false }).limit(1000),
-    scopedTrips(ctx).not("ended_at", "is", null).order("ended_at", { ascending: false }).order("id", { ascending: false }).limit(latest),
+    withPurposeVoice((voice) => scopedTrips(ctx, voice).gte("ended_at", dayStart).lt("ended_at", dayEnd).order("ended_at", { ascending: false }).order("id", { ascending: false }).limit(1000)),
+    withPurposeVoice((voice) => scopedTrips(ctx, voice).not("ended_at", "is", null).order("ended_at", { ascending: false }).order("id", { ascending: false }).limit(latest)),
   ]);
   if (today.error) throw new TripsStoreError("driverToday", today.error.code);
   if (recent.error) throw new TripsStoreError("driverRecent", recent.error.code);
@@ -438,7 +449,7 @@ export async function latestOwnVehicleTrip(actor: Actor, vehicleId: string | nul
   return row ? { vehicleId: row.vehicle_id, startedAt: row.started_at } : null;
 }
 
-export type StartTripError = TripError | "vehicle" | "card" | "odometer" | "odometerBelowLast" | "task" | "destination" | "plate" | "vehicleBranch" | "plateOtherBranch" | "purpose";
+export type StartTripError = TripError | "vehicle" | "card" | "odometer" | "odometerBelowLast" | "task" | "destination" | "plate" | "vehicleBranch" | "plateOtherBranch" | "purpose" | "voice";
 
 /**
  * The highest odometer reading recorded on any trip of the vehicle (departure
@@ -498,6 +509,8 @@ export type StartLinks = Readonly<{
   tripId?: string;
   /** Driver scope (2026-12-12): the required trip reason. */
   purpose?: Readonly<{ purpose: TripPurpose; note: string | null }> | null;
+  /** Driver scope (2026-12-30): the reason for "other" as a recording, already checked to be one. */
+  purposeVoice?: Uint8Array | null;
 }>;
 
 /**
@@ -615,8 +628,15 @@ async function startDriverTrip(client: Client, actor: Actor, destination: TripDe
   const last = await lastVehicleOdometer(client, vehicleId as string);
   if (last !== null && odometer < last) return { ok: false as const, error: "odometerBelowLast" as const, lastOdometerKm: last };
 
+  // Before anything is changed: a recording that cannot be stored stops the start, and the reason is never lost.
+  const voice = links.purposeVoice ? await storePurposeVoice(client, actor.id, links.purposeVoice) : null;
+  const takeBack = async () => { if (voice) await takeBackFile(client, TRIP_VOICE_BUCKET, voice.path); };
+
   // Starting the trip of a task offered to this Driver accepts it; refused when it already went to someone else.
-  if (acceptTask && links.assignedTaskId && !(await acceptAssignment(actor.id, links.assignedTaskId)).ok) return { ok: false as const, error: "task" as const };
+  if (acceptTask && links.assignedTaskId && !(await acceptAssignment(actor.id, links.assignedTaskId)).ok) {
+    await takeBack();
+    return { ok: false as const, error: "task" as const };
+  }
 
   const result = await insertTrip(actor, destination, origin, {
     vehicleId,
@@ -626,8 +646,10 @@ async function startDriverTrip(client: Client, actor: Actor, destination: TripDe
     assignedTaskId: links.assignedTaskId ?? null,
     purpose: links.purpose.purpose,
     purposeNote: links.purpose.note,
+    purposeVoice: voice,
     tripId: links.tripId,
   });
+  if (!result.ok) await takeBack();
   if (!result.ok && result.error === "odometerBelowLast") {
     // Rejected by the database floor (a reading was recorded meanwhile): report the current last reading.
     return { ok: false as const, error: "odometerBelowLast" as const, lastOdometerKm: (await lastVehicleOdometer(client, vehicleId as string)) ?? odometer };
@@ -641,6 +663,16 @@ async function startDriverTrip(client: Client, actor: Actor, destination: TripDe
     }
   }
   return result;
+}
+
+/** Stores the recorded reason of a trip in the traveler's folder. The caller checked that it is a recording. */
+async function storePurposeVoice(client: Client, userId: string, bytes: Uint8Array): Promise<NonNullable<TripLinks["purposeVoice"]>> {
+  const type = detectVoiceType(bytes);
+  if (!type) throw new TripsStoreError("voiceType", undefined);
+  const path = `${userId}/trips/${fileKey()}.${type.extension}`;
+  const failed = await putFile(client, TRIP_VOICE_BUCKET, path, bytes, type.contentType);
+  if (failed) throw new TripsStoreError("voiceUpload", failed);
+  return { path, contentType: type.contentType, size: bytes.byteLength };
 }
 
 export type EndTripError = "odometer" | "noTrip" | "tripClosed";

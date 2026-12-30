@@ -27,6 +27,7 @@ export const AUTH_ERROR_CODES = [
   "invalidRole",
   "invalidPhone",
   "contactRequired",
+  "termsRequired",
   "invalidIdentifier",
   "phoneLoginUnavailable",
   "registrationClosed",

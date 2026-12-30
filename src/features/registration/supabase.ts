@@ -31,6 +31,7 @@ type Row = {
   created_at: string;
   password_hash?: string;
   device_token_hash?: string | null;
+  terms_version?: string | null;
 };
 
 const HANDOFFS = "registration_handoffs";
@@ -85,6 +86,7 @@ export function createSupabaseRegistrationRepository(client: SupabaseClient): Re
           requested_role: input.requestedRole,
           locale: input.locale,
           device_token_hash: input.deviceTokenHash,
+          terms_version: input.termsVersion,
           created_at: input.now.toISOString(),
         })
         .select("username")
@@ -106,12 +108,12 @@ export function createSupabaseRegistrationRepository(client: SupabaseClient): Re
         .eq("id", id)
         // Pending, or an abandoned claim.
         .or(`status.eq.pending,and(status.eq.approving,claimed_at.lt."${staleBefore.toISOString()}")`)
-        .select(`${COLUMNS},password_hash,device_token_hash`);
+        .select(`${COLUMNS},password_hash,device_token_hash,terms_version`);
       if (error) throw new StoreError("claim", error.code);
       const rows = (data ?? []) as Row[];
       if (rows.length !== 1 || !rows[0].password_hash) return null;
       const request = toRequest(rows[0]);
-      return request ? ({ ...request, passwordHash: rows[0].password_hash, deviceTokenHash: rows[0].device_token_hash ?? null } satisfies ClaimedRegistrationRequest) : null;
+      return request ? ({ ...request, passwordHash: rows[0].password_hash, deviceTokenHash: rows[0].device_token_hash ?? null, termsVersion: rows[0].terms_version ?? null } satisfies ClaimedRegistrationRequest) : null;
     },
 
     async release(id, reviewerId) {

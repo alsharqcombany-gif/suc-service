@@ -4,6 +4,7 @@ import "leaflet/dist/leaflet.css";
 import { useCallback, useEffect, useRef } from "react";
 import type * as Leaflet from "leaflet";
 import type { LivePerson, ZoneRecord } from "@/features/tracking/server";
+import { removeMap } from "@/features/tracking/remove-map";
 import { useContentText } from "@/components/i18n/content-text";
 
 /**
@@ -158,7 +159,7 @@ export function GpsLiveMap({ people, zones, selectedId, focusKey, onSelect, labe
     });
     return () => {
       cancelled = true;
-      stateRef.current?.map.remove();
+      removeMap(stateRef.current?.map);
       stateRef.current = null;
     };
   }, [draw]);

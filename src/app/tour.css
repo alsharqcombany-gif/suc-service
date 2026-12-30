@@ -45,11 +45,13 @@
 .tour-press { flex: none; margin: 0; padding: 10px 12px; border: 1px solid var(--suc-tone-brand-strong-border); border-radius: var(--suc-radius-control); background: var(--suc-tone-brand-strong-bg); color: var(--suc-tone-brand-strong-text); font-size: var(--suc-text-body); font-weight: var(--suc-weight-bold); }
 .tour-actions { flex: none; display: flex; gap: 10px; }
 .tour-actions .btn { min-height: 56px; padding-inline: 20px; font-size: var(--suc-text-body); }
-.tour-actions .btn.primary { flex: 1; }
-/* The first screen, before the page's code runs: a press is remembered, once, and answered at once. */
+.tour-actions .btn:is(.primary, .danger) { flex: 1; }
+/* As plain to see as "Start" (user request 2026-12-30): the red of the app, filled. */
+.tour-actions .btn.danger, .tour-actions .btn.danger:not(:disabled):hover { border-color: var(--suc-color-danger); background: var(--suc-color-danger); color: var(--suc-color-text-on-brand); }
+/* The first screen, before the page's code runs: one press, on either button, is remembered and answered at once. */
 .tour-start { position: relative; }
 .tour-start:has(:focus-visible) { outline: 3px solid var(--suc-color-focus); outline-offset: 2px; }
-.tour-start:has(:checked) { pointer-events: none; }
+.tour-card:has(.tour-start :checked) .tour-start { pointer-events: none; }
 .tour-start:has(:checked)::after { content: ""; width: 1em; height: 1em; margin-inline-start: 12px; border: 3px solid var(--suc-color-on-brand-line); border-top-color: var(--suc-color-text-on-brand); border-radius: var(--suc-radius-round); animation: tour-turn .8s linear infinite; }
 /* A keyboard is open and little is left: the field and the button matter. */
 .tour-card.is-compact.is-compact { min-height: 0; gap: 8px; padding: 10px 12px; }

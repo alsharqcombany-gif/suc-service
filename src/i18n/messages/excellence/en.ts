@@ -57,7 +57,7 @@ export const excellence: ExcellenceMessages = {
     nameIn: { ar: "Arabic", en: "English", hi: "Hindi", ur: "Urdu" },
     photos: "Required photos",
     settingsTitle: "Task settings",
-    photosHint: "The minimum on each side, from 0 to 20. Enter 0 to make that side optional, so a task can need only before photos, only after photos, or none.",
+    photosHint: "The exact number on each side, no more and no fewer, from 0 to 20. Enter 0 to make that side optional, so a task can need only before photos, only after photos, or none.",
     photosBefore: "Before starting",
     photosAfter: "After finishing",
     photosSummary: "Photos: {before} before · {after} after",

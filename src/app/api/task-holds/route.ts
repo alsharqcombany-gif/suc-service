@@ -2,7 +2,7 @@ import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { authorizeRequest } from "@/features/auth/session";
 import { isUuid } from "@/features/maintenance/model";
-import { parseHoldReason, type HoldError } from "@/features/work/holds";
+import type { HoldError } from "@/features/work/holds";
 import { addHoldWithVoice, reportHoldError } from "@/features/work/holds-server";
 import { VOICE_MAX_BYTES } from "@/features/work/model";
 import { isSameOriginRequest } from "@/lib/http/same-origin";
@@ -12,9 +12,9 @@ const STATUS: Partial<Record<HoldError, number>> = { reason: 400, voice: 400, fo
 const refuse = (error: HoldError) => NextResponse.json({ error }, { status: STATUS[error] ?? 409, headers: noStore });
 
 /**
- * A hold whose reason comes with a voice recording (2026-12-24); without one the Server Actions `holdWorkTask` and
+ * A hold whose reason is recorded instead of written (2026-12-30); a written one uses the Server Actions `holdWorkTask` and
  * `holdMyTask` are used, as a recording is larger than an action accepts. `?kind=` "work" (the caller's own task,
- * `work:submit`) or "assigned" (a task assigned to them, `tasks:assigned`); multipart `id`, `reason`, `openEnded` ("1"/"0")
+ * `work:submit`) or "assigned" (a task assigned to them, `tasks:assigned`); multipart `id`, `openEnded` ("1"/"0")
  * and `voice`. Answers `{ outcome }`.
  */
 export async function POST(request: Request) {
@@ -27,13 +27,12 @@ export async function POST(request: Request) {
   const form = await request.formData().catch(() => null);
   const id = form?.get("id");
   if (!form || !isUuid(id)) return refuse("notFound");
-  const reason = parseHoldReason(form.get("reason"));
   const openEnded = form.get("openEnded");
-  if (reason === null || (openEnded !== "1" && openEnded !== "0")) return refuse("reason");
+  if (openEnded !== "1" && openEnded !== "0") return refuse("reason");
   const voice = form.get("voice");
   if (!(voice instanceof File) || voice.size > VOICE_MAX_BYTES) return refuse("voice");
   try {
-    const result = await addHoldWithVoice(auth.user.id, { kind, id: id.toLowerCase() }, reason, openEnded === "1", new Uint8Array(await voice.arrayBuffer()));
+    const result = await addHoldWithVoice(auth.user.id, { kind, id: id.toLowerCase() }, openEnded === "1", new Uint8Array(await voice.arrayBuffer()));
     if (!result.ok) return refuse(result.error);
     if (kind === "assigned") revalidatePath("/[locale]", "layout");
     return NextResponse.json({ outcome: result.outcome }, { status: 201, headers: noStore });

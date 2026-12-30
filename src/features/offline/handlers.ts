@@ -177,10 +177,10 @@ export const HANDLERS: Readonly<Record<OpKind, Handler>> = {
     async run({ user, entityId, payload, files }) {
       if (!isUuid(entityId)) return no("notFound");
       if (!isUuid(payload.category)) return no("invalidCategory");
-      const description = parseFaultDescription(payload.description);
-      if (!description.ok) return description;
       const voice = await bytesOf(files, "voice", VOICE_MAX_BYTES);
       if (voice === "tooLarge") return no("voiceTooLarge");
+      const description = parseFaultDescription(payload.description, voice !== null);
+      if (!description.ok) return description;
       const category = payload.category;
       const result = await onOwnTask(user, entityId, () => createFaultReport(user.id, entityId, { categoryId: category, description: description.value, voice }));
       return result.ok ? done(entityId, { ...result.value }) : result;
@@ -209,9 +209,11 @@ export const HANDLERS: Readonly<Record<OpKind, Handler>> = {
   // ── Trips ──
   "trip.start": {
     permission: "trips:own", also: "tracking:report", duringTask: true, ownBranch: true,
-    async run({ user, entityId, payload }) {
+    async run({ user, entityId, payload, files }) {
       if (!isUuid(entityId)) return no("invalid");
-      const result = await startTripOf(user, payload, entityId);
+      const voice = await bytesOf(files, "voice", VOICE_MAX_BYTES);
+      if (voice === "tooLarge") return no("voice");
+      const result = await startTripOf(user, payload, entityId, voice);
       return result.ok ? done(entityId) : { ok: false, error: result.error, details: result.lastOdometerKm === undefined ? undefined : { lastOdometerKm: result.lastOdometerKm } };
     },
   },

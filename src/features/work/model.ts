@@ -41,8 +41,9 @@ export const TASK_TYPE_NAME_MIN = 2;
 export const TASK_TYPE_NAME_MAX = 60;
 
 /**
- * Fewest photos a task needs on each side: "before" (taken at start) and
- * "after" (taken at finish). 0 = optional. Set per type (user decision
+ * Photos a task needs on each side: "before" (taken at start) and
+ * "after" (taken at finish). Exactly this many, no fewer and no more (user
+ * decision 2026-12-30, `photoLimit`); 0 = optional. Set per type (user decision
  * 2026-12-09): built-in types use MIN_PHOTOS on both sides, types added by
  * the Admin have their own; a task keeps the values it started with.
  */
@@ -126,8 +127,15 @@ export function photoRuleText(min: PhotoMinimums, copy: PhotoRuleCopy, fill: (te
   if (min.after > 0) return fill(copy.photoRuleAfterOnly, { count: min.after });
   return copy.photoOptional;
 }
-/** Most photos per side (before / after). */
+/** Most photos per side (before / after) where they are optional, and the most a type can ask for. */
 export const MAX_PHOTOS = 20;
+/**
+ * Most photos a side takes: the number the task asks for, so it holds exactly that many (user decision 2026-12-30);
+ * MAX_PHOTOS where photos are optional. Mirror of SQL `worker_work_photos_guard_insert`.
+ */
+export function photoLimit(required: number | null): number {
+  return required !== null && required > 0 ? required : MAX_PHOTOS;
+}
 export const PHOTO_PHASES = ["before", "after"] as const;
 export type PhotoPhase = (typeof PHOTO_PHASES)[number];
 /** Other Workers who took part in a task (same branch only). */
@@ -353,6 +361,28 @@ export function timeLeftMs(report: Pick<WorkReport, "startedAt" | "allottedMinut
   const allotted = report.allottedMinutes * 60_000;
   // A device clock that is behind never shows more than the whole time.
   return Math.min(allotted, Math.max(0, allotted - (now - Date.parse(report.startedAt) - held)));
+}
+
+/**
+ * Milliseconds until a task still open closes by itself, 0 when that moment has come; null when it has no time. Mirror
+ * of SQL `task_worked`: a pause is left out from the moment it was asked for until the higher-priority task it made
+ * room for is done, and pauses that overlap count once.
+ */
+export function closesInMs(report: Pick<WorkReport, "startedAt" | "allottedMinutes" | "holds">, now: number): number | null {
+  if (report.startedAt === null || report.allottedMinutes === null) return null;
+  const start = Date.parse(report.startedAt);
+  const time = (value: string | null) => value === null ? Infinity : Date.parse(value);
+  const pauses = report.holds.entries.filter((hold) => hold.status === "granted")
+    .map((hold) => [Math.max(start, Date.parse(hold.askedAt ?? hold.at)), Math.min(now, hold.roomUntil === undefined ? time(hold.until) : Math.max(time(hold.until), time(hold.roomUntil)))])
+    .sort((a, b) => a[0] - b[0]);
+  let counted = start;
+  let paused = 0;
+  for (const [from, until] of pauses) {
+    paused += Math.max(0, until - Math.max(from, counted));
+    counted = Math.max(counted, until);
+  }
+  const limit = report.allottedMinutes * AUTO_CLOSE_TIMES * 60_000;
+  return Math.min(limit, Math.max(0, limit - (now - start - paused)));
 }
 
 /** Whole minutes from start to finish without the time on hold, at least 1, at most DURATION_MAX_MINUTES. */

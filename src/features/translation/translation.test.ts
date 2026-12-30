@@ -96,6 +96,7 @@ const EXEMPT: Readonly<Record<string, string>> = {
   report_downloads: "a downloaded report as it was", translation_settings: "translation", translation_sources: "translation", translation_texts: "translation", translations: "translation",
   // Names of people, and codes, in tables whose other columns are translated
   "maintenance_centers.contact_name": "a person's name", "maintenance_centers.contact_phone": "a number", "supervisor_wallet_entries.counterparty": "a name from the bank's text", "supervisor_wallet_entries.message_text": "a bank text",
+  "account_status_events.role_from": "a key", "account_status_events.role_to": "a key",
   "vehicles.plate_number": "a plate", "maintenance_centers.technicians": "people's names", "maintenance_cards.technicians": "people's names", "worker_work_reports.car_wash_participants": "people's names", "worker_work_reports.difficulty": "a key", "inventory_items.part_number": "a code", "inventory_items.unit": "a key", "supervisor_wallet_entries.bank_reference": "a code", "supervisor_wallet_entries.dedupe_key": "a key", "vault_transactions.reference": "a code",
 };
 /** Columns that hold one of the app's own keys, a file or its type. */

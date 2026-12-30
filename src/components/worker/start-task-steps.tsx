@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { fill } from "@/components/fleet/format";
+import { fill, nameDirection } from "@/components/fleet/format";
 import { TaskTypeIcon } from "@/components/excellence/task-type-icon";
 import { useContentText } from "@/components/i18n/content-text";
 import { Avatar } from "@/components/people/avatar";
@@ -15,6 +15,7 @@ import { CarPicture, CheckIcon, ChevronIcon, PeopleIcon, PersonIcon, PlusIcon } 
  * The parts of the "New task" form (user design, 2026-12-29): steps, each a row of
  * large tiles to press. Made for people who read little. The bar of steps above them was removed the same
  * day, and so were the numbers (user requests).
+ * Fields of the maintenance card and the trip forms use the same tiles (`fleet/tile-field.tsx`, user request 2026-12-30).
  */
 
 /** One step: what to press. Its heading is not drawn (user request 2026-12-30); screen readers still read it. */
@@ -28,34 +29,42 @@ export function StepRow({ id, title, required, children }: Readonly<{ id: string
 }
 
 /** A picture over its name; the chosen one is filled and ticked. */
-function Tile({ picture, name, note, chosen, onPress }: Readonly<{ picture: ReactNode; name: string; note?: string | null; chosen: boolean; onPress: () => void }>) {
+export function Tile({ picture, name, note, chosen, disabled, onPress }: Readonly<{ picture: ReactNode; name: string; note?: string | null; chosen: boolean; disabled?: boolean; onPress: () => void }>) {
   return (
-    <button type="button" className="task-tile" aria-pressed={chosen} onClick={onPress}>
+    <button type="button" className="task-tile" aria-pressed={chosen} disabled={disabled} onClick={onPress}>
       <span className="task-tile-picture" aria-hidden="true">{picture}</span>
-      <span className="task-tile-name"><bdi>{name}</bdi>{note ? <small>{note}</small> : null}</span>
+      <span className="task-tile-name"><bdi dir={nameDirection(name)}>{name}</bdi>{note ? <small>{note}</small> : null}</span>
       {chosen ? <span className="task-tile-tick" aria-hidden="true"><CheckIcon size={16} /></span> : null}
     </button>
   );
 }
 
 /** Not a choice itself: opens the fields that add one. */
-function ActionTile({ icon, name, onPress }: Readonly<{ icon: ReactNode; name: string; onPress: () => void }>) {
+export function ActionTile({ icon, behind, name, onPress }: Readonly<{ icon: ReactNode; /** A faded picture under the icon: what is added. */ behind?: ReactNode; name: string; onPress: () => void }>) {
   return (
     <button type="button" className="task-tile is-action" onClick={onPress}>
-      <span className="task-tile-picture" aria-hidden="true"><i>{icon}</i></span>
+      <span className="task-tile-picture" aria-hidden="true">{behind}<i>{icon}</i></span>
       <span className="task-tile-name">{name}</span>
     </button>
   );
 }
 
+/** "Add a vehicle", the same in every form: a plus over a car (user request 2026-12-30). */
+export function AddCarTile({ name, onPress }: Readonly<{ name: string; onPress: () => void }>) {
+  return <ActionTile icon={<PlusIcon size={24} />} behind={<CarPicture />} name={name} onPress={onPress} />;
+}
+
 /** Tiles drawn at first, and added each time the end comes near: a branch may have hundreds of vehicles. */
 const BATCH = 20;
 
+/** The line stands still after this long without moving. */
+const STILL_MS = 120;
+
 /**
  * One line of tiles. More than fit: it turns left and right, by the two arrows or by a finger (user request 2026-12-29).
- * The arrows are there only then.
+ * An arrow is there only while there is something on its side (user request 2026-12-30).
  */
-function TileRow({ id, label, messages, tiles, chosenAt = -1, children }: Readonly<{ id: string; label: string; messages: Messages; tiles: readonly ReactNode[]; /** Place of the chosen tile, brought into sight. */ chosenAt?: number; /** Hidden fields. */ children?: ReactNode }>) {
+export function TileRow({ id, label, messages, tiles, chosenAt = -1, children }: Readonly<{ id: string; label: string; messages: Messages; tiles: readonly ReactNode[]; /** Place of the chosen tile, brought into sight. */ chosenAt?: number; /** Hidden fields. */ children?: ReactNode }>) {
   const copy = messages.monitor.work;
   const line = useRef<HTMLDivElement>(null);
   const [batches, setBatches] = useState(1);
@@ -71,14 +80,20 @@ function TileRow({ id, label, messages, tiles, chosenAt = -1, children }: Readon
       // Negative from right to left.
       const at = Math.abs(node.scrollLeft);
       const left = node.scrollWidth - node.clientWidth - at;
-      if (left < node.clientWidth && count < total) setBatches(Math.ceil(count / BATCH) + 1);
+      if (left < node.clientWidth * 2 && count < total) setBatches(Math.ceil(count / BATCH) + 1);
+      // An arrow that goes away while it has the focus leaves it to the line, not to the page.
+      const focused = document.activeElement;
+      if (focused && node.parentElement?.contains(focused) && ((at <= 4 && focused.classList.contains("is-back")) || (left <= 4 && focused.classList.contains("is-next")))) node.focus({ preventScroll: true });
       setRoom((now) => { const next = { back: at > 4, next: left > 4 }; return now.back === next.back && now.next === next.next ? now : next; });
     };
-    // Called at once, and again when the width changes.
-    const size = new ResizeObserver(look);
+    // Only once the line stands still: tiles or an arrow added while it moves make it jump, from right to left as far as its end.
+    let timer = 0;
+    const later = () => { window.clearTimeout(timer); timer = window.setTimeout(look, STILL_MS); };
+    look();
+    const size = new ResizeObserver(later);
     size.observe(node);
-    node.addEventListener("scroll", look, { passive: true });
-    return () => { size.disconnect(); node.removeEventListener("scroll", look); };
+    node.addEventListener("scroll", later, { passive: true });
+    return () => { window.clearTimeout(timer); size.disconnect(); node.removeEventListener("scroll", later); };
   }, [count, total]);
 
   useEffect(() => {
@@ -97,9 +112,9 @@ function TileRow({ id, label, messages, tiles, chosenAt = -1, children }: Readon
   const turns = room.back || room.next;
   return (
     <div className={`task-line${turns ? " is-turning" : ""}`}>
-      {turns ? <button type="button" className="task-turn is-back" onClick={() => turn(-1)} disabled={!room.back} aria-label={copy.turnBack} title={copy.turnBack}><ChevronIcon size={26} /></button> : null}
+      {room.back ? <button type="button" className="task-turn is-back" onClick={() => turn(-1)} aria-label={copy.turnBack} title={copy.turnBack}><ChevronIcon size={26} /></button> : null}
       <div id={id} ref={line} className="task-tiles" role="group" aria-label={label} tabIndex={-1}>{children}{drawn}</div>
-      {turns ? <button type="button" className="task-turn is-next" onClick={() => turn(1)} disabled={!room.next} aria-label={copy.turnNext} title={copy.turnNext}><ChevronIcon size={26} /></button> : null}
+      {room.next ? <button type="button" className="task-turn is-next" onClick={() => turn(1)} aria-label={copy.turnNext} title={copy.turnNext}><ChevronIcon size={26} /></button> : null}
     </div>
   );
 }
@@ -133,7 +148,7 @@ export function VehiclePicker({ messages, vehicles, canAdd, chosen, onChange }: 
   return (
     <TileRow id="task-vehicle" label={copy.fields.chooseVehicle} messages={messages} chosenAt={at < 0 ? -1 : at + (canAdd ? 1 : 0)}
       tiles={[
-        ...(canAdd ? [<ActionTile key="add" icon={<PlusIcon size={26} />} name={copy.newVehicle.add} onPress={() => onChange(NEW_VEHICLE)} />] : []),
+        ...(canAdd ? [<AddCarTile key="add" name={copy.newVehicle.add} onPress={() => onChange(NEW_VEHICLE)} />] : []),
         ...all.map((choice) => (
           <Tile key={choice.id} picture={<CarPicture />} name={choice.plate} note={branchNames && choice.branch ? tx(choice.branch) : null} chosen={choice.id === chosen} onPress={() => onChange(choice.id)} />
         )),

@@ -15,6 +15,7 @@ import type { Messages } from "@/i18n/types";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { fill, SAUDI_TIME_ZONE } from "@/components/fleet/format";
 import { Card } from "@/components/layout/card";
+import { VoiceNote } from "@/components/media/voice-note";
 import { PhotoPreview } from "@/components/media/photo-preview";
 import { CloseTripButton } from "@/components/admin/close-trip-button";
 import { TRACKING_CONFIG } from "@/features/tracking/config";
@@ -86,7 +87,7 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
   const live = messages.gpsTrackingLive;
   const [data, setData] = useState<TripDetail>(initial);
   // Trip reason (Driver trips, 2026-12-12), in the viewer's language; "other" shows the written reason.
-  const reason = data.tripPurpose === "other" ? tx(data.tripPurposeNote) : data.tripPurpose ? messages.driver.trips.purposes[data.tripPurpose] : null;
+  const reason = data.tripPurpose === "other" ? tx(data.tripPurposeNote) ?? messages.driver.trips.purposes.other : data.tripPurpose ? messages.driver.trips.purposes[data.tripPurpose] : null;
   const diagnostics = useSyncExternalStore(noSubscription, readDiagnosticsEnabled, () => false);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [note, setNote] = useState("");
@@ -171,6 +172,7 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
           <InfoCard icon="vehicle" label={copy.vehicle} value={[data.vehicle, tx(data.vehicleDescription)].filter(Boolean).join(" · ") || copy.noVehicle} />
           <InfoCard icon="pin" label={copy.route} value={person.tripDestination ? `${live.tripStart} ← ${tx(person.tripDestination)}` : copy.noTrip}>
             {reason ? <small className="trip-detail-card-note">{fill(messages.driver.trips.purposeLine, { reason })}</small> : null}
+            <VoiceNote url={data.tripPurposeVoiceUrl} gone={data.tripPurposeVoiceGone} label={messages.driver.trips.purpose} messages={messages} />
           </InfoCard>
         </div><div className="trip-detail-row">
           <InfoCard icon="vehicle" label={copy.progress} value={percent !== null ? `${percent}%` : "—"}>

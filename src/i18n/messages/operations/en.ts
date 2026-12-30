@@ -128,7 +128,7 @@ export const operations: OperationsMessages = {
   },
   hold: {
     reason: "Why this task comes first",
-    reasonPlaceholder: "Write why another task is more urgent…",
+    reasonPlaceholder: "Write why another task is more urgent, or record it…",
     startsNow: "Your current task is paused and resumes by itself. Its paused time is not counted.",
     submit: "Send",
     submitting: "Sending…",
@@ -162,7 +162,7 @@ export const operations: OperationsMessages = {
     editSaving: "Saving…",
     editSaved: "Changes saved.",
     errors: {
-      reason: "Choose the time and write the reason (2 to 500 characters).",
+      reason: "Choose the time, then write the reason (2 to 500 characters) or record it.",
       voice: "The recording could not be saved: it is invalid or larger than 5 MB. Delete it and record again.",
       notFound: "This task no longer exists.",
       notActive: "This task is no longer in progress.",

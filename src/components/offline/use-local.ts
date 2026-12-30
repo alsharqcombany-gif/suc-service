@@ -6,6 +6,7 @@ import type { AssignedTask } from "@/features/assignments/model";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import type { NewOp } from "@/features/offline/client/db";
 import { endOwnTrip, startOwnTrip, type MyTripActionResult } from "@/features/trips/actions";
+import { startTripWithVoice } from "@/features/trips/start-with-voice";
 import type { MyTrip } from "@/features/trips/model";
 import { getOfflineState, noteActiveTrip, type SaveOptions } from "@/features/offline/client/engine";
 import { fileUrl, fileUrlsVersion, showFiles, subscribeFileUrls } from "@/features/offline/client/file-urls";
@@ -22,15 +23,15 @@ import { useOffline } from "./offline-provider";
 type TripFailure = Extract<MyTripActionResult, { ok: false }>;
 export type TripChanged = Readonly<{ ok: true; saved: boolean }> | (TripFailure & Readonly<{ message?: string }>);
 
-/** Starts the person's own trip; on the device when there is no connection. `view`: what the pages show of it until the server has it. */
-export function useStartTrip(): (input: Readonly<Record<string, unknown>>, view: Partial<Pick<MyTrip, "plate" | "vehicleId" | "destination" | "cardNumber">>) => Promise<TripChanged> {
+/** Starts the person's own trip; on the device when there is no connection. `view`: what the pages show of it until the server has it. `voice`: the recorded reason. */
+export function useStartTrip(): (input: Readonly<Record<string, unknown>>, view: Partial<Pick<MyTrip, "plate" | "vehicleId" | "destination" | "cardNumber">>, voice?: Blob | null) => Promise<TripChanged> {
   const record = useRecord();
-  return useCallback(async (input, view) => {
+  return useCallback(async (input, view, voice = null) => {
     if (!record) {
-      const result = await startOwnTrip(input).catch((): MyTripActionResult => ({ ok: false, error: "failed" }));
+      const result = await (voice ? startTripWithVoice(input, voice) : startOwnTrip(input)).catch((): MyTripActionResult => ({ ok: false, error: "failed" }));
       return result.ok ? { ok: true, saved: false } : result;
     }
-    const sent = await record([{ kind: "trip.start", entityId: crypto.randomUUID(), payload: { ...input }, view, label: [view.plate, view.destination].filter(Boolean).join(" → ") || null }], { draft: "trip.start" });
+    const sent = await record([{ kind: "trip.start", entityId: crypto.randomUUID(), payload: { ...input }, files: voice ? [{ field: "voice", blob: voice, name: "voice" }] : [], view, label: [view.plate, view.destination].filter(Boolean).join(" → ") || null }], { draft: "trip.start" });
     if (sent.ok) return { ok: true, saved: sent.saved };
     return { ok: false, error: sent.error as TripFailure["error"], message: sent.message, ...(typeof sent.details?.lastOdometerKm === "number" ? { lastOdometerKm: sent.details.lastOdometerKm } : {}) };
   }, [record]);
@@ -87,7 +88,7 @@ function useShown(): { shown: readonly OfflineOp[]; version: number } {
   const ops = offline?.state.ops;
   const dataAt = offline?.dataAt ?? 0;
   const shown = useMemo(() => (ops ? shownOps(ops, dataAt) : NONE), [ops, dataAt]);
-  useEffect(() => { if (ops) showFiles(shown.filter((op) => op.kind.startsWith("work.") || op.kind === "card.photo")); }, [ops, shown]);
+  useEffect(() => { if (ops) showFiles(shown.filter((op) => op.kind.startsWith("work.") || op.kind === "card.photo" || op.kind === "trip.start")); }, [ops, shown]);
   return { shown, version };
 }
 
@@ -109,9 +110,9 @@ export function useLocalReport(report: WorkReport): LocalReport {
 /** The person's trips with what was recorded on the device, and which one is open now. */
 export function useLocalTrips<T extends TripsShown | null | undefined>(data: T): T {
   const offline = useOffline();
-  const { shown } = useShown();
+  const { shown, version } = useShown();
   const userId = offline?.userId;
-  const local = useMemo(() => (data && userId ? overlayTrips(data, shown, userId) as T : data), [data, shown, userId]);
+  const local = useMemo(() => { void version; return data && userId ? overlayTrips(data, shown, userId, fileUrl) as T : data; }, [data, shown, userId, version]);
   const active = local?.activeTripId;
   // The route is kept for this trip while there is no connection.
   useEffect(() => { if (userId && active !== undefined) noteActiveTrip(active); }, [userId, active]);

@@ -13,7 +13,12 @@ import type { MyTripsData } from "@/features/trips/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
+import { Tile } from "@/components/worker/start-task-steps";
+import { CarPicture } from "@/components/worker/task-icons";
 import { fill, formatters } from "./format";
+import { TileField } from "./tile-field";
+import { NonePicture } from "./tile-icons";
+import { BranchPicture, WorkshopPicture } from "./trip-pictures";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { StopIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "./toast";
@@ -61,6 +66,8 @@ export function MyTripsWorkspace({ locale, messages, data: serverData, canStart 
   const [branchId, setBranchId] = useState("");
   const [vehicleId, setVehicleId] = useState("");
   const [cardId, setCardId] = useState("");
+  /** `branch:<id>` or `center:<id>`. */
+  const [destination, setDestination] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [confirm, confirmNode] = useConfirm();
@@ -93,13 +100,18 @@ export function MyTripsWorkspace({ locale, messages, data: serverData, canStart 
 
   async function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (destination === "") {
+      setError(text.chooseDestination);
+      document.getElementById("trip-destination")?.focus();
+      return;
+    }
     const values = Object.fromEntries(new FormData(event.currentTarget).entries());
     // Location (and Camera) are asked for only now, when the trip is started (user decision 2026-12-22).
     setError(null);
     const ready = await access?.prepareTrip();
     if (!ready?.ok) return setError(ready?.message ?? text.needLocation);
     const fix = ready.fix;
-    const [type, id] = String(values.destination ?? "").split(":");
+    const [type, id] = destination.split(":");
     startTransition(async () => {
       const zone = data.start.destinations.find((item) => item.type === type && item.id === id);
       const result = await startTrip({
@@ -119,6 +131,7 @@ export function MyTripsWorkspace({ locale, messages, data: serverData, canStart 
       setError(null);
       setVehicleId("");
       setCardId("");
+      setDestination("");
       toast.show(result.saved && offline ? offline.copy.saved.toast : text.started);
       refresh(true);
     });
@@ -158,28 +171,32 @@ export function MyTripsWorkspace({ locale, messages, data: serverData, canStart 
     return <option key={card.id} value={card.id}>MC-{card.number}{plate ? ` · ${plate}` : ""}</option>;
   };
 
+  const places = [...data.start.destinations.filter((zone) => zone.type === "branch"), ...data.start.destinations.filter((zone) => zone.type === "center")];
+  const vehicleAt = data.start.vehicles.findIndex((vehicle) => vehicle.id === vehicleId);
+  const chooseVehicle = (id: string) => { setVehicleId(id); setCardId(""); };
+
+  /** The destination and the vehicle are pressed on their pictures (user request 2026-12-30). */
   const startForm = (
     <form className="fleet-filters" onSubmit={(event) => void start(event)} aria-busy={pending || access?.locating || undefined}>
-      <FormDraft name="trip.start" state={{ vehicleId, cardId }} restore={(draft) => { setVehicleId(draft.vehicleId); setCardId(draft.cardId); }} />
-      <label className="field compact">
-        {text.destination}
-        <select className="select" name="destination" required defaultValue="">
-          <option value="" disabled>{text.chooseDestination}</option>
-          <optgroup label={text.branchGroup}>
-            {data.start.destinations.filter((zone) => zone.type === "branch").map((zone) => <option key={zone.id} value={`branch:${zone.id}`}>{tx(zone.name)}</option>)}
-          </optgroup>
-          <optgroup label={text.centerGroup}>
-            {data.start.destinations.filter((zone) => zone.type === "center").map((zone) => <option key={zone.id} value={`center:${zone.id}`}>{tx(zone.name)}</option>)}
-          </optgroup>
-        </select>
-      </label>
-      <label className="field compact">
-        {text.vehicle}
-        <select className="select" value={vehicleId} onChange={(event) => { setVehicleId(event.currentTarget.value); setCardId(""); }}>
-          <option value="">{text.noVehicle}</option>
-          {data.start.vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.plate}{vehicle.description ? ` · ${tx(vehicle.description)}` : ""}</option>)}
-        </select>
-      </label>
+      <FormDraft name="trip.start" state={{ vehicleId, cardId, destination }} restore={(draft) => {
+        setVehicleId(draft.vehicleId);
+        setCardId(draft.cardId);
+        if (places.some((zone) => `${zone.type}:${zone.id}` === draft.destination)) setDestination(draft.destination);
+      }} />
+      <TileField id="trip-destination" label={text.destination} required messages={messages} chosenAt={places.findIndex((zone) => `${zone.type}:${zone.id}` === destination)}
+        tiles={places.map((zone) => {
+          const value = `${zone.type}:${zone.id}`;
+          return <Tile key={value} picture={zone.type === "branch" ? <BranchPicture /> : <WorkshopPicture internal />} name={tx(zone.name)} chosen={value === destination} onPress={() => { setDestination(value); setError(null); }} />;
+        })}>
+        <input type="hidden" name="destination" value={destination} />
+      </TileField>
+      <TileField id="trip-vehicle" label={text.vehicle} messages={messages} chosenAt={vehicleAt + 1}
+        tiles={[
+          <Tile key="none" picture={<NonePicture />} name={text.noVehicle} chosen={vehicleId === ""} onPress={() => chooseVehicle("")} />,
+          ...data.start.vehicles.map((vehicle) => (
+            <Tile key={vehicle.id} picture={<CarPicture />} name={vehicle.plate} note={vehicle.description ? tx(vehicle.description) : null} chosen={vehicle.id === vehicleId} onPress={() => chooseVehicle(vehicle.id)} />
+          )),
+        ]} />
       <label className="field compact">
         {text.card}
         <select className="select" value={cardId} onChange={(event) => {

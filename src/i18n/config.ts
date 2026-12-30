@@ -22,6 +22,7 @@ export type AppPath =
   | "login"
   | "register"
   | "register-pending"
+  | "terms"
   | "account-profile"
   | "account-settings"
   | "account-sync"

@@ -64,6 +64,27 @@ test("direction or amount uncertain: unreadable, not guessed", () => {
   assert.deepEqual(parseBankSms("تم إيداع راتبك، شكرًا لك", linked, NOW), { kind: "unreadable" });
 });
 
+test("a refused operation moved no money: ignored", () => {
+  for (const text of [
+    "عملية مرفوضة: شراء\nبطاقة:5678\nمبلغ:SAR 90\nالسبب: رصيد غير كاف",
+    "لم تتم عملية الشراء بمبلغ 90 ريال بطاقة 5678 لعدم كفاية الرصيد",
+    "Your purchase of SAR 90 at NOON was declined. Card *5678",
+  ]) assert.deepEqual(parseBankSms(text, linked, NOW), { kind: "ignored", reason: "notTransaction" }, text);
+  // The advice line of a completed purchase is not a refusal.
+  assert.equal(transaction("شراء\nبطاقة:5678\nمبلغ:SAR 90\nإذا لم تتم العملية من قبلك اتصل بنا").direction, "out");
+});
+
+test("a purchase given back is money in", () => {
+  assert.equal(transaction("عملية شراء مستردة\nبطاقة:5678\nمبلغ:SAR 50\nلدى:NOON").direction, "in");
+  assert.equal(transaction("استرداد شراء\nبطاقة:5678\nمبلغ:SAR 50").direction, "in");
+  assert.equal(transaction("Purchase refund SAR 50 card *5678").direction, "in");
+});
+
+test("the new riyal sign", () => {
+  assert.equal(transaction("شراء\nبطاقة:5678\nمبلغ:\u20c1 60\nلدى:X").amount, "60.00");
+  assert.equal(transaction("شراء بطاقة 5678 بقيمة 1,060.50 \u20c1").amount, "1060.50");
+});
+
 test("helpers", () => {
   assert.equal(normalizeSms("\u200f مبلغ:  ١٬٢٠٠٫٥٠ \r\n SAR "), "مبلغ: 1,200.50\nSAR");
   assert.equal(toAmount("1,250.5"), "1250.50");

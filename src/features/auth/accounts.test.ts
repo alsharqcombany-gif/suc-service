@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { isSakakaBranchName, ROLE_KEYS } from "../../lib/roles";
 import { approvedAppMetadata, parseRegistrationDecision, validateRegistrationInput } from "../registration/model";
+import { TERMS_VERSION } from "../terms/content";
 import { isRequestableRole, MAX_ADMIN_ACCOUNTS, MAX_DEVELOPER_ACCOUNTS, REQUESTABLE_ROLES, resolveAccountStatus } from "./accounts";
 import { hasPermission, resolveRoleFromAppMetadata } from "./permissions";
 
-const form = { fullName: "Sara Ahmed", contact: "sara@example.com", password: "longenough1", confirmPassword: "longenough1", requestedRole: "worker", locale: "en" };
+const form = { fullName: "Sara Ahmed", contact: "sara@example.com", password: "longenough1", confirmPassword: "longenough1", requestedRole: "worker", terms: TERMS_VERSION, locale: "en" };
 const id = "3f1c2a9e-1b2c-4d5e-8f90-1234567890ab";
 
 describe("account requests", () => {
@@ -45,7 +46,7 @@ describe("account requests", () => {
   });
 
   it("an approved account is active with exactly the approved role", () => {
-    const meta = approvedAppMetadata({ role: "driver", username: "sara1", phone: null, reviewerId: id, now: new Date("2026-12-05T10:00:00Z") });
+    const meta = approvedAppMetadata({ role: "driver", username: "sara1", phone: null, reviewerId: id, now: new Date("2026-12-05T10:00:00Z"), terms: null });
     assert.equal(resolveRoleFromAppMetadata(meta), "driver");
     assert.equal(resolveAccountStatus(meta), "active");
   });

@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useRef, useState, type FormEvent } from "react";
 import { keepForm } from "@/components/layout/keep-form";
 import { REQUESTABLE_ROLES } from "@/features/auth/accounts";
 import { submitRegistrationRequest } from "@/features/registration/actions";
+import { TERMS_VERSION } from "@/features/terms/content";
 import { getLocalizedPath, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { AuthNotice } from "./auth-notice";
@@ -17,14 +18,15 @@ type RegistrationRequestFormProps = Readonly<{
 
 const notSent = (form: FormData) => {
   const read = (name: string) => String(form.get(name) ?? "");
-  return { error: "unavailable" as const, values: { fullName: read("fullName"), contact: read("contact"), requestedRole: read("requestedRole") } };
+  return { error: "unavailable" as const, values: { fullName: read("fullName"), contact: read("contact"), requestedRole: read("requestedRole"), terms: read("terms") } };
 };
 
 /**
  * Public registration request. Nothing is created but the request: the account
  * exists only after Admin approval. The username (employee ID) is assigned by
  * the system. The contact (email or mobile number) is never verified. The
- * requested role is informational; Admin assigns the role.
+ * requested role is informational; Admin assigns the role. It cannot be sent
+ * without agreement to the terms (user request 2026-12-30); the server checks.
  */
 export function RegistrationRequestForm({ locale, messages }: RegistrationRequestFormProps) {
   const auth = messages.auth;
@@ -36,9 +38,21 @@ export function RegistrationRequestForm({ locale, messages }: RegistrationReques
   const noContact = error === "contactRequired";
   const badPassword = missing || error === "passwordTooShort" || error === "passwordTooLong" || error === "passwordMismatch" || error === "weakPassword";
 
+  const terms = auth.registration.terms;
+  const agree = useRef<HTMLInputElement>(null);
+  const [notAgreed, setNotAgreed] = useState(false);
+
+  /** Said here, before anything is sent: an answer from the server would empty the two password fields. */
+  function checkTerms(event: FormEvent) {
+    if (agree.current?.checked) return;
+    event.preventDefault();
+    setNotAgreed(true);
+    agree.current?.focus();
+  }
+
   return (
     <>
-      <form className="form-stack" action={action} aria-label={auth.registration.title} noValidate>
+      <form className="form-stack" action={action} onSubmit={checkTerms} aria-label={auth.registration.title} noValidate>
         {error && <AuthNotice tone="danger">{auth.errors[error]}</AuthNotice>}
         <input type="hidden" name="locale" value={locale} />
         <label className="field">
@@ -67,6 +81,12 @@ export function RegistrationRequestForm({ locale, messages }: RegistrationReques
             ))}
           </select>
         </label>
+        <div className="terms-agree">
+          {/* Only the box agrees; the words open the terms (user request 2026-12-30), in a tab of their own: nothing typed here is lost. */}
+          <label className="terms-box"><input key={`terms-${values?.terms ?? ""}-${error ?? ""}`} ref={agree} id="register-terms" type="checkbox" name="terms" value={TERMS_VERSION} defaultChecked={values?.terms === TERMS_VERSION} onChange={() => setNotAgreed(false)} aria-labelledby="register-terms-link" aria-invalid={notAgreed || error === "termsRequired" || undefined} aria-describedby={notAgreed ? "register-terms-missing" : undefined} required /></label>
+          <a id="register-terms-link" href={getLocalizedPath(locale, "terms")} target="_blank" rel="noopener">{terms.agree}</a>
+          {notAgreed ? <p className="terms-missing" id="register-terms-missing" role="alert">{auth.errors.termsRequired}</p> : null}
+        </div>
         <button className="btn primary block" type="submit" disabled={pending} aria-busy={pending || undefined}>
           {pending ? auth.pending : auth.registration.submit}
         </button>

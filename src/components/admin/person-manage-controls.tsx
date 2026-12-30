@@ -13,7 +13,8 @@ import type { BranchOption } from "@/data/branch-directory";
 import type { ShiftOption } from "@/features/availability/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
-import type { ProfileBranchRule } from "@/lib/roles";
+import { ASSIGNABLE_ROLES, isAssignableRole } from "@/features/auth/accounts";
+import { profileBranchRule, type SystemRoleKey } from "@/lib/roles";
 import { SAUDI_TIME_ZONE } from "@/components/fleet/format";
 import { useContentText } from "@/components/i18n/content-text";
 
@@ -22,10 +23,10 @@ type Result = PersonWorkResult | AccountActionResult;
 
 /**
  * Admin controls on a branch team member's profile (user request 2026-12-23), at the inline end of the
- * header card: Edit (work data only: branch, shift, supervised vehicles), Remove from branch, Suspend /
+ * header card: Edit (work data only: role, branch, shift, supervised vehicles), Remove from branch, Suspend /
  * Restore, Delete (scheduled 30 days ahead). Every action is authorized and checked again on the server.
  */
-export function PersonManageControls({ locale, messages, branchId, userId, name, backHref, branchRule, homeBranchId, branches, shifts, shiftId, vehicles, account, accountUnknown, protectedAccount }: Readonly<{
+export function PersonManageControls({ locale, messages, branchId, userId, name, backHref, role, homeBranchId, branches, shifts, shiftId, vehicles, account, accountUnknown, protectedAccount }: Readonly<{
   locale: Locale;
   messages: Messages;
   branchId: string;
@@ -33,8 +34,8 @@ export function PersonManageControls({ locale, messages, branchId, userId, name,
   name: string;
   /** Where to go once the person is no longer on this branch's team. */
   backHref: string;
-  /** null: the account has no role (nothing about its branch can be chosen). */
-  branchRule: ProfileBranchRule | null;
+  /** null: the account has no role (nothing about its role or branch can be chosen). */
+  role: SystemRoleKey | null;
   homeBranchId: string | null;
   branches: readonly BranchOption[] | null;
   shifts: readonly ShiftOption[] | null;
@@ -53,9 +54,14 @@ export function PersonManageControls({ locale, messages, branchId, userId, name,
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const blocked = account !== null;
+  /** The role picked in the form; the branch field follows it. */
+  const [pickedRole, setPickedRole] = useState(role);
+  const roleEditable = !protectedAccount && isAssignableRole(role);
+  const branchRule = pickedRole ? profileBranchRule(pickedRole) : null;
 
   function open(next: Dialog) {
     setError(null);
+    setPickedRole(role);
     setDialog(next);
   }
 
@@ -74,9 +80,11 @@ export function PersonManageControls({ locale, messages, branchId, userId, name,
   function submitEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const nextRole = form.get("role");
     const branch = form.get("branch");
     const shift = form.get("shift");
     perform(() => updatePersonWork(branchId, userId, {
+      role: typeof nextRole === "string" ? nextRole : undefined,
       branch: typeof branch === "string" ? branch : undefined,
       shift: typeof shift === "string" && shift ? shift : undefined,
       vehicles: vehicles ? form.getAll("vehicles").filter((value): value is string => typeof value === "string") : undefined,
@@ -135,6 +143,16 @@ export function PersonManageControls({ locale, messages, branchId, userId, name,
         <form onSubmit={submitEdit} aria-busy={pending || undefined}>
           <fieldset className="fleet-fieldset" disabled={pending}>
           <p className="notice tone-info">{copy.editNote}</p>
+          {roleEditable ? (
+            <label className="field">
+              <span className="field-label">{copy.role}</span>
+              <select className="input" name="role" value={pickedRole ?? ""} onChange={(event) => { if (isAssignableRole(event.target.value)) setPickedRole(event.target.value); }} disabled={pending}>
+                {ASSIGNABLE_ROLES.map((key) => <option key={key} value={key}>{messages.navigation.roles[key]}</option>)}
+              </select>
+              <span className="field-hint">{copy.roleHint}</span>
+            </label>
+          ) : null}
+          {pickedRole !== role ? <p className="notice tone-warning" role="status">{copy.roleSignOut}{branchRule === "required" ? null : ` ${copy.roleLeavesTeam}`}</p> : null}
           <label className="field">
             <span className="field-label">{copy.branch}</span>
             {!branchEditable ? <span className="field-hint">{copy.branchFixed}</span> : branches === null ? <span className="field-hint">{copy.branchUnavailable}</span> : (

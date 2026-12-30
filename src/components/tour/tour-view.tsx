@@ -8,8 +8,8 @@ import type { Locale } from "@/i18n/config";
 import { loadTourMessages, type TourMessages } from "@/i18n/messages/tour";
 import type { Messages } from "@/i18n/types";
 import { isPhoneFixed, missingDetail, profileView } from "./profile-steps";
-import { appDialog, boxOf, bringIntoView, placeCard, prepareScreen, seen, visibleArea, type Box } from "./tour-screen";
-import { finishTour, giveUpTour, goToTourStep, isDrawerLayout, setTourOpen, type TourPage, type TourRun } from "./tour-store";
+import { appDialog, boxOf, bringIntoView, closeOpened, placeCard, prepareScreen, seen, visibleArea, type Box } from "./tour-screen";
+import { giveUpTour, goToTourStep, isDrawerLayout, setTourOpen, skipTour, type TourPage, type TourRun } from "./tour-store";
 import { greetingOf, TourWords } from "./tour-words";
 
 /** Only the steps on the example task need it; without it they are explained in words alone. */
@@ -292,6 +292,11 @@ function TourStage({ run, pageReady, words, locale, messages, name, rtl }: Reado
     goToTourStep(run.index - 1);
   }
 
+  function leave() {
+    closeOpened(step);
+    skipTour();
+  }
+
   const problem = ready ? shown.problem : null;
   const lines = words.steps[problem ?? (step.id === "phone" && shown?.phoneFixed ? "phoneFixed" : step.id)];
   const greeting = step.id === "hello" ? greetingOf(words.greeting, name) : null;
@@ -311,13 +316,15 @@ function TourStage({ run, pageReady, words, locale, messages, name, rtl }: Reado
       {ready ? null : <span className="tour-wait" role="status"><span className="sr-only">{words.wait}</span></span>}
       <section ref={card} data-step={ready ? step.id : undefined} className={`tour-card${ready ? "" : " is-moving"}`} data-fit="full" tabIndex={-1} role={modal ? undefined : "dialog"} aria-labelledby={`${id}-title`} aria-describedby={`${id}-text`}>
         <div className="tour-progress" hidden={step.id === "hello"} role="progressbar" aria-label={words.progress} aria-valuemin={1} aria-valuemax={total} aria-valuenow={number}><span style={{ inlineSize: `${(number / total) * 100}%` }} /></div>
-        {run.mode === "replay" ? <div className="tour-card-head"><button type="button" className="btn sm secondary" onClick={finishTour}>{words.close}</button></div> : null}
+        {run.mode === "replay" || (run.index > 0 && !last) ? <div className="tour-card-head"><button type="button" className="btn sm secondary" onClick={leave}>{run.mode === "replay" ? words.close : words.skip}</button></div> : null}
         <TourWords id={id} lines={lines} title={greeting} messages={messages} />
         {missing ? <p className="notice tone-danger" role="alert">{missing}</p> : null}
         {step.press && !problem ? <p className="tour-press">{words.press}</p> : null}
         <div className="tour-actions">
           {step.press ? null : <button ref={forward} type="button" className="btn primary" onClick={next}>{last ? words.finish : run.index === 0 ? words.start : words.next}</button>}
           {run.index > 0 ? <button type="button" className="btn secondary" onClick={back}>{words.back}</button> : null}
+          {/* The first screen asks one thing: start or skip, two buttons of one size, skip in red (user request 2026-12-30). */}
+          {run.index === 0 && run.mode === "first" ? <button type="button" className="btn danger" onClick={leave}>{words.skip}</button> : null}
         </div>
       </section>
     </>
@@ -328,7 +335,7 @@ function TourStage({ run, pageReady, words, locale, messages, name, rtl }: Reado
     <>
       {step.practice ? <Practice scene={step.practice} locale={locale} messages={messages} words={words.practice} /> : null}
       <dialog ref={dialog} className="suc-ds tour" aria-labelledby={`${id}-title`} aria-describedby={`${id}-text`}
-        // The tour has to be finished: Escape and Back do not close it.
+        // Only its own buttons end the tour: Escape and Back do not close it.
         {...{ closedby: "none" }} onCancel={(event) => event.preventDefault()} onClose={raise}>
         {content}
       </dialog>

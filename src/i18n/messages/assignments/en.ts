@@ -109,7 +109,7 @@ export const assignments: AssignmentMessages = {
     quarterHint: "Starts at once without approval the first time on this task; after that it needs approval.",
     quarterApproval: "Needs approval: the free 15 minutes on this task were used.",
     openEndedHint: "Needs approval from the Admin or Follow-up; the task stays on hold until you resume it.",
-    reasonPlaceholder: "Write why the task is on hold…",
+    reasonPlaceholder: "Write why the task is on hold, or record it…",
     onHold: "On hold until {time}",
     onHoldOpen: "On hold until resumed",
     added: "The task is on hold for 15 minutes.",

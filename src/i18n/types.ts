@@ -639,6 +639,8 @@ export type Messages = {
     noLocationsTitle: string;
     noLocationsDescription: string;
     mapAttribution: string;
+    /** A place written by hand above a map (2026-12-30). */
+    placeSearch: Record<"label" | "placeholder" | "finding" | "found" | "notFound" | "outside" | "failed" | "results", string>;
   };
   reportsPage: {
     description: string;
@@ -1340,6 +1342,8 @@ export type Messages = {
       backToLogin: string;
       note: string;
       approvalNote: string;
+      /** Agreement to the terms. `agree` is said beside the box and opens their page. */
+      terms: Record<"agree" | "title" | "arabicOnly", string>;
     };
     login: {
       title: string;

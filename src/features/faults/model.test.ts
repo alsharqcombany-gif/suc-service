@@ -28,6 +28,8 @@ test("the reason is required: trimmed, 2–1000 characters, line breaks kept", (
   assert.deepEqual(parseFaultDescription(" x "), { ok: false, error: "invalidDescription" });
   assert.deepEqual(parseFaultDescription("a".repeat(1001)), { ok: false, error: "invalidDescription" });
   assert.deepEqual(parseFaultDescription(undefined), { ok: false, error: "invalidDescription" });
+  assert.deepEqual(parseFaultDescription("", true), { ok: true, value: null }, "a recorded reason needs no text");
+  assert.deepEqual(parseFaultDescription("صوت في الفرامل", true), { ok: true, value: null }, "a recording takes the text's place");
 });
 
 test("database refusals map to their errors", () => {

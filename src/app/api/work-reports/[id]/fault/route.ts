@@ -13,7 +13,7 @@ const STATUS: Partial<Record<FaultError, number>> = {
 const refuse = (error: FaultError) => NextResponse.json({ error }, { status: STATUS[error] ?? 400, headers: noStore });
 
 /**
- * «اكتشاف عطل» (2026-12-22). Multipart `category`, `description` and an optional `voice`: reports a fault on
+ * «اكتشاف عطل» (2026-12-22). Multipart `category` and the reason, as `description` or as a recording (`voice`, which replaces the text): reports a fault on
  * the Worker's own task in progress (`work:submit`). The task's type decides whether the task ends as
  * transferred to maintenance; the vehicle's supervisor is warned. Photos follow one by one
  * (`POST /api/vehicle-faults/[id]/photos`). Answers `{ faultId, transferred }`.
@@ -33,11 +33,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   const category = form.get("category");
   if (!isUuid(category)) return refuse("invalidCategory");
-  const description = parseFaultDescription(form.get("description"));
-  if (!description.ok) return refuse(description.error);
   const voice = form.get("voice");
   if (voice !== null && !(voice instanceof File)) return refuse("invalidVoice");
   if (voice && voice.size > VOICE_MAX_BYTES) return refuse("voiceTooLarge");
+  const description = parseFaultDescription(form.get("description"), voice !== null);
+  if (!description.ok) return refuse(description.error);
 
   try {
     const result = await createFaultReport(auth.user.id, id, {

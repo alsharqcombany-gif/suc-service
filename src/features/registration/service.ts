@@ -2,6 +2,7 @@ import type { AuditEventInput } from "../audit/types";
 import { ROLE_BY_KEY, type SystemRoleKey } from "../../lib/roles";
 import type { RequestableRole } from "../auth/accounts";
 import type { Locale } from "../../i18n/config";
+import { TERMS_VERSION } from "../terms/content";
 import {
   APPROVAL_CLAIM_TTL_MS,
   approvedAppMetadata,
@@ -29,8 +30,8 @@ export type StoredRegistrationRequest = Readonly<{
   createdAt: string;
 }>;
 
-/** A claimed request carries the password hash and device token hash; listings never do. */
-export type ClaimedRegistrationRequest = StoredRegistrationRequest & Readonly<{ passwordHash: string; deviceTokenHash: string | null }>;
+/** A claimed request carries the password hash and device token hash; listings never do. `termsVersion`: null when sent before the terms were asked for. */
+export type ClaimedRegistrationRequest = StoredRegistrationRequest & Readonly<{ passwordHash: string; deviceTokenHash: string | null; termsVersion: string | null }>;
 
 /**
  * Persistence for `registration_requests`. Every method that changes state must
@@ -51,6 +52,8 @@ export interface RegistrationRepository {
     locale: Locale;
     /** SHA-256 of the submitting browser's device cookie (see `device.ts`); null when none. */
     deviceTokenHash: string | null;
+    /** The version of the terms agreed to, at `now`. */
+    termsVersion: string;
     now: Date;
   }): Promise<{ status: "created"; username: string } | { status: "duplicate" }>;
   /** Open requests (pending or being approved), oldest first, without password hashes. */
@@ -170,7 +173,7 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
      * database assigns the username (employee ID).
      */
     async submit(
-      raw: { fullName: string; contact: string; password: string; confirmPassword: string; requestedRole: string; locale: string },
+      raw: { fullName: string; contact: string; password: string; confirmPassword: string; requestedRole: string; terms: string; locale: string },
       client: { ip: string | null },
       device: { tokenHash: string | null } = { tokenHash: null },
     ): Promise<SubmitResult> {
@@ -195,6 +198,7 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
           requestedRole: input.requestedRole,
           locale: input.locale,
           deviceTokenHash: device.tokenHash,
+          termsVersion: TERMS_VERSION,
           now: clock(),
         });
         return { ok: true, username: inserted.status === "created" ? inserted.username : null };
@@ -272,7 +276,7 @@ export function createRegistrationService(deps: RegistrationServiceDeps) {
           passwordHash: request.passwordHash,
           fullName: request.fullName,
           locale: request.locale,
-          appMetadata: approvedAppMetadata({ role: decision.role, username: request.username, phone: request.phone, reviewerId: reviewer.id, now }),
+          appMetadata: approvedAppMetadata({ role: decision.role, username: request.username, phone: request.phone, reviewerId: reviewer.id, now, terms: request.termsVersion ? { version: request.termsVersion, at: request.createdAt } : null }),
         });
         if (!created.ok) {
           await release();

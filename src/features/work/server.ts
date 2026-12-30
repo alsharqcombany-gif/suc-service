@@ -15,7 +15,7 @@ import { loadTaskTypeImages } from "@/features/excellence/task-type-images";
 import { accountLabel } from "@/features/auth/display-name";
 import { avatarUrlOf } from "@/features/avatars/model";
 import {
-  AUTO_CLOSE_TIMES, defaultPhotoMinimums, detectVoiceType, durationMinutes, isWashTaskType, MAX_PHOTOS, parseFinishInput, parseTaskEdit, SUBMITTED_STATUSES, summarizeToday, TASK_TYPES, VOICE_MAX_BYTES, WORK_STATUSES,
+  AUTO_CLOSE_TIMES, defaultPhotoMinimums, detectVoiceType, durationMinutes, isWashTaskType, MAX_PHOTOS, parseFinishInput, photoLimit, parseTaskEdit, SUBMITTED_STATUSES, summarizeToday, TASK_TYPES, VOICE_MAX_BYTES, WORK_STATUSES,
   type ConditionItem, type ConditionValue, type FuelLevel, type ReviewError, type StartInput, type TaskType, type PhotoMinimums, type TaskTypeNames, type TaskTypeOption,
   type PhotoPhase, type WorkDecision, type WorkError, type WorkerDashboardData, type WorkerSummary, type WorkReport, type WorkStatus,
   REVIEW_PAGE, readingsAsked, recentVehiclesFirst, takeReadings, usualTypesFirst, type OwnHabit, type ReadingRule, type TaskReadings,
@@ -451,7 +451,8 @@ export async function startTask(workerId: string, branchId: string | null, input
   const { data, error } = await client.from("worker_work_reports").insert({
     worker_id: workerId,
     vehicle_id: vehicleId,
-    title: input.title,
+    // Written or recorded, never both.
+    title: voice ? null : input.title,
     task_type: input.taskType,
     participant_ids: input.participantIds,
     car_wash_participants: input.carWashNames,
@@ -539,7 +540,7 @@ export async function addTaskPhoto(workerId: string, reportId: string, phase: Ph
     if ((earlier.data ?? []).length > 0) return { ok: true, count: await photoCount(client, reportId, phase) };
   }
   if (task.status !== "in_progress") return { ok: false, error: "notActive" };
-  if (await photoCount(client, reportId, phase) >= MAX_PHOTOS) return { ok: false, error: "tooManyPhotos" };
+  if (await photoCount(client, reportId, phase) >= photoLimit(taskMinimums(task)[phase])) return { ok: false, error: "tooManyPhotos" };
 
   const failed = await putFile(client, PHOTO_BUCKET, path, bytes, type.contentType);
   if (failed) throw new WorkStoreError("upload", failed);
@@ -554,7 +555,7 @@ export async function addTaskPhoto(workerId: string, reportId: string, phase: Ph
 }
 
 /**
- * "Finish": checks the task's photo minimums on each side (before and after), records the server's time and
+ * "Finish": checks that each side (before and after) has the photos the task asks for (`addTaskPhoto` takes no more), records the server's time and
  * the calculated duration (without time on hold), and sends the task to review. The conditional
  * update (status = in_progress) makes a double finish or a finish racing a
  * cancel safe; the database re-checks the photo count and the inspection.

@@ -148,7 +148,7 @@ export async function loadFaultBasics(locale: Locale): Promise<FaultBasics> {
  * database transaction (which also ends the task when its type says "transfer", and warns the supervisor).
  * The recording is removed again when the report is refused.
  */
-export async function createFaultReport(workerId: string, reportId: string, input: Readonly<{ categoryId: string; description: string; voice: Uint8Array | null }>): Promise<Result<{ faultId: string; transferred: boolean }>> {
+export async function createFaultReport(workerId: string, reportId: string, input: Readonly<{ categoryId: string; description: string | null; voice: Uint8Array | null }>): Promise<Result<{ faultId: string; transferred: boolean }>> {
   const client = createSupabaseAdminClient();
   if (syncContext()?.replay) {
     // Reported by an earlier request whose answer was lost.
@@ -247,7 +247,7 @@ const REPORT_COLUMNS = [
 
 type ReportRow = {
   id: string; vehicle_id: string; branch_id: string; report_id: string | null; reporter_id: string; category_names: FaultCategoryNames;
-  level: FaultLevel; description: string; voice_path: string | null; transferred: boolean; supervisor_id: string | null;
+  level: FaultLevel; description: string | null; voice_path: string | null; transferred: boolean; supervisor_id: string | null;
   card_id: string | null; created_at: string;
   vehicle: { plate_number: string } | null; branch: { name: string } | null;
   task: { task_type: string | null; task_type_names: Record<Locale, string> | null } | null;

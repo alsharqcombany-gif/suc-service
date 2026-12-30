@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type DragEvent, type MouseEvent } from "react";
 import { fill } from "@/components/fleet/format";
 import { PHOTO_MAX_BYTES } from "@/features/photos/model";
-import { MAX_PHOTOS, type PhotoPhase, type WorkError, type WorkReport } from "@/features/work/model";
+import { photoLimit, type PhotoPhase, type WorkError, type WorkReport } from "@/features/work/model";
 import { CameraCapture, cameraSupported } from "@/components/media/camera-capture";
 import { compressImage } from "@/components/media/compress-image";
 import { PhotoPreview } from "@/components/media/photo-preview";
@@ -49,10 +49,12 @@ export function useTaskPhotos(report: WorkReport, messages: Messages, setError: 
 
   /** Resolves when these photos are done. */
   function addPhotos(phase: PhotoPhase, files: File[]): Promise<void> {
-    const accepted = files.slice(0, Math.max(0, MAX_PHOTOS - taken.current[phase]));
+    // Photos on the device that the server does not have yet count too.
+    const used = Math.max(taken.current[phase], record ? local[phase === "before" ? "beforePhotoUrls" : "afterPhotoUrls"].length : 0);
+    const accepted = files.slice(0, Math.max(0, photoLimit(report.minPhotos[phase]) - used));
     if (accepted.length === 0) return queue.current;
     if (progress.current.total === 0) setError(null);
-    taken.current[phase] += accepted.length;
+    taken.current[phase] = used + accepted.length;
     progress.current.total += accepted.length;
     setUploading({ phase, ...progress.current });
     queue.current = queue.current.then(() => upload(phase, accepted));
@@ -124,13 +126,13 @@ type FieldProps = Readonly<{
   messages: Messages;
   /** Dropzone heading, e.g. "Add photos before starting". */
   title: string;
-  /** Photos needed on this side; 0 = optional. null = task type not chosen yet. */
+  /** Photos needed on this side, exactly this many; 0 = optional. null = task type not chosen yet. */
   min: number | null;
   count: number;
   previews: readonly string[];
   /** Requirement line (always shown when given, so the layout never shifts). */
   hint?: string;
-  /** Most photos on this side; null = no limit. Defaults to the work-report limit. */
+  /** Most photos on this side; null = no limit. Defaults to the number needed (`photoLimit`). */
   max?: number | null;
   busyLabel: string | null;
   disabled?: boolean;
@@ -158,7 +160,7 @@ function watchPointer(onChange: () => void) {
  * count lines always keep their space. The chosen photos show inside the box itself, after a tile that adds
  * more (user request 2026-12-29); the tile goes once the side is full.
  */
-export function TaskPhotoField({ messages, title, min, count, previews, hint, max = MAX_PHOTOS, busyLabel, disabled, onFiles, onRemove }: FieldProps) {
+export function TaskPhotoField({ messages, title, min, count, previews, hint, max = photoLimit(min), busyLabel, disabled, onFiles, onRemove }: FieldProps) {
   const copy = messages.monitor.work;
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -174,10 +176,16 @@ export function TaskPhotoField({ messages, title, min, count, previews, hint, ma
   const blocked = disabled || (max !== null && count >= max);
   const hasPhotos = previews.length > 0;
   const reachedMax = max !== null && count >= max;
+  /** Photos of the last choice that were over the limit: said, not dropped in silence. */
+  const [leftOut, setLeftOut] = useState(0);
+  const over = max !== null && onRemove ? Math.max(0, count - max) : 0;
+  const limitNote = over > 0 ? fill(copy.photosOver, { max: max ?? 0, count: over }) : reachedMax && leftOut > 0 ? fill(copy.photosLeftOut, { max: max ?? 0, count: leftOut }) : null;
   const status = required ? fill(copy.photosProgress, { count, min: min ?? 0 }) : min === 0 ? `${fill(copy.photosCount, { count })} · ${copy.optional}` : fill(copy.photosCount, { count });
 
   function take(list: FileList | null | undefined) {
-    const files = [...(list ?? [])].filter((file) => ACCEPTED.includes(file.type)).slice(0, max === null ? undefined : Math.max(0, max - count));
+    const chosen = [...(list ?? [])].filter((file) => ACCEPTED.includes(file.type));
+    const files = chosen.slice(0, max === null ? undefined : Math.max(0, max - count));
+    setLeftOut(chosen.length - files.length);
     if (files.length > 0) onFiles(files);
   }
 
@@ -235,10 +243,10 @@ export function TaskPhotoField({ messages, title, min, count, previews, hint, ma
             {title}{required ? <> <span className="required">*</span></> : null}
           </strong>
           {hasPhotos ? null : <span>{busyLabel ?? (touch && !cameraFailed ? copy.captureHint : copy.dropHint)}</span>}
-          <small className={`task-drop-meta${required && count < (min ?? 0) ? " is-short" : ""}`}>
-            {hint ? `${status} · ${hint}` : status}
+          <small className={`task-drop-meta${(required && count < (min ?? 0)) || limitNote ? " is-short" : ""}`} role={limitNote ? "status" : undefined}>
+            {limitNote ? `${status} · ${limitNote}` : hint ? `${status} · ${hint}` : status}
           </small>
-          {hasPhotos ? null : <small className="task-drop-meta">{max === null ? copy.dropFormatsAny : fill(copy.dropFormats, { max })}</small>}
+          {hasPhotos ? null : <small className="task-drop-meta">{max === null || required ? copy.dropFormatsAny : fill(copy.dropFormats, { max })}</small>}
         </label>
         <input ref={inputRef} id={inputId} className="sr-only" type="file" accept={ACCEPTED.join(",")} capture="environment" multiple onChange={choose} disabled={blocked} />
         {hasPhotos ? (
@@ -279,7 +287,7 @@ export function TaskPhotoField({ messages, title, min, count, previews, hint, ma
         onClose={closeCamera}
         onProblem={() => { setCameraFailed(true); inputRef.current?.click(); }}
         guidance={<div className="camera-shots">
-          <p role="status">{full ? copy.captureLimit : shots.length === 0 ? copy.captureEmpty : required ? fill(copy.photosProgress, { count: total, min: min ?? 0 }) : fill(copy.photosCount, { count: total })}</p>
+          <p role="status">{full ? (required ? fill(copy.captureComplete, { count: total }) : copy.captureLimit) : shots.length === 0 ? copy.captureEmpty : required ? fill(copy.photosProgress, { count: total, min: min ?? 0 }) : fill(copy.photosCount, { count: total })}</p>
           <div className="camera-shots-strip">
             {shots.map((shot, index) => (
               <figure key={shot.url} className="work-photo-thumb">

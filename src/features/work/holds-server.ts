@@ -31,14 +31,14 @@ export function reportHoldError(source: string, error: unknown) {
   }));
 }
 
-/** Recordings added to a reason (migration 20261224120000), served through short-lived signed URLs. */
+/** Recorded reasons (migration 20261224120000), served through short-lived signed URLs. */
 const VOICE_BUCKET = "worker-work-voice";
 const SIGNED_URL_SECONDS = 300;
 
 type Client = ReturnType<typeof createSupabaseAdminClient>;
-type HoldRow = { report_id: string | null; assigned_task_id: string | null; reason: string; voice_path?: string | null; decided_by: string | null; needs_approval: boolean; status: HoldStatus; requested_at: string; started_at: string | null; ends_at: string | null; ended_at: string | null; open_ended: boolean; priority_task_id: string | null; priority_report: { status: string } | null; priority_task: { status: string } | null };
+type HoldRow = { report_id: string | null; assigned_task_id: string | null; reason: string | null; voice_path?: string | null; decided_by: string | null; needs_approval: boolean; status: HoldStatus; requested_at: string; started_at: string | null; ends_at: string | null; ended_at: string | null; open_ended: boolean; priority_task_id: string | null; priority_report: { status: string; completed_at: string | null } | null; priority_task: { status: string; completed_at: string | null } | null };
 
-const HOLD_COLUMNS = "report_id,assigned_task_id,reason,voice_path,decided_by,needs_approval,status,requested_at,started_at,ends_at,ended_at,open_ended,priority_task_id,priority_report:worker_work_reports!work_task_holds_priority_report_id_fkey(status),priority_task:assigned_tasks!work_task_holds_priority_task_id_fkey(status)";
+const HOLD_COLUMNS = "report_id,assigned_task_id,reason,voice_path,decided_by,needs_approval,status,requested_at,started_at,ends_at,ended_at,open_ended,priority_task_id,priority_report:worker_work_reports!work_task_holds_priority_report_id_fkey(status,completed_at),priority_task:assigned_tasks!work_task_holds_priority_task_id_fkey(status,completed_at)";
 
 /** Whether the task a pause made room for is still open; null when there is none. */
 function priorityOf(row: HoldRow): Hold["priority"] {
@@ -65,7 +65,7 @@ export async function loadHolds(client: Client, ids: readonly string[], column: 
   ]);
   const holds = new Map<string, Hold[]>();
   for (const row of rows) {
-    const hold: Hold = { reason: row.reason, voiceUrl: voices.urls.get(row.voice_path ?? "") ?? null, voiceGone: voices.gone.has(row.voice_path ?? ""), decidedBy: row.decided_by ? names?.get(row.decided_by)?.name ?? "—" : null, needsApproval: row.needs_approval, status: row.status, requestedAt: row.requested_at, startedAt: row.started_at, endsAt: row.ends_at, endedAt: row.ended_at, openEnded: row.open_ended, byAdmin: row.priority_task_id !== null && !row.needs_approval, priority: priorityOf(row) };
+    const hold: Hold = { reason: row.reason, voiceUrl: voices.urls.get(row.voice_path ?? "") ?? null, voiceGone: voices.gone.has(row.voice_path ?? ""), decidedBy: row.decided_by ? names?.get(row.decided_by)?.name ?? "—" : null, needsApproval: row.needs_approval, status: row.status, requestedAt: row.requested_at, startedAt: row.started_at, endsAt: row.ends_at, endedAt: row.ended_at, openEnded: row.open_ended, byAdmin: row.priority_task_id !== null && !row.needs_approval, priority: priorityOf(row), priorityDoneAt: priorityOf(row) === "done" ? (row.priority_report ?? row.priority_task)?.completed_at ?? null : null };
     const key = row[column];
     if (key) holds.set(key, [...(holds.get(key) ?? []), hold]);
   }
@@ -86,10 +86,10 @@ export async function addHold(workerId: string, reportId: string, reason: string
 }
 
 /**
- * As `addHold` (own task) or `holdAssignment` (assigned task), with a recording added to the reason. The file is stored
+ * As `addHold` (own task) or `holdAssignment` (assigned task), with a recording in place of the written reason (user request 2026-12-30). The file is stored
  * first and removed again when the hold is refused; the database applies the same rules in one transaction.
  */
-export async function addHoldWithVoice(actorId: string, task: Readonly<{ kind: "work" | "assigned"; id: string }>, reason: string, openEnded: boolean, voice: Uint8Array): Promise<Change<{ outcome: "granted" | "requested" }>> {
+export async function addHoldWithVoice(actorId: string, task: Readonly<{ kind: "work" | "assigned"; id: string }>, openEnded: boolean, voice: Uint8Array): Promise<Change<{ outcome: "granted" | "requested" }>> {
   const type = voice.byteLength > 0 && voice.byteLength <= VOICE_MAX_BYTES ? detectVoiceType(voice) : null;
   if (!type) return { ok: false, error: "voice" };
   const client = createSupabaseAdminClient();
@@ -97,7 +97,7 @@ export async function addHoldWithVoice(actorId: string, task: Readonly<{ kind: "
   const upload = await client.storage.from(VOICE_BUCKET).upload(path, voice, { contentType: type.contentType, upsert: false });
   if (upload.error) throw new HoldStoreError("voiceUpload", upload.error.name);
   const { data, error } = await client.rpc("work_hold_add_voice", {
-    p_report: task.kind === "work" ? task.id : null, p_task: task.kind === "assigned" ? task.id : null, p_actor: actorId, p_reason: reason, p_open_ended: openEnded,
+    p_report: task.kind === "work" ? task.id : null, p_task: task.kind === "assigned" ? task.id : null, p_actor: actorId, p_reason: null, p_open_ended: openEnded,
     p_voice_path: path, p_voice_content_type: type.contentType, p_voice_size: voice.byteLength,
   });
   if (error) {
@@ -137,7 +137,7 @@ export async function listHoldRequests(viewerId: string, now: number = Date.now(
     (columns) => client.from("work_task_holds").select(columns).eq("status", "requested").neq("worker_id", viewerId).order("requested_at").limit(200));
   if (error) throw new HoldStoreError("requests", error.code);
   type Task = { title?: string | null; description?: string; vehicle: { plate_number: string } | null } | null;
-  const rows = (data ?? []) as unknown as { id: string; report_id: string | null; assigned_task_id: string | null; worker_id: string; reason: string; voice_path?: string | null; open_ended: boolean; requested_at: string; report: Task; assigned: Task }[];
+  const rows = (data ?? []) as unknown as { id: string; report_id: string | null; assigned_task_id: string | null; worker_id: string; reason: string | null; voice_path?: string | null; open_ended: boolean; requested_at: string; report: Task; assigned: Task }[];
   if (rows.length === 0) return [];
   const ids = (key: "report_id" | "assigned_task_id") => rows.map((row) => row[key]).filter((id): id is string => id !== null);
   const [people, holds, assignedHolds, voices] = await Promise.all([

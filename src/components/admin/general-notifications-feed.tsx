@@ -103,7 +103,7 @@ export function describe(item: FeedItem, messages: Messages, locale: Locale, tra
       // A task notification stores only the task's text: say what it is, the text below.
       if (item.entityType === "assigned_task") return { title: copy.taskAssignedTitle, description: [tx(item.title), tx(item.body)].filter(Boolean).join(" · ") };
       // A fault report (2026-12-22) stores the plate as its title and the Worker's reason as its body.
-      if (item.entityType === "vehicle_fault") return { title: messages.faults.feed[item.priority === "urgent" ? "critical" : "normal"].replace("{plate}", item.title), description: tx(item.body) ?? "" };
+      if (item.entityType === "vehicle_fault") return { title: messages.faults.feed[item.priority === "urgent" ? "critical" : "normal"].replace("{plate}", item.title), description: tx(item.body) ?? messages.faults.report.voice };
       // Periodic service reminders (2026-12-29): keys, with the plate and the kilometres.
       const service = serviceNotice(item.title, item.body);
       if (service) return { title: messages.vehicleService.feed[service.kind].replace("{plate}", () => service.plate), description: messages.vehicleService.feed[service.kind === "due" ? "dueHint" : "soonHint"].replace("{km}", number.format(service.km)) };

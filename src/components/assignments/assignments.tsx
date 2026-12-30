@@ -62,7 +62,7 @@ function holdLine(task: AssignedTask, messages: Messages, format: ReturnType<typ
   const ops = messages.operations.hold;
   const state = task.hold.paused ? (task.hold.until ? fill(copy.onHold, { time: format.time(task.hold.until) }) : copy.onHoldOpen)
     : task.hold.requested ? ops.pending : task.hold.rejected ? ops.rejected : null;
-  const reason = task.hold.paused || task.hold.requested ? fill(ops.reasonLine, { reason: tx(task.hold.entries.at(-1)?.reason) ?? "—" }) : null;
+  const reason = task.hold.paused || task.hold.requested ? fill(ops.reasonLine, { reason: tx(task.hold.entries.at(-1)?.reason) ?? messages.faults.report.voice }) : null;
   const used = task.hold.count > 0 ? fill(ops.summary, { count: format.number(task.hold.count), minutes: format.number(task.hold.minutes) }) : null;
   return [state, reason, used].filter(Boolean).join(" · ") || null;
 }
@@ -439,6 +439,8 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
     {/* Beside the form, not inside it: its buttons never submit the task. The position is asked for only by its button. */}
     <LocationDialog
       open={open && choosingPlace}
+      locale={locale}
+      branchId={branchId}
       messages={messages}
       labels={{ title: copy.form.locationTitle, hint: copy.form.locationDialogHint, picked: copy.form.locationPicked, submit: copy.form.locationUse }}
       initial={location}
@@ -596,7 +598,7 @@ export function MyAssignmentsPanel({ tasks: serverTasks, userId, locale, message
     if (!holding || pending) return;
     const reason = new FormData(event.currentTarget).get("reason");
     const task = holding;
-    changeHold(task, () => voice ? sendHoldWithVoice("assigned", task.id, String(reason ?? ""), openEnded, voice) : holdMyTask(task.id, reason, openEnded));
+    changeHold(task, () => voice ? sendHoldWithVoice("assigned", task.id, openEnded, voice) : holdMyTask(task.id, reason, openEnded));
   }
 
   function advance(task: AssignedTask) {

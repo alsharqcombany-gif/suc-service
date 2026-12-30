@@ -53,6 +53,10 @@ export type MyTrip = Readonly<{
   /** Trip reason (Driver trips since 2026-12-12); null for other trips. `purposeNote` is the written reason for "other". */
   purpose: TripPurpose | null;
   purposeNote: string | null;
+  /** The reason for "other" when it was recorded (2026-12-30): signed, short-lived. */
+  purposeVoiceUrl?: string | null;
+  /** The recording's file was deleted after 90 days. */
+  purposeVoiceGone?: boolean;
   status: TripStatus;
   remainingM: number | null;
   speedMps: number | null;
@@ -201,13 +205,23 @@ export const ODOMETER_MAX_KM = 9_999_999;
  */
 export const TRIP_PURPOSES = ["client_delivery", "client_pickup", "branch_transfer", "to_workshop", "from_workshop", "fuel_wash", "errand", "other"] as const;
 export type TripPurpose = (typeof TRIP_PURPOSES)[number];
+/**
+ * The reasons a new trip offers: "transfer between branches" does not exist in the work (user decision 2026-12-30).
+ * It stays in the list above for the trips already recorded with it and for those stored on a phone before the change.
+ */
+export type OfferedTripPurpose = Exclude<TripPurpose, "branch_transfer">;
+export const OFFERED_TRIP_PURPOSES = TRIP_PURPOSES.filter((purpose): purpose is OfferedTripPurpose => purpose !== "branch_transfer");
 export const PURPOSE_NOTE_MIN = 2;
 export const PURPOSE_NOTE_MAX = 200;
 
-/** The chosen reason and, for "other" only, its written text (trimmed, spaces collapsed); null when invalid. */
-export function parseTripPurpose(purpose: unknown, note: unknown): { purpose: TripPurpose; note: string | null } | null {
+/**
+ * The chosen reason and, for "other" only, its written text (trimmed, spaces collapsed); null when invalid.
+ * `recorded`: the reason was spoken (user request 2026-12-30), and the recording takes the text's place.
+ */
+export function parseTripPurpose(purpose: unknown, note: unknown, recorded = false): { purpose: TripPurpose; note: string | null } | null {
   if (!(TRIP_PURPOSES as readonly unknown[]).includes(purpose)) return null;
   if (purpose !== "other") return { purpose: purpose as TripPurpose, note: null };
+  if (recorded) return { purpose: "other", note: null };
   const text = (typeof note === "string" ? note.trim() : "").replace(/\s+/g, " ");
   return text.length < PURPOSE_NOTE_MIN || text.length > PURPOSE_NOTE_MAX ? null : { purpose: "other", note: text };
 }

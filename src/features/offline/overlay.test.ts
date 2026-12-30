@@ -50,14 +50,17 @@ test("what was sent is shown until the page was read after it, a refused one is 
 
 test("a trip started offline is the open one, and ends offline", () => {
   const start = op({ kind: "trip.start", entityId: "r1", payload: { odometer: "100" }, view: { plate: "ABC 1234", destination: "الرياض" } });
-  const running = overlayTrips(noTrips, [start], "u1");
+  const running = overlayTrips(noTrips, [start], "u1", urls);
   assert.equal(running.activeTripId, "r1");
   assert.equal(running.open[0].startOdometerKm, 100);
-  const done = overlayTrips(noTrips, [start, op({ kind: "trip.end", entityId: "r1", payload: { odometer: "140" } })], "u1");
+  assert.equal(running.open[0].purposeVoiceUrl, null);
+  const spoken = overlayTrips(noTrips, [{ ...start, files: [{ id: "v1", field: "voice", size: 9, type: "audio/webm", name: "voice" }] }], "u1", urls);
+  assert.equal(spoken.open[0].purposeVoiceUrl, `${urls(start.id)}#${start.id}`);
+  const done = overlayTrips(noTrips, [start, op({ kind: "trip.end", entityId: "r1", payload: { odometer: "140" } })], "u1", urls);
   assert.equal(done.activeTripId, null);
   assert.equal(done.ended, 1);
   assert.equal(done.page.items[0].endOdometerKm, 140);
-  assert.equal(overlayTrips(noTrips, [], "u1"), noTrips);
+  assert.equal(overlayTrips(noTrips, [], "u1", urls), noTrips);
 });
 
 test("a second edit of a card is based on the first, not on the old version", () => {

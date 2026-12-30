@@ -6,7 +6,7 @@ import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, ClipboardIcon, PlayIcon, PlusIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
 import { PlateInput } from "@/components/fleet/plate-input";
-import { isHandover, MAX_PHOTOS, NEW_VEHICLE, photoRuleText, readingsAsked, taskTypeName, type TaskType, type TaskTypeOption, type WorkError } from "@/features/work/model";
+import { isHandover, NEW_VEHICLE, photoLimit, photoRuleText, readingsAsked, taskTypeName, type TaskType, type TaskTypeOption, type WorkError } from "@/features/work/model";
 import type { NewOp } from "@/features/offline/client/db";
 import type { Locale } from "@/i18n/config";
 import type { BranchChoice, ParticipantChoice, VehicleChoice } from "@/features/work/server";
@@ -42,6 +42,8 @@ export function useStartTaskDialog({ locale, messages, vehicles, participants, b
   const [busy, setBusy] = useState(false);
   /** On the device, and closed; the form stays until the server has answered. */
   const [sending, setSending] = useState(false);
+  /** Said already when it was kept on the device: without a connection the answer after it must not say something else. */
+  const told = useRef(false);
   /** Closed by the person: what was chosen goes with it (user request 2026-12-29). A browser that closes by itself still loses nothing. */
   const closed = useRef(false);
   const setShown = (shown: boolean) => { closed.current = !shown; setOpen(shown); };
@@ -78,18 +80,21 @@ export function useStartTaskDialog({ locale, messages, vehicles, participants, b
             onCancel={() => setShown(false)}
             discarded={() => closed.current}
             onStored={() => {
+              told.current = true;
               setSending(true);
               setOpen(false);
               toast.show(offline && !offline.state.online ? offline.copy.saved.toast : messages.monitor.work.started);
             }}
             onRefused={() => {
+              told.current = false;
               setSending(false);
               setShown(true);
             }}
             onStarted={(missingBefore) => {
               setSending(false);
               setOpen(false);
-              if (!sending) toast.show(missingBefore ? messages.monitor.work.startedMissingBefore : messages.monitor.work.started);
+              if (!told.current) toast.show(missingBefore ? messages.monitor.work.startedMissingBefore : messages.monitor.work.started);
+              told.current = false;
               refresh(true);
             }}
           />
@@ -114,7 +119,10 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
   const [taskType, setTaskType] = useState<TaskType>("");
   const [chosen, setChosen] = useState<string[]>([]);
   // A vehicle id, "" (none chosen) or NEW_VEHICLE (plate and branch typed in place).
-  const [vehicle, setVehicle] = useState("");
+  const [picked, setVehicle] = useState("");
+  /** No vehicle to press: the plate is typed from the start, with nothing to go back to (user request 2026-12-30). A list that could not be loaded (null) is not an empty one. */
+  const noVehicles = vehicles?.length === 0 && Boolean(branches?.length);
+  const vehicle = noVehicles ? NEW_VEHICLE : picked;
   const [newPlate, setNewPlate] = useState("");
   const [before, setBefore] = useState<{ blob: Blob; url: string }[]>([]);
   const [preparing, setPreparing] = useState(false);
@@ -178,7 +186,7 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
       const compressed = await Promise.all(files.map((file) => compressImage(file).catch(() => null)));
       const shrunk = compressed.filter((blob): blob is File => blob !== null);
       if (shrunk.length < files.length) setError(copy.errors.invalidFile);
-      const added = shrunk.slice(0, Math.max(0, MAX_PHOTOS - before.length)).map((blob) => ({ blob, url: URL.createObjectURL(blob) }));
+      const added = shrunk.slice(0, Math.max(0, photoLimit(min) - before.length)).map((blob) => ({ blob, url: URL.createObjectURL(blob) }));
       localUrls.current.push(...added.map((photo) => photo.url));
       setBefore((current) => [...current, ...added]);
     } finally {
@@ -201,6 +209,8 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
     }
     const data = new FormData(event.currentTarget);
     if (min !== null && before.length < min) return setError(copy.errors.beforePhotosRequired);
+    // Photos taken for one type of task, then another type chosen that asks for fewer.
+    if (before.length > photoLimit(min)) return setError(fill(copy.photosOver, { max: photoLimit(min), count: before.length - photoLimit(min) }));
     setBusy(true);
     setError(null);
     if (record) {
@@ -263,7 +273,7 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
         {/* The dialog keeps one size; only this part scrolls (user request 2026-12-29). */}
         <div className="task-scroll">
           <div className="task-rows">
-            <FormDraft name="work.start" state={{ taskType, vehicle, newPlate, chosen, photos: before.map((photo) => photo.blob) }} restore={restore} discarded={discarded} />
+            <FormDraft name="work.start" state={{ taskType, vehicle: picked, newPlate, chosen, photos: before.map((photo) => photo.blob) }} restore={restore} discarded={discarded} />
             <StepRow id="type" title={copy.steps.chooseType} required>
               <TypePicker messages={messages} locale={locale} types={taskTypes ?? []} chosen={taskType} onChange={chooseType} />
             </StepRow>
@@ -274,8 +284,8 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
                 <VehiclePicker messages={messages} vehicles={vehicles} canAdd={Boolean(branches && branches.length > 0)} chosen={vehicle} onChange={chooseVehicle} />
                 {vehicle === NEW_VEHICLE ? (
                   <div className="task-new-vehicle">
-                    <PlateInput id="task-new-plate" name="newPlate" label={copy.newVehicle.plate} copy={messages.fleet.plateInput} defaultValue={newPlate} onChange={setNewPlate} autoFocus={!newPlate} />
-                    <button type="button" className="task-new-vehicle-back" onClick={() => setVehicle("")} aria-label={copy.newVehicle.back} title={copy.newVehicle.back}><CloseIcon size={16} /></button>
+                    <PlateInput id="task-new-plate" name="newPlate" label={copy.newVehicle.plate} copy={messages.fleet.plateInput} defaultValue={newPlate} onChange={(value) => { setNewPlate(value); setVehicle(NEW_VEHICLE); }} autoFocus={picked === NEW_VEHICLE && !newPlate} />
+                    {noVehicles ? null : <button type="button" className="task-new-vehicle-back" onClick={() => setVehicle("")} aria-label={copy.newVehicle.back} title={copy.newVehicle.back}><CloseIcon size={16} /></button>}
                     {/* The vehicle joins the account's own branch, so there is nothing to choose (user request 2026-12-23); only a Car Wash has several (Sakaka). The server checks it again. */}
                     {branches?.length === 1 ? <input type="hidden" name="newBranchId" value={branches[0].id} /> : (
                       <select className="select" name="newBranchId" required defaultValue="" aria-label={copy.newVehicle.branch}>

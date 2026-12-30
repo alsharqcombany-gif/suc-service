@@ -7,6 +7,7 @@ import { fill, formatters } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, StopIcon } from "@/components/fleet/modal-icons";
 import { TRIP_TONE } from "@/components/fleet/tones";
+import { VoiceNote } from "@/components/media/voice-note";
 import { useToast } from "@/components/fleet/toast";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { DriverAddTripButton } from "./driver-start-trip";
@@ -193,7 +194,8 @@ export function TripLines({ trip, messages, format, task, compact }: Readonly<{
   const odometer = trip.startOdometerKm === null ? null
     : trip.endOdometerKm === null ? fill(copy.odometerOpen, { start: format.number(trip.startOdometerKm) })
       : fill(copy.odometer, { start: format.number(trip.startOdometerKm), end: format.number(trip.endOdometerKm) });
-  const reason = trip.purpose === "other" ? tx(trip.purposeNote) : trip.purpose ? copy.purposes[trip.purpose] : null;
+  // A recorded reason (2026-12-30) has no text: the kind of reason is named and the recording is under the lines.
+  const reason = trip.purpose === "other" ? tx(trip.purposeNote) ?? copy.purposes.other : trip.purpose ? copy.purposes[trip.purpose] : null;
   const lines = [
     fill(copy.route, { from: tx(trip.origin) ?? copy.startPoint, to: tx(trip.destination) ?? "—" }),
     reason ? fill(copy.purposeLine, { reason }) : null,
@@ -201,10 +203,12 @@ export function TripLines({ trip, messages, format, task, compact }: Readonly<{
     trip.cardNumber !== null ? fill(copy.card, { number: String(trip.cardNumber) }) : null,
     task ? fill(copy.task, { description: task }) : null,
   ].filter((line): line is string => Boolean(line));
-  if (compact) return <>{lines.map((line) => <small key={line}>{line}</small>)}</>;
+  const voice = <VoiceNote url={trip.purposeVoiceUrl ?? null} gone={trip.purposeVoiceGone} label={copy.purpose} messages={messages} />;
+  if (compact) return <>{lines.map((line) => <small key={line}>{line}</small>)}{voice}</>;
   return (
     <div className="row-text fleet-panel-note">
       {lines.map((line, index) => index === 0 ? <strong key={line}>{line}</strong> : <small key={line}>{line}</small>)}
+      {voice}
     </div>
   );
 }

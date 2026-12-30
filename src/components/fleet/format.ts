@@ -45,3 +45,6 @@ export function toLocalInput(iso: string | null): string {
 export function toDateInput(iso: string | null): string {
   return toLocalInput(iso).slice(0, 10);
 }
+
+/** A name with Arabic letters is read from the right even when it begins with a Latin word ("SUC تأجير سيارات"). */
+export const nameDirection = (name: string): "rtl" | "auto" => (/[\u0600-\u06ff]/.test(name) ? "rtl" : "auto");

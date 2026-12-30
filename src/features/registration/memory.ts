@@ -13,7 +13,7 @@ import type { AccountGateway, ClaimedRegistrationRequest, RegistrationRepository
 
 type Row = {
   -readonly [K in keyof StoredRegistrationRequest]: StoredRegistrationRequest[K];
-} & { passwordHash: string; deviceTokenHash: string | null; claimedBy: string | null; claimedAt: Date | null };
+} & { passwordHash: string; deviceTokenHash: string | null; termsVersion: string | null; claimedBy: string | null; claimedAt: Date | null };
 
 type Handoff = { outcome: "approved" | "rejected"; userId: string | null; expiresAt: Date; consumedAt: Date | null };
 
@@ -47,6 +47,7 @@ export class InMemoryRegistrationRepository implements RegistrationRepository {
       phone: input.phone,
       passwordHash: input.passwordHash,
       deviceTokenHash: input.deviceTokenHash,
+      termsVersion: input.termsVersion,
       requestedRole: input.requestedRole,
       locale: input.locale,
       createdAt: input.now.toISOString(),

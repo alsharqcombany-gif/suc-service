@@ -94,6 +94,11 @@ export function prepareScreen(step: RoleTourStep, press: (control: HTMLElement |
   return true;
 }
 
+/** Skipped or closed in the middle: the form or menu the tour opened does not stay behind, ready to be sent. */
+export function closeOpened(step: RoleTourStep) {
+  if (step.open) prepareScreen({ ...step, open: undefined }, (control, how = (target) => target.click()) => { if (control) how(control); });
+}
+
 const EDGE = 12;
 /** Enough of a long control to see what it is. */
 const LEGIBLE = 80;

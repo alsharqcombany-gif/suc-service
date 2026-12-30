@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { accountErrorOf, type AccountError } from "@/features/accounts/model";
 import { loadAccountResponsibilities } from "@/features/accounts/server";
+import { isAssignableRole, type AssignableRole } from "@/features/auth/accounts";
 import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
 import { authorize, serverBranchId } from "@/features/auth/session";
 import { findShiftChoice } from "@/features/availability/model";
@@ -10,24 +12,25 @@ import { isBranchTeamMember } from "@/features/branches/profiles";
 import { loadBranchOptions } from "@/features/branches/server";
 import { isUuid } from "@/features/maintenance/model";
 import { defaultLocale } from "@/i18n/config";
-import { profileBranchRule } from "@/lib/roles";
+import { profileBranchRule, SAKAKA_ALL_BRANCHES_LABEL } from "@/lib/roles";
 import { inChunks } from "@/lib/supabase/in-chunks";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 /**
  * The Admin edits a branch team member's work data, or removes them from the branch (user request
- * 2026-12-23). Work data only: their branch, shift and supervised vehicles. Personal data (name, age,
- * phone, email, ID) and the job title (their role) stay the person's or the account review's.
+ * 2026-12-23). Work data only: their role (user request 2026-12-30), branch, shift and supervised vehicles.
+ * Personal data (name, age, phone, email, ID) stays the person's.
  *
  * `accounts:manage` (Admin only). Every check is repeated here; the page's choices are not trusted.
  * The steps are separate writes (the branch lives in Auth metadata): everything is validated first,
  * then the shift, the vehicles and the branch are written; a failure part-way is reported as `failed`
- * and the page shows what was saved.
+ * and the page shows what was saved. A new role and its branch are one database transaction, which checks
+ * everything again and signs the person out (`account_set_role`, migration 20261230210000).
  */
 
 export type PersonWorkError =
   | "forbidden" | "notOnTeam" | "invalidBranch" | "invalidShift" | "invalidVehicles"
-  | "openWork" | "leadsBranch" | "vehiclesElsewhere" | "notRemovable" | "failed";
+  | "openWork" | "leadsBranch" | "vehiclesElsewhere" | "stillSupervises" | "notRemovable" | "failed" | AccountError;
 export type PersonWorkResult = { ok: true; movedTo?: string | null } | { ok: false; error: PersonWorkError };
 
 type Admin = ReturnType<typeof createSupabaseAdminClient>;
@@ -76,11 +79,11 @@ function revalidate() {
 }
 
 /**
- * `branch`: a branch id, "" for none (only where a branch is optional), or undefined to keep it.
+ * `role`: the new role, or undefined to keep it. `branch`: a branch id, "" for none (only where a branch is optional), or undefined to keep it.
  * `shift`: the id of a `ShiftChoice`, or undefined to keep it. `vehicles`: the ids of this branch's vehicles the
  * person supervises (Maintenance Supervisors only), or undefined to keep them.
  */
-export async function updatePersonWork(branchId: unknown, userId: unknown, input: { branch?: unknown; shift?: unknown; vehicles?: unknown }): Promise<PersonWorkResult> {
+export async function updatePersonWork(branchId: unknown, userId: unknown, input: { role?: unknown; branch?: unknown; shift?: unknown; vehicles?: unknown }): Promise<PersonWorkResult> {
   const auth = await authorize("accounts:manage");
   if (!auth.ok) return { ok: false, error: "forbidden" };
   if (!isUuid(branchId) || !isUuid(userId)) return { ok: false, error: "notOnTeam" };
@@ -95,6 +98,13 @@ export async function updatePersonWork(branchId: unknown, userId: unknown, input
     if (!role) return { ok: false, error: "notOnTeam" };
 
     // ── Validate everything first ──
+    let nextRole: AssignableRole | null = null;
+    if (input.role !== undefined && input.role !== role) {
+      // Never to or from Admin and Developer.
+      if (!isAssignableRole(role) || !isAssignableRole(input.role)) return { ok: false, error: "invalidRole" };
+      nextRole = input.role;
+    }
+
     const shift = input.shift === undefined || input.shift === "" ? null
       : findShiftChoice(await listWorkShifts(), input.shift) ?? false;
     if (shift === false) return { ok: false, error: "invalidShift" };
@@ -113,7 +123,7 @@ export async function updatePersonWork(branchId: unknown, userId: unknown, input
       };
     }
 
-    const rule = profileBranchRule(role);
+    const rule = profileBranchRule(nextRole ?? role);
     const home = serverBranchId(user.app_metadata);
     let move: { id: string; name: string } | null | undefined;
     if (input.branch !== undefined && (rule === "required" || rule === "optional")) {
@@ -131,12 +141,20 @@ export async function updatePersonWork(branchId: unknown, userId: unknown, input
         if (!branch) return { ok: false, error: "invalidBranch" };
         move = branch;
       }
-    } else if (input.branch !== undefined && typeof input.branch === "string" && input.branch.toLowerCase() !== (home ?? "")) {
+    } else if (nextRole === null && input.branch !== undefined && typeof input.branch === "string" && input.branch.toLowerCase() !== (home ?? "")) {
       // Car Wash (every Sakaka branch) and office roles have no branch to choose.
       return { ok: false, error: "invalidBranch" };
     }
 
-    if (move !== undefined) {
+    if (nextRole !== null) {
+      if (rule === "required" && !move && home === null) return { ok: false, error: "invalidBranch" };
+      const open = await loadAccountResponsibilities(person);
+      if (open.tasks + open.trips + open.work > 0) return { ok: false, error: "openWork" };
+      if (open.branches > 0) return { ok: false, error: "leadsBranch" };
+      // Vehicles belong to a Maintenance Supervisor: each is released in the form, or given to another first.
+      if ((vehicles?.take.length ?? 0) > 0 || open.vehicles > (vehicles?.release.length ?? 0)) return { ok: false, error: "stillSupervises" };
+      if (open.balance !== 0) return { ok: false, error: "balance" };
+    } else if (move !== undefined) {
       if (await hasOpenWork(person)) return { ok: false, error: "openWork" };
       // A branch they lead stays theirs until the branch is given another supervisor.
       const led = await client.from("branches").select("id").eq("supervisor_id", person).limit(10);
@@ -164,6 +182,20 @@ export async function updatePersonWork(branchId: unknown, userId: unknown, input
     if (vehicles && vehicles.take.length > 0) {
       const { error } = await inChunks(vehicles.take, (chunk) => client.from("vehicles").update({ supervisor_id: person }).in("id", chunk).eq("branch_id", pageBranch));
       if (error) throw new Error(`take vehicles failed (${error.code})`);
+    }
+    if (nextRole !== null) {
+      const { data, error } = await client.rpc("account_set_role", {
+        p_user: person, p_admin: auth.user.id, p_role: nextRole, p_branch: move ? move.id : home, p_all_sakaka: SAKAKA_ALL_BRANCHES_LABEL,
+      });
+      if (error) {
+        const code = accountErrorOf(error.message);
+        if (code === "failed") throw new Error(`role failed (${error.code})`);
+        revalidate();
+        return { ok: false, error: code };
+      }
+      revalidate();
+      // The branch team lists Supervisors, Workers and Drivers: with another role they are no longer on it.
+      return { ok: true, movedTo: rule === "required" ? (data as string | null) : null };
     }
     if (move !== undefined) await setHomeBranch(client, (await readUser(client, person)) ?? user, move);
     revalidate();

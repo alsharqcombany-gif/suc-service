@@ -254,7 +254,7 @@ describe("routes", () => {
   });
 
   it("treats only sign-in and password pages as public", () => {
-    for (const path of ["/start", "/login", "/forgot-password", "/reset-password", "/register", "/register/pending"]) {
+    for (const path of ["/start", "/login", "/forgot-password", "/reset-password", "/register", "/register/pending", "/terms"]) {
       assert.equal(isPublicPath(path), true, path);
     }
     for (const path of ["/", "/dashboards/admin", "/login/extra", "/roles/login", "/account", "/account/profile", "/account/settings", "/registration-requests", "/register/verify", "/trips"]) {
@@ -354,6 +354,7 @@ describe("clean routes", () => {
 
   it("treats sign-in pages, but not password reset, as signed-out only", () => {
     for (const path of ["/start", "/login", "/forgot-password", "/register", "/register/pending"]) assert.equal(isSignedOutPage(path), true, path);
+    assert.equal(isSignedOutPage("/terms"), false, "signed-in people may read the terms too");
     for (const path of ["/", "/reset-password", "/account/profile", "/login/extra", "/trips"]) assert.equal(isSignedOutPage(path), false, path);
   });
 

@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  AUTO_CLOSE_TIMES, detectVoiceType, durationMinutes, isWashTaskType, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoRuleText, parseDecision, parseFinishInput, finishReadingsAsked, readingsAsked, takeReadings, parseTaskEdit, parseReviewNote, parseReviewRating, parseStartInput,
-  isFinished, isSubmitted, reviewCursor, sortForReview, sortWorkers, summarizeToday, taskTime, TASK_TYPES, taskTypeName, RECENT_VEHICLES, recentVehiclesFirst, usualTypesFirst, type WorkReport, timeLeftMs } from "./model";
+  AUTO_CLOSE_TIMES, detectVoiceType, durationMinutes, isWashTaskType, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoLimit, photoRuleText, parseDecision, parseFinishInput, finishReadingsAsked, readingsAsked, takeReadings, parseTaskEdit, parseReviewNote, parseReviewRating, parseStartInput,
+  isFinished, isSubmitted, reviewCursor, sortForReview, sortWorkers, summarizeToday, taskTime, TASK_TYPES, taskTypeName, RECENT_VEHICLES, recentVehiclesFirst, usualTypesFirst, type WorkReport, closesInMs, timeLeftMs } from "./model";
 import { NO_HOLDS, summarizeHolds, type Hold } from "./holds";
 
 // 2026-12-07 12:00 Saudi time.
@@ -118,6 +118,13 @@ test("photo minimums follow the user's rules", () => {
   assert.equal(MIN_PHOTOS.standard_wash, 5);
   assert.equal(MIN_PHOTOS.other, 0);
   assert.equal(Object.keys(MIN_PHOTOS).length, TASK_TYPES.length);
+});
+
+test("a side takes exactly the photos the task asks for, and up to 20 where they are optional", () => {
+  assert.equal(photoLimit(5), 5);
+  assert.equal(photoLimit(1), 1);
+  assert.equal(photoLimit(0), 20);
+  assert.equal(photoLimit(null), 20);
 });
 
 test("finish: handover needs the full inspection; other types only notes", () => {
@@ -331,4 +338,23 @@ test("the countdown of a task stands still during a pause and ends at zero", () 
   assert.equal(left(30, [{ ...hold, endedAt: at(14) }]), 4, "ended earlier");
   assert.equal(left(500, [{ ...hold, endsAt: null, openEnded: true }]), 20, "open-ended");
   assert.equal(left(20, [{ ...hold, status: "requested", startedAt: null, endsAt: null }]), 10, "a request is not a pause");
+});
+
+test("a late task says how long until it closes by itself, pauses left out as the database leaves them out", () => {
+  const start = Date.parse("2026-12-30T08:00:00Z");
+  const at = (minutes: number) => new Date(start + minutes * 60_000).toISOString();
+  const closes = (minutes: number, holds: readonly Hold[] = [], allottedMinutes: number | null = 30) => {
+    const now = start + minutes * 60_000;
+    const ms = closesInMs({ startedAt: at(0), allottedMinutes, holds: summarizeHolds(holds, now) }, now);
+    return ms === null ? null : ms / 60_000;
+  };
+  const hold: Hold = { reason: "Parts", voiceUrl: null, needsApproval: false, decidedBy: null, status: "granted", requestedAt: at(10), startedAt: at(10), endsAt: at(25), endedAt: null, openEnded: false, byAdmin: false, priority: null };
+  assert.deepEqual([closes(-2), closes(0), closes(30), closes(89.5), closes(90), closes(200)], [90, 90, 60, 0.5, 0, 0]);
+  assert.equal(closes(12, [], null), null, "a task without a time never closes");
+  assert.deepEqual([closes(20, [hold]), closes(40, [hold])], [80, 65]);
+  assert.equal(closes(60, [{ ...hold, requestedAt: at(5) }]), 50, "from the moment it was asked for");
+  assert.equal(closes(60, [{ ...hold, priority: "open" }]), 80, "stands still while the higher-priority task is open");
+  assert.equal(closes(60, [{ ...hold, priority: "done", priorityDoneAt: at(35) }]), 55, "until that task is done");
+  assert.equal(closes(60, [hold, { ...hold, requestedAt: at(20), startedAt: at(20), endsAt: at(35) }]), 55, "an overlap counts once");
+  assert.equal(closes(60, [{ ...hold, status: "requested", startedAt: null, endsAt: null }]), 30, "a request is not a pause");
 });

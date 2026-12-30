@@ -6,16 +6,15 @@ import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, CheckIcon, SendIcon, WarningIcon } from "@/components/fleet/modal-icons";
 import { compressImage } from "@/components/media/compress-image";
-import { useVoiceRecorder } from "@/components/media/use-voice-recorder";
 import { loadFaultReportForm } from "@/features/faults/actions";
-import { FAULT_DESCRIPTION_MAX, FAULT_DESCRIPTION_MIN, FAULT_PHOTOS_MAX, faultCategoryName, type FaultError } from "@/features/faults/model";
+import { FAULT_DESCRIPTION_MAX, FAULT_PHOTOS_MAX, faultCategoryName, type FaultError } from "@/features/faults/model";
 import type { FaultForm } from "@/features/faults/server";
 import { PHOTO_MAX_BYTES } from "@/features/photos/model";
-import { VOICE_MAX_BYTES, VOICE_MAX_SECONDS, type WorkReport } from "@/features/work/model";
+import { VOICE_MAX_BYTES, type WorkReport } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
-import { ReasonComposer } from "./reason-composer";
 import { TaskPhotoField } from "./task-photos";
+import { DescriptionComposer } from "./voice-recorder";
 import { useContentText } from "@/components/i18n/content-text";
 import { useOffline } from "@/components/offline/offline-provider";
 import { FormDraft } from "@/components/offline/form-draft";
@@ -50,10 +49,10 @@ async function postPhoto(faultId: string, photo: File): Promise<boolean> {
 /**
  * «اكتشاف عطل» on the Worker's task in progress (user request 2026-12-22): the fourth button. It asks "Are you
  * sure?" (saying what happens to the task, as the Admin set for its type), then a form: category (sets the
- * Supervisor's alert level), reason (required), photos and a voice recording (optional). The report is sent
+ * Supervisor's alert level), reason (required, written or recorded) and photos (optional). The report is sent
  * first, then the photos one by one. Only for a task on a vehicle.
  */
-export function FaultReportButton({ report, locale, messages, disabled, example }: Readonly<{ report: WorkReport; locale: Locale; messages: Messages; disabled?: boolean; /** First-use tour: the form alone, open with this example. */ example?: FaultForm }>) {
+export function FaultReportButton({ report, locale, messages, disabled, example, exampleText }: Readonly<{ report: WorkReport; locale: Locale; messages: Messages; disabled?: boolean; /** First-use tour: the form alone, open with this example. */ example?: FaultForm; exampleText?: string }>) {
   const tx = useContentText();
   const copy = messages.faults;
   const text = copy.report;
@@ -73,8 +72,8 @@ export function FaultReportButton({ report, locale, messages, disabled, example 
   const [confirm, confirmNode] = useConfirm();
   const previews = useMemo(() => photos.map((file) => URL.createObjectURL(file)), [photos]);
   useEffect(() => () => previews.forEach((url) => URL.revokeObjectURL(url)), [previews]);
-  const recorder = useVoiceRecorder({ maxSeconds: VOICE_MAX_SECONDS, onChange: setVoice });
-  const recording = recorder.state === "recording";
+  const [recording, setRecording] = useState(false);
+  const [keptVoice, setKeptVoice] = useState<Readonly<{ voice: Blob }> | null>(null);
   const form = stage.kind === "form" ? stage.form : null;
   const plate = form?.plate ?? report.vehicle ?? "—";
 
@@ -113,12 +112,13 @@ export function FaultReportButton({ report, locale, messages, disabled, example 
     setCategoryId("");
     setPhotos([]);
     setVoice(null);
+    setKeptVoice(null);
+    setRecording(false);
     setStage({ kind: "form", form: loaded });
   }
 
   function close() {
     if (sending) return;
-    if (recording) recorder.remove();
     const sent = stage.kind === "sent";
     setStage({ kind: "closed" });
     // The task may have ended (transferred): the page shows what is current.
@@ -141,8 +141,9 @@ export function FaultReportButton({ report, locale, messages, disabled, example 
     const fields = new FormData(event.currentTarget);
     const data = new FormData();
     data.set("category", categoryId);
-    data.set("description", String(fields.get("description") ?? ""));
+    // Written or recorded: there is no text field while there is a recording.
     if (voice) data.set("voice", voice, "voice");
+    else data.set("description", String(fields.get("description") ?? ""));
     setSending(true);
     setError(null);
     if (record && offline) {
@@ -199,7 +200,7 @@ export function FaultReportButton({ report, locale, messages, disabled, example 
         ) : form ? (
           <form className="fleet-form" onSubmit={(event) => void submit(event)} aria-busy={sending || undefined}>
             <fieldset className="fleet-fieldset" disabled={sending}>
-              <FormDraft name={`work.fault:${report.id}`} state={{ photos, voice }} restore={(draft) => { setPhotos(draft.photos); recorder.load(draft.voice); }} />
+              <FormDraft name={`work.fault:${report.id}`} state={{ photos, voice }} restore={(draft) => { setPhotos(draft.photos); if (draft.voice) setKeptVoice({ voice: draft.voice }); }} />
               <label className="field">
                 <span className="field-label">{text.category} <span className="required">*</span></span>
                 <select className="select" name="category" required value={categoryId} onChange={(event) => setCategoryId(event.currentTarget.value)}
@@ -212,8 +213,8 @@ export function FaultReportButton({ report, locale, messages, disabled, example 
               </label>
               <div className="field">
                 <span className="field-label" id={`${titleId}-reason`}>{text.details} <span className="required">*</span></span>
-                <ReasonComposer messages={messages} labelId={`${titleId}-reason`} name="description" minLength={FAULT_DESCRIPTION_MIN} maxLength={FAULT_DESCRIPTION_MAX} placeholder={text.detailsPlaceholder}
-                  recorder={recorder} disabled={sending} invalid={error === copy.errors.invalidDescription} />
+                <DescriptionComposer messages={messages} labelId={`${titleId}-reason`} name="description" maxLength={FAULT_DESCRIPTION_MAX} placeholder={text.detailsPlaceholder} initialText={exampleText}
+                  disabled={sending} invalid={error === copy.errors.invalidDescription} onVoiceChange={setVoice} onRecordingChange={setRecording} restored={keptVoice} />
               </div>
               <TaskPhotoField messages={messages} title={text.photos} min={0} count={photos.length} previews={previews} max={FAULT_PHOTOS_MAX}
                 busyLabel={progress ? fill(text.uploading, { done: format.number(progress.done), total: format.number(progress.total) }) : null}

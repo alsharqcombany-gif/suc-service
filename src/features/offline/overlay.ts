@@ -96,21 +96,22 @@ export type LocalTrip = MyTrip & Readonly<{ onDevice?: boolean }>;
 export const tripNumber = (trip: Pick<MyTrip, "number">) => (trip.number > 0 ? ` · TR-${trip.number}` : "");
 
 /** A trip that was started on the device has no number yet: 0. */
-function tripStartedHere(op: OfflineOp): MyTrip {
+function tripStartedHere(op: OfflineOp, files: FileUrls): MyTrip {
   const view = (op.view ?? {}) as Partial<Pick<MyTrip, "plate" | "vehicleId" | "destination" | "cardNumber" | "origin">>;
   const odometer = Number(op.payload.odometer);
+  const voice = op.files.find((file) => file.field === "voice");
   return {
     id: op.entityId!, number: 0, travelerId: op.userId, traveler: "", isMine: true, vehicleId: view.vehicleId ?? null, plate: view.plate ?? null, vehicleDescription: null, vehicleStatus: null,
     cardId: text(op.payload.cardId), cardNumber: view.cardNumber ?? null, origin: view.origin ?? null, destination: view.destination ?? null, branchId: op.branchId, branchName: null,
     startedAt: iso(op.capturedAt), endedAt: null, expectedArrivalAt: null, startOdometerKm: op.payload.odometer && Number.isFinite(odometer) ? odometer : null, endOdometerKm: null, assignedTaskId: text(op.payload.taskId),
-    purpose: (text(op.payload.purpose) as MyTrip["purpose"]) ?? null, purposeNote: text(op.payload.purposeNote), status: "active", remainingM: null, speedMps: null, estimatedArrivalAt: null,
+    purpose: (text(op.payload.purpose) as MyTrip["purpose"]) ?? null, purposeNote: text(op.payload.purposeNote), purposeVoiceUrl: voice ? addressOf(op, voice.id, files, null) : null, status: "active", remainingM: null, speedMps: null, estimatedArrivalAt: null,
   };
 }
 
 export type TripsShown = Readonly<{ page: Readonly<{ items: MyTrip[]; hasMore: boolean; cursor: string | null }>; open: MyTrip[]; ended: number; activeTripId: string | null }>;
 
 /** The person's trips with those started and ended on the device; the same object when nothing here changes them. */
-export function overlayTrips<T extends TripsShown>(data: T, shown: readonly OfflineOp[], userId: string): T {
+export function overlayTrips<T extends TripsShown>(data: T, shown: readonly OfflineOp[], userId: string, files: FileUrls): T {
   const starts = shown.filter((op) => op.kind === "trip.start" && op.entityId !== null).sort((a, b) => b.seq - a.seq);
   const ends = new Map(shown.filter((op) => op.kind === "trip.end").map((op) => [op.entityId, op]));
   if (starts.length === 0 && ends.size === 0) return data;
@@ -125,7 +126,7 @@ export function overlayTrips<T extends TripsShown>(data: T, shown: readonly Offl
   const listed = new Set(data.page.items.map((trip) => trip.id));
   // A list of ended trips gets the one that ended here.
   const endedHere = data.open.filter((trip) => ends.has(trip.id) && !listed.has(trip.id));
-  const items = [...starts.filter((op) => !known.has(op.entityId!)).map(tripStartedHere), ...endedHere, ...data.page.items].map(change);
+  const items = [...starts.filter((op) => !known.has(op.entityId!)).map((op) => tripStartedHere(op, files)), ...endedHere, ...data.page.items].map(change);
   const openBefore = [...items.filter((trip) => !data.open.some((open) => open.id === trip.id) && !known.has(trip.id)), ...data.open.map(change)];
   const open = openBefore.filter((trip) => trip.endedAt === null);
   const mine = open.find((trip) => trip.id === data.activeTripId) ?? open.find((trip) => trip.travelerId === userId) ?? null;

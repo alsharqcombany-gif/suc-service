@@ -24,19 +24,21 @@ type Props = Readonly<{
   onTextChange?: () => void;
   onTextBlur?: () => void;
   onRecordingChange?: (recording: boolean) => void;
+  invalid?: boolean;
   /** The recording of an unfinished form, given back once. */
   restored?: Readonly<{ voice: Blob | null }> | null;
 }>;
 
 /**
- * A task's description or notes, WhatsApp style: a text box with a microphone icon at its
+ * A text that may be spoken instead (task description and notes, the reason of a hold, a fault or a trip), WhatsApp style: a text box with a microphone icon at its
  * inline end (far left in Arabic). Tap the mic to record (stops by itself at
  * VOICE_MAX_SECONDS), ■ to stop, then play it back or delete it with 🗑 to
- * type instead. While a recording exists the text is not sent. The box keeps
+ * type instead. Written or recorded, never both, everywhere in the app (user request
+ * 2026-12-30): the microphone is there only while nothing is written, and a recording takes the text's place. The box keeps
  * one height in every state so the fields below never move, and the
  * microphone is released as soon as recording stops or the form closes.
  */
-export function DescriptionComposer({ messages, labelId, disabled, onVoiceChange, name = "title", required = true, maxLength = TITLE_MAX, placeholder, initialText = "", savedUrl = null, onTextChange, onTextBlur, onRecordingChange, restored = null }: Props) {
+export function DescriptionComposer({ messages, labelId, disabled, onVoiceChange, name = "title", required = true, maxLength = TITLE_MAX, placeholder, initialText = "", savedUrl = null, onTextChange, onTextBlur, onRecordingChange, invalid = false, restored = null }: Props) {
   const copy = messages.monitor.work;
   const [text, setText] = useState(initialText);
   const { state, problem, seconds, url, start, stop, remove, load } = useVoiceRecorder({ maxSeconds: VOICE_MAX_SECONDS, onChange: onVoiceChange });
@@ -65,6 +67,7 @@ export function DescriptionComposer({ messages, labelId, disabled, onVoiceChange
               dir={text ? "auto" : undefined}
               placeholder={placeholder ?? copy.descriptionPlaceholder}
               aria-labelledby={labelId}
+              aria-invalid={invalid || undefined}
               disabled={disabled}
             />
             {text.trim() === "" ? (

@@ -69,12 +69,12 @@ export function TourPractice({ scene, locale, messages, words }: Readonly<{ scen
 
   // The example's own answers, in fields that keep their value themselves.
   useEffect(() => {
-    const answers: Readonly<Record<string, string>> = { reason: words.urgent, description: words.fault, odometer: String(ODOMETER.end) };
+    const answers: Readonly<Record<string, string>> = { odometer: String(ODOMETER.end) };
     for (const [name, value] of Object.entries(answers)) {
       const input = root.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(`dialog [name="${name}"]`);
       if (input) input.value = value;
     }
-  }, [scene, words]);
+  }, [scene]);
 
   return (
     <div ref={root} className={`suc-ds locale-${locale} sidebar-closed tour-practice`} inert>
@@ -91,9 +91,9 @@ export function TourPractice({ scene, locale, messages, words }: Readonly<{ scen
               <>
                 <ActiveReportCard report={report} behind={null} locale={locale} messages={messages} addTask={null}
                   actions={NO_ACTIONS} />
-                <HoldDialog open={scene === "hold"} title={holds.add} description={holds.startsNow} quarterHint={holds.quarterFree} openEndedHint={holds.openEndedHint} reasonPlaceholder={holds.reasonPlaceholder}
+                <HoldDialog open={scene === "hold"} title={holds.add} description={holds.startsNow} quarterHint={holds.quarterFree} openEndedHint={holds.openEndedHint} reasonPlaceholder={holds.reasonPlaceholder} exampleReason={words.urgent}
                   openEnded={false} onOpenEndedChange={nothing} error={null} pending={false} onSubmit={(event) => event.preventDefault()} onClose={nothing} messages={messages} />
-                {scene === "fault" ? <FaultReportButton report={report} locale={locale} messages={messages} example={fault} /> : null}
+                {scene === "fault" ? <FaultReportButton report={report} locale={locale} messages={messages} example={fault} exampleText={words.fault} /> : null}
                 <FinishTaskDialog messages={messages} report={scene === "finish" ? finished : null} onClose={nothing} onFinished={nothing} />
               </>
             )}

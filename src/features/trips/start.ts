@@ -4,6 +4,7 @@ import { loadTaskLock } from "@/features/availability/server";
 import { isUuid, normalizePlate } from "@/features/maintenance/model";
 import { noteDriverTripStarted, noteTripStarted, reportMaintenanceError } from "@/features/maintenance/server";
 import { eventNow, syncContext } from "@/features/offline/context";
+import { detectVoiceType, VOICE_MAX_BYTES } from "@/features/work/model";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { parseExpectedArrival, parseOdometer, parseTripDestination, parseTripPurpose, tripScopeOf } from "./model";
 import { reportTripsError, startMyTrip, type EndTripError, type StartTripError } from "./server";
@@ -13,9 +14,10 @@ export type MyTripActionResult = Readonly<{ ok: true } | { ok: false; error: Sta
 
 /**
  * Checks what the start form sent and starts the trip of a person already authorized for `trips:own` (the page's
- * action, and a start recorded on the device: `tripId` is then the id it was given there).
+ * action, and a start recorded on the device: `tripId` is then the id it was given there). `voice`: the reason for
+ * "other", spoken instead of written (Driver); ignored with any other reason.
  */
-export async function startTripOf(user: CurrentUser, input: unknown, tripId?: string): Promise<MyTripActionResult> {
+export async function startTripOf(user: CurrentUser, input: unknown, tripId?: string, voice: Uint8Array | null = null): Promise<MyTripActionResult> {
   if (!user.permissions.includes("tracking:report")) return { ok: false, error: "forbidden" };
   const source = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const destination = parseTripDestination(source.destination);
@@ -40,8 +42,10 @@ export async function startTripOf(user: CurrentUser, input: unknown, tripId?: st
   const actor = { id: user.id, unrestricted: user.role === "developer" };
   const scope = tripScopeOf(user.permissions, user.role);
   // Trip reason: required for Driver trips (2026-12-12), ignored for other scopes.
-  const purpose = scope === "driver" ? parseTripPurpose(source.purpose, source.purposeNote) : null;
+  const purpose = scope === "driver" ? parseTripPurpose(source.purpose, source.purposeNote, voice !== null) : null;
   if (scope === "driver" && !purpose) return { ok: false, error: "purpose" };
+  const recorded = purpose?.purpose === "other" ? voice : null;
+  if (recorded && (recorded.byteLength > VOICE_MAX_BYTES || !detectVoiceType(recorded))) return { ok: false, error: "voice" };
   try {
     const result = await startMyTrip(actor, destination, { lat: origin.lat, lng: origin.lng }, {
       vehicleId,
@@ -53,6 +57,7 @@ export async function startTripOf(user: CurrentUser, input: unknown, tripId?: st
       plate: scope === "driver" && taskId === null ? plate : null,
       branchId: user.branchId,
       purpose,
+      purposeVoice: recorded,
       tripId,
     }, scope);
     if (!result.ok) return result;

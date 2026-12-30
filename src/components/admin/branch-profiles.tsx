@@ -19,7 +19,6 @@ import { WorkReportDetails } from "@/components/worker/work-report-details";
 import { pickedChoice, shiftChoices, shiftOption } from "@/features/availability/model";
 import { PersonManageControls } from "@/components/admin/person-manage-controls";
 import { loadPersonManagement, type PersonManagement } from "@/features/branches/person-management";
-import { profileBranchRule } from "@/lib/roles";
 import { TranslatedContent } from "@/components/i18n/translated-content";
 
 /**
@@ -115,7 +114,7 @@ async function PersonProfile({ locale, messages, person, management }: Readonly<
           </div>
           {management ? (
             <PersonManageControls locale={locale} messages={messages} branchId={person.branchId} userId={member.id} name={member.name}
-              backHref={branchHref(person.branchId)} branchRule={person.systemRole ? profileBranchRule(person.systemRole) : null}
+              backHref={branchHref(person.branchId)} role={person.systemRole}
               homeBranchId={person.homeBranchId} branches={management.branches} shifts={shiftOptions} shiftId={choice?.id ?? null}
               vehicles={management.vehicles} account={management.account} accountUnknown={management.accountUnknown}
               protectedAccount={member.id === management.viewerId || person.systemRole === "developer"} />

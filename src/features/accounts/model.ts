@@ -11,7 +11,7 @@ export const ACCOUNT_REASON_MAX = 1000;
 
 export const ACCOUNT_ERRORS = [
   "forbidden", "notFound", "self", "protected", "lastAdmin", "alreadyBlocked", "reason",
-  "balance", "responsibilities", "notBlocked", "deleted", "failed",
+  "balance", "responsibilities", "notBlocked", "deleted", "invalidRole", "invalidBranch", "failed",
 ] as const;
 export type AccountError = (typeof ACCOUNT_ERRORS)[number];
 

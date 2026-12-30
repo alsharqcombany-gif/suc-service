@@ -73,7 +73,7 @@ export function useTaskActions(messages: Messages, onPaused?: () => void) {
     event.preventDefault();
     if (!holding || pending) return;
     const reason = new FormData(event.currentTarget).get("reason");
-    changeHold(holding, () => voice ? sendHoldWithVoice("work", holding.id, String(reason ?? ""), openEnded, voice) : holdWorkTask(holding.id, reason, openEnded));
+    changeHold(holding, () => voice ? sendHoldWithVoice("work", holding.id, openEnded, voice) : holdWorkTask(holding.id, reason, openEnded));
   }
 
   function askPause(report: WorkReport) {
@@ -156,7 +156,7 @@ export function WorkTaskRow({ report, locale, messages, actions, focused = false
   const holdFacts = [
     report.holds.count > 0 ? fill(holds.summary, { count: format.number(report.holds.count), minutes: format.number(report.holds.minutes) }) : null,
     active && report.holds.requested ? holds.pending : active && report.holds.rejected ? holds.rejected : null,
-    active && (report.holds.paused || report.holds.requested) ? fill(holds.reasonLine, { reason: tx(report.holds.entries.at(-1)?.reason) ?? "—" }) : null,
+    active && (report.holds.paused || report.holds.requested) ? fill(holds.reasonLine, { reason: tx(report.holds.entries.at(-1)?.reason) ?? messages.faults.report.voice }) : null,
   ].filter(Boolean).join(" · ");
 
   return (

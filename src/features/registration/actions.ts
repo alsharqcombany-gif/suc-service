@@ -26,7 +26,7 @@ function readLocale(formData: FormData): Locale {
 
 /** Passwords are never echoed back. */
 export type RegistrationFormState =
-  | Readonly<{ error: AuthErrorCode; values: { fullName: string; contact: string; requestedRole: string } }>
+  | Readonly<{ error: AuthErrorCode; values: { fullName: string; contact: string; requestedRole: string; terms: string } }>
   | undefined;
 
 /**
@@ -35,7 +35,7 @@ export type RegistrationFormState =
  */
 export async function submitRegistrationRequest(_state: RegistrationFormState, formData: FormData): Promise<RegistrationFormState> {
   const locale = readLocale(formData);
-  const values = { fullName: read(formData, "fullName"), contact: read(formData, "contact"), requestedRole: read(formData, "requestedRole") };
+  const values = { fullName: read(formData, "fullName"), contact: read(formData, "contact"), requestedRole: read(formData, "requestedRole"), terms: read(formData, "terms") };
 
   if (!(await loadControls()).registration) return { error: "registrationClosed", values };
 

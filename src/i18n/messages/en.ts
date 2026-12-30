@@ -765,6 +765,16 @@ export const messages: Messages = {
     noLocationsTitle: "No locations available",
     noLocationsDescription: "No location data has been connected yet.",
     mapAttribution: "© OpenStreetMap contributors",
+    placeSearch: {
+      label: "Write the place",
+      placeholder: "District, street or branch name, or a location link",
+      finding: "Looking for the place…",
+      found: "The place is shown on the map: {name}",
+      notFound: "This place was not found. Write the district with its city, or tap the place on the map.",
+      outside: "This place is outside the Kingdom. Write a place inside it.",
+      failed: "The search did not work. Check the internet and try again, or tap the place on the map.",
+      results: "Other places with this name",
+    },
   },
   reportsPage: {
     description: "Monthly report on branch, worker, and fleet performance.",
@@ -1621,6 +1631,7 @@ export const messages: Messages = {
       backToLogin: "Back to sign in",
       note: "Once an administrator approves your request, sign in with the email or mobile number you entered and the password you chose. Nothing needs to be confirmed by email or SMS.",
       approvalNote: "The email or mobile number is for contact only. The system assigns your username. No account is created until an administrator approves your request, and the administrator decides your role. No confirmation messages are sent.",
+      terms: { agree: "I agree to the terms and conditions", title: "Terms and conditions", arabicOnly: "The text is in Arabic." },
     },
     login: {
       title: "Sign in",
@@ -1657,6 +1668,7 @@ export const messages: Messages = {
       invalidRole: "Choose a valid role.",
       invalidPhone: "Enter a valid mobile number, e.g. 05XXXXXXXX or +9665XXXXXXXX.",
       contactRequired: "Enter an email address or a mobile number.",
+      termsRequired: "Agree to the terms and conditions first: tick the box.",
       invalidIdentifier: "Enter a valid email address or mobile number.",
       phoneLoginUnavailable: "Sign-in with a mobile number isn't enabled yet. Contact the system administrator.",
       registrationClosed: "Registration is closed for now. Try later or contact the administration.",

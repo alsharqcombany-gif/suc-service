@@ -1,3 +1,4 @@
+import { TERMS_VERSION } from "../terms/content";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import bcrypt from "bcryptjs";
@@ -7,7 +8,7 @@ import { APPROVAL_HANDOFF_TTL_MS, deviceTokenHash, newDeviceToken, REJECTION_NOT
 
 const ADMIN: Reviewer = { id: "11111111-1111-4111-8111-111111111111", role: "admin" };
 const PASSWORD = "longenough1";
-const form = { fullName: "Sara Ahmed", contact: "sara@example.com", password: PASSWORD, confirmPassword: PASSWORD, requestedRole: "worker", locale: "en" };
+const form = { fullName: "Sara Ahmed", contact: "sara@example.com", password: PASSWORD, confirmPassword: PASSWORD, requestedRole: "worker", terms: TERMS_VERSION, locale: "en" };
 
 function setup() {
   let now = new Date("2026-12-08T10:00:00Z");

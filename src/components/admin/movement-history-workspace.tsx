@@ -14,6 +14,7 @@ import type { Messages } from "@/i18n/types";
 import { BackIcon } from "@/components/fleet/modal-icons";
 import { TRIP_PURPOSES, type TripPurpose } from "@/features/trips/model";
 import { Card } from "@/components/layout/card";
+import { VoiceNote } from "@/components/media/voice-note";
 import { useContentText } from "@/components/i18n/content-text";
 
 /**
@@ -44,7 +45,7 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
   const tx = useContentText();
   const copy = messages.movementHistory;
   // Trip reason (Driver trips, 2026-12-12) in the viewer's language; "other" shows the written reason.
-  const reasonOf = (trip: HistoryTrip): string | null => trip.purpose === "other" ? tx(trip.purposeNote)
+  const reasonOf = (trip: HistoryTrip): string | null => trip.purpose === "other" ? tx(trip.purposeNote) ?? messages.driver.trips.purposes.other
     : (TRIP_PURPOSES as readonly string[]).includes(trip.purpose ?? "") ? messages.driver.trips.purposes[trip.purpose as TripPurpose] : null;
   const durationCopy = messages.gpsDiagnostics.duration;
   const router = useRouter();
@@ -176,6 +177,9 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
                                 <span><Icon name="route" /> {copy.distance}: <b>{trip.routeExpired ? copy.routeExpiredShort : distanceOf(trip.distanceM)}</b></span>
                               </span>
                             </button>
+                            {trip.purposeVoiceUrl || trip.purposeVoiceGone ? (
+                              <div className="movement-history-card-voice"><VoiceNote url={trip.purposeVoiceUrl ?? null} gone={trip.purposeVoiceGone} label={messages.driver.trips.purpose} messages={messages} /></div>
+                            ) : null}
                           </li>
                         );
                       })}

@@ -17,7 +17,11 @@ import type { Messages } from "@/i18n/types";
 import { fill, toDateInput, toLocalInput } from "./format";
 import { FleetModal, ModalActions, ModalTabPanel, ModalTabs } from "./modal";
 import { PlateInput } from "./plate-input";
-import { CloseIcon } from "@/components/worker/task-icons";
+import { AddCarTile, Tile } from "@/components/worker/start-task-steps";
+import { CarPicture, CloseIcon } from "@/components/worker/task-icons";
+import { TileField } from "./tile-field";
+import { AllPicture, faultPicture, NonePicture, PriorityPicture, transportPicture } from "./tile-icons";
+import { WorkshopPicture } from "./trip-pictures";
 import { CancelIcon, CarIcon, ClockIcon, EditIcon, NextIcon, PlusIcon, SaveIcon, WrenchIcon } from "./modal-icons";
 import { useContentText } from "@/components/i18n/content-text";
 import { useOffline } from "@/components/offline/offline-provider";
@@ -118,8 +122,13 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
     if (category) setDays(String(next === "hours" ? category.defaultDays * 24 : category.defaultDays));
   }
   // A registered plate, "" (none chosen) or NEW_VEHICLE (its plate typed in place). A report's vehicle comes chosen.
-  const [vehicle, setVehicle] = useState(() => (prefill?.plate ? vehicles.find((item) => plateKey(item.plate) === plateKey(prefill.plate ?? ""))?.plate ?? NEW_VEHICLE : ""));
+  const [picked, setVehicle] = useState(() => (prefill?.plate ? vehicles.find((item) => plateKey(item.plate) === plateKey(prefill.plate ?? ""))?.plate ?? NEW_VEHICLE : ""));
+  /** No vehicle to press: the plate is typed from the start, with nothing to go back to (user request 2026-12-30). */
+  const noVehicles = !card && vehicles.length === 0;
+  const vehicle = noVehicles ? NEW_VEHICLE : picked;
   const [newPlate, setNewPlate] = useState(prefill?.plate ?? "");
+  const [transportBy, setTransportBy] = useState<Transport | "">(card?.transportBy ?? "");
+  const [priority, setPriority] = useState<Priority>(card?.priority ?? "medium");
   const [kind, setKind] = useState<"" | "internal" | "external">("");
   const [centerId, setCenterId] = useState(card?.centerId ?? "");
   const [technicians, setTechnicians] = useState((card?.technicians ?? []).join("\n"));
@@ -141,6 +150,7 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
   const centerChoices = [...currentCenter, ...centers].filter((center) => !kind || center.kind === kind || center.id === centerId);
   const selected = centers.find((center) => center.id === centerId);
   const internal = selected?.kind === "internal";
+  const vehicleAt = vehicles.findIndex((item) => item.plate === vehicle);
 
   function chooseCenter(value: string) {
     setCenterId(value);
@@ -164,7 +174,7 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
 
   // An edit started on an older version of the card is not put over a newer one.
   const draft = card ? `card.update:${card.id}:${card.updatedAt}` as const : "card.create" as const;
-  const state = { faultType, days, unit, vehicle, newPlate, kind, centerId, technicians, reached, photos: files };
+  const state = { faultType, days, unit, vehicle: picked, newPlate, kind, centerId, technicians, transportBy, priority, reached, photos: files };
   function restore(kept: typeof state) {
     setFaultType(kept.faultType);
     setDays(kept.days);
@@ -174,6 +184,8 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
     setKind(kept.kind);
     setCenterId(kept.centerId);
     setTechnicians(kept.technicians);
+    setTransportBy(kept.transportBy);
+    setPriority(kept.priority);
     setReached(kept.reached);
     setFiles(kept.photos);
   }
@@ -187,10 +199,29 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
   function showTab(next: Tab) {
     setError(null);
     setTab(next);
+    // From its top: "Continue" is pressed at the end of the tab before.
+    formRef.current?.closest("dialog")?.scrollTo({ top: 0 });
+  }
+
+  /** The browser checks typed fields only; the vehicle and the fault category are pressed. `upTo`: the tab being left. */
+  function choiceMissing(upTo: Tab): boolean {
+    const missing = !editing && vehicle === "" ? { tab: "info", id: "card-vehicle", message: messages.monitor.work.errors.vehicleRequired } as const
+      : upTo !== "info" && faultType === "" ? { tab: "fault", id: "card-fault", message: choices.length === 0 ? form.noFaultTypes : copy.cardErrors.fault_type } as const : null;
+    if (!missing) return false;
+    setTab(missing.tab);
+    setError(missing.message);
+    requestAnimationFrame(() => document.getElementById(missing.id)?.focus());
+    return true;
+  }
+
+  function chooseVehicle(value: string) {
+    setVehicle(value);
+    setError(null);
   }
 
   /** Checks the fields of the open tab, then opens the next one. */
   function continueToNext() {
+    if (choiceMissing(tab)) return;
     const panel = formRef.current?.querySelector<HTMLElement>(`[data-tab="${tab}"]`);
     const fields = Array.from(panel?.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea") ?? []);
     const invalid = fields.find((field) => !field.checkValidity());
@@ -218,6 +249,7 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (choiceMissing("estimates")) return;
     const data = Object.fromEntries(new FormData(event.currentTarget).entries());
     const values = { ...data, faultType, centerId, technicians, ...(editing ? {} : { faultDays: days, faultUnit: hoursAllowed ? unit : "days" }) };
     startTransition(async () => {
@@ -290,24 +322,21 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
               </div>
             ) : (
               /* A vehicle of the Supervisor's own branch, or a new one (user request 2026-12-27). The server sets the branch from the account. */
-              <div className="field">
-                <label className="field-label" htmlFor={vehicle === NEW_VEHICLE ? "card-plate" : "card-vehicle"}>{form.plate} <span className="required">*</span></label>
-                {vehicle === NEW_VEHICLE ? (
-                  <>
-                    <div className="task-new-vehicle">
-                      <PlateInput id="card-plate" name="plate" label={form.plate} copy={messages.fleet.plateInput} describedBy="card-plate-hint" defaultValue={newPlate} onChange={setNewPlate} autoFocus={!newPlate} />
-                      <button type="button" className="task-new-vehicle-back" onClick={() => setVehicle("")} aria-label={form.backToVehicles} title={form.backToVehicles}><CloseIcon size={16} /></button>
-                    </div>
-                    <span className="hint" id="card-plate-hint">{form.plateHint}</span>
-                  </>
-                ) : (
-                  <select id="card-vehicle" className="select" name="plate" required value={vehicle} onChange={(event) => setVehicle(event.currentTarget.value)}>
-                    <option value="" disabled>{form.chooseVehicle}</option>
-                    <option value={NEW_VEHICLE}>＋ {form.addVehicle}</option>
-                    {vehicles.map((item) => <option key={item.id} value={item.plate} disabled={item.hasOpenCard}>{item.plate}{item.hasOpenCard ? ` · ${form.hasOpenCard}` : ""}</option>)}
-                  </select>
-                )}
-              </div>
+              <TileField id="card-vehicle" label={form.plate} required messages={messages} chosenAt={vehicleAt < 0 ? -1 : vehicleAt + 1}
+                tiles={[
+                  <AddCarTile key="add" name={form.addVehicle} onPress={() => chooseVehicle(NEW_VEHICLE)} />,
+                  ...vehicles.map((item) => (
+                    <Tile key={item.id} picture={<CarPicture />} name={item.plate} note={item.hasOpenCard ? form.hasOpenCard : null} disabled={item.hasOpenCard} chosen={item.plate === vehicle} onPress={() => chooseVehicle(item.plate)} />
+                  )),
+                ]}
+                over={vehicle === NEW_VEHICLE ? (
+                  <div className="task-new-vehicle">
+                    <PlateInput id="card-plate" name="plate" label={form.plate} copy={messages.fleet.plateInput} describedBy="card-plate-hint" defaultValue={newPlate} onChange={(value) => { setNewPlate(value); setVehicle(NEW_VEHICLE); }} autoFocus={picked === NEW_VEHICLE && !newPlate} />
+                    {noVehicles ? null : <button type="button" className="task-new-vehicle-back" onClick={() => chooseVehicle("")} aria-label={form.backToVehicles} title={form.backToVehicles}><CloseIcon size={16} /></button>}
+                  </div>
+                ) : null}>
+                {vehicle === NEW_VEHICLE ? <span className="hint" id="card-plate-hint">{form.plateHint}</span> : <input type="hidden" name="plate" value={vehicle} />}
+              </TileField>
             )}
             <label className="field">
               <span className="field-label">{form.description} <span className="required">*</span></span>
@@ -331,16 +360,10 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
           </ModalTabPanel>
 
           <ModalTabPanel idPrefix="fleet-card" tab="fault" active={tab === "fault"}>
-            {/* Fault category and (new card) its days side by side (user request 2026-12-13). */}
-            <div className="form-row">
-              <label className="field">
-                <span className="field-label">{form.faultSection} <span className="required">*</span></span>
-                <select className="select" required value={faultType} onChange={(event) => chooseFault(event.currentTarget.value)}>
-                  {choices.map((choice) => (
-                    <option key={choice.key} value={choice.key}>{tx(faultTypeLabel(choice.key, choice.names, locale, copy.faultTypes))}</option>
-                  ))}
-                </select>
-              </label>
+            <TileField id="card-fault" label={form.faultSection} required empty={form.noFaultTypes} messages={messages} chosenAt={choices.findIndex((choice) => choice.key === faultType)}
+              tiles={choices.map((choice) => (
+                <Tile key={choice.key} picture={faultPicture(choice.key)} name={tx(faultTypeLabel(choice.key, choice.names, locale, copy.faultTypes))} chosen={choice.key === faultType} onPress={() => chooseFault(choice.key)} />
+              ))} />
               {/* Fault categories (2026-12-13): a new card's expected completion date comes from the category's days. */}
               {!editing && category ? (
                 category.supervisorChooses ? (
@@ -380,24 +403,20 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
                   </div>
                 )
               ) : null}
-            </div>
-            <div className="form-row">
-              <label className="field">
-                <span className="field-label">{form.workshopKind}</span>
-                <select className="select" value={kind} onChange={(event) => setKind(event.currentTarget.value as typeof kind)}>
-                  <option value="">{form.anyKind}</option>
-                  <option value="internal">{copy.workshopKinds.internal}</option>
-                  <option value="external">{copy.workshopKinds.external}</option>
-                </select>
-              </label>
-              <label className="field">
-                <span className="field-label">{form.workshop}</span>
-                <select className="select" value={centerId} onChange={(event) => chooseCenter(event.currentTarget.value)}>
-                  <option value="">{form.noWorkshop}</option>
-                  {centerChoices.map((center) => <option key={center.id} value={center.id}>{tx(center.name)} · {copy.workshopKinds[center.kind]}</option>)}
-                </select>
-              </label>
-            </div>
+            <TileField id="card-kind" label={form.workshopKind} messages={messages}
+              tiles={[
+                <Tile key="all" picture={<AllPicture />} name={form.anyKind} chosen={kind === ""} onPress={() => setKind("")} />,
+                ...(["internal", "external"] as const).map((value) => (
+                  <Tile key={value} picture={<WorkshopPicture internal={value === "internal"} />} name={copy.workshopKinds[value]} chosen={kind === value} onPress={() => setKind(value)} />
+                )),
+              ]} />
+            <TileField id="card-workshop" label={form.workshop} messages={messages} chosenAt={centerId === "" ? 0 : centerChoices.findIndex((center) => center.id === centerId) + 1}
+              tiles={[
+                <Tile key="none" picture={<NonePicture />} name={form.noWorkshop} chosen={centerId === ""} onPress={() => chooseCenter("")} />,
+                ...centerChoices.map((center) => (
+                  <Tile key={center.id} picture={<WorkshopPicture internal={center.kind === "internal"} />} name={tx(center.name)} note={copy.workshopKinds[center.kind]} chosen={center.id === centerId} onPress={() => chooseCenter(center.id)} />
+                )),
+              ]} />
             <label className="field">
               <span className="field-label">{form.technicians}{internal ? <span className="required"> *</span> : null}</span>
               <textarea className="textarea" rows={3} value={technicians} onChange={(event) => setTechnicians(event.currentTarget.value)} required={internal} placeholder={form.techniciansPlaceholder} aria-describedby="fleet-card-technicians-hint" />
@@ -406,20 +425,18 @@ export function CardFormDialog({ open, onClose, onSaved, copy, messages, vehicle
           </ModalTabPanel>
 
           <ModalTabPanel idPrefix="fleet-card" tab="estimates" active={tab === "estimates"}>
+            <TileField id="card-transport" label={form.transport} messages={messages}
+              tiles={[
+                <Tile key="none" picture={<NonePicture />} name={form.noTransport} chosen={transportBy === ""} onPress={() => setTransportBy("")} />,
+                ...TRANSPORT_OPTIONS.map((value) => <Tile key={value} picture={transportPicture(value)} name={copy.transport[value]} chosen={transportBy === value} onPress={() => setTransportBy(value)} />),
+              ]}>
+              <input type="hidden" name="transportBy" value={transportBy} />
+            </TileField>
+            <TileField id="card-priority" label={form.priority} messages={messages}
+              tiles={PRIORITIES.map((value) => <Tile key={value} picture={<PriorityPicture priority={value} />} name={copy.priorities[value]} chosen={priority === value} onPress={() => setPriority(value)} />)}>
+              <input type="hidden" name="priority" value={priority} />
+            </TileField>
             <div className="form-row">
-              <label className="field">
-                <span className="field-label">{form.transport}</span>
-                <select className="select" name="transportBy" defaultValue={card?.transportBy ?? ""}>
-                  <option value="">{form.noTransport}</option>
-                  {TRANSPORT_OPTIONS.map((value) => <option key={value} value={value}>{copy.transport[value]}</option>)}
-                </select>
-              </label>
-              <label className="field">
-                <span className="field-label">{form.priority}</span>
-                <select className="select" name="priority" defaultValue={card?.priority ?? "medium"}>
-                  {PRIORITIES.map((value) => <option key={value} value={value}>{copy.priorities[value]}</option>)}
-                </select>
-              </label>
               <label className="field">
                 <span className="field-label">{form.duration}</span>
                 <input className="input" name="expectedDurationHours" type="number" min={0.5} max={10000} step={0.5} inputMode="decimal" defaultValue={card?.expectedDurationHours ?? ""} />

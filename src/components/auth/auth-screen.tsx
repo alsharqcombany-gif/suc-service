@@ -10,7 +10,7 @@ type AuthScreenProps = Readonly<{
   locale: Locale;
   messages: Messages;
   title: string;
-  description: string;
+  description?: string;
   cardClassName?: string;
   children: ReactNode;
   afterCard?: ReactNode;
@@ -29,7 +29,7 @@ export function AuthScreen({ locale, messages, title, description, cardClassName
       <section className="auth-main" aria-labelledby="auth-title">
         <div className={cardClassName ? `auth-card ${cardClassName}` : "auth-card"}>
           <h1 id="auth-title">{title}</h1>
-          <p className="auth-description">{description}</p>
+          {description ? <p className="auth-description">{description}</p> : null}
           {children}
         </div>
       </section>

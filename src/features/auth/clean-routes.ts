@@ -57,7 +57,7 @@ const SHARED_FOR_ROLE: Readonly<Partial<Record<SystemRoleKey, ReadonlySet<string
 const INTERNAL_PREFIXES = new Set<string>(["admin", "followup", "applications", "supervisor", "developer", "field", "roles"]);
 
 /** Clean pages reachable without a session. */
-const PUBLIC_PAGES = new Set(["start", "login", "forgot-password", "reset-password", "register"]);
+const PUBLIC_PAGES = new Set(["start", "login", "forgot-password", "reset-password", "register", "terms"]);
 
 /** Developer-only clean path for opening a business role's dashboard: `/dashboards/{role}`. */
 export const DEVELOPER_DASHBOARD_PREFIX = "dashboards";

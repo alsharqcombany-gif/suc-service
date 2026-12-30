@@ -3,7 +3,8 @@
  * every text from their bank, or they paste one. This decides whether it is money in or out of the
  * linked account, and how much. Saudi banks write in Arabic or English with varied layouts, so the
  * rules are keyword-based and conservative: when the direction or the amount is not certain the text is
- * "unreadable" (shown to the supervisor), never guessed. One-time codes and other accounts are ignored.
+ * "unreadable" (shown to the supervisor), never guessed. One-time codes, refused
+ * operations and other accounts are ignored.
  */
 
 export type SmsDirection = "in" | "out";
@@ -44,13 +45,18 @@ export function normalizeSms(text: string): string {
 
 const OTP = /(\bOTP\b|رمز التحقق|رمز التفعيل|رمز الدخول|رمز التأكيد|كلمة المرور|كلمة السر|verification code|one[- ]time|passcode|activation code|لا تشارك|do not share)/i;
 
+// The bank refused it: no money moved. Not the advice line "if the operation was not completed by you, call…".
+const DECLINED = /(مرفوض|تم رفض|رفضت|(?<!(?:إذا|اذا|إن|حال) )لم تتم |لم تنجح|فشلت |فشل عملية|غير ناجحة|\bdeclined\b|\brejected\b|\bunsuccessful\b|\b(?:has|was|is) failed\b|\bfailed (?:purchase|transaction|payment|transfer)\b|\b(?:purchase|transaction|payment|transfer) failed\b)/i;
+// A purchase given back names the purchase first, but the money comes in.
+const REFUND = /(شراء (?:[^\n]{0,15} )?(?:مسترد|مسترجع)|(?:عكس|إلغاء|الغاء) (?:عملية )?(?:ال)?شراء|\bpurchase (?:refund|reversal)\b|\breversed purchase\b)/i;
+
 // Phrases that contain a misleading keyword ("credit card purchase" is money out).
 const NEUTRAL = /(credit card|بطاقة ائتمان(ية)?|البطاقة الائتمانية|بطاقة الائتمان|available credit|الحد الائتماني)/gi;
 const MONEY_IN = /(حوالة واردة|حواله وارده|تحويل وارد|واردة|وارد|إيداع|ايداع|أودع|اودع|استلام|مستلمة|استرداد|استرجاع|إضافة|اضافة|أضيف|اضيف|راتب|\bcredited\b|\bcredit\b|\bdeposit(ed)?\b|\bincoming\b|\breceived\b|\brefund(ed)?\b|\btransfer from\b)/i;
 const MONEY_OUT = /(حوالة صادرة|حواله صادره|تحويل صادر|صادرة|صادر|شراء|مشتريات|سحب|خصم|مدين|دفع|سداد|مدفوعات|تحويل إلى|تحويل الى|\bpurchase[sd]?\b|\bwithdraw(al|n)?\b|\bdebited\b|\bdebit\b|\bpayment\b|\bpaid\b|\boutgoing\b|\btransfer to\b|\bPOS\b|\bATM\b|\bspent\b)/i;
 
 const NUMBER = String.raw`(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)`;
-const CURRENCY = String.raw`(?:SAR|SR|ر\.?\s?س\.?|ريال(?: سعودي)?)`;
+const CURRENCY = String.raw`(?:SAR|SR|ر\.?\s?س\.?|ريال(?: سعودي)?|\u20c1|\ufdfc)`;
 const LABELLED_AMOUNT = new RegExp(String.raw`(?:المبلغ|مبلغ|بمبلغ|amount|amt)\s*[:：]?\s*(?:${CURRENCY}\s*)?${NUMBER}`, "gi");
 const CURRENCY_AMOUNT = new RegExp(String.raw`${CURRENCY}\s*${NUMBER}|${NUMBER}\s*${CURRENCY}`, "gi");
 // A figure right after one of these is a balance or a limit, not the amount moved.
@@ -82,6 +88,7 @@ function findAmount(text: string): string | null {
 }
 
 function findDirection(text: string): SmsDirection | null {
+  if (REFUND.test(text)) return "in";
   const plain = text.replace(NEUTRAL, " ");
   const incoming = MONEY_IN.exec(plain);
   const outgoing = MONEY_OUT.exec(plain);
@@ -135,6 +142,7 @@ export function parseBankSms(input: string, linked: readonly string[], now: numb
   const text = normalizeSms(input);
   if (text.length < 8) return { kind: "unreadable" };
   if (OTP.test(text)) return { kind: "ignored", reason: "otp" };
+  if (DECLINED.test(text)) return { kind: "ignored", reason: "notTransaction" };
   const direction = findDirection(text);
   const amount = findAmount(text);
   if (!direction && !amount) return { kind: "ignored", reason: "notTransaction" };

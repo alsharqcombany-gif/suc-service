@@ -1179,6 +1179,7 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
               />
               <LocationDialog
                 open={locationOpen}
+                locale={locale}
                 messages={messages}
                 onClose={() => setLocationOpen(false)}
                 onSend={(point) => {
