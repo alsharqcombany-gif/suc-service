@@ -1,8 +1,9 @@
 "use client";
 
+import { WaitingHere } from "@/components/offline/waiting-here";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { searchWorkshops, WORKSHOP_KINDS, type WorkshopState } from "@/features/workshops/model";
 import type { WorkshopsWorkspace as WorkshopsData } from "@/features/workshops/server";
 import type { Locale } from "@/i18n/config";
@@ -89,7 +90,7 @@ export function WorkshopsWorkspace({ locale, messages, data, view: viewProp = SU
               <span className="sr-only">{text.searchLabel}</span>
               <input type="search" value={query} placeholder={text.searchPlaceholder} onChange={(event) => setQuery(event.currentTarget.value)} autoComplete="off" />
             </label>
-          </div>}>{data.workshops.length === 0 ? (
+          </div>}><WaitingHere actions={["workshops.save"]} />{data.workshops.length === 0 ? (
           <div className="empty-state centered">
             <strong>{text.emptyTitle}</strong>
             <p>{text.emptyDescription}</p>

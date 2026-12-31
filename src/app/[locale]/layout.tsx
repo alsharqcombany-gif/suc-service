@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { ContentTextProvider } from "@/components/i18n/content-text";
+import { OutlineWatch } from "@/components/layout/page-status";
 import { TourHost } from "@/components/tour/tour-host";
 import { getDirection, isLocale, locales } from "@/i18n/config";
 import { getMessages } from "@/i18n/dictionaries";
@@ -19,6 +20,7 @@ export default async function LocaleLayout({ children, params }: LayoutProps<"/[
       <ContentTextProvider locale={localeParam} known={known}>{children}</ContentTextProvider>
       {/* The first-use tour (2026-12-28), over whatever page is open. */}
       <TourHost />
+      <OutlineWatch />
     </div>
   );
 }

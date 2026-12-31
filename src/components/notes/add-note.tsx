@@ -1,5 +1,6 @@
 "use client";
 
+import { readOrKept } from "@/features/offline/client/reads";
 import { useState, useTransition, type FormEvent } from "react";
 import { fill, formatters } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
@@ -37,7 +38,7 @@ export function useAddNote({ locale, messages }: Readonly<{ locale: Locale; mess
     setOpen(true);
     setError(null);
     setNotes(undefined);
-    loadMyNotes().then((result) => setNotes(result.ok ? result.notes : null), () => setNotes(null));
+    readOrKept("notes", loadMyNotes).then((result) => setNotes(result.ok ? result.notes : null), () => setNotes(null));
   }
 
   function save(event: FormEvent<HTMLFormElement>) {

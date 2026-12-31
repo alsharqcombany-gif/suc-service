@@ -239,7 +239,7 @@ export const monitor: MonitorMessages = {
     optional: "वैकल्पिक",
     startedMissingBefore: "कार्य शुरू हुआ, लेकिन पहले की सभी फ़ोटो अपलोड नहीं हुईं। «कार्य समाप्त करें» से पूरी करें।",
     handoverNote: "समाप्त करते समय वाहन निरीक्षण शामिल है: ओडोमीटर, ईंधन, स्थिति और क्षति।",
-    newVehicle: { add: "गाड़ी जोड़ें", plate: "नंबर प्लेट", branch: "शाखा", back: "सूची से चुनें" },
+    newVehicle: { add: "गाड़ी जोड़ें", plate: "नंबर प्लेट", branch: "शाखा", back: "सूची से चुनें", taken: "आज यह कार्य दर्ज है" },
     chooseTaskType: "काम का प्रकार चुनें",
     /** The arrows that turn a line of tiles. */
     turnBack: "पिछला",

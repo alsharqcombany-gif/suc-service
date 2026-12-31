@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { describe, NotificationIcon, timeLabel } from "@/components/admin/general-notifications-feed";
 import { feedItemHref, marksReadOnOpen, type FeedLinkSection } from "@/components/admin/feed-item-href";

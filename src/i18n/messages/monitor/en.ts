@@ -239,7 +239,7 @@ export const monitor: MonitorMessages = {
     optional: "optional",
     startedMissingBefore: "The task started, but not every before photo was uploaded. Complete them from Finish task.",
     handoverNote: "Includes a vehicle inspection when finishing: odometer, fuel, condition, and damage.",
-    newVehicle: { add: "Add a vehicle", plate: "Plate number", branch: "Branch", back: "Choose from the list" },
+    newVehicle: { add: "Add a vehicle", plate: "Plate number", branch: "Branch", back: "Choose from the list", taken: "Has this task today" },
     chooseTaskType: "Choose the task type",
     /** The arrows that turn a line of tiles. */
     turnBack: "Previous",

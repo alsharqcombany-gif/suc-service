@@ -1,5 +1,6 @@
 "use client";
 
+import { isLater, nowOrLater } from "@/features/offline/client/later";
 import { Avatar } from "@/components/people/avatar";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ClipboardEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
@@ -831,31 +832,31 @@ export function CommunicationsWorkspace({ messages, locale, state, retryHref, in
     if (!selected) return;
     const chatId = selected.id;
     const next = !pins.has(chatId);
-    const result = await setChatPinned(chatId, next).catch(() => null);
+    const result = await nowOrLater({ action: "chat.pin", args: [chatId, next], entityId: chatId }, () => setChatPinned(chatId, next)).catch(() => null);
     if (!result?.ok) return showToast(copy.groupChat.failed);
     setPins((current) => {
       const updated = new Map(current);
       if (next) updated.set(chatId, new Date().toISOString()); else updated.delete(chatId);
       return updated;
     });
-    showToast(next ? copy.groupChat.pinnedDone : copy.groupChat.unpinnedDone);
+    if (!isLater(result)) showToast(next ? copy.groupChat.pinnedDone : copy.groupChat.unpinnedDone);
   }
 
   async function toggleArchive() {
     if (!selected) return;
     const next = !selected.archived;
-    const result = await setChatArchived(selected.id, next).catch(() => null);
+    const result = await nowOrLater({ action: "chat.archive", args: [selected.id, next], entityId: selected.id }, () => setChatArchived(selected.id, next)).catch(() => null);
     if (!result?.ok) return showToast(copy.groupChat.failed);
     setContacts((current) => current.map((contact) => (contact.id === selected.id ? { ...contact, archived: next } : contact)));
     setGroups((current) => current.map((group) => (group.id === selected.id ? { ...group, archived: next } : group)));
-    showToast(next ? copy.groupChat.archivedDone : copy.groupChat.unarchivedDone);
+    if (!isLater(result)) showToast(next ? copy.groupChat.archivedDone : copy.groupChat.unarchivedDone);
   }
 
   async function removeMessage(message: CommunicationMessage) {
     const chatId = selectedIdRef.current;
     if (!chatId) return;
     if (!(await confirm({ title: copy.groupChat.deleteConfirmTitle, message: copy.groupChat.deleteConfirmMessage, confirmLabel: copy.groupChat.deleteMessage, cancelLabel: copy.cancelCamera }))) return;
-    const result = await deleteChatMessage(chatOf(chatId).kind === "group", message.id).catch(() => null);
+    const result = await nowOrLater({ action: "chat.delete", args: [chatOf(chatId).kind === "group", message.id], entityId: message.id, label: message.body }, () => deleteChatMessage(chatOf(chatId).kind === "group", message.id)).catch(() => null);
     if (!result?.ok) return showToast(copy.groupChat.moderationFailed);
     updateMessage(chatId, message.id, (entry) => ({ ...entry, body: "", attachment: null, deleted: true, replyTo: entry.replyTo }));
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import type { ReactNode } from "react";
 
 /** A table row that opens `href` wherever it is pressed, for server-rendered tables. Its first cell holds the real link, for the keyboard and new tabs. */

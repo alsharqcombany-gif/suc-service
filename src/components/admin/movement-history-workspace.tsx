@@ -1,7 +1,8 @@
 "use client";
 
+import { readOrKept } from "@/features/offline/client/reads";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { useServerView } from "@/components/offline/server-link";
 import { MovementHistoryMap } from "@/components/admin/movement-history-map";
 import { fetchHistoryRoute } from "@/features/tracking/actions";
@@ -75,7 +76,7 @@ export function MovementHistoryWorkspace({ messages, locale, userId, history, tr
 
   async function loadRoute(tripId: string) {
     setRoutes((current) => ({ ...current, [tripId]: { status: "loading" } }));
-    const result = await fetchHistoryRoute(userId, tripId).catch(() => null);
+    const result = await readOrKept(`route:${tripId}`, () => fetchHistoryRoute(userId, tripId)).catch(() => null);
     setRoutes((current) => ({ ...current, [tripId]: result?.ok ? { status: "ready", route: result.route } : { status: "error" } }));
   }
 

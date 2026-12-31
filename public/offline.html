@@ -40,7 +40,14 @@ a{background:#fff;color:#253d93}
   home.hidden = !signedIn || location.pathname === "/";
   var again = function () { location.reload(); };
   document.getElementById("retry").onclick = again;
-  window.addEventListener("online", again);
+  // Asked quietly, less and less often: the page is loaded again only when the system answers.
+  var wait = 5000;
+  var later = function () { setTimeout(ask, wait); wait = Math.min(wait * 2, 60000); };
+  var ask = function () {
+    fetch("/api/ping?service", { method: "HEAD", cache: "no-store" }).then(function (answer) { if (answer.status < 500) again(); else later(); }, later);
+  };
+  later();
+  window.addEventListener("online", ask);
 })();
 </script>
 </body>

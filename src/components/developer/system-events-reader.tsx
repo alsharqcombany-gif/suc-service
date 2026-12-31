@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { useLiveUpdates } from "@/components/layout/live-updates";
 import { refreshNavBadges } from "@/components/layout/nav-badges";
 import { pageReadAt, refreshPage } from "@/components/layout/page-refresh";

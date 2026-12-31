@@ -5,7 +5,7 @@ import { useOffline } from "@/components/offline/offline-provider";
 import { useRefresh } from "@/components/offline/use-local";
 import { isUnsent } from "@/features/offline/model";
 import { useEffect, useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { Card } from "@/components/layout/card";
 import { useConfirm } from "@/components/fleet/confirm-dialog";

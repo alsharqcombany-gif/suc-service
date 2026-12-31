@@ -5,7 +5,7 @@ import type { InventoryItem } from "../inventory/model";
 import type { MyTrip } from "../trips/model";
 import type { WorkReport } from "../work/model";
 import type { OfflineOp } from "./model";
-import { overlayReports, overlayTrips, shownOps } from "./overlay";
+import { overlayReports, overlayTaken, overlayTrips, shownOps } from "./overlay";
 import { cardBase, newCards, overlayCardSummary } from "./overlay-cards";
 import { overlayItems } from "./overlay-stock";
 
@@ -32,6 +32,24 @@ test("a task done offline is on the page: started, photographed, finished, and m
   assert.ok(report.beforePhotoUrls[0].includes(shot.id));
   assert.equal(report.durationMinutes, 2);
   assert.equal(report.onDevice, true);
+});
+
+test("notes recorded in the finish form take the place of the written ones, and a deleted recording is gone", () => {
+  const start = op({ kind: "work.start", entityId: "t1", payload: { taskType: "wash" } });
+  const notes = op({ kind: "work.notes", entityId: "t1", payload: { notes: "old" } });
+  const recorded = op({ kind: "work.finish", entityId: "t1", payload: { notes: "" }, files: [{ id: "v", field: "voice", name: "voice", type: "audio/webm", size: 1 }] });
+  const [spoken] = overlayReports([], [start, notes, recorded], () => "blob:x");
+  assert.equal(spoken.status, "pending");
+  assert.equal(spoken.notes, null);
+  assert.ok(spoken.notesVoiceUrl?.includes(recorded.id));
+
+  const server = { ...overlayReports([], [start], urls)[0], notesVoiceUrl: "https://x/voice.webm" } as WorkReport;
+  const written = op({ kind: "work.finish", entityId: "t1", payload: { notes: "new", removeVoice: true } });
+  const [typed] = overlayReports([server], [written], urls);
+  assert.equal(typed.notesVoiceUrl, null);
+  assert.equal(typed.notes, "new");
+  const kept = op({ kind: "work.finish", entityId: "t1", payload: { notes: "" } });
+  assert.equal(overlayReports([server], [kept], urls)[0].notesVoiceUrl, "https://x/voice.webm");
 });
 
 test("a photo the server's page already has is not shown twice", () => {
@@ -83,4 +101,12 @@ test("stock moved offline changes the count until it is sent, and is not counted
   const out = op({ kind: "inventory.move", payload: { itemId: "i1", kind: "out", quantity: "2" } });
   assert.equal(overlayItems([item], [out])[0].quantity, 3);
   assert.equal(overlayItems([item], [{ ...out, state: "synced" }])[0].quantity, 5);
+});
+
+test("a task started on the device keeps its vehicle, one given up here lets it go", () => {
+  const server = [{ id: "t0", plate: "4321 د م ر", taskType: "wash", at: "2026-12-27T06:00:00Z" }];
+  const start = op({ kind: "work.start", entityId: "t1", payload: { taskType: "wash" }, view: { vehicle: "1234 ا ب ح" } });
+  assert.deepEqual(overlayTaken(server, [start]).map((task) => task.id), ["t0", "t1"]);
+  const transfer = (id: string) => op({ kind: "work.fault", entityId: id, view: { transfer: true } });
+  assert.deepEqual(overlayTaken(server, [start, transfer("t0"), transfer("t1")]), []);
 });

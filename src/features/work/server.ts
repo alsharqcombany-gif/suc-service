@@ -17,7 +17,7 @@ import { avatarUrlOf } from "@/features/avatars/model";
 import {
   AUTO_CLOSE_TIMES, defaultPhotoMinimums, detectVoiceType, durationMinutes, isWashTaskType, MAX_PHOTOS, parseFinishInput, photoLimit, parseTaskEdit, SUBMITTED_STATUSES, summarizeToday, TASK_TYPES, VOICE_MAX_BYTES, WORK_STATUSES,
   type ConditionItem, type ConditionValue, type FuelLevel, type ReviewError, type StartInput, type TaskType, type PhotoMinimums, type TaskTypeNames, type TaskTypeOption,
-  type PhotoPhase, type WorkDecision, type WorkError, type WorkerDashboardData, type WorkerSummary, type WorkReport, type WorkStatus,
+  type PhotoPhase, type TakenTask, type WorkDecision, type WorkError, type WorkerDashboardData, type WorkerSummary, type WorkReport, type WorkStatus,
   REVIEW_PAGE, readingsAsked, recentVehiclesFirst, takeReadings, usualTypesFirst, type OwnHabit, type ReadingRule, type TaskReadings,
   type ReviewCursor,
 } from "./model";
@@ -247,6 +247,17 @@ export async function listVehicleChoices(branchIds: readonly string[]): Promise<
     .map((row) => ({ id: row.id, plate: row.plate_number, branch: row.branch?.name ?? null }));
 }
 
+/** Today's tasks (Asia/Riyadh, cancelled ones aside) on the vehicles of the given branches: what `sameTaskToday` refuses, known before the form is sent. */
+export async function listTakenToday(branchIds: readonly string[]): Promise<TakenTask[]> {
+  if (branchIds.length === 0) return [];
+  const { start, end } = todayWindow(Date.now());
+  const { data, error } = await createSupabaseAdminClient().from("worker_work_reports").select("id,task_type,created_at,vehicle:vehicles!inner(plate_number,branch_id)")
+    .in("vehicle.branch_id", [...branchIds]).not("task_type", "is", null).neq("status", "cancelled").gte("created_at", start).lt("created_at", end).limit(2000);
+  if (error) throw new WorkStoreError("taken", error.code);
+  return ((data ?? []) as unknown as { id: string; task_type: string; created_at: string; vehicle: { plate_number: string } }[])
+    .map((row) => ({ id: row.id, plate: row.vehicle.plate_number, taskType: row.task_type, at: row.created_at }));
+}
+
 export type BranchChoice = Readonly<{ id: string; name: string }>;
 
 /** Branches a vehicle added from the Start form can belong to, by name. */
@@ -296,14 +307,15 @@ const HABIT_TASKS = 60;
  */
 export async function loadStartChoices(workerId: string, branchId: string | null, branchIds: readonly string[], washOnly = false) {
   const read = <T,>(source: string, load: Promise<T>): Promise<T | null> => load.catch((error: unknown) => { reportWorkError(source, error); return null; });
-  const [vehicles, participants, branches, taskTypes, habits] = await Promise.all([
+  const [vehicles, participants, branches, taskTypes, habits, taken] = await Promise.all([
     read("vehicles", listVehicleChoices(branchIds)),
     read("participants", listParticipantChoices(workerId, branchIds)),
     read("branches", listOwnBranchChoice(branchIds)),
     read("types", listTaskTypeOptions(branchId, washOnly)),
     read("habits", listOwnHabits(workerId)),
+    read("taken", listTakenToday(branchIds)),
   ]);
-  return { vehicles: vehicles && recentVehiclesFirst(vehicles, habits ?? []), participants, branches, taskTypes: taskTypes && usualTypesFirst(taskTypes, habits ?? []) };
+  return { vehicles: vehicles && recentVehiclesFirst(vehicles, habits ?? []), participants, branches, taskTypes: taskTypes && usualTypesFirst(taskTypes, habits ?? []), taken };
 }
 
 async function listOwnHabits(workerId: string): Promise<OwnHabit[]> {

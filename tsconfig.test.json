@@ -49,6 +49,8 @@
     "src/features/offline/overlay-cards.ts",
     "src/features/offline/overlay-stock.ts",
     "src/features/offline/overlay.test.ts",
+    "src/features/offline/later.ts",
+    "src/features/offline/service-worker.test.ts",
     "src/features/offline/client/db.ts",
     "src/features/offline/client/store.test.ts",
     "src/lib/roles.ts",

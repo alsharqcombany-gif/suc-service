@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { FormSection } from "@/components/fleet/form-layout";
 import { SaveIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";

@@ -1,5 +1,6 @@
 "use client";
 
+import { readOrKept } from "@/features/offline/client/reads";
 import { useLiveUpdates } from "@/components/layout/live-updates";
 import { useMemo, useState, useSyncExternalStore, useTransition, type FormEvent, type ReactNode } from "react";
 import { LiveCameraViewer } from "@/components/admin/live-camera-viewer";
@@ -97,7 +98,7 @@ export function TripDetailWorkspace({ messages, locale, userId, initial, photos,
   const dateTimeFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", timeZone: SAUDI_TIME_ZONE }), [locale]);
 
   const refresh = async () => {
-    const result = await fetchTripDetail(userId).catch(() => null);
+    const result = await readOrKept(`trip:${userId}`, () => fetchTripDetail(userId)).catch(() => null);
     if (result?.ok) {
       setData(result.data);
       setRefreshFailed(false);

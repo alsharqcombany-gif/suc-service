@@ -16,5 +16,5 @@ export default async function AgreementPage({ params }: PageProps<"/[locale]/agr
   const pending = await pendingTerms(user.id, true).catch(() => { throw new AuthUnavailableError(); });
   if (pending === null) redirect(getLocalizedPath(locale, "dashboard"));
   const messages = await getMessages(locale);
-  return <main className={`suc-ds locale-${locale} terms-gate-page`}><TermsGatePage copy={messages.terms.gate} userId={user.id} /></main>;
+  return <main className={`suc-ds locale-${locale} terms-gate-page`}><TermsGatePage copy={messages.terms.gate} locale={locale} userId={user.id} /></main>;
 }

@@ -1,7 +1,8 @@
 "use client";
 
+import { readOrKept } from "@/features/offline/client/reads";
 import { useId, useMemo, useState, useTransition, type FormEvent, type MouseEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { fill, formatters, SAUDI_TIME_ZONE } from "@/components/fleet/format";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { FleetModal, ModalActions, ModalTabPanel, ModalTabs } from "@/components/fleet/modal";
@@ -209,7 +210,7 @@ export function BranchEvaluationCard({ locale, messages, evaluations, stars, typ
       historyWorker: state?.evaluation.id === evaluation.id ? state.historyWorker : null,
     }));
     startResults(async () => {
-      const result = await loadBranchEvaluationResults(evaluation.id, period, locale).catch(() => ({ ok: false as const, error: "failed" as const }));
+      const result = await readOrKept(`evaluation:${evaluation.id}:${period ?? ""}:${locale}`, () => loadBranchEvaluationResults(evaluation.id, period, locale)).catch(() => ({ ok: false as const, error: "failed" as const }));
       setViewing((state) => state && state.evaluation.id === evaluation.id
         ? (result.ok ? { ...state, windows: result.windows, period: result.period, results: result.results, workers: result.workers, error: null } : { ...state, period, results: null, workers: [], error: copy.errors[result.error] })
         : state);

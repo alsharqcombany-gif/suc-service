@@ -14,6 +14,7 @@ import type { Locale } from "@/i18n/config";
 import { REMEMBER_ME_COOKIE } from "@/lib/supabase/cookie-policy";
 import type { Messages } from "@/i18n/types";
 import { useOffline } from "./offline-provider";
+import { operationName } from "./waiting-here";
 
 const TONE: Readonly<Record<OpStatus, string>> = {
   draft: "tone-neutral", saved: "tone-warning", pending: "tone-info", syncing: "tone-info", uploading: "tone-info",
@@ -59,7 +60,7 @@ export function SyncWorkspace({ locale, messages, pages }: Readonly<{ locale: Lo
   const person = state.ops.filter(needsPerson);
   const waiting = state.ops.filter((op) => isUnsent(op) && !needsPerson(op));
   const synced = state.ops.filter((op) => !isUnsent(op)).reverse().slice(0, SHOWN);
-  const nameOf = (op: OfflineOp) => copy.kinds[op.kind];
+  const nameOf = (op: OfflineOp) => operationName(copy, op);
   const time = (ms: number) => format.dateTime(new Date(ms).toISOString());
 
   function reasonOf(op: OfflineOp): string | null {

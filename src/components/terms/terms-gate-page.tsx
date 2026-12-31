@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import type { Locale } from "@/i18n/config";
 import type { TermsMessages } from "@/i18n/types";
 import { stillPending, TermsGate } from "./terms-gate";
 
@@ -11,7 +12,7 @@ function openPage() {
   else window.location.reload();
 }
 
-export function TermsGatePage(props: Readonly<{ copy: TermsMessages["gate"]; userId: string }>) {
+export function TermsGatePage(props: Readonly<{ copy: TermsMessages["gate"]; locale: Locale; userId: string }>) {
   // Made just before the agreement was stored, and arrived after it: the page asked for opens.
   useEffect(() => { void stillPending().then((pending) => { if (pending === false) openPage(); }); }, []);
   return <TermsGate {...props} onAgreed={openPage} />;

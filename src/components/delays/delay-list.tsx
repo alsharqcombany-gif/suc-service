@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { LoadMoreButton, useLoadMore, usePagedList } from "@/components/layout/load-more";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { useCallback, useState, useTransition } from "react";
 import { fill, formatters } from "@/components/fleet/format";
 import { decideCardExtension, type DelayActionResult } from "@/features/delays/actions";

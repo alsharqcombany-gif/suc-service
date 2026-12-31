@@ -158,7 +158,7 @@ async function myAssignments(user: { id: string; role: Parameters<typeof hasPerm
   return listMyAssignments(user.id).catch((error: unknown) => { reportAssignmentError("dashboard", error); return null; });
 }
 
-const NO_START_CHOICES = { vehicles: null, participants: null, branches: null, taskTypes: null };
+const NO_START_CHOICES = { vehicles: null, participants: null, branches: null, taskTypes: null, taken: null };
 
 /** The task card alone: what is active (`loadTaskLock`), each part loaded only when it is. */
 async function ActiveTaskDashboard({ locale, messages, user, role }: { locale: Locale; messages: Messages; user: CurrentUser; role: "worker" | "driver" }) {

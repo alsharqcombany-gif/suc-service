@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import type { ComponentProps } from "react";
 import { pageHere } from "@/features/offline/client/worker";
 import { useOffline } from "./offline-provider";
@@ -25,7 +25,7 @@ export function ServerLink({ href, scroll, sends = false, ...rest }: Omit<Compon
   const offline = useOffline();
   const open = useServerView();
   return (
-    <Link {...rest} href={href} scroll={scroll} onClick={(event) => {
+    <Link {...rest} data-server-view="" href={href} scroll={scroll} onClick={(event) => {
       if (!offline || offline.state.online || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey) return;
       event.preventDefault();
       if (sends) offline.needsConnection();

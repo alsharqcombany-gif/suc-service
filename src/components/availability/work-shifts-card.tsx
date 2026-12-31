@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useState, useTransition, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { fill } from "@/components/fleet/format";
 import { FormSection, LocalizedNameFields } from "@/components/fleet/form-layout";

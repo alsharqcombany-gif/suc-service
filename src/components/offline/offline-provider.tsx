@@ -1,14 +1,16 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { fill } from "@/components/fleet/format";
 import { refreshPage } from "@/components/layout/page-refresh";
 import { NOT_NOW } from "@/features/live/task";
-import { getOfflineState, getServerOfflineState, onApplied, saveOps, startOffline, subscribeOffline, type OfflineState, type SaveOptions, type SaveResult } from "@/features/offline/client/engine";
+import { getOfflineState, getServerOfflineState, onApplied, saveOps, sendingJobs, startOffline, subscribeOffline, type OfflineState, type SaveOptions, type SaveResult } from "@/features/offline/client/engine";
 import type { NewOp, Owner } from "@/features/offline/client/db";
-import { connectionFailed, onConnection } from "@/features/offline/client/connection";
+import { checkConnection, connectionFailed, isOnline, onConnection } from "@/features/offline/client/connection";
+import { NOTICE_EVENT, openLinkKept, type OfflineNotice } from "@/features/offline/client/navigate";
 import { forgetPages, keepPages, copyReplaced, openedFromCopy, removeWorker, startWorker } from "@/features/offline/client/worker";
 import { countOps } from "@/features/offline/model";
 import type { OfflineMessages } from "@/i18n/types";
@@ -31,8 +33,8 @@ type OfflineContext = Readonly<{
   copy: OfflineMessages;
   state: OfflineState;
   save: (items: readonly NewOp[], options?: SaveOptions) => Promise<SaveResult>;
-  /** A step the person just asked for needs the server, and got no answer. */
-  liveFailed: boolean;
+  /** What a step the person just took has to say: it needs the server, it was kept here, or its page is not here. */
+  notice: OfflineNotice | "live" | null;
   /** Says so, for a step that is not even tried without a connection. */
   needsConnection: () => void;
 }>;
@@ -43,6 +45,9 @@ const Context = createContext<OfflineContext | null>(null);
 export const useOffline = () => useContext(Context);
 
 const RETRY_MS = 1_500;
+const NOTICE_MS = 7_000;
+/** A page opened from its copy asks at once whether the connection is back. An answer this quick is not worth a word. */
+const QUICK_MS = 1_200;
 const ASKED_WITHIN_MS = 4_000;
 
 export function OfflineProvider({ setup, messages, children }: Readonly<{ setup: OfflineSetup | null | undefined; messages: OfflineMessages; children: ReactNode }>) {
@@ -54,40 +59,62 @@ export function OfflineProvider({ setup, messages, children }: Readonly<{ setup:
   const pages = setup?.pages.join("\n") ?? "";
   const router = useRouter();
   const pathname = usePathname();
-  const [failedAction, setFailedAction] = useState(false);
+  const [notice, setNotice] = useState<OfflineContext["notice"]>(null);
+  const dataAt = setup?.dataAt ?? 0;
   /** When something was last stored on the device: what the person pressed was kept, whatever else the page asked for then. */
   const storedAt = useRef(0);
   const save = useCallback((items: readonly NewOp[], options?: SaveOptions) => saveOps(items, {
     ...options,
-    onStored: () => { storedAt.current = Date.now(); setFailedAction(false); options?.onStored?.(); },
+    onStored: () => { storedAt.current = Date.now(); setNotice((now) => (now === "live" ? null : now)); options?.onStored?.(); },
   }), []);
 
-  useEffect(() => (userId ? startOffline({ userId, role, branchId }) : undefined), [userId, role, branchId]);
+  useEffect(() => (userId ? startOffline({ userId, role, branchId }, on) : undefined), [userId, role, branchId, on]);
 
   // Preparing pages waits until the page in front of the person has finished.
   useEffect(() => {
     if (!userId || !on) { if (!on) void removeWorker().catch(() => {}); return; }
     const timer = window.setTimeout(() => { void startWorker(userId, pages.split("\n")).catch(() => {}); }, 2_500);
     return () => window.clearTimeout(timer);
-  }, [userId, on, pages, pathname]);
+    // Also when the page's data was read again (`dataAt`: another filter, a refresh) and when the connection is back:
+    // the device then opens it as it was last shown.
+  }, [userId, on, pages, pathname, dataAt, state.online]);
 
-  // Opened from its copy because the server could not make it: said as "no connection", and read again when that is over.
+  // The connection is back: what is shown may be a copy, or have missed changes. Read again once nothing is being filled
+  // in. A page opened from its copy asks once by itself, quietly; the person sees the page meanwhile.
   useEffect(() => {
     if (!userId || !on) return;
-    let stop: (() => void) | undefined;
+    let timer: number | undefined;
     let ended = false;
-    void openedFromCopy().then((copied) => {
+    const refresh = async () => {
+      if (await refreshPage(() => router.refresh()) === NOT_NOW && !ended) timer = window.setTimeout(refresh, RETRY_MS);
+    };
+    const back = () => {
+      window.clearTimeout(timer);
+      copyReplaced();
+      void refresh();
+    };
+    let said = false;
+    const stop = onConnection((online) => { said = true; if (online) back(); });
+    void openedFromCopy().then(async (copied) => {
       if (!copied || ended) return;
-      stop = onConnection((online) => {
-        if (!online) return;
-        stop?.();
-        copyReplaced();
-        void refreshPage(() => router.refresh());
-      });
-      connectionFailed();
+      if (copied === "lost") connectionFailed();
+      const quiet = window.setTimeout(connectionFailed, QUICK_MS);
+      const answered = await checkConnection();
+      window.clearTimeout(quiet);
+      // Said to be lost meanwhile: its return is announced (`onConnection`). Else nobody does.
+      if (answered && !ended && !said) back();
     }).catch(() => {});
-    return () => { ended = true; stop?.(); };
+    return () => { ended = true; stop(); window.clearTimeout(timer); };
   }, [userId, on, router]);
+
+  // Without a connection a link opens the page as the device last kept it.
+  useEffect(() => {
+    if (!userId || !on) return;
+    window.addEventListener("click", openLinkKept, true);
+    const heard = (event: Event) => setNotice((event as CustomEvent<OfflineNotice>).detail);
+    window.addEventListener(NOTICE_EVENT, heard);
+    return () => { window.removeEventListener("click", openLinkKept, true); window.removeEventListener(NOTICE_EVENT, heard); };
+  }, [userId, on]);
 
   // What was sent is now in the server's own data: read it, and keep the page as it is now.
   useEffect(() => {
@@ -99,7 +126,9 @@ export function OfflineProvider({ setup, messages, children }: Readonly<{ setup:
     const stop = onApplied(() => {
       window.clearTimeout(timer);
       // Several requests in a row: once, after the last.
-      timer = window.setTimeout(() => {
+      timer = window.setTimeout(function read() {
+        // Not half of a task: read, and kept, once all of it has arrived.
+        if (sendingJobs()) { timer = window.setTimeout(read, RETRY_MS); return; }
         void refresh();
         if (on) void keepPages([...new Set(["/", window.location.pathname + window.location.search])], true).catch(() => {});
       }, 700);
@@ -110,7 +139,13 @@ export function OfflineProvider({ setup, messages, children }: Readonly<{ setup:
   // An action that needs the server got no answer (`public/sw.js`).
   useEffect(() => {
     if (!on || !("serviceWorker" in navigator)) return;
-    const heard = (event: MessageEvent<{ type?: string }>) => { if (event.data?.type === "suc-action-failed" && Date.now() - pressedAt < ASKED_WITHIN_MS && Date.now() - storedAt.current > ASKED_WITHIN_MS) setFailedAction(true); };
+    const heard = (event: MessageEvent<{ type?: string }>) => {
+      const type = event.data?.type;
+      if (type !== "suc-action-failed" && type !== "suc-unanswered") return;
+      // The first sign of a lost connection, or that it may be back: asked once.
+      if (isOnline() || type === "suc-action-failed") void checkConnection();
+      if (type === "suc-action-failed" && Date.now() - pressedAt < ASKED_WITHIN_MS && Date.now() - storedAt.current > ASKED_WITHIN_MS) setNotice((now) => now ?? "live");
+    };
     // What the page asks for by itself (counts, new messages) fails quietly: only an answer to a press is said.
     let pressedAt = 0;
     const pressed = () => { pressedAt = Date.now(); };
@@ -123,13 +158,12 @@ export function OfflineProvider({ setup, messages, children }: Readonly<{ setup:
     };
   }, [on]);
   useEffect(() => {
-    if (!failedAction) return;
-    const timer = window.setTimeout(() => setFailedAction(false), 7_000);
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), NOTICE_MS);
     return () => window.clearTimeout(timer);
-  }, [failedAction]);
+  }, [notice]);
 
-  const dataAt = setup?.dataAt ?? 0;
-  const value = useMemo<OfflineContext | null>(() => (userId ? { on, userId, dataAt, copy: messages, state, save, liveFailed: failedAction, needsConnection: () => setFailedAction(true) } : null), [userId, on, dataAt, messages, state, save, failedAction]);
+  const value = useMemo<OfflineContext | null>(() => (userId ? { on, userId, dataAt, copy: messages, state, save, notice, needsConnection: () => setNotice("live") } : null), [userId, on, dataAt, messages, state, save, notice]);
   return (
     <Context.Provider value={value}>
       {children}

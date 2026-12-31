@@ -1,5 +1,5 @@
 import "server-only";
-import { eventNow, syncContext } from "@/features/offline/context";
+import { eventNow, recordId, storedEarlier, syncContext } from "@/features/offline/context";
 import { isBannedUntil } from "@/features/view-as/model";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { resolveRoleFromAppMetadata } from "@/features/auth/permissions";
@@ -261,6 +261,7 @@ export async function createAssignment(adminId: string, input: AssignmentInput):
   }
 
   const { data, error } = await client.from("assigned_tasks").insert({
+    ...recordId(),
     branch_id: input.branchId,
     task_type: input.taskType,
     description: input.description,
@@ -278,6 +279,8 @@ export async function createAssignment(adminId: string, input: AssignmentInput):
     created_by: adminId,
   }).select("id,awaits_shift").single();
   if (error || !data) {
+    const earlier = storedEarlier(error?.code);
+    if (earlier) return { ok: true, id: earlier };
     if (error?.code === "23514" || error?.code === "23503") return { ok: false, error: "failed" };
     throw new AssignmentStoreError("create", error?.code);
   }
@@ -335,6 +338,7 @@ export async function createTransportAssignment(actor: Actor, actorBranchId: str
   if (!drivers.some((driver) => driver.id === input.driverId)) return { ok: false, error: "notTeamMember" };
 
   const { data, error } = await client.from("assigned_tasks").insert({
+    ...recordId(),
     branch_id: actorBranchId,
     task_type: null,
     description: input.description,
@@ -345,6 +349,8 @@ export async function createTransportAssignment(actor: Actor, actorBranchId: str
     created_by: actor.id,
   }).select("id").single();
   if (error || !data) {
+    const earlier = storedEarlier(error?.code);
+    if (earlier) return { ok: true, id: earlier };
     if (error?.code === "23514" || error?.code === "23503") return { ok: false, error: "failed" };
     throw new AssignmentStoreError("transport", error?.code);
   }

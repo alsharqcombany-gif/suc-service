@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { useCallback, useEffect, useRef, useState, type FocusEvent } from "react";
 import { describe, NotificationIcon } from "@/components/admin/general-notifications-feed";
 import { feedItemHref, marksReadOnOpen, type FeedLinkSection } from "@/components/admin/feed-item-href";

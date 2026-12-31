@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, useTransition, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { fill, formatters } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, StopIcon } from "@/components/fleet/modal-icons";

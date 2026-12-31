@@ -30,6 +30,17 @@ export const syncContext = (): SyncContext | null => storage.getStore() ?? null;
 /** The time of what is being recorded: when the person did it, or now. */
 export const eventNow = (): number => storage.getStore()?.at ?? Date.now();
 
+/** The id of a record made by an operation from a device is the operation's own, so sending it again never makes a second one. */
+export const recordId = (): { id?: string } => {
+  const context = storage.getStore();
+  return context ? { id: context.opId } : {};
+};
+/** The record an earlier request with this operation already made, when inserting it was refused as a duplicate. */
+export const storedEarlier = (code: string | undefined): string | null => {
+  const context = storage.getStore();
+  return context?.replay && code === "23505" ? context.opId : null;
+};
+
 /** A file's name: the same for the same operation, so a repeated upload finds the first one. */
 export function fileKey(part = ""): string {
   const context = storage.getStore();

@@ -1,8 +1,10 @@
 "use client";
 
+import { readOrKept } from "@/features/offline/client/reads";
 import { useLiveUpdates } from "@/components/layout/live-updates";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { LoadMoreButton, usePagedList, type PageResult } from "@/components/layout/load-more";
 import { acknowledgeAlarm, fetchEarlierFeed, fetchTodayFeed, markNotificationRead, markNotificationsRead } from "@/features/notifications/actions";
@@ -36,7 +38,7 @@ const remember = (id: string, change: Readonly<{ read?: true; acked?: true }>) =
 
 async function fetchEarlierPage(after: FeedItem | null, key: string): Promise<PageResult<FeedItem>> {
   // The first page starts where today started (the list's key); the next ones after the last item shown.
-  const result = await fetchEarlierFeed(after ? cursorAfter(after) : { at: Number(key), id: null });
+  const result = await readOrKept(`earlier:${key}:${after?.id ?? ""}`, () => fetchEarlierFeed(after ? cursorAfter(after) : { at: Number(key), id: null }));
   return result.ok ? { ok: true, items: result.items, hasMore: result.hasMore } : { ok: false };
 }
 
@@ -106,7 +108,7 @@ export function NotificationsTabs({
   const tabs = allTabs.filter((tab) => tab.key !== "accounts" || showAccounts);
   // Kept current while the page is visible: when a change touches the feed, and on a timer.
   useLiveUpdates(FEED_AREAS, async () => {
-    const result = await fetchTodayFeed().catch(() => null);
+    const result = await readOrKept("today", fetchTodayFeed).catch(() => null);
     if (result?.ok) setFeed(result.data);
     setFeedFailed(!result?.ok);
   }, {

@@ -1,7 +1,8 @@
 "use client";
 
+import { isLater, nowOrLater } from "@/features/offline/client/later";
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, RouteIcon, SendIcon } from "@/components/fleet/modal-icons";
 import { fill } from "@/components/fleet/format";
@@ -59,11 +60,13 @@ export function AssignDriverButton({ cardId, cardNumber, plate, drivers, message
     setBusy(true);
     setError(null);
     try {
-      const result = await assignCardDriver({ cardId, driverId, description });
+      const input = { cardId, driverId, description };
+      const result = await nowOrLater({ action: "tasks.assignDriver", args: [input], label: `${driver.name}: ${description}` }, () => assignCardDriver(input));
       if (!result.ok) return setError(result.error);
       setOpen(false);
       setDriverId("");
       setDescription(textFor(purpose));
+      if (isLater(result)) return;
       toast.show(fill(copy.done, { name: driver.name }));
       router.refresh();
     } catch {

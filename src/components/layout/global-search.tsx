@@ -2,7 +2,7 @@
 
 import type { ContentText } from "@/features/translation/model";
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { fieldPageTitle } from "@/components/layout/field-page-title";
 import { fieldNavigation } from "@/features/field/dashboard";
 import { cleanQuery, matchesText, type SearchItem, type SearchKind, type SearchResults } from "@/features/search/model";

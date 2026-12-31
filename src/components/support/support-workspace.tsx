@@ -1,5 +1,6 @@
 "use client";
 
+import { isLater, nowOrLater } from "@/features/offline/client/later";
 import { useLiveUpdates } from "@/components/layout/live-updates";
 import { compressImage } from "@/components/media/compress-image";
 import { PhotoPreview } from "@/components/media/photo-preview";
@@ -599,12 +600,13 @@ function TicketDetail({ locale, messages, data, currentUserId, canManage, dateFo
   function change(update: { status: SupportStatus }) {
     setConfirmClose(false);
     startUpdating(async () => {
-      const result = await changeSupportTicket(ticket.id, update).catch(() => ({ ok: false as const, error: "failed" as const }));
+      const result = await nowOrLater({ action: "support.change", args: [ticket.id, update], entityId: ticket.id }, () => changeSupportTicket(ticket.id, update)).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) {
         setError(result.error);
         return;
       }
       setError(null);
+      if (isLater(result)) return;
       onUpdated(result.detail);
     });
   }

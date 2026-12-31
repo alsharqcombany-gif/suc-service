@@ -1,5 +1,6 @@
 "use client";
 
+import { readOrKept } from "@/features/offline/client/reads";
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type ChangeEvent } from "react";
 import { CameraCapture, cameraSupported } from "@/components/media/camera-capture";
 import { compressImage } from "@/components/media/compress-image";
@@ -107,7 +108,7 @@ export function FieldOperationsPanel({ locale, messages, field, cards }: Props) 
   useEffect(() => {
     if (!cardId) return;
     let cancelled = false;
-    void fetchCardPhotos(cardId).then((result) => {
+    void readOrKept(`cardPhotos:${cardId}`, () => fetchCardPhotos(cardId)).then((result) => {
       if (!cancelled) setPhotos(result.ok ? result.photos : []);
     }).catch(() => { if (!cancelled) setPhotos([]); });
     return () => { cancelled = true; };

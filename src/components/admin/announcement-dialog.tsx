@@ -1,5 +1,6 @@
 "use client";
 
+import { isLater, nowOrLater } from "@/features/offline/client/later";
 import { useEffect, useState, type FormEvent } from "react";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, MegaphoneIcon, PlusIcon, SendIcon } from "@/components/fleet/modal-icons";
@@ -26,7 +27,7 @@ export function AnnouncementButton({ locale, messages }: Props) {
       <FleetModal open={open} onClose={() => setOpen(false)} busy={busy} titleId="announcement-title" title={copy.title} description={copy.description}
         icon={<MegaphoneIcon />}>
         <AnnouncementForm locale={locale} messages={messages} busy={busy} setBusy={setBusy} onClose={() => setOpen(false)}
-          onSent={(count) => { setOpen(false); toast.show(copy.sent.replace("{count}", new Intl.NumberFormat(locale).format(count))); }} />
+          onSent={(count) => { setOpen(false); if (count !== null) toast.show(copy.sent.replace("{count}", new Intl.NumberFormat(locale).format(count))); }} />
       </FleetModal>
       {toast.node}
     </>
@@ -34,7 +35,7 @@ export function AnnouncementButton({ locale, messages }: Props) {
 }
 
 /** Mounted while the dialog is open, so each opening is a new, empty announcement. */
-function AnnouncementForm({ locale, messages, busy, setBusy, onClose, onSent }: Props & Readonly<{ busy: boolean; setBusy: (busy: boolean) => void; onClose: () => void; onSent: (recipients: number) => void }>) {
+function AnnouncementForm({ locale, messages, busy, setBusy, onClose, onSent }: Props & Readonly<{ busy: boolean; setBusy: (busy: boolean) => void; onClose: () => void; /** null: kept on the device, sent later. */ onSent: (recipients: number | null) => void }>) {
   const copy = messages.notificationsCenter.announce;
   const number = new Intl.NumberFormat(locale);
   const [requestId] = useState(() => crypto.randomUUID());
@@ -64,8 +65,10 @@ function AnnouncementForm({ locale, messages, busy, setBusy, onClose, onSent }: 
     if (roles.length === 0) return setError("audience");
     setBusy(true);
     setError(null);
-    const result = await announce({ requestId, title, body, priority, roles }).catch(() => null);
+    const input = { requestId, title, body, priority, roles };
+    const result = await nowOrLater({ action: "announcements.send", args: [input], entityId: requestId, label: title }, () => announce(input)).catch(() => null);
     setBusy(false);
+    if (isLater(result)) return onSent(null);
     if (result?.ok) onSent(result.recipients);
     else setError(result ? result.error : "failed");
   }

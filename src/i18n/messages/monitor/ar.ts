@@ -241,7 +241,7 @@ export const monitor = {
     optional: "اختيارية",
     startedMissingBefore: "بدأت المهمة، لكن لم تُرفع كل صور «قبل». أكملها من «إنهاء المهمة».",
     handoverNote: "يشمل فحص السيارة عند الإنهاء: العداد والوقود والحالة والأضرار.",
-    newVehicle: { add: "إضافة سيارة", plate: "رقم اللوحة", branch: "الفرع", back: "الاختيار من القائمة" },
+    newVehicle: { add: "إضافة سيارة", plate: "رقم اللوحة", branch: "الفرع", back: "الاختيار من القائمة", taken: "لها هذه المهمة اليوم" },
     chooseTaskType: "اختر نوع المهمة",
     /** The arrows that turn a line of tiles. */
     turnBack: "السابق",

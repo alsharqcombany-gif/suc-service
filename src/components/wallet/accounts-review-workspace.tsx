@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition, type FormEvent, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { Card } from "@/components/layout/card";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";

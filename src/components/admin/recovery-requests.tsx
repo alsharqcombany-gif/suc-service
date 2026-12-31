@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { fill, SAUDI_TIME_ZONE } from "@/components/fleet/format";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
 import { BanIcon, KeyIcon } from "@/components/fleet/modal-icons";

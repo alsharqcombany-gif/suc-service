@@ -37,6 +37,8 @@ import { addTaskPhoto, editTask, finishTask, reopenForLateWork, setNotesVoice, s
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { syncContext } from "./context";
 import { recordOfOperation } from "./ledger";
+import { isLaterAction } from "./later";
+import { LATER_HANDLERS } from "./later-actions";
 import type { OpKind } from "./model";
 
 /**
@@ -51,7 +53,8 @@ export type HandlerInput = Readonly<{ user: SyncUser; entityId: string | null; p
 export type HandlerResult = { ok: true; entityId?: string | null; result?: Record<string, unknown> } | { ok: false; error: string; details?: Record<string, unknown> };
 
 type Handler = Readonly<{
-  permission: Permission;
+  /** null: the page's own action, which checks it by itself. */
+  permission: Permission | null;
   also?: Permission;
   /** Allowed while a task is active, exactly as the page's own button is (`AuthorizeOptions.duringTask`). */
   duringTask?: true;
@@ -121,6 +124,15 @@ function formOf(files: HandlerInput["files"]): FormData {
 }
 
 export const HANDLERS: Readonly<Record<OpKind, Handler>> = {
+  // ── What a page's own action does (`later.ts`) ──
+  "page.save": {
+    permission: null,
+    async run({ payload }) {
+      if (!isLaterAction(payload.action) || !Array.isArray(payload.args) || payload.args.length > 6) return no("invalid");
+      const result = await LATER_HANDLERS[payload.action](...(payload.args as unknown[]));
+      return result.ok ? done() : no(result.error);
+    },
+  },
   // ── Tasks ──
   "work.start": {
     permission: "work:submit", duringTask: true, ownBranch: true,
@@ -166,9 +178,19 @@ export const HANDLERS: Readonly<Record<OpKind, Handler>> = {
   },
   "work.finish": {
     permission: "work:submit", duringTask: true,
-    async run({ user, entityId, payload }) {
+    async run({ user, entityId, payload, files }) {
       if (!isUuid(entityId)) return no("notFound");
-      const result = await onOwnTask(user, entityId, () => finishTask(user.id, entityId, payload));
+      const voice = await bytesOf(files, "voice", VOICE_MAX_BYTES);
+      if (voice === "tooLarge") return no("voiceTooLarge");
+      const result = await onOwnTask(user, entityId, async () => {
+        if (voice || payload.removeVoice === true) {
+          const kept = await setNotesVoice(user.id, entityId, voice ? { bytes: voice } : null);
+          // No longer in progress: perhaps finished by this same operation earlier, which `finishTask` recognizes.
+          if (!kept.ok && kept.error !== "notActive") return kept;
+        }
+        // Written or recorded, never both.
+        return finishTask(user.id, entityId, voice ? { ...payload, notes: "" } : payload);
+      });
       return result.ok ? done(entityId, { status: result.status }) : result;
     },
   },

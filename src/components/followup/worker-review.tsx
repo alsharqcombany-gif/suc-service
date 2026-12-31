@@ -4,7 +4,7 @@ import { inBothLanguages } from "@/features/translation/model";
 import { Avatar } from "@/components/people/avatar";
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { EarlyTyping } from "@/components/layout/early-typing";
 import { fill, formatters } from "@/components/fleet/format";

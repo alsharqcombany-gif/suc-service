@@ -15,6 +15,8 @@ export const terms: TermsMessages = {
     saving: "Saving your agreement…",
     failed: "Your agreement was not saved. Check your internet connection, then press the button again.",
     changed: "There are newer terms. The page will open again.",
+    signOut: "Sign out",
+    signOutFailed: "You were not signed out. Check your internet connection, then press the button again.",
   },
   notice: {
     title: "Action required: agree to the new terms and conditions",

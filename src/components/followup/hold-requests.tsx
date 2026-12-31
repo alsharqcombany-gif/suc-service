@@ -2,7 +2,7 @@
 
 import { VoiceNote } from "@/components/media/voice-note";
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { fill, formatters } from "@/components/fleet/format";
 import { useToast } from "@/components/fleet/toast";
 import { useFocusTarget } from "@/components/layout/focus-target";

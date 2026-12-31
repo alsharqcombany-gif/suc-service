@@ -4,6 +4,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { serverBranchOf } from "@/features/auth/server-branch";
 import { AT_WORKSHOP_STAGES, isPastDue, type CardSummary } from "@/features/maintenance/model";
 import { listBranchOptions, listCards, type Actor, type BranchOption } from "@/features/maintenance/server";
+import { recordId, storedEarlier } from "@/features/offline/context";
 import { formatPhone } from "@/lib/phone";
 import { readAll } from "@/lib/supabase/read-all";
 import {
@@ -189,7 +190,9 @@ export async function createWorkshop(actor: Actor, input: WorkshopInput): Promis
   const client = createSupabaseAdminClient();
   if (!(await branchAllowed(client, actor, input.branchId))) return { ok: false, error: "branch" };
   if (!(await activeBranch(client, input.branchId))) return { ok: false, error: "branch" };
-  const { data, error } = await client.from("maintenance_centers").insert({ ...columns(input), created_by: actor.id }).select("id").single();
+  const { data, error } = await client.from("maintenance_centers").insert({ ...recordId(), ...columns(input), created_by: actor.id }).select("id").single();
+  const earlier = storedEarlier(error?.code);
+  if (earlier) return { ok: true, value: earlier };
   if (error || !data) return { ok: false, error: storeFailure("create", error?.code) };
   return { ok: true, value: (data as { id: string }).id };
 }

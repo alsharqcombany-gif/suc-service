@@ -132,6 +132,25 @@ export const offline = {
     "chat.send": "رسالة",
     "support.create": "طلب دعم فني",
     "support.reply": "رد على طلب دعم",
+    "page.save": "تعديل في صفحة",
+  },
+  /** What a `page.save` changes. */
+  actions: {
+    "tasks.assign": "إسناد مهمة",
+    "tasks.assignDriver": "إسناد سائق لبطاقة",
+    "workshops.save": "حفظ بيانات ورشة",
+    "workshops.active": "تغيير حالة ورشة",
+    "workshops.rate": "تقييم ورشة",
+    "cards.requestUpdate": "طلب تحديث بطاقة",
+    "service.last": "عداد آخر صيانة دورية",
+    "appeals.withdraw": "سحب طلب إعادة التقييم",
+    "saved.toggle": "حفظ أو إزالة من المحفوظات",
+    "support.change": "تغيير حالة طلب دعم",
+    "chat.edit": "تعديل رسالة",
+    "chat.delete": "حذف رسالة",
+    "chat.pin": "تثبيت محادثة",
+    "chat.archive": "أرشفة محادثة",
+    "announcements.send": "إرسال تنبيه",
   },
   reasons: {
     conflict: "تغيّر السجل في النظام بعد أن سجلت هذه العملية، فلم يُستبدل أي شيء. راجع السجل ثم أعد المحاولة، أو احفظ نسخة واحذفها.",
@@ -157,6 +176,15 @@ export const offline = {
     beforePhotosRequired: "تنقص المهمة صور قبل العمل.",
     photosRequired: "تنقص المهمة صور بعد العمل.",
   },
+  /** Work done without a connection, while it is sent one after another. */
+  upload: {
+    task: "المهمة",
+    trip: "الرحلة",
+    card: "بطاقة الصيانة",
+    now: "جارٍ رفع {name} {number} من {total}",
+    done: "تم رفع {name} {number} من {total}",
+    photos: "الصور {done} من {total}",
+  },
   live: {
     title: "تحتاج هذه الخطوة إلى اتصال",
     text: "لم يُحفظ شيء ولم يُرسل. أعد المحاولة عند عودة الاتصال.",
@@ -165,5 +193,8 @@ export const offline = {
     unreadChat: "لم تفتح هذه المحادثة من قبل على هذا الجهاز، فلا تظهر رسائلها الآن. يمكنك الكتابة، وتُرسل رسالتك عند عودة الاتصال.",
     unreadTicket: "لم تفتح هذه التذكرة من قبل على هذا الجهاز. تظهر هنا عند عودة الاتصال.",
     unreadData: "تظهر هذه البيانات عند عودة الاتصال.",
+    pageTitle: "لا يوجد اتصال",
+    pageMissing: "لم تفتح هذه الصفحة على هذا الجهاز من قبل. تُفتح عند عودة الاتصال.",
+    pagePrivate: "لا تُحفظ هذه الصفحة على الجهاز لحماية بياناتها. تُفتح عند عودة الاتصال.",
   },
 };

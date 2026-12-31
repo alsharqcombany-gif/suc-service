@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   AUTO_CLOSE_TIMES, detectVoiceType, durationMinutes, isWashTaskType, finishedOnTime, MAX_PARTICIPANTS, CAR_WASH_NAME_MAX, MAX_CAR_WASH_NAMES, groupByDay, isHandover, MIN_PHOTOS, minPhotos, photoLimit, photoRuleText, parseDecision, parseFinishInput, finishReadingsAsked, readingsAsked, takeReadings, parseTaskEdit, parseReviewNote, parseReviewRating, parseStartInput,
-  isFinished, isSubmitted, reviewCursor, sortForReview, sortWorkers, summarizeToday, taskTime, TASK_TYPES, taskTypeName, RECENT_VEHICLES, recentVehiclesFirst, usualTypesFirst, type WorkReport, closesInMs, timeLeftMs } from "./model";
+  isFinished, isSubmitted, reviewCursor, sortForReview, sortWorkers, summarizeToday, taskTime, TASK_TYPES, taskTypeName, RECENT_VEHICLES, recentVehiclesFirst, takenPlates, usualTypesFirst, type WorkReport, closesInMs, timeLeftMs } from "./model";
+import { plateKey } from "../vehicles/plate";
 import { NO_HOLDS, summarizeHolds, type Hold } from "./holds";
 
 // 2026-12-07 12:00 Saudi time.
@@ -357,4 +358,12 @@ test("a late task says how long until it closes by itself, pauses left out as th
   assert.equal(closes(60, [{ ...hold, priority: "done", priorityDoneAt: at(35) }]), 55, "until that task is done");
   assert.equal(closes(60, [hold, { ...hold, requestedAt: at(20), startedAt: at(20), endsAt: at(35) }]), 55, "an overlap counts once");
   assert.equal(closes(60, [{ ...hold, status: "requested", startedAt: null, endsAt: null }]), 30, "a request is not a pause");
+});
+
+test("takenPlates: the same type today only, by the Saudi day, whatever the plate's spelling", () => {
+  const task = (plate: string, taskType: string, at: string) => ({ id: plate + at, plate, taskType, at });
+  // 2026-12-06T20:59Z is still yesterday in Saudi Arabia, 21:00Z is today.
+  const tasks = [task("1234 ا ب ح", "standard_wash", "2026-12-06T21:00:00Z"), task("4321 د م ر", "standard_wash", "2026-12-06T20:59:00Z"), task("5555 ا ب ح", "deep_wash", "2026-12-07T08:00:00Z")];
+  assert.deepEqual([...takenPlates(tasks, "standard_wash", NOW)], [plateKey("ابح 1234")]);
+  assert.equal(takenPlates(tasks, "", NOW).size, 0);
 });

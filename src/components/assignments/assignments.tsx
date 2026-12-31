@@ -1,5 +1,6 @@
 "use client";
 
+import { isLater, nowOrLater } from "@/features/offline/client/later";
 import type { ContentText } from "@/features/translation/model";
 import { useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
@@ -242,8 +243,12 @@ export function AssignTaskDialog({ open, branchId, team, vehicles = [], taskType
     setBusy(true);
     setError(null);
     try {
-      const result = await assignTask({ branchId, assigneeId, backupId, taskType: data.get("taskType"), description, vehicleId: forDriver ? vehicleId : "", scheduledAt, multiDay: multiDay && assigneeRole !== "supervisor", durationMinutes: assigneeRole === "worker" ? minutes : "", location });
-      if (result.ok) {
+      const input = { branchId, assigneeId, backupId, taskType: data.get("taskType"), description, vehicleId: forDriver ? vehicleId : "", scheduledAt, multiDay: multiDay && assigneeRole !== "supervisor", durationMinutes: assigneeRole === "worker" ? minutes : "", location };
+      const result = await nowOrLater({ action: "tasks.assign", args: [input], label: `${assignee.name}: ${description}` }, () => assignTask(input));
+      if (isLater(result)) {
+        reset();
+        onClose();
+      } else if (result.ok) {
         reset();
         onAssigned(assignee.name);
       } else {

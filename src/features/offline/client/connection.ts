@@ -7,7 +7,7 @@
  * then whether the services behind the server answer too: without them it can neither make a page nor store anything.
  */
 
-const PROBE_TIMEOUT_MS = 8_000;
+const PROBE_TIMEOUT_MS = 6_000;
 const FIRST_PROBE_MS = 4_000;
 const MAX_PROBE_MS = 60_000;
 
@@ -24,8 +24,19 @@ export function onConnection(listener: (online: boolean) => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
+/**
+ * The service worker (`public/sw.js`) opens pages from their copy at once while the connection is lost, and believes it
+ * only for a while: a loss is told again after every question that got no answer. It may have noticed one by itself, so
+ * an answer is always told too.
+ */
+function tellWorker(online: boolean) {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.controller?.postMessage({ type: "connection", online });
+}
+
 function change(next: boolean, before: boolean) {
   reachable = next;
+  tellWorker(next && browserOnline());
   if (isOnline() !== before) listeners.forEach((listener) => listener(isOnline()));
 }
 
@@ -52,8 +63,14 @@ function probeLater() {
   wait = Math.min(wait * 2, MAX_PROBE_MS);
 }
 
-/** Asks the server now. */
-export async function checkConnection(): Promise<boolean> {
+let asking: Promise<boolean> | null = null;
+/** Asks the server now; whoever asks meanwhile gets the same answer. */
+export function checkConnection(): Promise<boolean> {
+  asking ??= ask().finally(() => { asking = null; });
+  return asking;
+}
+
+async function ask(): Promise<boolean> {
   if (!browserOnline()) {
     connectionFailed();
     return false;

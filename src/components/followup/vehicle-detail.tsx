@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { useRef } from "react";
 import { BackLink } from "@/components/layout/back-link";
 import { fill, formatters } from "@/components/fleet/format";

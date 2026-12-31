@@ -4,6 +4,7 @@ import type { CommunicationMessage } from "@/features/communications/model";
 import type { Feed } from "@/features/notifications/model";
 import type { SupportTicketDetail } from "@/features/support/model";
 import { readMeta, writeMeta } from "./db";
+import { forgetReads } from "./reads";
 
 /** The conversations and support tickets opened last and the newest notifications, readable without a connection. Text only, a few of them, removed at sign-out. */
 
@@ -38,4 +39,4 @@ const feedKey = (userId: string) => `feed:${userId}`;
 export const keepFeed = (userId: string, feed: Feed) => writeMeta(feedKey(userId), feed);
 export const feedHere = async (userId: string): Promise<Feed | null> => await readMeta<Feed | null>(feedKey(userId)) ?? null;
 
-export const forgetRead = (userId: string) => Promise.all([writeMeta(keyOf(userId), []), writeMeta(ticketsKey(userId), []), writeMeta(feedKey(userId), null)]);
+export const forgetRead = (userId: string) => Promise.all([writeMeta(keyOf(userId), []), writeMeta(ticketsKey(userId), []), writeMeta(feedKey(userId), null), forgetReads(userId)]);

@@ -1,8 +1,10 @@
 "use client";
 
+import { WaitingHere } from "@/components/offline/waiting-here";
+import { isLater, nowOrLater } from "@/features/offline/client/later";
 import Link from "next/link";
 import { useState, useTransition, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { cardCode } from "@/features/maintenance/model";
 import { changeWorkshopActive, saveWorkshopRating } from "@/features/workshops/actions";
 import { RATING_CRITERIA, WORKSHOP_RATING_MAX, ratingScore, type RatingCriterion } from "@/features/workshops/model";
@@ -56,9 +58,10 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
 
   function saveRating() {
     startTransition(async () => {
-      const result = await saveWorkshopRating(workshop.id, rating).catch(() => ({ ok: false as const, error: "failed" as const }));
+      const result = await nowOrLater({ action: "workshops.rate", args: [workshop.id, rating], entityId: workshop.id, label: workshop.name }, () => saveWorkshopRating(workshop.id, rating)).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setError(copy.workshopErrors[result.error]);
       setError(null);
+      if (isLater(result)) return;
       toast.show(text.ratingSaved);
       router.refresh();
     });
@@ -77,9 +80,10 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
     });
     if (!confirmed) return;
     startTransition(async () => {
-      const result = await changeWorkshopActive(workshop.id, activate).catch(() => ({ ok: false as const, error: "failed" as const }));
+      const result = await nowOrLater({ action: "workshops.active", args: [workshop.id, activate], entityId: workshop.id, label: workshop.name }, () => changeWorkshopActive(workshop.id, activate)).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setError(copy.workshopErrors[result.error]);
       setError(null);
+      if (isLater(result)) return;
       toast.show(copy.common.updatedToast);
       router.refresh();
     });
@@ -121,6 +125,7 @@ export function WorkshopDetailView({ locale, messages, detail, generatedAt, view
           ) : null}
         </div>
       </section>
+      <WaitingHere actions={["workshops.save", "workshops.active", "workshops.rate"]} of={(op) => op.entityId === workshop.id} />
       {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
 
       <div className="fleet-detail-layout">

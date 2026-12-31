@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { fill, formatters } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, ClipboardIcon, PlayIcon, PlusIcon } from "@/components/fleet/modal-icons";
 import { useToast } from "@/components/fleet/toast";
 import { PlateInput } from "@/components/fleet/plate-input";
-import { isHandover, NEW_VEHICLE, photoLimit, photoRuleText, readingsAsked, taskTypeName, type TaskType, type TaskTypeOption, type WorkError } from "@/features/work/model";
+import { isHandover, NEW_VEHICLE, photoLimit, photoRuleText, readingsAsked, taskTypeName, type TakenTask, type TaskType, type TaskTypeOption, type WorkError } from "@/features/work/model";
+import { loadTakenToday } from "@/features/work/actions";
+import { plateKey } from "@/features/vehicles/plate";
 import type { NewOp } from "@/features/offline/client/db";
 import type { Locale } from "@/i18n/config";
 import type { BranchChoice, ParticipantChoice, VehicleChoice } from "@/features/work/server";
@@ -20,10 +22,10 @@ import { useViewOnly } from "@/components/layout/view-only";
 import { useContentText } from "@/components/i18n/content-text";
 import { useOffline } from "@/components/offline/offline-provider";
 import { FormDraft } from "@/components/offline/form-draft";
-import { useCanReopen, useRecord, useRefresh } from "@/components/offline/use-local";
+import { useCanReopen, useRecord, useRefresh, useTakenPlates } from "@/components/offline/use-local";
 
 /** `taskTypes`: the types the Admin has not hidden (built-in and added ones). */
-export type StartTaskChoices = Readonly<{ vehicles: VehicleChoice[] | null; participants: ParticipantChoice[] | null; branches: BranchChoice[] | null; taskTypes: TaskTypeOption[] | null }>;
+export type StartTaskChoices = Readonly<{ vehicles: VehicleChoice[] | null; participants: ParticipantChoice[] | null; branches: BranchChoice[] | null; taskTypes: TaskTypeOption[] | null; /** Today's tasks on these vehicles, when the page was read. */ taken: TakenTask[] | null }>;
 
 /**
  * "+ Add new task": press the type's picture and the vehicle's plate (the last ones first, any other by typing its
@@ -34,7 +36,7 @@ export type StartTaskChoices = Readonly<{ vehicles: VehicleChoice[] | null; part
  * trigger button and the dialog and toast to render. The description field was removed (user request 2026-12-29); the
  * server still takes one, for tasks kept on a device before that.
  */
-export function useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes }: Readonly<{ locale: Locale; messages: Messages } & StartTaskChoices>) {
+export function useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes, taken }: Readonly<{ locale: Locale; messages: Messages } & StartTaskChoices>) {
   const refresh = useRefresh();
   const offline = useOffline();
   const toast = useToast();
@@ -76,6 +78,7 @@ export function useStartTaskDialog({ locale, messages, vehicles, participants, b
             vehicles={vehicles}
             participants={participants}
             branches={branches}
+            taken={taken}
             onBusyChange={setBusy}
             onCancel={() => setShown(false)}
             discarded={() => closed.current}
@@ -110,9 +113,11 @@ export function useStartTaskDialog({ locale, messages, vehicles, participants, b
   return { button, node, show };
 }
 
+const NONE_TAKEN: readonly TakenTask[] = [];
+
 type FormProps = Readonly<{ locale: Locale; messages: Messages; onBusyChange: (busy: boolean) => void; onCancel: () => void; /** Whether the person closed the form themselves. */ discarded: () => boolean; /** The task is on the device; the server has not answered yet. */ onStored: () => void; onRefused: () => void; onStarted: (missingBefore: boolean) => void } & StartTaskChoices>;
 
-function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, branches, onBusyChange, onCancel, discarded, onStored, onRefused, onStarted }: FormProps) {
+function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, branches, taken, onBusyChange, onCancel, discarded, onStored, onRefused, onStarted }: FormProps) {
   const tx = useContentText();
   const copy = messages.monitor.work;
   const record = useRecord();
@@ -122,8 +127,14 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
   const [picked, setVehicle] = useState("");
   /** No vehicle to press: the plate is typed from the start, with nothing to go back to (user request 2026-12-30). A list that could not be loaded (null) is not an empty one. */
   const noVehicles = vehicles?.length === 0 && Boolean(branches?.length);
-  const vehicle = noVehicles ? NEW_VEHICLE : picked;
   const [newPlate, setNewPlate] = useState("");
+  // A vehicle has one task of a type a day: those that have it are closed here, not refused after the start (user request 2026-12-31).
+  const [takenNow, setTakenNow] = useState<TakenTask[] | null>(null);
+  const takenCars = useTakenPlates(takenNow ?? taken ?? NONE_TAKEN, taskType);
+  const pickedPlate = vehicles?.find((choice) => choice.id === picked)?.plate;
+  // Chosen before the type, or taken by someone meanwhile: no longer chosen.
+  const vehicle = noVehicles ? NEW_VEHICLE : pickedPlate && takenCars.has(plateKey(pickedPlate)) ? "" : picked;
+  const typedTaken = vehicle === NEW_VEHICLE && newPlate !== "" && takenCars.has(plateKey(newPlate));
   const [before, setBefore] = useState<{ blob: Blob; url: string }[]>([]);
   const [preparing, setPreparing] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
@@ -146,6 +157,10 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
   // Release the local previews when the form closes.
   useEffect(() => () => localUrls.current.forEach((url) => URL.revokeObjectURL(url)), []);
 
+  // The page may have been read long ago, and others work on the same vehicles. Without a connection: what the page knows.
+  const readTaken = useCallback(() => { loadTakenToday().then((now) => { if (now) setTakenNow(now); }, () => {}); }, []);
+  useEffect(readTaken, [readTaken]);
+
   function setBusy(value: boolean) {
     setBusyState(value);
     onBusyChange(value);
@@ -153,12 +168,12 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
 
   function chooseType(value: TaskType) {
     setTaskType(value);
-    if (error === copy.errors.invalidTaskType) setError(null);
+    if (error === copy.errors.invalidTaskType || error === copy.errors.duplicateTask) setError(null);
   }
 
   function chooseVehicle(value: string) {
     setVehicle(value);
-    if (error === copy.errors.vehicleRequired) setError(null);
+    if (error === copy.errors.vehicleRequired || error === copy.errors.duplicateTask) setError(null);
   }
 
   /** An unfinished task from before: `FormDraft`. */
@@ -196,7 +211,7 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || preparing) return;
+    if (busy || preparing || typedTaken) return;
     if (taskType === "") {
       setError(copy.errors.invalidTaskType);
       document.getElementById("task-type")?.focus();
@@ -217,6 +232,7 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
       const sent = await record(startOps(data), { draft: "work.start", onStored, onForm: canReopen }).catch(() => null);
       setBusy(false);
       if (sent?.ok) return onStarted(false);
+      if (sent?.error === "duplicateTask") readTaken();
       setError(sent?.message ?? copy.errors[(sent && sent.error in copy.errors ? sent.error : "failed") as WorkError]);
       return onRefused();
     }
@@ -224,6 +240,7 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
       const response = await fetch("/api/work-reports", { method: "POST", body: data, credentials: "same-origin" });
       const body = (await response.json().catch(() => ({}))) as { error?: string; id?: string };
       if (!response.ok || !body.id) {
+        if (body.error === "duplicateTask") readTaken();
         setError(copy.errors[(body.error && body.error in copy.errors ? body.error : "failed") as WorkError]);
         return;
       }
@@ -281,7 +298,7 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
             <StepRow id="vehicle" title={copy.steps.chooseVehicle} required>
               {/* The cars stay in their place, unseen, while a plate is typed over them: the row keeps its height. */}
               <div className={`task-swap${vehicle === NEW_VEHICLE ? " is-new" : ""}`}>
-                <VehiclePicker messages={messages} vehicles={vehicles} canAdd={Boolean(branches && branches.length > 0)} chosen={vehicle} onChange={chooseVehicle} />
+                <VehiclePicker messages={messages} vehicles={vehicles} taken={takenCars} canAdd={Boolean(branches && branches.length > 0)} chosen={vehicle} onChange={chooseVehicle} />
                 {vehicle === NEW_VEHICLE ? (
                   <div className="task-new-vehicle">
                     <PlateInput id="task-new-plate" name="newPlate" label={copy.newVehicle.plate} copy={messages.fleet.plateInput} defaultValue={newPlate} onChange={(value) => { setNewPlate(value); setVehicle(NEW_VEHICLE); }} autoFocus={picked === NEW_VEHICLE && !newPlate} />
@@ -325,10 +342,10 @@ function StartTaskForm({ locale, messages, taskTypes, vehicles, participants, br
           </div>
         </div>
 
-        {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
+        {typedTaken || error ? <p className="notice tone-danger" role="alert">{typedTaken ? copy.errors.duplicateTask : error}</p> : null}
         <ModalActions>
           {progress ? <small className="field-hint" role="status">{progress}</small> : null}
-          <button className="btn primary task-start" type="submit" aria-busy={busy || undefined} disabled={preparing}>
+          <button className="btn primary task-start" type="submit" aria-busy={busy || undefined} disabled={preparing || typedTaken}>
             <PlayIcon />{busy ? copy.starting : copy.startTask}
           </button>
           <button className="btn secondary task-cancel" type="button" onClick={onCancel} disabled={busy}>

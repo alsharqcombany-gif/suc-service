@@ -1,6 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { WaitingHere } from "@/components/offline/waiting-here";
+import { isLater, nowOrLater } from "@/features/offline/client/later";
+import { useRouter } from "@/components/offline/router";
 import { useId, useState, useTransition } from "react";
 import { requestCardUpdateAction } from "@/features/monitor/actions";
 import type { Locale } from "@/i18n/config";
@@ -36,10 +38,11 @@ export function RequestUpdate({ messages, cardId, stage }: Props) {
   function send() {
     setFeedback(null);
     startTransition(async () => {
-      const result = await requestCardUpdateAction(cardId, note).catch(() => ({ ok: false as const, error: "failed" as const }));
+      const result = await nowOrLater({ action: "cards.requestUpdate", args: [cardId, note], entityId: cardId, label: note }, () => requestCardUpdateAction(cardId, note)).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (result.ok) {
         setOpen(false);
         setNote("");
+        if (isLater(result)) return;
         setFeedback({ tone: "success", text: copy.sent });
         router.refresh();
       } else {
@@ -52,6 +55,7 @@ export function RequestUpdate({ messages, cardId, stage }: Props) {
 
   return (
     <div className="request-update">
+      <WaitingHere actions={["cards.requestUpdate"]} of={(op) => op.entityId === cardId} />
       {feedback ? <p className={`request-update-status tone-${feedback.tone}`} role={feedback.tone === "danger" ? "alert" : "status"}>{feedback.text}</p> : null}
       {allowed && !open ? (
         <button type="button" className="btn primary" onClick={() => { setOpen(true); setFeedback(null); }}>{copy.button}</button>

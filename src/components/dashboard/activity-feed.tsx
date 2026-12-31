@@ -1,5 +1,6 @@
 "use client";
 
+import { readOrKept } from "@/features/offline/client/reads";
 import Link from "next/link";
 import { fill, formatters } from "@/components/fleet/format";
 import { LoadMoreButton, usePagedList } from "@/components/layout/load-more";
@@ -18,7 +19,7 @@ const filterKey = (filter: ActivityFeedFilter) => `${filter.branchId}|${filter.p
 
 function fetchActivity(after: DashboardEvent | null, key: string) {
   const [branchId, period] = key.split("|");
-  return loadActivityEvents({ branchId, period: Number(period) }, after ? { createdAt: after.createdAt, id: after.id } : null);
+  return readOrKept(`activity:${key}:${after?.id ?? ""}`, () => loadActivityEvents({ branchId, period: Number(period) }, after ? { createdAt: after.createdAt, id: after.id } : null));
 }
 
 /**

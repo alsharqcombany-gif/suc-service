@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { fill, formatters } from "@/components/fleet/format";
-import type { TaskTypeOption, WorkerDashboardData } from "@/features/work/model";
+import type { TakenTask, TaskTypeOption, WorkerDashboardData } from "@/features/work/model";
 import type { BranchChoice, ParticipantChoice, VehicleChoice } from "@/features/work/server";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -28,6 +28,7 @@ type Props = Readonly<{
   participants: ParticipantChoice[] | null;
   branches: BranchChoice[] | null;
   taskTypes: TaskTypeOption[] | null;
+  taken: TakenTask[] | null;
   /** null: the Worker's reports could not be loaded. */
   data: WorkerDashboardData | null;
   /** First page of the Worker's own tasks, newest first (the "My work" list); null: could not be loaded. */
@@ -57,10 +58,10 @@ const NO_TASKS: WorkReport[] = [];
 // The first page comes with the dashboard; the hook asks only for the pages after it.
 const nextOwnTasks = (after: WorkReport | null) => (after ? loadMoreOwnTasks({ createdAt: after.createdAt, id: after.id }) : Promise.resolve({ ok: false } as const));
 
-export function WorkerDashboard({ locale, messages, vehicles, participants, branches, taskTypes, data, tasks, userId, assignments: serverAssignments, due }: Props) {
+export function WorkerDashboard({ locale, messages, vehicles, participants, branches, taskTypes, taken, data, tasks, userId, assignments: serverAssignments, due }: Props) {
   const copy = messages.monitor.workerDashboard;
   const roleName = messages.navigation.roles.worker;
-  const addTask = useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes });
+  const addTask = useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes, taken });
   const taskActions = useTaskActions(messages, addTask.show);
   const format = formatters(locale);
   const n = (value: number) => format.number(value);

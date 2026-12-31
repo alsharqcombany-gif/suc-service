@@ -4,7 +4,7 @@ import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { LoadMoreButton, usePagedList } from "@/components/layout/load-more";
 import { fill, formatters } from "@/components/fleet/format";
 import { useTripList } from "@/components/fleet/trip-list";
-import { groupByDay, type TaskTypeOption, type WorkReport } from "@/features/work/model";
+import { groupByDay, type TakenTask, type TaskTypeOption, type WorkReport } from "@/features/work/model";
 import { workTimeline } from "@/features/work/timeline";
 import { loadMoreOwnTasks } from "@/features/work/actions";
 import { TRIP_PAGE_SIZE } from "@/features/trips/model";
@@ -28,6 +28,7 @@ type Props = Readonly<{
   participants: ParticipantChoice[] | null;
   branches: BranchChoice[] | null;
   taskTypes: TaskTypeOption[] | null;
+  taken: TakenTask[] | null;
   /** The newest tasks; null: the list could not be loaded. */
   reports: WorkReport[] | null;
   /** True when older tasks exist than were loaded. */
@@ -45,11 +46,11 @@ const TRIP_REFRESH_MS = 30_000;
 const nextPage = (after: WorkReport | null) => (after ? loadMoreOwnTasks({ createdAt: after.createdAt, id: after.id }, true) : Promise.resolve({ ok: false } as const));
 
 /** My work: every task and trip of the Worker, grouped by the Saudi day it happened, with "+ Add new task" and finish for the task or trip in progress. */
-export function MyWork({ locale, messages, vehicles, participants, branches, taskTypes, reports, hasMore, total, trips: serverTrips, generatedAt }: Props) {
+export function MyWork({ locale, messages, vehicles, participants, branches, taskTypes, taken, reports, hasMore, total, trips: serverTrips, generatedAt }: Props) {
   const copy = messages.monitor.myWork;
   const withTrips = serverTrips !== undefined;
   const text = withTrips ? { ...copy, ...messages.monitor.workerTrips, count: copy.count } : { ...copy, empty: messages.monitor.work.empty };
-  const addTask = useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes });
+  const addTask = useStartTaskDialog({ locale, messages, vehicles, participants, branches, taskTypes, taken });
   const taskActions = useTaskActions(messages, addTask.show);
   const tasks = usePagedList({ initial: reports ?? NO_REPORTS, initialHasMore: hasMore, initialTotal: total, fetchPage: nextPage });
   const items = useLocalReports(tasks.items);

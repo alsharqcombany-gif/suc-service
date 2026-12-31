@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import type { AssignedTask } from "@/features/assignments/model";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import type { NewOp } from "@/features/offline/client/db";
@@ -16,8 +16,8 @@ import type { CardDetail, CenterOption } from "@/features/maintenance/server";
 import { cardBase, newCards, overlayCard, overlayCardSummary, type LocalCard, type NewCard } from "@/features/offline/overlay-cards";
 import { overlayItems, type LocalItem } from "@/features/offline/overlay-stock";
 import type { InventoryItem } from "@/features/inventory/model";
-import { overlayAssignments, overlayReport, overlayReports, overlayTrips, shownOps, type LocalReport, type TripsShown } from "@/features/offline/overlay";
-import type { WorkReport } from "@/features/work/model";
+import { overlayAssignments, overlayReport, overlayReports, overlayTaken, overlayTrips, shownOps, type LocalReport, type TripsShown } from "@/features/offline/overlay";
+import { takenPlates, type TakenTask, type WorkReport } from "@/features/work/model";
 import { useOffline } from "./offline-provider";
 
 type TripFailure = Extract<MyTripActionResult, { ok: false }>;
@@ -100,6 +100,13 @@ export function useLocalReports<T extends readonly WorkReport[] | null | undefin
     return shown.length === 0 || (!reports && !shown.some((op) => op.kind === "work.start")) ? reports : overlayReports(reports ?? [], shown, fileUrl);
   }, [reports, shown, version]);
 }
+
+/** The plates that already have a task of this type today, with the tasks started on the device. */
+export function useTakenPlates(taken: readonly TakenTask[], taskType: string): ReadonlySet<string> {
+  const { shown } = useShown();
+  return useMemo(() => platesNow(overlayTaken(taken, shown), taskType), [taken, shown, taskType]);
+}
+const platesNow = (tasks: readonly TakenTask[], taskType: string) => takenPlates(tasks, taskType, Date.now());
 
 /** One task, as it is on the device now: a dialog keeps showing it while photos are added. */
 export function useLocalReport(report: WorkReport): LocalReport {

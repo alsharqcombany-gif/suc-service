@@ -1,7 +1,9 @@
 /*
  * SUC Services without a connection (2026-12-27): opens the pages this account opened or was prepared for.
  *
- * - Pages: always from the server when it answers; its copy when it does not, or answers that it cannot make the page. A copy is kept only when the server marks the page as this
+ * - Pages: always from the server when it answers; its copy when it does not, or answers that it cannot make the page. Once
+ *   the connection is known to be lost (2026-12-31), the copy opens at once and the server is not asked again for each page:
+ *   the opened page asks once by itself, and says when the connection is back. A copy is kept only when the server marks the page as this
  *   account's (`X-Offline-Page: <account id>`), apart for each account, and is removed when the account signs out.
  * - The app's own files never change under their name: kept once.
  * - Photos of the pages (signed addresses): kept by their path, without the signature.
@@ -10,20 +12,40 @@
 const STATIC = "suc-static-v1";
 const IMAGES = "suc-images-v1";
 const SETTINGS = "suc-settings-v1";
-const PAGES = "suc-pages-v1:";
+/** v2 (2026-12-31): copies kept before may be of pages that had failed. */
+const PAGES = "suc-pages-v2:";
+const OLD_PAGES = "suc-pages-v1:";
 const USER_KEY = "/__suc/user";
+const LOST_KEY = "/__suc/lost";
 const OFFLINE_PAGE = "/offline.html";
 const STATIC_MAX = 700;
 const IMAGES_MAX = 400;
-const PAGES_MAX = 80;
-/** A page that takes longer is shown from its copy, when there is one. */
-const PAGE_WAIT_MS = 8000;
+const PAGES_MAX = 120;
+/** A page that takes longer is shown from its copy, when there is one; the server's own replaces it as soon as it answers. */
+const PAGE_WAIT_MS = 3000;
+/** Without a copy there is only the server to wait for. */
+const NO_COPY_WAIT_MS = 30_000;
+const NO_COPY_LOST_MS = 5000;
+/** A lost connection is believed this long after it was last noticed: longer than the pages wait between two questions (`connection.ts`). */
+const LOST_MS = 90_000;
+/** Only late so far: until the page that was opened has asked. */
+const LATE_MS = 15_000;
+/** An action that takes longer is still waited for; whether the connection is gone is asked meanwhile. */
+const ACTION_SLOW_MS = 6000;
+/** A page opened from its copy this many times in this long is loading itself over and over: the server is waited for instead. */
+const COPIES_IN_A_ROW = 4;
+const COPIES_WITHIN_MS = 10_000;
 const IMAGE_BUCKETS = /\/storage\/v1\/object\/sign\/(worker-work-photos|maintenance-photos|profile-pictures|task-type-images|wallet-invoices)\//;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(STATIC).then((cache) => cache.add(new Request(OFFLINE_PAGE, { cache: "reload" }))).then(() => self.skipWaiting()));
 });
-self.addEventListener("activate", (event) => { event.waitUntil(self.clients.claim()); });
+self.addEventListener("activate", (event) => {
+  event.waitUntil((async () => {
+    for (const name of await caches.keys()) if (name.startsWith(OLD_PAGES)) await caches.delete(name);
+    await self.clients.claim();
+  })());
+});
 
 async function account() {
   const saved = await (await caches.open(SETTINGS)).match(USER_KEY);
@@ -37,6 +59,41 @@ async function setAccount(id) {
   for (const name of await caches.keys()) if (name.startsWith(PAGES) && name !== PAGES + id) await caches.delete(name);
   if (!id) await caches.delete(IMAGES);
 }
+
+let lostUntil = null;
+/** Whether the connection is known to be lost: told by the pages, or noticed here. Outlives this worker, which the browser may stop at any time. */
+async function isLost() {
+  if (self.navigator.onLine === false) return true;
+  if (lostUntil === null) {
+    const saved = await (await caches.open(SETTINGS)).match(LOST_KEY);
+    const until = saved ? Number(await saved.text()) : 0;
+    lostUntil ??= until;
+  }
+  return Date.now() < lostUntil;
+}
+
+async function setLost(lost, ms = LOST_MS) {
+  if (!lost && lostUntil === 0) return;
+  lostUntil = lost ? Date.now() + ms : 0;
+  const settings = await caches.open(SETTINGS);
+  if (lost) await settings.put(LOST_KEY, new Response(String(lostUntil)));
+  else await settings.delete(LOST_KEY);
+}
+
+/** Something got no answer: the page finds out, once, whether the connection is gone. */
+async function askPage(event) {
+  const client = event.clientId ? await self.clients.get(event.clientId) : null;
+  if (client) client.postMessage({ type: "suc-unanswered" });
+}
+
+/** The page that asked was closed or loaded again: says nothing about the connection. */
+const left = (request, error) => Boolean(request.signal && request.signal.aborted) || Boolean(error) && error.name === "AbortError";
+
+/** The answer, or null when it takes longer. */
+const within = (promise, ms) => Promise.race([promise, new Promise((resolve) => setTimeout(resolve, ms, null))]);
+
+/** The server is there, but what is behind it is not (`proxy.ts`). Closed for maintenance is an answer, not a failure. */
+const unavailable = (answer) => answer.status === 503 && !answer.headers.has("X-Suc-Closed");
 
 /** false: this browser says that nobody is signed in. Browsers that cannot say are checked by the page itself. */
 async function signedIn() {
@@ -61,8 +118,10 @@ async function keepPage(url, response) {
   const owner = response.headers.get("X-Offline-Page");
   if (!owner || response.status !== 200 || response.redirected || owner !== await account()) return false;
   const html = await response.clone().text();
-  // A page whose content failed on the way (React's mark for it) never replaces a good copy.
-  if (/<template[^>]*\sdata-dgst="(?!BAILOUT)/.test(html)) return false;
+  // A page whose content failed on the way never replaces a good copy: its answer began well, and the failure is written
+  // further down, as React's mark in the page or only in its data (user report 2026-12-31: the failed page was kept, and
+  // every refresh opened it again).
+  if (/<template[^>]*\sdata-dgst="(?!BAILOUT)|:E\{\\?"digest\\?":\\?"(?!BAILOUT)/.test(html) || !html.includes("</html>")) return false;
   const cache = await caches.open(PAGES + owner);
   // Its files first: a browser closed half-way must not keep a page that cannot run.
   await keepFiles(html);
@@ -112,42 +171,119 @@ function filesIn(text, base) {
 /** Pages that arrived but failed on the way ask for their copy (`openCopy`): the next opening of the address is the copy. */
 const wanted = new Set();
 
-/** Pages opened from their copy because the server could not make them: each asks about itself once (`fromCopy`). */
-const copies = new Set();
+/** Pages opened from their copy: each asks about itself once (`fromCopy`). "lost": the connection was known to be gone; "late": the server may only be slow. */
+const copies = new Map();
+
+/** When each address was last opened from its copy. */
+const opened = new Map();
+/** Whether the page keeps loading itself from its copy. */
+function goesRound(key) {
+  const times = (opened.get(key) || []).filter((at) => Date.now() - at < COPIES_WITHIN_MS);
+  opened.set(key, times);
+  return times.length >= COPIES_IN_A_ROW;
+}
+
+/**
+ * Development only. The development server tells a page whose code is older than its own to load again. A copy is that
+ * page, so it was opened, told to load again and opened again for good (user report 2026-12-31): a copy does not listen.
+ */
+const DEAF = `<script>window.WebSocket=new Proxy(window.WebSocket,{construct:function(W,a){return /_next\\/(webpack-)?hmr/.test(String(a[0]))?{readyState:0,send:function(){},close:function(){}}:Reflect.construct(W,a)}})</script>`;
+async function withoutHotReload(copy) {
+  // The live app has no port in its address.
+  if (!self.location.port) return copy;
+  const html = await copy.text();
+  if (!/hmr-client/.test(html)) return new Response(html, copy);
+  return new Response(html.replace(/<head[^>]*>/, (head) => head + DEAF), copy);
+}
+
+/** The page's copy for the signed-in account. The same page with another filter is better than none. */
+async function copyOf(url, user) {
+  if (!user || !(await signedIn())) return null;
+  const cache = await caches.open(PAGES + user);
+  return (await cache.match(pageKey(url))) || (await cache.match(pageKey(url), { ignoreSearch: true })) || null;
+}
 
 async function pageFor(event) {
   const url = event.request.url;
   const user = await account();
-  const saved = async () => {
-    if (!user || !(await signedIn())) return null;
-    const cache = await caches.open(PAGES + user);
-    // The same page with another filter is better than none.
-    return (await cache.match(pageKey(url))) || (await cache.match(pageKey(url), { ignoreSearch: true })) || null;
+  const asked = wanted.delete(pageKey(url));
+  const lost = await isLost();
+  const copy = await copyOf(url, user);
+  const openCopy = (why) => {
+    copies.set(event.resultingClientId, why);
+    opened.set(pageKey(url), [...(opened.get(pageKey(url)) || []), Date.now()]);
+    return withoutHotReload(copy);
   };
-  if (wanted.delete(pageKey(url))) {
-    const copy = await saved();
-    if (copy) {
-      copies.add(event.resultingClientId);
-      return copy;
-    }
-  }
-  const network = fetch(event.request).then((response) => {
+  const round = Boolean(copy) && goesRound(pageKey(url));
+  if (copy && (asked || lost) && !round) return openCopy(lost ? "lost" : "late");
+  const late = new AbortController();
+  const network = fetch(event.request, { signal: late.signal }).then((response) => {
     if (user) event.waitUntil(keepPage(url, response.clone()).catch(() => {}));
     return response;
   });
-  const copy = await saved();
+  const notHere = async () => (await caches.match(OFFLINE_PAGE)) || Response.error();
   try {
-    if (!copy) return await network;
-    const late = new Promise((resolve) => setTimeout(resolve, PAGE_WAIT_MS, null));
-    const answer = await Promise.race([network, late]);
-    // Closed for maintenance is an answer, not a failure.
-    if (answer && (answer.status < 500 || answer.headers.has("X-Suc-Closed"))) return answer;
-    if (answer) copies.add(event.resultingClientId);
-    return copy;
-  } catch {
-    if (copy) return copy;
-    const offline = await caches.match(OFFLINE_PAGE);
-    return offline || Response.error();
+    const answer = await within(network, copy && !round ? PAGE_WAIT_MS : lost && !round ? NO_COPY_LOST_MS : NO_COPY_WAIT_MS);
+    if (!answer) {
+      if (!copy) return notHere();
+      // Given up: a browser has few connections to one server, and one that hangs holds up the files of the copy itself.
+      late.abort();
+      // The next page does not wait as long again.
+      await setLost(true, LATE_MS);
+      return openCopy("late");
+    }
+    if (unavailable(answer)) await setLost(true);
+    return copy && answer.status >= 500 && !answer.headers.has("X-Suc-Closed") ? openCopy(unavailable(answer) ? "lost" : "late") : answer;
+  } catch (error) {
+    if (!left(event.request, error)) await setLost(true);
+    return copy ? openCopy("lost") : notHere();
+  } finally {
+    network.catch(() => {});
+  }
+}
+
+/**
+ * A page opened from a link inside the app: Next asks for its data. Without an answer it would wait for good; told that
+ * there is none, it opens the address itself, which is the copy (`pageFor`).
+ */
+async function dataFor(event) {
+  const { request } = event;
+  if (await isLost()) return Response.error();
+  const late = new AbortController();
+  const network = fetch(request, { signal: late.signal });
+  if (request.headers.has("next-router-prefetch")) return network;
+  const address = new URL(request.url);
+  address.searchParams.delete("_rsc");
+  const key = pageKey(address.href);
+  const toCopy = async () => {
+    if (await copyOf(address.href, await account())) wanted.add(key);
+  };
+  // The page in front of the person reads itself again: it stays as it is meanwhile, however long that takes. Given up
+  // early it would be loaded from its copy, which reads itself again: over and over with a slow server (2026-12-31).
+  const itself = Boolean(request.referrer) && pageKey(request.referrer) === key;
+  try {
+    let answer = itself ? await network : await within(network, PAGE_WAIT_MS);
+    if (!answer) {
+      await askPage(event);
+      if (await copyOf(address.href, await account())) {
+        late.abort();
+        await setLost(true, LATE_MS);
+        wanted.add(key);
+        return Response.error();
+      }
+      answer = await within(network, NO_COPY_WAIT_MS);
+      if (!answer) return Response.error();
+    }
+    if (unavailable(answer)) {
+      await setLost(true);
+      await toCopy();
+    }
+    return answer;
+  } catch (error) {
+    if (left(request, error)) return Response.error();
+    await setLost(true);
+    await askPage(event);
+    return Response.error();
   } finally {
     network.catch(() => {});
   }
@@ -157,7 +293,7 @@ async function fileFor(request) {
   const cache = await caches.open(STATIC);
   const saved = await cache.match(request);
   // Files of a development server change under their name: asked for again, the copy is for when there is no answer.
-  if (saved && (lasting(saved) || !new URL(request.url).pathname.startsWith("/_next/static/"))) return saved;
+  if (saved && (lasting(saved) || !new URL(request.url).pathname.startsWith("/_next/static/") || await isLost())) return saved;
   const response = await fetch(request).catch((error) => { if (saved) return null; throw error; });
   if (!response) return saved;
   if (response.status === 200) await cache.put(request, response.clone()).catch(() => {});
@@ -168,6 +304,8 @@ async function imageFor(event) {
   const key = new URL(event.request.url);
   key.search = "";
   const cache = await caches.open(IMAGES);
+  const here = await isLost() ? await cache.match(key.href) : null;
+  if (here) return here;
   try {
     const response = await fetch(event.request.url, { mode: "cors", credentials: "omit" });
     if (response.status === 200) event.waitUntil(cache.put(key.href, response.clone()).then(() => trim(IMAGES, IMAGES_MAX)).catch(() => {}));
@@ -180,12 +318,17 @@ async function imageFor(event) {
 
 /** An action of a page that needs the server got no answer: the page says so (nothing of it was stored or sent). */
 async function actionFor(event) {
+  const slow = setTimeout(() => { void askPage(event); }, ACTION_SLOW_MS);
   try {
+    // Known to be lost: said at once, instead of a button that stays busy.
+    if (await isLost()) throw new TypeError("No connection");
     return await fetch(event.request);
   } catch (error) {
     const client = event.clientId ? await self.clients.get(event.clientId) : null;
     if (client) client.postMessage({ type: "suc-action-failed" });
     throw error;
+  } finally {
+    clearTimeout(slow);
   }
 }
 
@@ -202,30 +345,38 @@ self.addEventListener("fetch", (event) => {
     if (/^\/(api|auth|view)(\/|$)/.test(url.pathname) || url.pathname === OFFLINE_PAGE) return;
     return event.respondWith(pageFor(event));
   }
+  if (request.headers.get("rsc") === "1") return event.respondWith(dataFor(event));
   if (url.pathname.startsWith("/_next/static/") || url.pathname === "/_next/image" || /^\/(icons|flags)\//.test(url.pathname)) event.respondWith(fileFor(request));
 });
 
 /** Prepares pages one after another, so the page in front of the person is never slowed down. */
 let preparing = Promise.resolve();
-const CARD_LINK = /href="(\/maintenance-cards\/[0-9a-f]{8}-[0-9a-f-]{27})"/g;
-const CARDS_MAX = 15;
-/** false: ended early, without a connection. `cards`: also the page of each card a prepared page links to; without it, only cards not here yet. */
-async function prepare(paths, cards) {
+/** A record's own page, linked to from a prepared page. */
+const RECORD_LINK = /href="(\/(maintenance-cards|cards|vehicles|drivers|workshops|maintenance-centers|worker-evaluation)\/[0-9a-f]{8}-[0-9a-f-]{27})"/g;
+/** Of each kind. */
+const RECORDS_MAX = 15;
+/** false: ended early, without a connection. `records`: also the page of each record a prepared page links to; without it, only those not here yet. */
+async function prepare(paths, records) {
   const user = await account();
   if (!user) return false;
   const cache = await caches.open(PAGES + user);
-  const linked = new Set();
+  const linked = new Map();
   const queue = [...paths];
   for (let at = 0; at < queue.length; at += 1) {
+    if (await isLost()) return false;
     const url = new URL(queue[at], self.location.origin).href;
-    const card = at >= paths.length;
-    if (card && !cards && await cache.match(pageKey(url))) continue;
+    const record = at >= paths.length;
+    if (record && !records && await cache.match(pageKey(url))) continue;
     try {
-      const response = await fetch(url, { headers: { Accept: "text/html" }, credentials: "same-origin", redirect: "follow", cache: "no-store" });
+      const response = await fetch(url, { headers: { Accept: "text/html" }, credentials: "same-origin", redirect: "follow", cache: "no-store", signal: AbortSignal.timeout(NO_COPY_WAIT_MS) });
       if (response.status >= 500) return false;
-      const html = card ? "" : await response.clone().text();
+      const html = record ? "" : await response.clone().text();
       if (!await keepPage(url, response)) continue;
-      for (const [, link] of html.matchAll(CARD_LINK)) if (linked.size < CARDS_MAX && !linked.has(link) && !paths.includes(link)) { linked.add(link); queue.push(link); }
+      for (const [, link, kind] of html.matchAll(RECORD_LINK)) {
+        if (!linked.has(kind)) linked.set(kind, new Set());
+        const known = linked.get(kind);
+        if (known.size < RECORDS_MAX && !known.has(link) && !paths.includes(link)) { known.add(link); queue.push(link); }
+      }
     } catch {
       return false;
     }
@@ -237,7 +388,12 @@ self.addEventListener("message", (event) => {
   const message = event.data || {};
   const reply = (value) => event.ports[0] && event.ports[0].postMessage(value);
   if (message.type === "account") event.waitUntil(setAccount(String(message.id || "")).then(() => reply(true)));
-  if (message.type === "fromCopy") reply(Boolean(event.source) && copies.delete(event.source.id));
+  if (message.type === "connection") event.waitUntil(setLost(!message.online));
+  if (message.type === "fromCopy") {
+    const id = event.source ? event.source.id : "";
+    reply(copies.get(id) || false);
+    copies.delete(id);
+  }
   if (message.type === "openCopy") event.waitUntil(account().then(async (user) => {
     const key = pageKey(String(message.url));
     const cache = user ? await caches.open(PAGES + user) : null;
@@ -246,7 +402,7 @@ self.addEventListener("message", (event) => {
     reply(here);
   }).catch(() => reply(false)));
   if (message.type === "prepare" && Array.isArray(message.paths)) {
-    preparing = preparing.then(() => prepare(message.paths.filter((path) => typeof path === "string" && path.startsWith("/")), Boolean(message.cards))).catch(() => false);
+    preparing = preparing.then(() => prepare(message.paths.filter((path) => typeof path === "string" && path.startsWith("/")), Boolean(message.records))).catch(() => false);
     event.waitUntil(preparing.then(reply));
   }
 });

@@ -239,7 +239,7 @@ export const monitor: MonitorMessages = {
     optional: "اختیاری",
     startedMissingBefore: "کام شروع ہو گیا، لیکن پہلے کی تمام تصاویر اپ لوڈ نہیں ہوئیں۔ «کام ختم کریں» سے مکمل کریں۔",
     handoverNote: "ختم کرتے وقت گاڑی کا معائنہ شامل ہے: میٹر، ایندھن، حالت اور نقصان۔",
-    newVehicle: { add: "گاڑی شامل کریں", plate: "نمبر پلیٹ", branch: "شاخ", back: "فہرست سے منتخب کریں" },
+    newVehicle: { add: "گاڑی شامل کریں", plate: "نمبر پلیٹ", branch: "شاخ", back: "فہرست سے منتخب کریں", taken: "آج یہ کام درج ہے" },
     chooseTaskType: "کام کی قسم منتخب کریں",
     /** The arrows that turn a line of tiles. */
     turnBack: "پچھلا",

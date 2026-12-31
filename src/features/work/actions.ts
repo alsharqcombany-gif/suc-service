@@ -5,8 +5,8 @@ import { isUuid } from "@/features/maintenance/model";
 import type { FollowupInputs } from "@/features/excellence/evaluation";
 import { loadFollowupInputs } from "@/features/excellence/evaluation-server";
 import { parseDecision, parseReviewNote, parseReviewRating, parseReviewStars, type ReviewError, type WorkError } from "./model";
-import { MY_WORK_PAGE, OWN_TASKS_PAGE, type ReviewCursor, type WorkReport } from "./model";
-import { creditedWorkerIds, decideReport, editTask, finishTask, listOwnReports, listReviewReports, reportWorkError } from "./server";
+import { MY_WORK_PAGE, OWN_TASKS_PAGE, type ReviewCursor, type TakenTask, type WorkReport } from "./model";
+import { creditedWorkerIds, decideReport, editTask, finishTask, listOwnReports, listReviewReports, listTakenToday, reportWorkError, workBranchIds } from "./server";
 
 /**
  * Follow-up's final decision on a Worker's report (`work:review`). An
@@ -89,6 +89,18 @@ export async function loadMoreOwnTasks(after: unknown, workPage: unknown = false
   } catch (error) {
     reportWorkError("ownPage", error);
     return { ok: false };
+  }
+}
+
+/** What the Start form must not offer again, as it is now: the page may have been open for hours (`work:submit`, read only). null: could not be read. */
+export async function loadTakenToday(): Promise<TakenTask[] | null> {
+  const auth = await authorize("work:submit", { readOnly: true, duringTask: true });
+  if (!auth.ok) return null;
+  try {
+    return await listTakenToday(await workBranchIds(auth.user.role, auth.user.branchId));
+  } catch (error) {
+    reportWorkError("taken", error);
+    return null;
   }
 }
 

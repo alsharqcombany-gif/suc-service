@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { useRouter } from "@/components/offline/router";
 import { MyAssignmentsPanel } from "@/components/assignments/assignments";
 import { DriverAddTripButton } from "@/components/driver/driver-start-trip";
 import { EndDriverTripDialog, TripLines } from "@/components/driver/driver-trips";
@@ -102,7 +102,14 @@ export function ActiveTaskView({ locale, messages, role, userId, reports: server
   const allDone = nothing && Boolean(offline?.on && (serverReports?.length || serverAssignments?.length || serverTrips?.activeTripId));
   const unknown = !allDone && (reports === null || assignments === null || trips === null || nothing);
   // Said in a popup, over the dashboard that comes next (user request 2026-12-29). Refused by the server: the task is back.
-  useEffect(() => { showTaskDone(allDone); }, [allDone]);
+  // Opened while a task finished earlier is still being sent, there is nothing to say: it was not finished just now.
+  const hadWork = useRef(false);
+  const ready = offline?.state.ready ?? true;
+  useEffect(() => {
+    if (!allDone) showTaskDone(false);
+    else if (hadWork.current) showTaskDone(true);
+    if (ready && !nothing) hadWork.current = true;
+  }, [allDone, nothing, ready]);
   const nextWork = role === "worker" ? <button type="button" className="btn primary" onClick={() => { showTaskDone(false); addTask.show(); }}><PlusIcon />{messages.monitor.workerDashboard.addTask}</button>
     : trips ? <DriverAddTripButton locale={locale} messages={messages} data={trips}
       onStarted={(saved) => { showTaskDone(false); toast.show(saved && offline ? offline.copy.saved.toast : messages.driver.trips.started); refresh(true); }} /> : null;
@@ -124,7 +131,7 @@ export function ActiveTaskView({ locale, messages, role, userId, reports: server
         )} />
       {unknown ? <p className="notice tone-warning" role="status">{copy.unknown}</p> : null}
       {allDone && offline ? (
-        <LeavingTask online={offline.state.online}><section className="active-task-done" aria-label={copy.doneTitle}>
+        <LeavingTask online={offline.state.online && offline.state.uploading === null}><section className="active-task-done" aria-label={copy.doneTitle}>
           <span className="active-task-done-icon" aria-hidden="true"><CheckIcon /></span>
           <p className="active-task-done-text">{copy.doneText}</p>
           {/* Without a connection the work is still on the device. */}

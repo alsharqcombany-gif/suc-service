@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { fill } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { BanIcon, BranchIcon, CancelIcon, CheckIcon, EditIcon, SaveIcon, TrashIcon } from "@/components/fleet/modal-icons";

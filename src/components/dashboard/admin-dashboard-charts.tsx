@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { branchHref } from "@/components/admin/branch-people";
 import { TrendBadge } from "@/components/admin/trend-badge";

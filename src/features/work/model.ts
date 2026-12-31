@@ -1,5 +1,6 @@
 import type { Locale } from "../../i18n/config";
 import { riyadhDateKey } from "../reports/model";
+import { plateKey } from "../vehicles/plate";
 import type { HoldSummary } from "./holds";
 
 /**
@@ -64,6 +65,15 @@ export function recentVehiclesFirst<T extends Readonly<{ id: string }>>(vehicles
   const recent = [...new Set(habits.map((habit) => habit.vehicleId))].flatMap((id) => (id !== null && byId.get(id)) || []).slice(0, RECENT_VEHICLES);
   const taken = new Set(recent.map((vehicle) => vehicle.id));
   return [...recent, ...vehicles.filter((vehicle) => !taken.has(vehicle.id))];
+}
+
+/** A task that keeps its vehicle from another of the same type on the same day. `at`: when it was created. */
+export type TakenTask = Readonly<{ id: string; plate: string; taskType: string; at: string }>;
+
+/** The plates (`plateKey`) that already have a task of this type today (Saudi day): not offered again (user request 2026-12-31). */
+export function takenPlates(tasks: readonly TakenTask[], taskType: string, now: number): Set<string> {
+  const today = riyadhDateKey(now);
+  return new Set(tasks.filter((task) => task.taskType === taskType && riyadhDateKey(Date.parse(task.at)) === today).map((task) => plateKey(task.plate)));
 }
 
 /** The types the Worker does most first; the others, and equal ones, keep the usual order. */

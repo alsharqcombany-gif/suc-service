@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { useContentText } from "@/components/i18n/content-text";
 import { fill, SAUDI_TIME_ZONE } from "@/components/fleet/format";
 import { DashboardHeader } from "@/components/layout/dashboard-header";

@@ -1,7 +1,9 @@
 "use client";
 
+import { WaitingHere } from "@/components/offline/waiting-here";
+import { isLater, nowOrLater } from "@/features/offline/client/later";
 import { useState, useTransition, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { MetaIcons } from "@/components/excellence/task-type-icons";
 import { Card } from "@/components/layout/card";
 import { useFocusTarget } from "@/components/layout/focus-target";
@@ -66,9 +68,10 @@ export function ServicePanel({ locale, messages, services, vehicles, centers, fa
     const km = new FormData(event.currentTarget).get("lastKm");
     setError(null);
     startTransition(async () => {
-      const result = await saveLastService(editing.vehicleId, km).catch(() => ({ ok: false as const, error: "failed" as const }));
+      const result = await nowOrLater({ action: "service.last", args: [editing.vehicleId, km], entityId: editing.vehicleId, label: editing.plate }, () => saveLastService(editing.vehicleId, km)).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setError(copy.errors[result.error]);
       setEditing(null);
+      if (isLater(result)) return;
       toast.show(copy.form.saved);
       router.refresh();
     });
@@ -80,6 +83,7 @@ export function ServicePanel({ locale, messages, services, vehicles, centers, fa
         lead={<span className="icon-tile lg" aria-hidden="true"><WrenchIcon /></span>}>
         {services === null ? <p className="notice tone-warning" role="status">{copy.loadError}</p> : (
           <div id="vehicle-services-list">
+            <WaitingHere actions={["service.last"]} />
             <RecordGrid label={copy.title}>
               {page.visible.map((service) => (
                 <RecordTile

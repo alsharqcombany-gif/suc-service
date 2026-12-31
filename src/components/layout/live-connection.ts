@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { LIVE_EVENT, liveTopics, parseLiveSignal, SeenSignals, type LiveArea, type LiveSignal } from "@/features/live/model";
 import type { LiveState } from "@/features/live/task";
+import { checkConnection } from "@/features/offline/client/connection";
 import type { SystemRoleKey } from "@/lib/roles";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -54,6 +55,8 @@ export function lastChangeAt(areas: readonly LiveArea[]): number {
 function setState(next: LiveState) {
   if (state === next) return;
   state = next;
+  // Often the first sign that the connection is gone: asked once, not again for each attempt to join.
+  if (next === "down") void checkConnection();
   for (const listener of [...listeners]) listener.update();
 }
 

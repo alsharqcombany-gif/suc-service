@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { useFocusTarget } from "@/components/layout/focus-target";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";

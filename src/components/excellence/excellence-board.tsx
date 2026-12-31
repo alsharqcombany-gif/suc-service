@@ -8,7 +8,7 @@ import { Avatar } from "@/components/people/avatar";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { LoadMoreButton, REGISTER_PAGE_SIZE, useLoadMore } from "@/components/layout/load-more";
 import type { BranchOption } from "@/data/branch-directory";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { fill, formatters } from "@/components/fleet/format";
 import { DashboardHeader } from "@/components/layout/dashboard-header";

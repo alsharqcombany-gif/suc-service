@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { concerns, type LiveArea, type LiveSignal } from "@/features/live/model";
 import { LiveTask, type LiveEnv, type LiveState } from "@/features/live/task";
 import { liveState, onLive } from "./live-connection";

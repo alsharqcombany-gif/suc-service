@@ -11,10 +11,13 @@ import { forgetRead, keepFeed } from "./threads";
 /** The service worker (`public/sw.js`): opens the prepared pages without a connection. */
 
 const supported = () => typeof navigator !== "undefined" && "serviceWorker" in navigator && window.isSecureContext;
+/** The kept pages of an account (`PAGES` in `public/sw.js`). */
+export const pagesCache = (userId: string) => `suc-pages-v2:${userId}`;
+const preparedKey = (userId: string) => `prepared-v2:${userId}`;
 /** Prepared pages are renewed this often while the app is used with a connection. */
 const RENEW_MS = 6 * 60 * 60_000;
-/** The page in front of the person is kept again at most this often. */
-const KEEP_EVERY_MS = 60_000;
+/** The page in front of the person is kept again at most this often: each time is one more page for the server to make. */
+const KEEP_EVERY_MS = 2 * 60_000;
 
 function tell(worker: ServiceWorker, message: unknown): Promise<unknown> {
   return new Promise((resolve) => {
@@ -29,11 +32,12 @@ async function active(): Promise<ServiceWorker | null> {
   return (await navigator.serviceWorker.ready).active;
 }
 
-let fromCopy: Promise<boolean> | null = null;
-/** This page is its kept copy: the server answered, but could not make the page. The worker answers once, so the answer is remembered here. */
-export function openedFromCopy(): Promise<boolean> {
+export type FromCopy = "lost" | "late" | false;
+let fromCopy: Promise<FromCopy> | null = null;
+/** This page is its kept copy: the connection is known to be lost, or the server was only late. The worker answers once, so the answer is remembered here. */
+export function openedFromCopy(): Promise<FromCopy> {
   const worker = supported() ? navigator.serviceWorker.controller : null;
-  fromCopy ??= worker ? tell(worker, { type: "fromCopy" }).then((answer) => answer === true) : Promise.resolve(false);
+  fromCopy ??= worker ? tell(worker, { type: "fromCopy" }).then((answer) => (answer === "lost" || answer === "late" ? answer : false)) : Promise.resolve(false as const);
   return fromCopy;
 }
 /** The page was read again from the server. */
@@ -46,9 +50,9 @@ export async function copyWanted(): Promise<boolean> {
   return Boolean(worker) && (await tell(worker!, { type: "openCopy", url: window.location.href })) === true;
 }
 
-/** Whether this very address, filter included, is kept on the device (`PAGES` in `public/sw.js`). */
+/** Whether this very address, filter included, is kept on the device. */
 export async function pageHere(userId: string, href: string): Promise<boolean> {
-  const cache = await caches.open(`suc-pages-v1:${userId}`);
+  const cache = await caches.open(pagesCache(userId));
   return (await cache.match(new URL(href, window.location.origin).href)) !== undefined;
 }
 
@@ -64,7 +68,7 @@ export async function startWorker(userId: string, pages: readonly string[]): Pro
     accountTold = userId;
   }
   const version = process.env.APP_VERSION ?? "";
-  const last = await readMeta<{ at: number; version: string; pages?: string }>(`prepared:${userId}`);
+  const last = await readMeta<{ at: number; version: string; pages?: string }>(preparedKey(userId));
   if (last && last.version === version && last.pages === pages.join(" ") && Date.now() - last.at < RENEW_MS) return keepPages([window.location.pathname + window.location.search]);
   await prepareAll(userId, pages);
 }
@@ -72,10 +76,10 @@ export async function startWorker(userId: string, pages: readonly string[]): Pro
 export async function prepareAll(userId: string, pages: readonly string[]): Promise<void> {
   const worker = await active();
   if (!worker || !isOnline()) return;
-  const done = await tell(worker, { type: "prepare", paths: [...new Set([window.location.pathname + window.location.search, ...pages])], cards: true });
+  const done = await tell(worker, { type: "prepare", paths: [...new Set([window.location.pathname + window.location.search, ...pages])], records: true });
   // The connection was lost half-way: prepared again next time.
   if (done !== true) return;
-  await writeMeta(`prepared:${userId}`, { at: Date.now(), version: process.env.APP_VERSION ?? "", pages: pages.join(" ") });
+  await writeMeta(preparedKey(userId), { at: Date.now(), version: process.env.APP_VERSION ?? "", pages: pages.join(" ") });
   const basics = await readFaultBasics(document.documentElement.lang).catch(() => null);
   if (basics) await writeMeta(basicsKey(), basics);
   // The bell opens without a connection too, even if it was never pressed before.
@@ -102,8 +106,8 @@ export async function keepPages(paths: readonly string[], now = false): Promise<
 
 /** The account must agree to the terms first: its kept pages go, and are prepared again once it has. Unsent work stays. */
 export async function forgetCopies(userId: string): Promise<void> {
-  if (typeof caches !== "undefined") await caches.delete(`suc-pages-v1:${userId}`);
-  if (await readMeta(`prepared:${userId}`)) await writeMeta(`prepared:${userId}`, null);
+  if (typeof caches !== "undefined") await caches.delete(pagesCache(userId));
+  if (await readMeta(preparedKey(userId))) await writeMeta(preparedKey(userId), null);
 }
 
 /** Signing out: no page of the account stays readable on the device. Unsent work does stay, unseen by others. */

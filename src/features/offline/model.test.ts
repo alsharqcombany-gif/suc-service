@@ -1,6 +1,7 @@
+import { isLaterAction, isRepeatable } from "./later";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerFor, blockedBy, countOps, eventTimeOf, KEEP_OPS_MS, LIVE_WITHIN_MS, nextDue, opStatus, orderOf, pickBatch, retryDelay, storageLevel, withDependents, type OfflineOp, type OpFile } from "./model";
+import { answerFor, blockedBy, countOps, eventTimeOf, KEEP_OPS_MS, LIVE_WITHIN_MS, nextDue, opStatus, orderOf, pickBatch, retryDelay, storageLevel, uploadJobs, waitingJobs, withDependents, type OfflineOp, type OpFile } from "./model";
 import { offlineRoles, isDraining, mayKeepPage } from "./switch";
 
 let seq = 0;
@@ -131,4 +132,64 @@ test("the switch: off unless it is understood, by role, and draining", () => {
 test("pages with secrets are never kept on the device", () => {
   for (const path of ["/admin/accounts", "/vault", "/view/123", "/admin/settings", "/login"]) assert.equal(mayKeepPage(path), false, path);
   for (const path of ["/", "/work", "/trips", "/maintenance-cards/1"]) assert.equal(mayKeepPage(path), true, path);
+});
+
+test("changes of a page wait in order for one record, and one refused does not hold back another's", () => {
+  const save = (id: string, entityId: string, state: OfflineOp["state"] = "pending") => ({ id, seq: 1, kind: "page.save", entityId, payload: { action: "workshops.rate", args: [] }, state } as unknown as OfflineOp);
+  const waiting = [save("a", "shop-1"), save("b", "shop-2", "conflict")];
+  assert.deepEqual(orderOf(save("c", "shop-1"), waiting), { needs: [], after: ["a"] });
+  assert.deepEqual(orderOf(save("d", "shop-3"), waiting), { needs: [], after: [] });
+});
+
+test("only a change that may be made twice is kept when its answer was lost", () => {
+  assert.equal(isRepeatable("saved.toggle"), true);
+  for (const action of ["tasks.assign", "tasks.assignDriver", "workshops.save", "cards.requestUpdate"] as const) assert.equal(isRepeatable(action), false);
+  assert.equal(isLaterAction("accounts.suspend"), false);
+});
+
+test("work done offline goes one task at a time, each whole before the next (user request 2026-12-31)", () => {
+  const list: OfflineOp[] = [];
+  const work = (id: string) => {
+    add(list, { kind: "card.create", id, label: id });
+    for (let i = 0; i < 3; i += 1) add(list, { kind: "card.photo", payload: { cardOp: id }, files: [photo()] });
+  };
+  work("c1");
+  work("c2");
+  const message = add(list, { kind: "chat.send", payload: { contactId: "p1" } });
+  const jobs = waitingJobs(list);
+  assert.deepEqual(jobs, ["card:c1", "card:c2"]);
+  let left: readonly OfflineOp[] = list;
+  const sent: string[][] = [];
+  for (let round = 0; round < 10; round += 1) {
+    const batch = pickBatch(left, 1e12, undefined, jobs);
+    if (batch.length === 0) break;
+    sent.push(batch.map((item) => (item.kind === "card.create" ? item.id : String(item.payload.cardOp ?? item.kind))));
+    left = left.map((item) => (batch.includes(item) ? { ...item, state: "synced" as const } : item));
+  }
+  assert.deepEqual(sent, [["c1", "chat.send"], ["c1", "c1", "c1"], ["c2"], ["c2", "c2", "c2"]]);
+  assert.equal(message.state, "pending");
+  // One that the server cannot take now does not hold up the next.
+  const later = list.map((item) => (item.id === "c1" ? { ...item, nextAttemptAt: 2e12 } : item));
+  assert.ok(pickBatch(later, 1e12, undefined, jobs).some((item) => item.id === "c2"));
+  // Done with a connection: whether a card may be opened is known at once, before the photos of the one before it.
+  const online = list.map((item) => (item.id === "c1" ? { ...item, state: "synced" as const } : item));
+  assert.ok(pickBatch(online, 1e12).some((item) => item.id === "c2"));
+});
+
+test("each uploaded task has its number, its name and its photos", () => {
+  const list: OfflineOp[] = [];
+  add(list, { kind: "work.start", entityId: "t1", label: "Wash · 5455", state: "synced" });
+  add(list, { kind: "work.photo", entityId: "t1", files: [photo()], state: "synced" });
+  add(list, { kind: "work.finish", entityId: "t1", label: "5455" });
+  add(list, { kind: "work.start", entityId: "t2", label: "Wash · 2151" });
+  add(list, { kind: "work.photo", entityId: "t2", files: [photo()] });
+  // The road of a trip still under way is not worth a message.
+  add(list, { kind: "trip.points", entityId: "r1" });
+  const jobs = waitingJobs(list);
+  assert.deepEqual(jobs, ["task:t1", "task:t2"]);
+  const [first, second] = uploadJobs(list, jobs);
+  assert.deepEqual([first.number, first.total, first.label, first.photosSent, first.photos, first.state], [1, 2, "Wash · 5455", 1, 1, "waiting"]);
+  assert.deepEqual([second.number, second.state, second.photosSent], [2, "waiting", 0]);
+  assert.equal(uploadJobs(list.map((item) => (item.entityId === "t1" ? { ...item, state: "synced" as const } : item)), jobs)[0].state, "done");
+  assert.equal(uploadJobs(list.map((item) => (item.kind === "work.finish" ? { ...item, state: "conflict" as const } : item)), jobs)[0].state, "stopped");
 });

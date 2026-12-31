@@ -145,15 +145,18 @@ function withoutViewMark(request: NextRequest): Headers {
 /** A forced refresh (Ctrl+Shift+R) goes past the device's copies (`public/sw.js`): loaded once more, as usual, the copy opens. */
 const TRY_COPY = `<script>(function(){try{var w=navigator.serviceWorker,k="suc-forced",t=+sessionStorage.getItem(k)||0;if(w&&!w.controller&&Date.now()-t>30000)w.getRegistration("/").then(function(r){if(r&&r.active){sessionStorage.setItem(k,Date.now());location.reload()}})}catch(e){}})()</script>`;
 
-/** A plain page: the app's own pages need the session that could not be read, or are closed for maintenance (it looks again by itself: every minute then, else every 10 seconds). The retry link opens the same address. */
+/** Asks quietly whether the services answer again, less and less often, and opens the page then: it is not loaded over and over meanwhile (user report 2026-12-31). */
+const WAIT_BACK = `<script>(function(){var w=5000;function ask(){fetch("/api/ping?service",{method:"HEAD",cache:"no-store"}).then(function(r){if(r.status<500)location.reload();else later()},later)}function later(){setTimeout(ask,w);w=Math.min(w*2,60000)}later();addEventListener("online",ask)})()</script>`;
+
+/** A plain page: the app's own pages need the session that could not be read, or are closed for maintenance (loaded again every minute then). The retry link opens the same address. */
 function noticeResponse(locale: Locale, kind: "unavailable" | "maintenance"): NextResponse {
   const words = STATUS_TEXT[locale];
   const closed = kind === "maintenance";
   const text = { title: closed ? words.maintenanceTitle : words.title, description: closed ? words.maintenanceDescription : words.description, retry: words.retry };
   return new NextResponse(
-    `<!doctype html><html lang="${locale}" dir="${getDirection(locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="${closed ? 60 : 10}"><title>SUC Services</title></head>`
+    `<!doctype html><html lang="${locale}" dir="${getDirection(locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${closed ? `<meta http-equiv="refresh" content="60">` : `<noscript><meta http-equiv="refresh" content="30"></noscript>`}<title>SUC Services</title></head>`
     + `<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f6f9;color:#14213d;font:16px/1.7 Tahoma,sans-serif;text-align:center"><main style="max-width:420px;padding:24px"><h1 style="font-size:22px">${text.title}</h1><p>${text.description}</p>`
-    + `<p><a href="" style="display:inline-block;padding:10px 28px;border-radius:12px;background:#253d93;color:#fff;text-decoration:none">${text.retry}</a></p></main>${closed ? "" : TRY_COPY}</body></html>`,
+    + `<p><a href="" style="display:inline-block;padding:10px 28px;border-radius:12px;background:#253d93;color:#fff;text-decoration:none">${text.retry}</a></p></main>${closed ? "" : TRY_COPY + WAIT_BACK}</body></html>`,
     { status: 503, headers: { "content-type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "Retry-After": closed ? "60" : "10", ...(closed ? { "X-Suc-Closed": "1" } : {}) } },
   );
 }

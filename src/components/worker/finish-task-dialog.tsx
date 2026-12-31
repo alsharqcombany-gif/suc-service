@@ -5,20 +5,21 @@ import { fill } from "@/components/fleet/format";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
 import { CancelIcon, FlagIcon } from "@/components/fleet/modal-icons";
 import { finishWorkTask } from "@/features/work/actions";
-import { CONDITION_ITEMS, DAMAGE_NOTES_MAX, finishReadingsAsked, FUEL_LEVELS, isHandover, NOTES_MAX, photoRuleText, ODOMETER_MAX, PHOTO_PHASES, type WorkError, type WorkReport } from "@/features/work/model";
+import { CONDITION_ITEMS, DAMAGE_NOTES_MAX, finishReadingsAsked, FUEL_LEVELS, isHandover, NOTES_MAX, photoRuleText, ODOMETER_MAX, PHOTO_PHASES, VOICE_MAX_BYTES, type WorkError, type WorkReport } from "@/features/work/model";
+import { sendNotesVoice } from "@/features/work/send-notes-voice";
 import { FormDraft } from "@/components/offline/form-draft";
 import { useCanReopen, useLocalReport, useRecord } from "@/components/offline/use-local";
 import type { Messages } from "@/i18n/types";
-import { TaskDescription } from "./task-description";
 import { ReadingFields } from "./reading-fields";
 import { TaskPhotoField, useTaskPhotos } from "./task-photos";
+import { DescriptionComposer } from "./voice-recorder";
 
 type Props = Readonly<{ messages: Messages; report: WorkReport | null; onClose: () => void; onFinished: (status: "pending" | "recorded", /** On this device only, for now. */ saved?: boolean) => void }>;
 
 /**
  * "Finish task": the "after" photos, plus any "before" photos still missing
  * (each uploaded as soon as it is chosen, so a closed dialog loses nothing),
- * the readings the type asks for after the work, the inspection for handover types, and notes. Both sides must reach the
+ * the readings the type asks for after the work, the inspection for handover types, and notes, written or recorded. Both sides must reach the
  * type's minimum; the server checks again and records the finish time and
  * the duration. With offline work on, it closes as soon as the finish is on the device; the photos are sent behind it, and
  * a refusal opens it again.
@@ -60,6 +61,13 @@ function FinishTaskForm({ messages, report: opened, onBusyChange, onSending, onF
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { counts, previews, uploading, addPhotos } = useTaskPhotos(report, messages, setError);
+  // A recording is sent with the finish; one saved earlier is played here and can be deleted.
+  const [voice, setVoice] = useState<Blob | null>(null);
+  const [removed, setRemoved] = useState(false);
+  /** The server has a recording: from before, or sent with a finish it then refused. */
+  const [onServer, setOnServer] = useState(opened.notesVoiceUrl !== null);
+  const [recording, setRecording] = useState(false);
+  const [keptVoice, setKeptVoice] = useState<Readonly<{ voice: Blob }> | null>(null);
   const busy = saving || uploading !== null;
   const complete = counts.before >= min.before && counts.after >= min.after;
 
@@ -67,11 +75,14 @@ function FinishTaskForm({ messages, report: opened, onBusyChange, onSending, onF
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || recording) return;
     if (counts.before < min.before) return setError(copy.errors.beforePhotosRequired);
     if (counts.after < min.after) return setError(copy.errors.photosRequired);
+    if (voice && voice.size > VOICE_MAX_BYTES) return setError(copy.errors.voiceTooLarge);
+    const removeVoice = removed && !voice && onServer;
     const data = new FormData(event.currentTarget);
     const input = {
+      // There is no text field while there is a recording.
       notes: data.get("notes") ?? "",
       odometerKm: data.get("odometerKm") ?? "",
       fuelLevel: data.get("fuelLevel") ?? "",
@@ -82,14 +93,21 @@ function FinishTaskForm({ messages, report: opened, onBusyChange, onSending, onF
     setSaving(true);
     setError(null);
     if (record) {
-      const sent = await record([{ kind: "work.finish", entityId: report.id, payload: input, label: report.vehicle }], { draft: `work.finish:${report.id}`, onStored: () => onSending(true), onForm: canReopen }).catch(() => null);
+      const sent = await record([{ kind: "work.finish", entityId: report.id, payload: removeVoice ? { ...input, removeVoice } : input, files: voice ? [{ field: "voice", blob: voice, name: "voice" }] : [], label: report.vehicle }], { draft: `work.finish:${report.id}`, onStored: () => onSending(true), onForm: canReopen }).catch(() => null);
       // Another task's form took its place meanwhile.
       if (!here.current) return;
       onSending(false);
       setSaving(false);
+      if (!sent?.ok && voice) setOnServer(true);
       if (!sent?.ok) return setError(sent?.message ?? copy.errors[(sent && sent.error in copy.errors ? sent.error : "failed") as WorkError]);
       return onFinished(sent.result.status === "recorded" ? "recorded" : "pending", sent.saved);
     }
+    const kept = voice || removeVoice ? await sendNotesVoice(report.id, voice) : null;
+    if (kept && !kept.ok) {
+      setSaving(false);
+      return setError(copy.errors[kept.error]);
+    }
+    if (kept) setOnServer(voice !== null);
     const result = await finishWorkTask(report.id, input).catch(() => ({ ok: false as const, error: "failed" as const }));
     setSaving(false);
     if (!result.ok) return setError(copy.errors[result.error]);
@@ -99,7 +117,7 @@ function FinishTaskForm({ messages, report: opened, onBusyChange, onSending, onF
   return (
     <form className="fleet-form" onSubmit={submit} aria-busy={busy || undefined}>
       <fieldset className="fleet-fieldset" disabled={saving}>
-        <FormDraft name={`work.finish:${report.id}`} />
+        <FormDraft name={`work.finish:${report.id}`} state={{ voice, removed }} restore={(draft) => { setRemoved(draft.removed); if (draft.voice) setKeptVoice({ voice: draft.voice }); }} />
         {PHOTO_PHASES.map((phase) => (
           <TaskPhotoField
             key={phase}
@@ -152,16 +170,14 @@ function FinishTaskForm({ messages, report: opened, onBusyChange, onSending, onF
           </fieldset>
         ) : null}
 
-        {/* Recorded notes are played; otherwise they are written. */}
-        {report.notesVoiceUrl ? <TaskDescription label={copy.fields.notes} text={null} voiceUrl={report.notesVoiceUrl} messages={messages} /> : (
-          <label className="field">
-            <span className="field-label">{copy.fields.notes}</span>
-            <textarea className="textarea" name="notes" rows={2} maxLength={NOTES_MAX} defaultValue={report.notes ?? ""} />
-          </label>
-        )}
+        <div className="field">
+          <span className="field-label" id="finish-task-notes-label">{copy.fields.notes}</span>
+          <DescriptionComposer messages={messages} labelId="finish-task-notes-label" name="notes" required={false} maxLength={NOTES_MAX} placeholder={copy.notesPlaceholder} initialText={report.notes ?? ""}
+            savedUrl={removed ? null : report.notesVoiceUrl} disabled={saving} onVoiceChange={(blob) => { setVoice(blob); if (!blob) setRemoved(true); }} onRecordingChange={setRecording} restored={keptVoice} />
+        </div>
         {error ? <p className="notice tone-danger" role="alert">{error}</p> : null}
         <ModalActions>
-          <button className="btn primary" type="submit" disabled={busy || !complete} aria-busy={saving || undefined}><FlagIcon />{saving ? copy.finishing : copy.finish}</button>
+          <button className="btn primary" type="submit" disabled={busy || recording || !complete} aria-busy={saving || undefined}><FlagIcon />{saving ? copy.finishing : copy.finish}</button>
           <button className="btn secondary" type="button" onClick={onCancel} disabled={busy}><CancelIcon />{messages.fleet.common.cancel}</button>
         </ModalActions>
       </fieldset>

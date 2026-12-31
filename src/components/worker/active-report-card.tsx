@@ -6,6 +6,7 @@ import { ModalActions, ModalHeader } from "@/components/fleet/modal";
 import { ClipboardIcon, ClockIcon, FlagIcon, PlayIcon } from "@/components/fleet/modal-icons";
 import { editWorkTask } from "@/features/work/actions";
 import { NOTES_MAX, participantNames, photoRuleText, taskTypeName, VOICE_MAX_BYTES, type WorkError, type WorkReport } from "@/features/work/model";
+import { sendNotesVoice } from "@/features/work/send-notes-voice";
 import type { NewOp } from "@/features/offline/client/db";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
@@ -26,19 +27,6 @@ const SAVE_DELAY_MS = 800;
 const SAVE_RETRY_MS = 5_000;
 
 type Kept = Readonly<{ ok: true }> | Readonly<{ ok: false; error: WorkError; message?: string }>;
-
-/** Stores the recorded notes, or deletes it (null). */
-async function sendNotesVoice(reportId: string, recording: Blob | null): Promise<{ ok: true; url: string | null } | { ok: false; error: WorkError }> {
-  const data = new FormData();
-  if (recording) data.set("voice", recording, "voice");
-  try {
-    const response = await fetch(`/api/work-reports/${reportId}/notes-voice`, { method: recording ? "POST" : "DELETE", body: recording ? data : undefined, credentials: "same-origin" });
-    const body = (await response.json().catch(() => ({}))) as { error?: WorkError; url?: string | null };
-    return response.ok ? { ok: true, url: body.url ?? null } : { ok: false, error: body.error ?? "failed" };
-  } catch {
-    return { ok: false, error: "failed" };
-  }
-}
 
 /**
  * The Worker's active task, as large as the "Add new task" card (user request 2026-12-20): named by its

@@ -363,7 +363,7 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
     return (
       <div className={`suc-ds locale-${locale} sidebar-closed`}>
         <AuthSessionListener locale={locale} />
-        <TermsWatch copy={messages.terms.gate} userId={user.viewedBy?.id ?? user.id} />
+        <TermsWatch copy={messages.terms.gate} locale={locale} userId={user.viewedBy?.id ?? user.id} />
         <div className="workspace">
           <main><OfflineBar /><FieldAccessProvider messages={messages} userId={user.id}>{children}</FieldAccessProvider></main>
         </div>
@@ -374,7 +374,7 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
   return (
     <div className={shellClassName}>
       <NavigationTracker />
-      <TermsWatch copy={messages.terms.gate} userId={user.viewedBy?.id ?? user.id} />
+      <TermsWatch copy={messages.terms.gate} locale={locale} userId={user.viewedBy?.id ?? user.id} />
       {/* First-use tour (user request 2026-12-28). Not beside an active task: the tour goes on once it is finished. */}
       <TourSession user={user} hasProfile={user.profile !== null} locale={locale} messages={messages} />
       {/* Header bell and chat icon (2026-12-13): the same pulse as the sidebar badges, for roles with a notifications feed.

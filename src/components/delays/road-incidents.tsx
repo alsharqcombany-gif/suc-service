@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { useId, useState, useTransition } from "react";
 import { fill, formatters } from "@/components/fleet/format";
 import { actOnDelayAction, type DelayActionResult } from "@/features/delays/actions";

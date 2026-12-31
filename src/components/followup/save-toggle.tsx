@@ -1,5 +1,6 @@
 "use client";
 
+import { nowOrLater } from "@/features/offline/client/later";
 import { useState, useTransition } from "react";
 import { toggleSavedItem } from "@/features/saved/actions";
 import { isOnline } from "@/features/offline/client/connection";
@@ -29,7 +30,7 @@ export function SaveToggle({ kind, id, initial, messages, compact = false, onCha
     const next = !saved;
     setSaved(next);
     startTransition(async () => {
-      const result = await toggleSavedItem(kind, id, next).catch(() => ({ ok: false as const }));
+      const result = await nowOrLater({ action: "saved.toggle", args: [kind, id, next], entityId: id }, () => toggleSavedItem(kind, id, next)).catch(() => ({ ok: false as const }));
       if (result.ok) {
         onChange?.(next);
       } else {

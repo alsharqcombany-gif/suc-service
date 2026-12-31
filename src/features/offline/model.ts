@@ -14,6 +14,7 @@ export const OP_KINDS = [
   "wallet.spend", "wallet.classify",
   "inventory.item", "inventory.move",
   "chat.send", "support.create", "support.reply",
+  "page.save",
 ] as const;
 export type OpKind = (typeof OP_KINDS)[number];
 export const isOpKind = (value: unknown): value is OpKind => (OP_KINDS as readonly unknown[]).includes(value);
@@ -107,6 +108,7 @@ const CONFLICTS = new Set([
   "stale", "not_found", "invalid_transition", "open_card_exists", "cardNotFound", "cardOtherBranch", "tasks_incomplete", "workshop", "fault_type",
   "pending", "closed", "resolved", "decided", "superseded", "no_due", "invalid_due",
   // Bank account, inventory, support, appeals
+  "already_requested", "notOpen", "notTeamMember", "invalidAssignee", "invalidBackup",
   "reversed", "alreadyReversed", "notSpending", "insufficientStock", "duplicateItem", "invalidItem", "invalidCard", "conflict", "alreadyAppealed",
   // The operation itself
   "branchChanged", "tooOld",
@@ -139,26 +141,81 @@ export const SMALL_BATCH: BatchLimits = { ops: 1, bytes: 3_500_000 };
 
 const sizeOf = (op: OfflineOp) => 1_000 + op.files.reduce((sum, file) => sum + file.size, 0);
 
+// ── One task after another ──────────────────────────────────────────────────
+
+/** A task, a trip or a maintenance card with everything done to it. */
+export type JobKind = "task" | "trip" | "card";
+/** Which one an operation belongs to; null for what stands on its own (a message, a note). */
+export function jobOf(op: Pick<OfflineOp, "id" | "kind" | "entityId" | "payload">): Readonly<{ key: string; kind: JobKind }> | null {
+  const of = (kind: JobKind, id: unknown) => (typeof id === "string" ? { key: `${kind}:${id}`, kind } : null);
+  if (op.kind.startsWith("work.") || op.kind === "assigned.advance") return of("task", op.entityId);
+  if (op.kind.startsWith("trip.")) return of("trip", op.entityId);
+  if (op.kind.startsWith("card.")) return of("card", op.kind === "card.create" ? op.id : op.payload.cardOp ?? op.payload.cardId);
+  return null;
+}
+
+/** What makes a task, trip or card worth naming when it is uploaded: not one more photo of it, or the road of a trip still under way. */
+const NAMED: readonly OpKind[] = ["work.start", "work.finish", "work.fault", "assigned.advance", "trip.start", "trip.end", "card.create"];
+/** The tasks, trips and cards that wait on the device, in the order they were done. */
+export function waitingJobs(ops: readonly OfflineOp[]): string[] {
+  const keys = ops.filter((op) => isUnsent(op) && NAMED.includes(op.kind)).sort((a, b) => a.seq - b.seq).map((op) => jobOf(op)?.key);
+  return [...new Set(keys.filter((key) => key !== undefined))];
+}
+
+export type UploadJob = Readonly<{
+  key: string;
+  kind: JobKind;
+  /** Its place among those of its kind: "task 1 of 2". */
+  number: number;
+  total: number;
+  label: string | null;
+  photos: number;
+  photosSent: number;
+  /** `stopped`: a person has to decide something about it first. */
+  state: "waiting" | "sending" | "done" | "stopped";
+}>;
+
+/** How far each of these tasks, trips and cards is (`jobs`: as `waitingJobs` gave them). One removed from the device is left out. */
+export function uploadJobs(ops: readonly OfflineOp[], jobs: readonly string[]): UploadJob[] {
+  const found = jobs.flatMap((key) => {
+    const mine = ops.filter((op) => jobOf(op)?.key === key).sort((a, b) => a.seq - b.seq);
+    if (mine.length === 0) return [];
+    const photos = mine.filter((op) => op.files.length > 0 && op.kind.endsWith("hoto"));
+    const state = !mine.some(isUnsent) ? "done" as const : mine.some(needsPerson) ? "stopped" as const : mine.some((op) => op.state === "syncing") ? "sending" as const : "waiting" as const;
+    return [{ key, kind: jobOf(mine[0])!.kind, label: mine.find((op) => op.label)?.label ?? null, photos: photos.length, photosSent: photos.filter((op) => !isUnsent(op)).length, state }];
+  });
+  return found.map((job) => {
+    const alike = found.filter((other) => other.kind === job.kind);
+    return { ...job, number: alike.indexOf(job) + 1, total: alike.length };
+  });
+}
+
 /**
  * The next operations to send: due, in the order they were made, each after everything it needs (on the server
  * already, or earlier in the same batch). Small ones go before photos, in a request of
  * their own: whether a task may start is known at once, not when its photos have been sent.
  * An operation no longer on the device was sent long ago: only sent ones are ever removed without what depends on them.
+ * `jobs`: tasks, trips and cards done without a connection. They go one at a time, each whole with its photos before the
+ * next (user request 2026-12-31); one that has to wait for something does not hold up the others.
  */
-export function pickBatch(ops: readonly OfflineOp[], now: number, limits: BatchLimits = FULL_BATCH): OfflineOp[] {
+export function pickBatch(ops: readonly OfflineOp[], now: number, limits: BatchLimits = FULL_BATCH, jobs: readonly string[] = []): OfflineOp[] {
   const byId = new Map(ops.map((op) => [op.id, op]));
   const due = ops.filter((op) => (op.state === "pending" || op.state === "failed") && op.nextAttemptAt <= now).sort((a, b) => a.seq - b.seq);
   const batch: OfflineOp[] = [];
   const taken = new Set<string>();
   let bytes = 0;
   const ready = (op: OfflineOp) => [...op.needs, ...op.after].every((id) => taken.has(id) || (byId.get(id)?.state ?? "synced") === "synced");
+  const keyOf = (op: OfflineOp) => { const key = jobOf(op)?.key; return key !== undefined && jobs.includes(key) ? key : null; };
+  const current = jobs.find((key) => due.some((op) => keyOf(op) === key && ready(op))) ?? null;
+  /** Of the job being sent, or of none: a message does not wait for the photos of a task, its own photos do. */
+  const turn = (op: OfflineOp) => { const key = keyOf(op); return key === current || (key === null && op.files.length === 0); };
   for (const files of [false, true]) {
     if (batch.length > 0) break;
     for (let added = true; added && batch.length < limits.ops;) {
       added = false;
       for (const op of due) {
         if (batch.length >= limits.ops) break;
-        if (taken.has(op.id) || op.files.length > 0 !== files || !ready(op)) continue;
+        if (taken.has(op.id) || op.files.length > 0 !== files || !turn(op) || !ready(op)) continue;
         if (batch.length > 0 && bytes + sizeOf(op) > limits.bytes) continue;
         batch.push(op);
         taken.add(op.id);
@@ -249,6 +306,8 @@ export function orderOf(op: Pick<OfflineOp, "kind" | "entityId" | "payload">, op
   if (op.kind === "inventory.item") add(after, same.filter((other) => other.kind === "inventory.item"));
   // Messages of one conversation arrive in the order they were written.
   if (op.kind === "chat.send") add(after, open.filter((other) => other.kind === "chat.send" && (other.payload.contactId ?? other.payload.groupId) === (op.payload.contactId ?? op.payload.groupId)));
+  // Changes of one record in the order they were made.
+  if (op.kind === "page.save") add(after, same.filter((other) => other.kind === "page.save"));
   for (const id of needs) after.delete(id);
   return { needs: [...needs], after: [...after] };
 }

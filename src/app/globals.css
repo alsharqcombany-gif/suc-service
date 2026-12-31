@@ -2038,7 +2038,7 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .fleet-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px; border-top: 1px solid var(--suc-color-border-faint); color: var(--suc-color-text-secondary); font-size: 12px; }
 .suc-ds .fleet-badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
-/* The agreement to the terms (`components/terms/terms-gate.tsx`, 2026-12-30): plain text over the whole screen, one button under it. */
+/* The agreement to the terms (`components/terms/terms-gate.tsx`, 2026-12-30): plain text over the whole screen, the buttons under it. */
 .suc-ds.terms-gate-page { min-height: 100dvh; background: var(--suc-color-surface); }
 .suc-ds .terms-gate { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; overflow-y: auto; background: var(--suc-color-surface); color: var(--suc-color-text); white-space: normal; }
 .suc-ds .terms-gate[open] { display: grid; align-content: start; }
@@ -2053,6 +2053,8 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .terms-gate-state { margin: 0 0 10px; color: var(--suc-tone-danger-text); font-size: 16px; font-weight: 700; line-height: 1.7; }
 .suc-ds .terms-gate-state:empty { display: none; }
 .suc-ds .terms-gate-foot .btn { width: 100%; min-height: 56px; padding-block: 8px; font-size: 19px; line-height: 1.4; white-space: normal; }
+.suc-ds .terms-gate-foot form { margin: 10px 0 0; }
+.suc-ds .terms-gate-foot form .btn { min-height: 48px; font-size: 17px; }
 @media (max-width: 640px) {
   .suc-ds .terms-gate-text { padding: clamp(22px, 5vh, 44px) 20px 30px; }
   .suc-ds .terms-gate h1 { margin-bottom: 12px; font-size: clamp(21px, 6.1vw, 25px); }
@@ -2982,4 +2984,5 @@ form.developer-toolbar { justify-content: flex-start; }
 .offline-live-toast { max-width: min(520px, calc(100vw - 32px)); }
 /* The browser centres a popover and frames it; this one stays where every message appears. */
 .offline-live-toast[popover] { position: fixed; inset-block: auto 24px; inset-inline: 0; margin: 0 auto; border: 0; }
+.offline-live-toast.is-top[popover] { inset-block: 16px auto; }
 .offline-mark { display: inline-flex; align-items: center; gap: 6px; }

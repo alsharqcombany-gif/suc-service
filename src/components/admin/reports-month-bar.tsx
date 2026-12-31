@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { ServerLink, useServerView } from "@/components/offline/server-link";
 import { formatMonthKey, isEarliestMonth, reportsHref, shiftMonth, type EmployeeRole, type ReportFocus, type ReportTab } from "@/features/reports/model";
 import type { Messages } from "@/i18n/types";

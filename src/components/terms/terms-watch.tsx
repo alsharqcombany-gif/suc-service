@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { useLiveUpdates } from "@/components/layout/live-updates";
 import { refreshPage } from "@/components/layout/page-refresh";
 import { TERMS_EVENT } from "@/components/layout/shared-parts";
 import { resumeOffline } from "@/features/offline/client/engine";
+import type { Locale } from "@/i18n/config";
 import type { TermsMessages } from "@/i18n/types";
 import { stillPending, TermsGate } from "./terms-gate";
 
@@ -18,7 +19,7 @@ const LIVE_ASK_MS = 3 * 60_000;
  * signing in again. What was being typed under it is still there afterwards. Pages opened later are answered with the
  * window in their place (`proxy.ts`).
  */
-export function TermsWatch({ copy, userId }: Readonly<{ copy: TermsMessages["gate"]; userId: string }>) {
+export function TermsWatch({ copy, locale, userId }: Readonly<{ copy: TermsMessages["gate"]; locale: Locale; userId: string }>) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const agreements = useRef(0);
@@ -38,5 +39,5 @@ export function TermsWatch({ copy, userId }: Readonly<{ copy: TermsMessages["gat
     resumeOffline();
     void refreshPage(() => router.refresh());
   }, [router]);
-  return pending ? <TermsGate copy={copy} userId={userId} onAgreed={agreed} /> : null;
+  return pending ? <TermsGate copy={copy} locale={locale} userId={userId} onAgreed={agreed} /> : null;
 }

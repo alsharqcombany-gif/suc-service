@@ -1,7 +1,7 @@
 "use client";
 
 import { TRACKING_CONFIG } from "@/features/tracking/config";
-import { FAILED_AFTER, fileField, FULL_BATCH, isUnsent, needsPerson, nextDue, pickBatch, retryDelay, SMALL_BATCH, type OfflineOp, type OpAnswer, type StorageLevel, type WireOp } from "../model";
+import { FAILED_AFTER, fileField, FULL_BATCH, isUnsent, needsPerson, nextDue, pickBatch, retryDelay, SMALL_BATCH, uploadJobs, waitingJobs, type OfflineOp, type OpAnswer, type StorageLevel, type UploadJob, type WireOp } from "../model";
 import { checkConnection, connectionFailed, connectionWorks, isOnline, onConnection, watchConnection } from "./connection";
 import * as db from "./db";
 
@@ -24,11 +24,16 @@ export type OfflineState = Readonly<{
   /** The device store cannot be used (a private window, a blocked database). */
   broken: boolean;
   lastSyncAt: number | null;
+  /** The task, trip or card done without a connection that is being sent now. */
+  uploading: UploadJob | null;
+  /** The one that has just arrived: said for a moment. */
+  uploaded: UploadJob | null;
 }>;
 
-const INITIAL: OfflineState = { ready: false, online: true, running: false, pause: null, ops: [], storage: "ok", broken: false, lastSyncAt: null };
+const INITIAL: OfflineState = { ready: false, online: true, running: false, pause: null, ops: [], storage: "ok", broken: false, lastSyncAt: null, uploading: null, uploaded: null };
 let state: OfflineState = INITIAL;
 let owner: db.Owner | null = null;
+let keeping = false;
 let channel: BroadcastChannel | null = null;
 let users = 0;
 let stop: (() => void) | null = null;
@@ -47,6 +52,8 @@ export function onApplied(listener: (ops: readonly OfflineOp[]) => void): () => 
   return () => { appliedListeners.delete(listener); };
 }
 export const offlineOwner = () => owner;
+/** Whose work and pages this device keeps; null where offline work is off, or only being sent (`drain`). */
+export const keeper = (): string | null => (keeping ? owner?.userId ?? null : null);
 
 function set(patch: Partial<OfflineState>) {
   state = { ...state, ...patch };
@@ -60,10 +67,86 @@ async function reload(tell = true): Promise<void> {
     const ops = await db.readOps(current.userId);
     if (owner !== current) return;
     set({ ops, ready: true, broken: false });
+    followJobs();
   } catch {
     set({ ready: true, broken: true });
   }
   if (tell) channel?.postMessage({ type: "changed" });
+}
+
+// ── What was done without a connection, one after another ───────────────────
+
+const SAID_MS = 5_000;
+/** With another one waiting to be said. */
+const SAID_SHORT_MS = 2_500;
+/** Work older than this when the app opens was left from before. */
+const LEFT_MS = 30_000;
+/** Tasks, trips and cards that waited for the connection, in order. What is done with a connection is sent without a word (user request 2026-12-29). */
+let jobs: string[] = [];
+let said = new Set<string>();
+let toSay: UploadJob[] = [];
+let saying: number | undefined;
+
+/** Kept in the tab: a page loaded again in the middle goes on from "2 of 2". */
+const JOBS_KEY = "suc-uploads";
+function rememberJobs() {
+  try {
+    if (jobs.length === 0) window.sessionStorage.removeItem(JOBS_KEY);
+    else window.sessionStorage.setItem(JOBS_KEY, JSON.stringify({ userId: owner?.userId, jobs, said: [...said] }));
+  } catch { /* Only the numbers start again. */ }
+}
+function recallJobs(userId: string) {
+  try {
+    const kept = JSON.parse(window.sessionStorage.getItem(JOBS_KEY) ?? "null") as { userId?: string; jobs?: string[]; said?: string[] } | null;
+    if (kept?.userId !== userId || !Array.isArray(kept.jobs) || !Array.isArray(kept.said)) return;
+    jobs = kept.jobs;
+    said = new Set(kept.said);
+  } catch { /* As above. */ }
+}
+
+/** The connection has just returned: sending begins in a moment. */
+let jobsAt = 0;
+const BEGINS_WITHIN_MS = 3_000;
+/**
+ * Work done without a connection is being sent. Meanwhile the server has it only in part (a task begun, not finished):
+ * the page stays as the device shows it, and is read again once all of it has arrived.
+ */
+export const sendingJobs = () => state.uploading !== null && isOnline() && !state.pause && (running || Date.now() - jobsAt < BEGINS_WITHIN_MS);
+
+function addJobs(ops: readonly OfflineOp[]) {
+  jobsAt = Date.now();
+  jobs = [...new Set([...jobs, ...waitingJobs(ops)])];
+  rememberJobs();
+  followJobs();
+}
+
+function followJobs() {
+  if (jobs.length === 0) return;
+  const now = uploadJobs(state.ops, jobs);
+  for (const job of now) {
+    if (job.state !== "done" || said.has(job.key)) continue;
+    said.add(job.key);
+    toSay.push(job);
+    rememberJobs();
+  }
+  set({ uploading: now.find((job) => job.state === "sending") ?? now.find((job) => job.state === "waiting") ?? null });
+  if (saying === undefined) sayNext();
+}
+
+function sayNext() {
+  const job = toSay.shift() ?? null;
+  if (job || state.uploaded) set({ uploaded: job });
+  saying = job ? window.setTimeout(sayNext, toSay.length > 0 ? SAID_SHORT_MS : SAID_MS) : undefined;
+  // All of them arrived and were said: the next time without a connection counts from one again.
+  if (!job && !state.uploading) { forgetJobs(); rememberJobs(); }
+}
+
+function forgetJobs() {
+  window.clearTimeout(saying);
+  saying = undefined;
+  jobs = [];
+  said = new Set();
+  toSay = [];
 }
 
 /** The disk refused something: said until something fits again, whatever the browser estimates. */
@@ -74,10 +157,12 @@ async function checkStorage() {
 }
 
 /** Starts for the signed-in account; pages of the same account share it. Returns what ends this page's use. */
-export function startOffline(next: db.Owner): () => void {
+export function startOffline(next: db.Owner, keep: boolean): () => void {
   users += 1;
+  keeping = keep;
   if (owner?.userId !== next.userId) {
     stop?.();
+    forgetJobs();
     state = INITIAL;
     owner = next;
     stop = begin(next);
@@ -103,7 +188,9 @@ function begin(current: db.Owner): () => void {
   }
   stops.push(onConnection((online) => {
     set({ online });
-    if (online) void syncNow();
+    if (!online) return;
+    addJobs(state.ops);
+    void syncNow();
   }));
   const front = () => { if (document.visibilityState === "visible") kick(); };
   document.addEventListener("visibilitychange", front);
@@ -119,6 +206,8 @@ function begin(current: db.Owner): () => void {
     await reload(false);
     await checkStorage();
     if (state.ops.some(isUnsent)) void db.keepStorage();
+    recallJobs(current.userId);
+    addJobs(state.ops.filter((op) => op.capturedAt < Date.now() - LEFT_MS));
     kick();
   })();
   return () => stops.forEach((end) => end());
@@ -292,7 +381,7 @@ async function sendAll(): Promise<void> {
   await bringPoints(current);
   await reload();
   while (owner === current && isOnline() && !state.pause) {
-    const batch = pickBatch(state.ops, Date.now(), small ? SMALL_BATCH : FULL_BATCH);
+    const batch = pickBatch(state.ops, Date.now(), small ? SMALL_BATCH : FULL_BATCH, jobs);
     if (batch.length === 0) return;
     if (!(await sendBatch(batch))) return;
   }

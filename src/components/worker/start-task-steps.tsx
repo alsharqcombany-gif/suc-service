@@ -7,6 +7,7 @@ import { useContentText } from "@/components/i18n/content-text";
 import { Avatar } from "@/components/people/avatar";
 import { MAX_PARTICIPANTS, NEW_VEHICLE, taskTypeName, type TaskType, type TaskTypeOption } from "@/features/work/model";
 import type { ParticipantChoice, VehicleChoice } from "@/features/work/server";
+import { plateKey } from "@/features/vehicles/plate";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { CarPicture, CheckIcon, ChevronIcon, PeopleIcon, PersonIcon, PlusIcon } from "./task-icons";
@@ -138,8 +139,9 @@ export function TypePicker({ messages, locale, types, chosen, onChange }: Readon
  * The vehicle, by pressing its plate: "add a vehicle" first, then the last ones worked on, then the others (user
  * requests 2026-12-29; the search was removed).
  * A registered plate typed under "add a vehicle" is found, not added twice.
+ * `taken`: plates that already have the chosen task today; shown with the reason, but not to be pressed (user request 2026-12-31).
  */
-export function VehiclePicker({ messages, vehicles, canAdd, chosen, onChange }: Readonly<{ messages: Messages; vehicles: VehicleChoice[] | null; canAdd: boolean; chosen: string; onChange: (id: string) => void }>) {
+export function VehiclePicker({ messages, vehicles, taken, canAdd, chosen, onChange }: Readonly<{ messages: Messages; vehicles: VehicleChoice[] | null; taken: ReadonlySet<string>; canAdd: boolean; chosen: string; onChange: (id: string) => void }>) {
   const tx = useContentText();
   const copy = messages.monitor.work;
   const all = vehicles ?? [];
@@ -149,9 +151,10 @@ export function VehiclePicker({ messages, vehicles, canAdd, chosen, onChange }: 
     <TileRow id="task-vehicle" label={copy.fields.chooseVehicle} messages={messages} chosenAt={at < 0 ? -1 : at + (canAdd ? 1 : 0)}
       tiles={[
         ...(canAdd ? [<AddCarTile key="add" name={copy.newVehicle.add} onPress={() => onChange(NEW_VEHICLE)} />] : []),
-        ...all.map((choice) => (
-          <Tile key={choice.id} picture={<CarPicture />} name={choice.plate} note={branchNames && choice.branch ? tx(choice.branch) : null} chosen={choice.id === chosen} onPress={() => onChange(choice.id)} />
-        )),
+        ...all.map((choice) => {
+          const done = taken.has(plateKey(choice.plate));
+          return <Tile key={choice.id} picture={<CarPicture />} name={choice.plate} note={done ? copy.newVehicle.taken : branchNames && choice.branch ? tx(choice.branch) : null} disabled={done} chosen={choice.id === chosen} onPress={() => onChange(choice.id)} />;
+        }),
       ]}>
       <input type="hidden" name="vehicleId" value={chosen} />
     </TileRow>

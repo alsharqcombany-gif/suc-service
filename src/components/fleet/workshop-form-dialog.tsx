@@ -1,5 +1,6 @@
 "use client";
 
+import { isLater, nowOrLater } from "@/features/offline/client/later";
 import { useState, useTransition, type FormEvent } from "react";
 import { saveWorkshop } from "@/features/workshops/actions";
 import type { WorkshopKind, WorkshopSummary } from "@/features/workshops/model";
@@ -42,9 +43,11 @@ export function WorkshopFormDialog({ open, onClose, onSaved, copy, branches, wor
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget).entries());
     startTransition(async () => {
-      const result = await saveWorkshop(workshop?.id ?? null, { ...data, kind, updatedAt: workshop?.updatedAt }).catch(() => ({ ok: false as const, error: "failed" as const }));
+      const input = { ...data, kind, updatedAt: workshop?.updatedAt };
+      const result = await nowOrLater({ action: "workshops.save", args: [workshop?.id ?? null, input], entityId: workshop?.id, label: String(data.name ?? "") }, () => saveWorkshop(workshop?.id ?? null, input)).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setError(copy.workshopErrors[result.error]);
       setError(null);
+      if (isLater(result)) return onClose();
       onSaved(editing ? form.updated : form.created, result.value);
     });
   }

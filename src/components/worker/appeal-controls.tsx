@@ -1,5 +1,6 @@
 "use client";
 
+import { isLater, nowOrLater } from "@/features/offline/client/later";
 import { createContext, useContext, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { fill } from "@/components/fleet/format";
 import { useConfirm } from "@/components/fleet/confirm-dialog";
@@ -79,9 +80,10 @@ export function AppealLine({ report, messages }: Readonly<{ report: WorkReport; 
   async function withdraw(appeal: ReportAppeal) {
     if (!(await confirm({ title: copy.withdraw, message: copy.withdrawConfirm, confirmLabel: copy.withdraw, cancelLabel: copy.cancel, icon: <WarningIcon /> }))) return;
     startTransition(async () => {
-      const result = await withdrawWorkAppeal(appeal.id).catch(() => ({ ok: false as const, error: "failed" as const }));
+      const result = await nowOrLater({ action: "appeals.withdraw", args: [appeal.id], entityId: appeal.id, label: appeal.reason }, () => withdrawWorkAppeal(appeal.id)).catch(() => ({ ok: false as const, error: "failed" as const }));
       if (!result.ok) return setError(copy.errors[result.error]);
       setError(null);
+      if (isLater(result)) return;
       toast.show(copy.withdrawn);
       refresh();
     });

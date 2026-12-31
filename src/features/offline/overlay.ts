@@ -1,7 +1,7 @@
 import type { AssignedTask } from "../assignments/model";
 import type { MyTrip } from "../trips/model";
 import { NO_HOLDS } from "../work/holds";
-import { durationMinutes, type WorkReport } from "../work/model";
+import { durationMinutes, type TakenTask, type WorkReport } from "../work/model";
 import { needsPerson, type OfflineOp } from "./model";
 
 /**
@@ -54,19 +54,34 @@ export function overlayReport(report: WorkReport, shown: readonly OfflineOp[], f
         next = file ? { ...next, notes: null, notesVoiceUrl: addressOf(op, file.id, files, null) } : { ...next, notesVoiceUrl: null };
         break;
       }
-      case "work.finish":
+      case "work.finish": {
         if (next.status !== "in_progress") break;
+        const file = op.files[0];
+        if (file) next = { ...next, notes: null, notesVoiceUrl: addressOf(op, file.id, files, null) };
+        else if (op.payload.removeVoice === true) next = { ...next, notesVoiceUrl: null };
         next = {
           ...next, status: op.result?.status === "recorded" ? "recorded" : "pending", notes: text(op.payload.notes) ?? next.notes,
           completedAt: iso(op.capturedAt), durationMinutes: durationMinutes(next.startedAt ?? iso(op.capturedAt), op.capturedAt, next.holds.minutes * 60_000),
         };
         break;
+      }
       case "work.fault":
         if (op.view?.transfer === true && next.status === "in_progress") next = { ...next, status: "cancelled", transferred: true };
         break;
     }
   }
   return next;
+}
+
+/** The day's tasks that keep a vehicle from the same task again, with those started on the device and without those given up here. */
+export function overlayTaken(taken: readonly TakenTask[], shown: readonly OfflineOp[]): TakenTask[] {
+  const givenUp = new Set(shown.filter((op) => op.kind === "work.fault" && op.view?.transfer === true).map((op) => op.entityId));
+  const here = shown.flatMap((op): TakenTask[] => {
+    const plate = op.kind === "work.start" ? text(op.view?.vehicle) : null;
+    const taskType = text(op.payload.taskType);
+    return op.entityId && plate && taskType ? [{ id: op.entityId, plate, taskType, at: iso(op.capturedAt) }] : [];
+  });
+  return [...taken, ...here].filter((task) => !givenUp.has(task.id));
 }
 
 /** A task that was started on the device: what its form knew about it. */

@@ -22,6 +22,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // The deployed version, built into the page and answered by /api/ping: see `page-refresh.ts`. Empty on a local machine.
   env: { APP_VERSION: process.env.VERCEL_DEPLOYMENT_ID ?? process.env.VERCEL_GIT_COMMIT_SHA ?? "" },
+  // Development only. The development server hands a page's React debug data out once, so a page opened again from its
+  // copy on the device (`public/sw.js`) waited for it for good: shown, but none of its buttons worked (2026-12-31).
+  experimental: { reactDebugChannel: false },
   turbopack: {
     root: path.resolve(process.cwd()),
   },

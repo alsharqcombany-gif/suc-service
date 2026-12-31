@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { useOffline } from "@/components/offline/offline-provider";
 import { LiveTask } from "@/features/live/task";
 import { liveState, onLive } from "./live-connection";

@@ -3,7 +3,7 @@
 import { VoiceNote } from "@/components/media/voice-note";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { linkFaultReportCard } from "@/features/faults/actions";
 import { faultCategoryName, type FaultReport } from "@/features/faults/model";
 import type { FaultCategory } from "@/features/maintenance/fault-types";

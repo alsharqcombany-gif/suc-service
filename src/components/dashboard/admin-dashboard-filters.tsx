@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { useServerView } from "@/components/offline/server-link";
 import { useRefreshButton } from "@/components/layout/use-safe-refresh";
 import { useEffect, useState, useTransition } from "react";

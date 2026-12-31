@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/components/offline/router";
 import { useId, useRef, useState, useTransition, type ChangeEvent, type DragEvent, type ReactNode } from "react";
 import { useViewOnly } from "@/components/layout/view-only";
 import { compressImage } from "@/components/media/compress-image";

@@ -1,5 +1,7 @@
 "use client";
 
+import { WaitingHere } from "@/components/offline/waiting-here";
+import { readOrKept } from "@/features/offline/client/reads";
 import { useOffline } from "@/components/offline/offline-provider";
 import { useLiveUpdates } from "@/components/layout/live-updates";
 import { useEffect, useState } from "react";
@@ -42,20 +44,19 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
   const offline = useOffline();
   const online = offline?.state.online ?? true;
   useEffect(() => {
-    // Read when the connection returns.
-    if (!online) return;
+    // Without a connection: as it was last shown here, and read again when the connection returns.
     let cancelled = false;
-    fetchBranchDetail(branch.id).then(
+    readOrKept(`branch:${branch.id}`, () => fetchBranchDetail(branch.id)).then(
       (result) => { if (!cancelled) setDetail(result.ok ? result.detail : "error"); },
-      () => { if (!cancelled) setDetail("error"); },
+      () => { if (!cancelled) setDetail(online ? "error" : null); },
     );
     return () => { cancelled = true; };
   }, [branch.id, branch.vehicles, branch.openCards, attempt, online]);
   // The team's statuses are live: read again when something in this branch changed, and on a timer (shifts begin and
   // end by the clock). A failed read keeps what is shown.
   useLiveUpdates(["work", "holds", "trips", "fleet", "people", "tasks"], async () => {
-    const result = await fetchBranchDetail(branch.id);
-    if (result.ok) setDetail(result.detail);
+    const result = await readOrKept(`branch:${branch.id}`, () => fetchBranchDetail(branch.id)).catch(() => null);
+    if (result?.ok) setDetail(result.detail);
   }, {
     match: (signal) => signal.branch === null || signal.branch === branch.id,
     minGapMs: 3_000,
@@ -205,7 +206,7 @@ export function BranchDetailWorkspace({ branch, locale, messages, onBack }: Prop
               <strong>{copy.detailLoadError}</strong>
               <button type="button" className="btn" onClick={retry}>{copy.retry}</button>
             </div>
-          ) : <BranchAssignmentsList tasks={loaded.assignments} locale={locale} messages={messages} />}</Card>
+          ) : <><WaitingHere actions={["tasks.assign"]} of={(op) => (op.payload.args as { branchId?: unknown }[])[0]?.branchId === branch.id} /><BranchAssignmentsList tasks={loaded.assignments} locale={locale} messages={messages} /></>}</Card>
       ) : null}
       {loaded?.canAssign ? (
         <AssignTaskDialog

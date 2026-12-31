@@ -1,5 +1,6 @@
 "use client";
 
+import { nowOrLater } from "@/features/offline/client/later";
 import type { ContentText } from "@/features/translation/model";
 import { useEffect, useState } from "react";
 import { FleetModal, ModalActions } from "@/components/fleet/modal";
@@ -285,7 +286,7 @@ function EditForm({ message, group, messages, onClose, onSaved, busy, setBusy }:
     if (busy || !text) return;
     setBusy(true);
     setFailed(false);
-    const result = await editChatMessage(group, message.id, text).catch(() => null);
+    const result = await nowOrLater({ action: "chat.edit", args: [group, message.id, text], entityId: message.id, label: text }, () => editChatMessage(group, message.id, text)).catch(() => null);
     setBusy(false);
     if (result?.ok) onSaved(message, text);
     else setFailed(true);
