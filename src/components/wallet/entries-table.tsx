@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { fill, formatters } from "@/components/fleet/format";
+import { PhotoPreview } from "@/components/media/photo-preview";
 import { moneyFormatter } from "@/components/wallet/format";
 import { entryCode, needsInvoice, type WalletEntry } from "@/features/wallet/model";
 import type { Locale } from "@/i18n/config";
@@ -83,7 +84,7 @@ export function EntriesTable({ id, locale, messages, entries, showSupervisor, hi
                   </span>
                 </td>
                 <td data-label={copy.columns.invoice}>
-                  {entry.invoiceUrl ? <a className="btn secondary compact" href={entry.invoiceUrl} target="_blank" rel="noreferrer">{copy.viewInvoice}</a>
+                  {entry.invoiceUrl ? <PhotoPreview messages={messages} photos={[{ src: entry.invoiceUrl, alt: `${copy.columns.invoice} ${entryCode(entry.number)}` }]} index={0} label={copy.viewInvoice} />
                     : entry.direction === "out" ? <span className={open ? "status sm tone-warning" : "cell-muted"}>{copy.noInvoice}</span> : <span className="cell-muted">—</span>}
                 </td>
                 <td data-label={copy.columns.actions}>

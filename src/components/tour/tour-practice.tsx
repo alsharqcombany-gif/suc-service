@@ -6,7 +6,6 @@ import { EndDriverTripDialog } from "@/components/driver/driver-trips";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { ActiveReportCard } from "@/components/worker/active-report-card";
 import { FaultReportButton } from "@/components/worker/fault-report-dialog";
-import { FinishTaskDialog } from "@/components/worker/finish-task-dialog";
 import { HoldDialog } from "@/components/worker/hold-dialog";
 import type { useTaskActions } from "@/components/worker/work-task-row";
 import type { TourPractice as Scene } from "@/features/tour/steps";
@@ -20,7 +19,7 @@ import type { Messages } from "@/i18n/types";
 const nothing = () => {};
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 /** What the buttons of a real task do: nothing here. */
-const NO_ACTIONS: ReturnType<typeof useTaskActions> = { actions: () => <></>, node: <></>, pending: false, finish: nothing, askPause: nothing, resume: nothing, error: null };
+const NO_ACTIONS: ReturnType<typeof useTaskActions> = { actions: () => <></>, node: <></>, pending: false, finish: nothing, finishNow: async () => {}, askPause: nothing, resume: nothing, error: null };
 const inEvery = (text: string) => Object.fromEntries(locales.map((locale) => [locale, text])) as Record<Locale, string>;
 
 const PLATE = "1234 ا ب ج";
@@ -40,7 +39,7 @@ function exampleReport(words: TourMessages["practice"]): WorkReport {
     id: "tour-practice", workerId: "tour-practice", title: null, taskType: "tour_practice", taskTypeNames: inEvery(words.name), minPhotos: { before: BEFORE.length, after: AFTER.length },
     startedAt: ago(25), durationMinutes: null, allottedMinutes: null, completedAt: null, notes: null, vehicle: PLATE, status: "in_progress",
     reviewNote: null, followupRating: null, followupStars: null, reviewedBy: null, reviewedAt: null, createdAt: ago(25),
-    beforePhotoUrls: BEFORE, afterPhotoUrls: AFTER, participants: [], carWashParticipants: [], voiceUrl: null, notesVoiceUrl: null, inspection: null, interrupts: null, holds: NO_HOLDS,
+    beforePhotoUrls: BEFORE, afterPhotoUrls: AFTER.slice(0, 1), participants: [], carWashParticipants: [], voiceUrl: null, notesVoiceUrl: null, inspection: null, interrupts: null, holds: NO_HOLDS,
   };
 }
 
@@ -60,8 +59,6 @@ function exampleTrip(words: TourMessages["practice"]): MyTrip {
 export function TourPractice({ scene, locale, messages, words }: Readonly<{ scene: Scene; locale: Locale; messages: Messages; words: TourMessages["practice"] }>) {
   const root = useRef<HTMLDivElement>(null);
   const [report] = useState(() => exampleReport(words));
-  // Written by the end only: the microphone being explained is there while nothing is written.
-  const [finished] = useState(() => ({ ...report, notes: words.notes }));
   const [trip] = useState(() => exampleTrip(words));
   const [fault] = useState(() => ({ categories: [{ id: "tour-practice", names: inEvery(words.faultType), level: "normal" as const, hidden: false, updatedAt: ago(0) }], action: "continue" as const, plate: PLATE, reportedAt: null }));
   const lock = messages.operations.lock;
@@ -94,7 +91,6 @@ export function TourPractice({ scene, locale, messages, words }: Readonly<{ scen
                 <HoldDialog open={scene === "hold"} title={holds.add} description={holds.startsNow} quarterHint={holds.quarterFree} openEndedHint={holds.openEndedHint} reasonPlaceholder={holds.reasonPlaceholder} exampleReason={words.urgent}
                   openEnded={false} onOpenEndedChange={nothing} error={null} pending={false} onSubmit={(event) => event.preventDefault()} onClose={nothing} messages={messages} />
                 {scene === "fault" ? <FaultReportButton report={report} locale={locale} messages={messages} example={fault} exampleText={words.fault} /> : null}
-                <FinishTaskDialog messages={messages} report={scene === "finish" ? finished : null} onClose={nothing} onFinished={nothing} />
               </>
             )}
           </section>

@@ -1,3 +1,4 @@
+
 /** Small inline icons for the Worker task forms (decorative: callers add text or aria-label). */
 type IconProps = Readonly<{ size?: number }>;
 

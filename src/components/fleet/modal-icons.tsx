@@ -22,6 +22,8 @@ export function SendIcon() { return <svg {...svg}><path d="m22 2-7 20-4-9-9-4z" 
 /** "Continue" / next step; points left (forward in the Arabic layout), like the assign dialog. */
 export function NextIcon() { return <svg {...svg}><path d="M19 12H5m6 6-6-6 6-6" /></svg>; }
 export function CancelIcon() { return <svg {...svg}><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6m0-6-6 6" /></svg>; }
+/** A quarter turn to the left, the way the photo turns. */
+export function RotateIcon() { return <svg {...svg}><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5" /><path d="M4 3.5v5h5" /></svg>; }
 export function PlayIcon() { return <svg {...svg}><circle cx="12" cy="12" r="9" /><path d="m10 8 6 4-6 4z" /></svg>; }
 export function StopIcon() { return <svg {...svg}><circle cx="12" cy="12" r="9" /><rect x="9" y="9" width="6" height="6" rx="1" /></svg>; }
 export function FlagIcon() { return <svg {...svg}><path d="M5 21V4h11l-2 4 2 4H5" /></svg>; }

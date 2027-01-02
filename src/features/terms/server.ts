@@ -26,7 +26,7 @@ export async function acceptTerms(userId: string, version: string): Promise<bool
   return true;
 }
 
-/** Who has agreed to the current terms and who has not. The caller authorizes `accounts:review`. */
+/** Who has agreed to the current terms and who has not. The caller authorizes `support:manage` (Developer). */
 export async function loadTermsApprovals(): Promise<TermsApprovals> {
   const { data, error } = await createSupabaseAdminClient().rpc("terms_overview");
   if (error) throw new TermsStoreError("overview", error.code);

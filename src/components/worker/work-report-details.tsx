@@ -25,9 +25,9 @@ export function WorkReportDetails({ locale, messages, report, now, children }: R
   const decided = report.status === "approved" || report.status === "rejected";
   return (
     <>
-      {report.beforePhotoUrls.length + report.afterPhotoUrls.length > 0 ? (
+      {(report.platePhotoUrls?.length ?? 0) + report.beforePhotoUrls.length + report.afterPhotoUrls.length > 0 ? (
         <div className="worker-task-photo-sides">
-          {([["before", report.beforePhotoUrls, copy.facts.beforePhotos], ["after", report.afterPhotoUrls, copy.facts.afterPhotos]] as const).map(([phase, urls, label]) => urls.length > 0 ? (
+          {([["plate", report.platePhotoUrls ?? [], copy.facts.platePhoto], ["before", report.beforePhotoUrls, copy.facts.beforePhotos], ["after", report.afterPhotoUrls, copy.facts.afterPhotos]] as const).map(([phase, urls, label]) => urls.length > 0 ? (
             <section key={phase} aria-label={`${label} · ${fill(work.photosCount, { count: format.number(urls.length) })}`}>
               <small className="worker-task-photo-side">{label} · {format.number(urls.length)}</small>
               <div className="worker-task-photos">

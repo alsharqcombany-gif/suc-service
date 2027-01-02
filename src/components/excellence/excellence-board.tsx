@@ -60,6 +60,7 @@ const STATE_TONE: Record<CompletionState, string> = {
   awaitingReview: "tone-warning",
   reviewed: "tone-success",
   completed: "tone-success",
+  rejected: "tone-danger",
   notStarted: "tone-neutral",
 };
 
@@ -186,7 +187,8 @@ export function ExcellenceBoard({ locale, messages, branchId, branches, branchNa
           <span className="excellence-row-meta">
             {item.worker.branchName ? <span>{fill(copy.branch, { branch: tx(item.worker.branchName) })}</span> : null}
             <span className={item.rating === null ? "is-muted" : undefined}>{copy.columns.rating}: {item.rating === null ? copy.notRated : score(item.rating)}</span>
-            <span className={`status sm ${LEVEL_TONE[item.level]}`}>{copy.levels[item.level]}</span>
+            {/* "No activity" only for who did nothing: not beside a task in progress or rejected work. */}
+            {item.level === "noActivity" && item.state !== "notStarted" ? null : <span className={`status sm ${LEVEL_TONE[item.level]}`}>{copy.levels[item.level]}</span>}
             <span className={`status sm no-dot ${STATE_TONE[item.state]}`}>{copy.states[item.state]}</span>
           </span>
         </div>
@@ -210,15 +212,16 @@ export function ExcellenceBoard({ locale, messages, branchId, branches, branchNa
         {board.topMonthly.length === 0 ? (
           <p className="empty-state">{branches && !branchId ? copy.topEmptyAll : copy.topEmpty}</p>
         ) : (
-          // The leader stands raised in the middle, second and third beside.
-          <ol className="excellence-leaders">
+          // The leader stands raised in the middle, second and third beside; equal firsts stand side by side as equals.
+          <ol className={`excellence-leaders${board.topMonthly.filter((leader) => leader.rank === 1).length > 1 ? " is-tied" : board.topMonthly.length === 2 ? " is-pair" : ""}`}>
             {board.topMonthly.map((leader, index) => (
-              <li key={leader.worker.id} className={`excellence-leader${leader.rank === 1 ? " is-first" : ""}${index === 0 ? " is-top" : ""}${leader.worker.id === viewerId ? " is-viewer" : ""}`} data-place={index + 1}>
+              <li key={leader.worker.id} className={`excellence-leader${leader.rank === 1 ? " is-top" : ""}${leader.worker.id === viewerId ? " is-viewer" : ""}`} data-place={index + 1}>
                 <span className="excellence-medal" aria-hidden="true">{format.number(leader.rank)}</span>
                 <span className="excellence-leader-place">{fill(copy.rank, { rank: format.number(leader.rank) })}</span>
                 <Avatar className="avatar lg" url={leader.worker.avatarUrl} fallback={initials(leader.worker.name)} />
                 <strong className="excellence-leader-name">{leader.worker.name}{leader.worker.id === viewerId ? <small>{copy.you}</small> : null}</strong>
                 {leader.worker.branchName ? <span className="excellence-leader-branch">{fill(copy.branch, { branch: tx(leader.worker.branchName) })}</span> : null}
+                <span className="excellence-leader-count"><b>{format.number(leader.approved)}</b> {copy.approvedUnit}</span>
               </li>
             ))}
           </ol>

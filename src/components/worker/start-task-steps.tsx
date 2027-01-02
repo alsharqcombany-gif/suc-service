@@ -120,17 +120,17 @@ export function TileRow({ id, label, messages, tiles, chosenAt = -1, children }:
   );
 }
 
-/** The types the Worker does most come first. */
-export function TypePicker({ messages, locale, types, chosen, onChange }: Readonly<{ messages: Messages; locale: Locale; types: readonly TaskTypeOption[]; chosen: TaskType; onChange: (type: TaskType) => void }>) {
+/** The types the Worker does most come first. Without `onChange` the task has started: the same line, to be seen and not pressed. */
+export function TypePicker({ messages, locale, types, chosen, onChange }: Readonly<{ messages: Messages; locale: Locale; types: readonly TaskTypeOption[]; chosen: TaskType; onChange?: (type: TaskType) => void }>) {
   const tx = useContentText();
   const copy = messages.monitor.work;
   return (
-    <TileRow id="task-type" label={copy.chooseTaskType} messages={messages} chosenAt={types.findIndex((option) => option.key === chosen)}
+    <TileRow id={onChange ? "task-type" : "task-type-started"} label={copy.chooseTaskType} messages={messages} chosenAt={types.findIndex((option) => option.key === chosen)}
       tiles={types.map((option) => (
         <Tile key={option.key} picture={<TaskTypeIcon type={option.key} imageUrl={option.imageUrl} />} name={tx(taskTypeName(option.key, option.names, locale, messages.monitor.taskTypes))}
-          chosen={option.key === chosen} onPress={() => onChange(option.key)} />
+          chosen={option.key === chosen} disabled={!onChange} onPress={() => onChange?.(option.key)} />
       ))}>
-      <input type="hidden" name="taskType" value={chosen} />
+      {onChange ? <input type="hidden" name="taskType" value={chosen} /> : null}
     </TileRow>
   );
 }
@@ -166,7 +166,7 @@ export function VehiclePicker({ messages, vehicles, taken, canAdd, chosen, onCha
  * several at once. The step has no heading, so the tiles say it: "I work alone" first, chosen until someone is, then "With" each
  * name (user request 2026-12-30). Chosen ids are sent as hidden `participantIds` fields; the server checks every id against those Workers.
  */
-export function PeoplePicker({ messages, people, chosen, onChange }: Readonly<{ messages: Messages; people: readonly ParticipantChoice[]; chosen: readonly string[]; onChange: (ids: string[]) => void }>) {
+export function PeoplePicker({ messages, people, chosen, onChange }: Readonly<{ messages: Messages; people: readonly ParticipantChoice[]; chosen: readonly string[]; onChange: (ids: readonly string[]) => void }>) {
   const copy = messages.monitor.work;
   const toggle = (id: string) => onChange(chosen.includes(id) ? chosen.filter((other) => other !== id) : chosen.length < MAX_PARTICIPANTS ? [...chosen, id] : [...chosen]);
   if (people.length === 0) return <p id="task-people" className="task-tiles-empty"><PeopleIcon size={26} />{copy.fields.noParticipants}</p>;

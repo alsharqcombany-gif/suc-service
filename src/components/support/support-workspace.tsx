@@ -541,15 +541,13 @@ function NewTicketForm({ messages, onCancel, onCreated }: Readonly<{ messages: M
 function AttachmentGrid({ attachments, messages }: Readonly<{ attachments: SupportAttachment[]; messages: Messages }>) {
   const copy = messages.supportPage;
   if (attachments.length === 0) return null;
+  const photos = attachments.flatMap(({ url }, index) => (url ? [{ src: url, alt: `${copy.attachmentsLabel} ${index + 1}` }] : []));
   return (
     <ul className="support-attachments" aria-label={copy.attachmentsLabel}>
-      {attachments.map((attachment, index) => (
+      {attachments.map((attachment) => (
         <li key={attachment.id}>
           {attachment.url ? (
-            <a href={attachment.url} target="_blank" rel="noopener noreferrer" aria-label={copy.openImage.replace("{index}", String(index + 1))}>
-              {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed Storage URL */}
-              <img src={attachment.url} alt="" loading="lazy" />
-            </a>
+            <PhotoPreview messages={messages} photos={photos} index={photos.findIndex((photo) => photo.src === attachment.url)} lazy />
           ) : <span className="support-attachment-missing">{copy.imageUnavailable}</span>}
         </li>
       ))}

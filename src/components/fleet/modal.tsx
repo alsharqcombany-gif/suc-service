@@ -9,6 +9,8 @@ type Props = Readonly<{
   titleId: string;
   title: string;
   description?: string;
+  /** Shown at the far end of the header. */
+  aside?: ReactNode;
   /** Wider card (forms with two columns). */
   wide?: boolean;
   busy?: boolean;
@@ -32,7 +34,7 @@ type Props = Readonly<{
  * corner × button; Cancel, Escape and the backdrop close it unless a save is
  * in progress. Focus moves in on open and back to the trigger on close.
  */
-export function FleetModal({ open, onClose, titleId, title, description, wide, busy, icon, tone = "brand", className, keep, message, children }: Props) {
+export function FleetModal({ open, onClose, titleId, title, description, aside, wide, busy, icon, tone = "brand", className, keep, message, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const trigger = useRef<Element | null>(null);
 
@@ -68,7 +70,7 @@ export function FleetModal({ open, onClose, titleId, title, description, wide, b
       }}
       onClick={(event) => { if (event.target === event.currentTarget) requestClose(); }}
     >
-      <ModalHeader titleId={titleId} title={title} description={description} icon={icon} tone={tone} />
+      <ModalHeader titleId={titleId} title={title} description={description} icon={icon} tone={tone} aside={aside} />
       <div className="modal-body">{open || keep ? children : null}</div>
     </dialog>
   );

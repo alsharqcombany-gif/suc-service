@@ -232,7 +232,7 @@ export type RankingTask = Readonly<{ workerId: string; status: WorkStatus; compl
 /** Daily level from today's average rating; no rating yet or no work are levels of their own. */
 export type DailyLevel = "excellent" | "veryGood" | "good" | "needsImprovement" | "awaitingRating" | "unrated" | "noActivity";
 /** Where the Worker's work stands today. */
-export type CompletionState = "inProgress" | "awaitingReview" | "reviewed" | "completed" | "notStarted";
+export type CompletionState = "inProgress" | "awaitingReview" | "reviewed" | "completed" | "rejected" | "notStarted";
 
 export type DailyRow = Readonly<{
   worker: BranchWorker;
@@ -321,9 +321,11 @@ export function buildExcellenceBoard(input: Readonly<{ workers: readonly BranchW
     const rating = average(today.filter((task) => task.status === "approved" && task.rating !== null).map((task) => task.rating!));
     const state: CompletionState = tasks.some((task) => task.status === "in_progress") ? "inProgress"
       : today.some((task) => task.status === "pending") ? "awaitingReview"
-      : today.some((task) => task.status === "approved" || task.status === "rejected") ? "reviewed"
+      : today.some((task) => task.status === "approved") ? "reviewed"
       // Only tasks of types without evaluation: done, with nothing to review (it said "not started", QA 2026-12-24).
       : done.length > 0 ? "completed"
+      // Everything finished today was rejected: none of it counts, but the Worker did work (it said "reviewed", 2026-12-31).
+      : today.some((task) => task.status === "rejected") ? "rejected"
       : "notStarted";
     return { worker, completed: done.length, rating, level: dailyLevel(done.length, rating, done.some((task) => task.status !== "recorded")), state };
   });

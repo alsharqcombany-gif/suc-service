@@ -1189,7 +1189,6 @@ export type Messages = {
     imageLabel: string;
     voiceLabel: string;
     captionPlaceholder: string;
-    openImage: string;
     attachmentUnavailable: string;
     /** A photo or recording deleted after 90 days (2026-12-24), shown wherever its record is. */
     fileExpired: string;
@@ -1275,7 +1274,6 @@ export type Messages = {
     attachmentsLabel: string;
     attachHint: string;
     removeAttachment: string;
-    openImage: string;
     imageUnavailable: string;
     submit: string;
     submitting: string;

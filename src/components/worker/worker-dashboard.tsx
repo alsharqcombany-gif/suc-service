@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { fill, formatters } from "@/components/fleet/format";
 import type { TakenTask, TaskTypeOption, WorkerDashboardData } from "@/features/work/model";
@@ -72,6 +72,12 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
   const items = useLocalReports(ownTasks.items);
   // Started on this device without a connection: the server does not show the active-task page yet, so its card is here, alone as on that page.
   const started = startedHere(items, ownTasks.items);
+  // Finished before the server's page of it came: the same word as there. A start the server refuses is gone from the list, not finished.
+  const startedIds = useRef<readonly string[]>([]);
+  useEffect(() => {
+    if (items.some((report) => startedIds.current.includes(report.id) && (report.status === "pending" || report.status === "recorded"))) showTaskDone(true);
+    startedIds.current = started.map((report) => report.id);
+  }, [items, started]);
   useHoldRefresh(items);
   // A direct link (`?work=`, from the decision on a hold request) shows that task, highlighted.
   const focusId = useFocusTarget("work", items);
@@ -92,21 +98,20 @@ export function WorkerDashboard({ locale, messages, vehicles, participants, bran
   ];
 
   // The page of an active task, from the first moment: the server shows the same one as soon as it has the task.
-  const lock = started.length > 0 ? messages.operations.lock : null;
+  const lock = started.length > 0;
 
   return (
     <>
-      <DashboardHeader
-        title={lock?.title ?? roleName}
-        description={lock?.description ?? messages.roleDashboards.worker.description}
+      {lock ? null : <DashboardHeader
+        title={roleName}
+        description={messages.roleDashboards.worker.description}
         messages={messages}
         showControls={false}
-        showHeaderImage={!lock}
-        action={lock ? undefined : addTask.button}
-      />
+        action={addTask.button}
+      />}
 
       {lock ? (
-        <ActiveTaskAlone reports={started} locale={locale} messages={messages} actions={taskActions} />
+        <ActiveTaskAlone reports={started} locale={locale} messages={messages} actions={taskActions} taskTypes={taskTypes} />
       ) : <>
       <section className="metrics" aria-label={copy.metricsLabel}>
         {metrics.map((metric) => (

@@ -17,7 +17,7 @@ import { avatarUrlOf } from "@/features/avatars/model";
 import {
   AUTO_CLOSE_TIMES, defaultPhotoMinimums, detectVoiceType, durationMinutes, isWashTaskType, MAX_PHOTOS, parseFinishInput, photoLimit, parseTaskEdit, SUBMITTED_STATUSES, summarizeToday, TASK_TYPES, VOICE_MAX_BYTES, WORK_STATUSES,
   type ConditionItem, type ConditionValue, type FuelLevel, type ReviewError, type StartInput, type TaskType, type PhotoMinimums, type TaskTypeNames, type TaskTypeOption,
-  type PhotoPhase, type TakenTask, type WorkDecision, type WorkError, type WorkerDashboardData, type WorkerSummary, type WorkReport, type WorkStatus,
+  type PhotoKind, type TakenTask, type WorkDecision, type WorkError, type WorkerDashboardData, type WorkerSummary, type WorkReport, type WorkStatus,
   REVIEW_PAGE, readingsAsked, recentVehiclesFirst, takeReadings, usualTypesFirst, type OwnHabit, type ReadingRule, type TaskReadings,
   type ReviewCursor,
 } from "./model";
@@ -123,21 +123,24 @@ async function loadReadings(client: Client, reportIds: readonly string[]): Promi
   return new Map(((data ?? []) as ReadingsRow[]).map((row) => [row.id, row]));
 }
 
-/** Adds every report's photos (before / after; a legacy single photo counts as "after"), voice recordings, and participant names. */
+/** Most photos one report can have: both sides, and the plate's. */
+const REPORT_PHOTOS_MAX = 2 * MAX_PHOTOS + 1;
+
+/** Adds every report's photos (plate / before / after; a legacy single photo counts as "after"), voice recordings, and participant names. */
 async function toReports(client: Client, rows: readonly ReportRow[]): Promise<WorkReport[]> {
   if (rows.length === 0) return [];
   // In chunks: one URL with every id overflows the HTTP header limit, and the database returns at
   // most 1,000 rows per request, so a chunk holds as many reports as can have 1,000 photos.
   const photos = await inChunks(
     rows.map((row) => row.id),
-    (chunk) => client.from("worker_work_photos").select("report_id,phase,path").in("report_id", chunk).order("created_at").limit(2 * MAX_PHOTOS * chunk.length),
-    Math.max(1, Math.floor(1000 / (2 * MAX_PHOTOS))),
+    (chunk) => client.from("worker_work_photos").select("report_id,phase,path").in("report_id", chunk).order("created_at").limit(REPORT_PHOTOS_MAX * chunk.length),
+    Math.max(1, Math.floor(1000 / REPORT_PHOTOS_MAX)),
   );
   if (photos.error) throw new WorkStoreError("photos", photos.error.code);
-  const photoPaths = new Map<string, Record<PhotoPhase, string[]>>();
-  for (const row of rows) photoPaths.set(row.id, { before: [], after: row.photo_path ? [row.photo_path] : [] });
-  for (const photo of (photos.data ?? []) as { report_id: string; phase: PhotoPhase; path: string }[]) photoPaths.get(photo.report_id)?.[photo.phase].push(photo.path);
-  const allPhotos = [...photoPaths.values()].flatMap((sides) => [...sides.before, ...sides.after]);
+  const photoPaths = new Map<string, Record<PhotoKind, string[]>>();
+  for (const row of rows) photoPaths.set(row.id, { plate: [], before: [], after: row.photo_path ? [row.photo_path] : [] });
+  for (const photo of (photos.data ?? []) as { report_id: string; phase: PhotoKind; path: string }[]) photoPaths.get(photo.report_id)?.[photo.phase].push(photo.path);
+  const allPhotos = [...photoPaths.values()].flatMap((sides) => [...sides.plate, ...sides.before, ...sides.after]);
   const voices = rows.flatMap((row) => [row.voice_path, row.final_voice_path]).filter((path): path is string => path !== null);
   const people = new Set<string>();
   for (const row of rows) {
@@ -177,6 +180,7 @@ async function toReports(client: Client, rows: readonly ReportRow[]): Promise<Wo
     reviewedBy: row.reviewed_by ? names.get(row.reviewed_by)?.name ?? "—" : null,
     reviewedAt: row.reviewed_at,
     createdAt: row.created_at,
+    platePhotoUrls: signed(photoPaths.get(row.id)?.plate ?? []),
     beforePhotoUrls: signed(photoPaths.get(row.id)?.before ?? []),
     afterPhotoUrls: signed(photoPaths.get(row.id)?.after ?? []),
     photoCounts: { before: photoPaths.get(row.id)?.before.length ?? 0, after: photoPaths.get(row.id)?.after.length ?? 0 },
@@ -528,14 +532,14 @@ export async function reopenForLateWork(workerId: string, reportId: string): Pro
   return data === true;
 }
 
-async function photoCount(client: Client, reportId: string, phase: PhotoPhase): Promise<number> {
+async function photoCount(client: Client, reportId: string, phase: PhotoKind): Promise<number> {
   const { count, error } = await client.from("worker_work_photos").select("id", { count: "exact", head: true }).eq("report_id", reportId).eq("phase", phase);
   if (error) throw new WorkStoreError("photoCount", error.code);
   return count ?? 0;
 }
 
-/** Adds one "before" or "after" photo to the caller's task in progress; returns that side's new photo count. */
-export async function addTaskPhoto(workerId: string, reportId: string, phase: PhotoPhase, bytes: Uint8Array): Promise<{ ok: true; count: number } | { ok: false; error: WorkError }> {
+/** Adds one "before" or "after" photo, or the plate's, to the caller's task in progress; returns how many of its kind there are now. */
+export async function addTaskPhoto(workerId: string, reportId: string, phase: PhotoKind, bytes: Uint8Array): Promise<{ ok: true; count: number } | { ok: false; error: WorkError }> {
   if (bytes.byteLength === 0) return { ok: false, error: "invalidFile" };
   if (bytes.byteLength > PHOTO_MAX_BYTES) return { ok: false, error: "tooLarge" };
   const type = detectStoredImage(bytes);
@@ -552,7 +556,7 @@ export async function addTaskPhoto(workerId: string, reportId: string, phase: Ph
     if ((earlier.data ?? []).length > 0) return { ok: true, count: await photoCount(client, reportId, phase) };
   }
   if (task.status !== "in_progress") return { ok: false, error: "notActive" };
-  if (await photoCount(client, reportId, phase) >= photoLimit(taskMinimums(task)[phase])) return { ok: false, error: "tooManyPhotos" };
+  if (await photoCount(client, reportId, phase) >= (phase === "plate" ? 1 : photoLimit(taskMinimums(task)[phase]))) return { ok: false, error: "tooManyPhotos" };
 
   const failed = await putFile(client, PHOTO_BUCKET, path, bytes, type.contentType);
   if (failed) throw new WorkStoreError("upload", failed);

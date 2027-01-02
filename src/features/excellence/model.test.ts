@@ -103,6 +103,19 @@ test("daily: equal work and equal rating share a rank", () => {
   assert.deepEqual(board.daily.map((row) => [row.worker.id, row.rank]), [["c", 1], ["a", 2], ["b", 2]]);
 });
 
+test("daily: rejected work alone is not counted and says so, never reviewed or not started", () => {
+  const state = (...tasks: RankingTask[]) => buildExcellenceBoard({ workers: workers.slice(0, 1), now: NOW, locale: "ar", tasks }).daily[0];
+  const at = "2026-12-09T05:00:00Z";
+  assert.deepEqual([state(task("a", "rejected", at)).completed, state(task("a", "rejected", at)).rank, state(task("a", "rejected", at)).state], [0, null, "rejected"]);
+  assert.equal(state(task("a", "rejected", at), task("a", "approved", at)).state, "reviewed");
+  assert.equal(state(task("a", "rejected", at), task("a", "recorded", at)).state, "completed");
+});
+
+test("monthly top 3: equal approved work shares first place", () => {
+  const board = buildExcellenceBoard({ workers, now: NOW, locale: "ar", tasks: ["a", "b"].flatMap((id) => [1, 2, 3].map((day) => task(id, "approved", `2026-12-0${day}T05:00:00Z`))) });
+  assert.deepEqual(board.topMonthly.map((row) => [row.worker.id, row.rank, row.approved]), [["a", 1, 3], ["b", 1, 3]]);
+});
+
 test("unevaluated recorded tasks count as completed work without creating a rating", () => {
   const board = buildExcellenceBoard({
     workers: workers.slice(0, 1),

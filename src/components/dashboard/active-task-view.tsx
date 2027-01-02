@@ -18,6 +18,7 @@ import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
 import { NOT_NOW } from "@/features/live/task";
 import { useFieldAccess } from "@/components/supervisor/field-tracking";
 import { ActiveReportCard } from "@/components/worker/active-report-card";
+import { useWaitForWindow } from "@/components/dashboard/wait-for-window";
 import { LeavingTask, showTaskDone, TaskDonePopup } from "@/components/dashboard/task-done";
 import { useStartTaskDialog, type StartTaskChoices } from "@/components/worker/start-task-dialog";
 import { useTaskActions } from "@/components/worker/work-task-row";
@@ -55,6 +56,7 @@ export function ActiveTaskView({ locale, messages, role, userId, reports: server
   /** Worker: what the form for a higher-priority task offers. */
   choices: StartTaskChoices;
 }>) {
+  useWaitForWindow();
   const copy = messages.operations.lock;
   const router = useRouter();
   const refresh = useRefresh();
@@ -121,14 +123,14 @@ export function ActiveTaskView({ locale, messages, role, userId, reports: server
       onStarted={(saved) => { toast.show(saved && offline ? offline.copy.saved.toast : messages.driver.trips.started); refresh(true); }} />;
   };
 
+  const stage = shown.length > 0;
+  const signOutButton = <form action={signOut} onSubmit={signOutGuard.onSubmit}><input type="hidden" name="locale" value={locale} /><button className="btn secondary" type="submit">{messages.auth.signOut}</button></form>;
+
   return (
     <>
-      <DashboardHeader title={allDone ? copy.doneTitle : copy.title} description={allDone ? copy.doneHeading : copy.description} messages={messages} showControls={false} showHeaderImage={false}
-        action={(
-          <div className="active-task-actions">
-            <form action={signOut} onSubmit={signOutGuard.onSubmit}><input type="hidden" name="locale" value={locale} /><button className="btn secondary" type="submit">{messages.auth.signOut}</button></form>
-          </div>
-        )} />
+      {/* A task's own card has its title and is all there is to see: the same card, in the same spot, as the form it started from (user design 2027-01-02). */}
+      {stage ? null : <DashboardHeader title={allDone ? copy.doneTitle : copy.title} description={allDone ? copy.doneHeading : copy.description} messages={messages} showControls={false} showHeaderImage={false}
+        action={<div className="active-task-actions">{signOutButton}</div>} />}
       {unknown ? <p className="notice tone-warning" role="status">{copy.unknown}</p> : null}
       {allDone && offline ? (
         <LeavingTask online={offline.state.online && offline.state.uploading === null}><section className="active-task-done" aria-label={copy.doneTitle}>
@@ -141,12 +143,14 @@ export function ActiveTaskView({ locale, messages, role, userId, reports: server
           </div>
         </section></LeavingTask>
       ) : null}
-      <section className="active-task-cards" aria-label={copy.title}>
+      <section className={`active-task-cards${stage ? " task-stage" : ""}`} aria-label={copy.title}>
+        {stage ? <h1 className="sr-only">{copy.title}</h1> : null}
         {shown.map((report) => (
-          <ActiveReportCard key={`${report.id}:${offline?.state.ready ?? true}`} report={report} behind={report === priority ? first : null} locale={locale} messages={messages} actions={taskActions} addTask={addTask.button} />
+          <ActiveReportCard key={`${report.id}:${offline?.state.ready ?? true}`} report={report} behind={report === priority ? first : null} locale={locale} messages={messages} actions={taskActions} addTask={addTask.button} taskTypes={choices.taskTypes} />
         ))}
         {assignments?.length ? <MyAssignmentsPanel tasks={assignments} userId={userId} locale={locale} messages={messages} tripAction={role === "driver" ? startTrip : undefined} /> : null}
         {trip && trips ? <ActiveTripCard locale={locale} messages={messages} role={role} data={trips} onEnded={(message, saved) => { toast.show(saved && offline ? offline.copy.saved.toast : message); refresh(true); }} /> : null}
+        {stage ? <div className="task-stage-out">{signOutButton}</div> : null}
       </section>
       {signOutGuard.node}
       <TaskDonePopup messages={messages} action={nextWork} />

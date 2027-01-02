@@ -25,7 +25,7 @@ export type TourOpen = "menu" | "account" | "task" | "trip" | "card" | "workshop
  * An example task or trip (named "الشرح") on the real "current task" screen, drawn by the tour itself
  * (`tour-practice.tsx`): the task, one of its forms, the trip, or the form that ends it. Never sent or saved.
  */
-export type TourPractice = "task" | "hold" | "fault" | "finish" | "trip" | "tripEnd";
+export type TourPractice = "task" | "hold" | "fault" | "trip" | "tripEnd";
 
 /** `button`: opens it; `ready`: there once it is open. */
 export const TOUR_FORMS: Readonly<Record<Exclude<TourOpen, "menu" | "account">, Readonly<{ button: string; ready: string }>>> = {
@@ -91,20 +91,19 @@ const WORKER_STEPS = [
   { id: "workerTasks", page: "/", target: ".panel:has(#worker-tasks-title)" },
   { id: "taskAdd", page: "/", target: ADD },
   { id: "taskType", page: "/", target: ".task-step:has(#task-type)", open: "task" },
-  { id: "taskVehicle", page: "/", target: ".task-step:has(#task-vehicle), .task-step:has(#task-new-plate)", open: "task" },
-  { id: "taskPeople", page: "/", target: ".task-step:has(#task-people)", open: "task" },
-  { id: "taskPhotos", page: "/", target: ".task-form .task-drop", open: "task" },
-  { id: "taskStart", page: "/", target: ".task-form .task-start", open: "task" },
+  { id: "taskVehicle", page: "/", target: ".task-form .task-shot", open: "task" },
+  { id: "taskPeople", page: "/", target: ".task-start-modal .task-people-button", open: "task", optional: true },
+  { id: "taskStart", page: "/", target: ".task-form .task-shot", open: "task" },
   { id: "taskCancel", page: "/", target: ".task-form .task-cancel", open: "task" },
   { id: "taskWorking", page: "/", practice: "task", target: ".tour-practice .modal-head" },
-  { id: "taskNotes", page: "/", practice: "task", target: ".tour-practice .active-task-card .task-step:has(.composer)" },
-  { id: "taskAfter", page: "/", practice: "task", target: ".tour-practice .active-task-card .task-step:has(.task-photos-field)" },
-  { id: "taskUrgent", page: "/", practice: "task", target: ".tour-practice .modal-footer .btn.secondary" },
+  { id: "taskPhotos", page: "/", practice: "task", target: ".tour-practice .active-task-card .task-shot" },
+  { id: "taskNotes", page: "/", practice: "task", target: ".tour-practice .active-task-card .task-mic" },
+  { id: "taskAfter", page: "/", practice: "task", target: ".tour-practice .active-task-card .task-shot" },
+  { id: "taskUrgent", page: "/", practice: "task", target: ".tour-practice .active-task-card .task-card-actions .btn.danger" },
   { id: "taskUrgentForm", page: "/", practice: "hold", target: ".tour-practice dialog[open] .field:has(.composer)" },
-  { id: "taskFault", page: "/", practice: "task", target: ".tour-practice .modal-footer .btn.danger" },
+  { id: "taskFault", page: "/", practice: "task", target: ".tour-practice .active-task-card .task-card-actions .btn.danger" },
   { id: "taskFaultForm", page: "/", practice: "fault", target: ".tour-practice dialog[open] .field:has(.composer)" },
-  { id: "taskFinish", page: "/", practice: "task", target: ".tour-practice .modal-footer .btn.primary" },
-  { id: "taskFinishForm", page: "/", practice: "finish", target: ".tour-practice dialog[open] .modal-footer .btn.primary" },
+  { id: "taskFinish", page: "/", practice: "task", target: ".tour-practice .active-task-card .task-shot" },
   { id: "goWork", page: "/", target: menuLink("/work"), open: "menu" },
   { id: "workList", page: "/work", target: ".workspace main .panel[data-card=\"page\"]" },
   { id: "workReview", page: "/work", target: ".workspace main .panel[data-card=\"page\"]" },

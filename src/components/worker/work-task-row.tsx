@@ -4,12 +4,13 @@ import { VoiceNote } from "@/components/media/voice-note";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { fill, formatters } from "@/components/fleet/format";
 import { useToast } from "@/components/fleet/toast";
-import { finishedOnTime, participantNames, taskTypeName, type WorkReport, type WorkStatus } from "@/features/work/model";
+import { finishedOnTime, participantNames, taskTypeName, type WorkError, type WorkReport, type WorkStatus } from "@/features/work/model";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/types";
 import { FinishTaskDialog } from "./finish-task-dialog";
 import { useViewOnly } from "@/components/layout/view-only";
 import { useSafeRefresh } from "@/components/layout/use-safe-refresh";
+import { finishWorkTask } from "@/features/work/actions";
 import { holdWorkTask, resumeWorkTask } from "@/features/work/hold-actions";
 import { sendHoldWithVoice } from "@/features/work/send-hold-voice";
 import { HoldDialog } from "./hold-dialog";
@@ -18,7 +19,7 @@ import { AppealLine } from "./appeal-controls";
 import { useContentText } from "@/components/i18n/content-text";
 import { OnDevice } from "@/components/offline/on-device";
 import { useOffline } from "@/components/offline/offline-provider";
-import { useRefresh } from "@/components/offline/use-local";
+import { useRecord, useRefresh } from "@/components/offline/use-local";
 import type { LocalReport } from "@/features/offline/overlay";
 
 const STATUS_TONE: Readonly<Record<WorkStatus, string>> = {
@@ -47,6 +48,7 @@ export function useTaskActions(messages: Messages, onPaused?: () => void) {
   const copy = messages.monitor.work;
   const holds = messages.operations.hold;
   const refresh = useRefresh();
+  const record = useRecord();
   const offline = useOffline();
   const toast = useToast();
   const [finishing, setFinishing] = useState<WorkReport | null>(null);
@@ -66,6 +68,27 @@ export function useTaskActions(messages: Messages, onPaused?: () => void) {
       if (result.ok) toast.show(result.outcome === "requested" ? holds.requested : result.outcome === "granted" ? holds.added : holds.resumed);
       refresh();
     });
+  }
+
+  function finished(status: "pending" | "recorded", saved?: boolean) {
+    setFinishing(null);
+    // With a connection, photos still on their way need no word: the page already shows the task as finished.
+    if (!saved) toast.show(status === "recorded" ? copy.recorded : copy.finished);
+    else if (offline && !offline.state.online) toast.show(offline.copy.saved.toast);
+    refresh(true);
+  }
+
+  /** Finished by the last photo (user request 2027-01-02), with nothing more to ask: no form. Refused: the task is back, with the reason. */
+  async function finishNow(report: WorkReport) {
+    setError(null);
+    const input = { notes: report.notes ?? "" };
+    const refused = (code: string, message?: string) => setError({ id: report.id, message: message ?? copy.errors[(code in copy.errors ? code : "failed") as WorkError] });
+    if (record) {
+      const sent = await record([{ kind: "work.finish", entityId: report.id, payload: input, label: report.vehicle }], { draft: `work.finish:${report.id}` }).catch(() => null);
+      return sent?.ok ? finished(sent.result.status === "recorded" ? "recorded" : "pending", sent.saved) : refused(sent?.error ?? "failed", sent?.message);
+    }
+    const result = await finishWorkTask(report.id, input).catch(() => ({ ok: false as const, error: "failed" as const }));
+    return result.ok ? finished(result.status) : refused(result.error);
   }
 
   /** The reason comes first; the hold starts (or is requested) when it is sent. */
@@ -110,13 +133,7 @@ export function useTaskActions(messages: Messages, onPaused?: () => void) {
         messages={messages}
         report={finishing}
         onClose={() => setFinishing(null)}
-        onFinished={(status, saved) => {
-          setFinishing(null);
-          // With a connection, photos still on their way need no word: the page already shows the task as finished.
-          if (!saved) toast.show(status === "recorded" ? copy.recorded : copy.finished);
-          else if (offline && !offline.state.online) toast.show(offline.copy.saved.toast);
-          refresh(true);
-        }}
+        onFinished={finished}
       />
       <HoldDialog open={holding !== null} title={holding?.holds.priorityOpen ? holds.request : holds.add} description={holds.startsNow}
         quarterHint={holding?.holds.needsApproval ? holds.quarterApproval : holds.quarterFree} openEndedHint={holds.openEndedHint} reasonPlaceholder={holds.reasonPlaceholder}
@@ -126,7 +143,7 @@ export function useTaskActions(messages: Messages, onPaused?: () => void) {
     </>
   );
 
-  return { actions, node, pending, finish: setFinishing, askPause, resume: (report: WorkReport) => changeHold(report, () => resumeWorkTask(report.id)), error };
+  return { actions, node, pending, finish: setFinishing, finishNow, askPause, resume: (report: WorkReport) => changeHold(report, () => resumeWorkTask(report.id)), error };
 }
 
 /** "Paused until 2:30", or until the higher-priority task is done. */

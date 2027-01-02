@@ -14,11 +14,16 @@ const READ_TIMEOUT_MS = 30_000;
 
 let worker: Promise<Worker> | null = null;
 
+/** A recognizer of Latin letters and digits, from this app's own files; also used for vehicle plates (`vehicles/read-plate.ts`). */
+export function startRecognizer(): Promise<Worker> {
+  const base = `${window.location.origin}/ocr`;
+  return import("tesseract.js").then(({ createWorker, OEM }) => createWorker("eng", OEM.LSTM_ONLY, { workerPath: `${base}/worker.min.js`, corePath: base, langPath: base, workerBlobURL: false, errorHandler: () => undefined }));
+}
+
 /** Starts loading the recognition files, so they are ready once the photo is taken. */
 export function prepareIdReader(): void {
   if (worker) return;
-  const base = `${window.location.origin}/ocr`;
-  const starting = import("tesseract.js").then(({ createWorker, OEM }) => createWorker("eng", OEM.LSTM_ONLY, { workerPath: `${base}/worker.min.js`, corePath: base, langPath: base, workerBlobURL: false, errorHandler: () => undefined }));
+  const starting = startRecognizer();
   worker = starting;
   starting.catch(() => { if (worker === starting) worker = null; });
 }
@@ -30,7 +35,7 @@ export function releaseIdReader(): void {
   void current?.then((running) => running.terminate()).catch(() => undefined);
 }
 
-function toCanvas(image: GrayImage): HTMLCanvasElement {
+export function toCanvas(image: GrayImage): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = image.width;
   canvas.height = image.height;

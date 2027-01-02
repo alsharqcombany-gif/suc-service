@@ -32,7 +32,7 @@ import { endRecordedTrip } from "@/features/trips/server";
 import { startTripOf } from "@/features/trips/start";
 import { parseClassifyInput, parseManualInput } from "@/features/wallet/model";
 import { classifyEntry, recordManualSpending } from "@/features/wallet/server";
-import { parseStartInput, VOICE_MAX_BYTES } from "@/features/work/model";
+import { isPhotoKind, parseStartInput, VOICE_MAX_BYTES } from "@/features/work/model";
 import { addTaskPhoto, editTask, finishTask, reopenForLateWork, setNotesVoice, startTask, workBranchIds } from "@/features/work/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { syncContext } from "./context";
@@ -150,11 +150,12 @@ export const HANDLERS: Readonly<Record<OpKind, Handler>> = {
     permission: "work:submit", duringTask: true,
     async run({ user, entityId, payload, files }) {
       if (!isUuid(entityId)) return no("notFound");
-      if (payload.phase !== "before" && payload.phase !== "after") return no("invalidFile");
+      const { phase } = payload;
+      if (!isPhotoKind(phase)) return no("invalidFile");
       const photo = await bytesOf(files, "photo", PHOTO_MAX_BYTES);
       if (photo === "tooLarge") return no("tooLarge");
       if (!photo) return no("invalidFile");
-      const result = await onOwnTask(user, entityId, () => addTaskPhoto(user.id, entityId, payload.phase as "before" | "after", photo));
+      const result = await onOwnTask(user, entityId, () => addTaskPhoto(user.id, entityId, phase, photo));
       return result.ok ? done(entityId, { count: result.count }) : result;
     },
   },

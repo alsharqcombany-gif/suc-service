@@ -32,7 +32,7 @@ const INSIDE_A_FORM = [
   "communications/group-dialogs EditForm", "communications/location-dialog LocationPicker", "driver/driver-start-trip DestinationPickerBody", "driver/place-search PlaceSearch", "excellence/branch-evaluation-card BranchEvaluationCard",
   "excellence/reading-rule-fields ReadingRuleFields", "excellence/task-type-image-field TaskTypeImageField", "fleet/form-layout LocalizedNameFields", "fleet/multi-select MultiSelect", "fleet/plate-input PlateInput",
   "support/support-workspace ImagePicker", "wallet/invoice-input InvoiceInput", "worker/reading-fields ReadingFields",
-  "worker/task-photos TaskPhotoField", "worker/voice-recorder DescriptionComposer",
+  "worker/task-photos usePhotoPicker", "worker/voice-recorder DescriptionComposer",
 ];
 const allowed = new Set([...NOTHING_TO_LOSE, ...INSIDE_A_FORM]);
 

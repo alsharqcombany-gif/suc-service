@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState, type ChangeEvent } from "react";
 import { compressImage } from "@/components/media/compress-image";
+import { PhotoPreview } from "@/components/media/photo-preview";
 import type { Messages } from "@/i18n/types";
 
 /**
@@ -50,10 +51,7 @@ export function InvoiceInput({ messages, value, onChange, existing, invalid, dis
     <div className="field wallet-span">
       <span className="field-label">{copy.invoice} {existing ? null : <span className="required">*</span>}</span>
       <div className="wallet-invoice">
-        {shown ? <a href={shown} target="_blank" rel="noreferrer" className="wallet-invoice-preview">
-          {/* eslint-disable-next-line @next/next/no-img-element -- local preview or short-lived signed Storage URL */}
-          <img src={shown} alt={copy.invoice} />
-        </a> : null}
+        {shown ? <div className="wallet-invoice-preview"><PhotoPreview messages={messages} photos={[{ src: shown, alt: copy.invoice }]} index={0} /></div> : null}
         <label htmlFor={id} className={`btn secondary${disabled || preparing ? " is-disabled" : ""}`} aria-invalid={invalid || undefined}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
           {preparing ? copy.compressing : shown ? copy.replacePhoto : copy.takePhoto}

@@ -34,7 +34,7 @@ function worker(answer: (url: string) => Promise<Response>, port = "") {
   };
   const caches = { open, keys: async () => [...stores.keys()], delete: async (name: string) => stores.delete(name), match: async () => new Response("offline page") };
   const fetch = (request: string | { url: string }) => {
-    const url = typeof request === "string" ? request : request.url;
+    const url = new URL(typeof request === "string" ? request : request.url, SITE).href;
     asked.push(new URL(url).pathname);
     return answer(url);
   };
@@ -52,7 +52,7 @@ function worker(answer: (url: string) => Promise<Response>, port = "") {
     await Promise.all(work);
     return result;
   };
-  return { tell, asked, visit: (path: string) => request(path, { mode: "navigate" }), data: (path: string, from = "") => request(path, { mode: "cors", headers: new Headers({ rsc: "1" }), referrer: from && SITE + from }) };
+  return { tell, asked, visit: (path: string) => request(path, { mode: "navigate" }), file: (path: string) => request(path, {}), data: (path: string, from = "") => request(path, { mode: "cors", headers: new Headers({ rsc: "1" }), referrer: from && SITE + from }) };
 }
 const page = (body: string, status = 200) => new Response(`<html>${body}</html>`, { status, headers: { "X-Offline-Page": USER } });
 
@@ -145,4 +145,48 @@ test("a page that reads itself again waits for a slow server; another page opens
   slow = true;
   assert.match(await (await sw.data("/work?_rsc=1", "/work")).text(), /fresh/);
   assert.equal((await sw.data("/work?_rsc=1", "/")).type, "error");
+});
+
+test("without a copy, \"no internet\" is said only when the server really does not answer", async () => {
+  let there = true;
+  // The page takes longer than a lost connection is waited for (5 s, a hundred times faster here); the check answers at once.
+  const sw = worker((url) => {
+    if (url.includes("/api/ping")) return there ? Promise.resolve(new Response(null, { status: 204 })) : Promise.reject(new TypeError("no network"));
+    return there ? new Promise((resolve) => setTimeout(() => resolve(page("task")), 120)) : new Promise<Response>(() => {});
+  });
+  await sw.tell({ type: "account", id: USER });
+  await sw.tell({ type: "connection", online: false });
+  assert.match(await (await sw.visit("/tasks/1")).text(), /task/);
+  there = false;
+  await sw.tell({ type: "connection", online: false });
+  assert.match(await (await sw.visit("/tasks/2")).text(), /offline page/);
+});
+
+test("a page that the server made gets the server's files, not the older ones kept here", async () => {
+  const file = "/_next/static/chunks/login.js";
+  let code = "old";
+  // A development server: its files change under their name.
+  const sw = worker(async (url) => (url.endsWith(file) ? new Response(code) : new Response("<html>sign in</html>")), "3000");
+  await sw.visit("/login");
+  assert.equal(await (await sw.file(file)).text(), "old");
+  code = "new";
+  await sw.tell({ type: "connection", online: false });
+  await sw.visit("/login");
+  assert.equal(await (await sw.file(file)).text(), "new");
+});
+
+test("the example photos of the camera box are kept once used", async () => {
+  let gone = false;
+  const sw = worker(async () => { if (gone) throw new TypeError("no network"); return new Response("photo"); });
+  await sw.file("/photo-guide/plate-top.webp");
+  gone = true;
+  assert.equal(await (await sw.file("/photo-guide/plate-top.webp")).text(), "photo");
+});
+
+test("the files that read an ID card are kept once used", async () => {
+  let gone = false;
+  const sw = worker(async () => { if (gone) throw new TypeError("no network"); return new Response("letters"); });
+  await sw.file("/ocr/eng.traineddata.gz");
+  gone = true;
+  assert.equal(await (await sw.file("/ocr/eng.traineddata.gz")).text(), "letters");
 });

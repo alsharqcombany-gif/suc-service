@@ -41,6 +41,10 @@ export function overlayReport(report: WorkReport, shown: readonly OfflineOp[], f
     if (op.state !== "synced" && !next.onDevice) next = { ...next, onDevice: true };
     switch (op.kind) {
       case "work.photo": {
+        if (op.payload.phase === "plate") {
+          next = { ...next, platePhotoUrls: withPhoto(next.platePhotoUrls ?? [], op, files) };
+          break;
+        }
         const side = op.payload.phase === "before" ? "beforePhotoUrls" : "afterPhotoUrls";
         const photos = withPhoto(next[side], op, files);
         next = { ...next, [side]: photos, ...(next.photoCounts ? { photoCounts: { ...next.photoCounts, [op.payload.phase === "before" ? "before" : "after"]: Math.max(next.photoCounts[op.payload.phase === "before" ? "before" : "after"], photos.length) } } : {}) };

@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EditIcon, TrashIcon, WarningIcon } from "@/components/fleet/modal-icons";
+import { PhotoPreview } from "@/components/media/photo-preview";
 import type { AttachmentKind, CommunicationMessage, GroupEvent, QuotedMessage } from "@/features/communications/model";
 import { TranslatedMessage, useContentText } from "@/components/i18n/content-text";
 import { messageSummary, readSharedLocation, splitLinks } from "@/features/communications/text";
@@ -195,7 +196,7 @@ export function MessageList({ messages, locale, currentUserId, contactName, thre
                   ) : <>
                   {message.forwarded ? <span className="chat-forwarded"><ForwardIcon />{copy.forwardedLabel}</span> : null}
                   {message.replyTo ? <Quote quoted={message.replyTo} name={nameOf(message.replyTo.senderId)} copy={copy} onOpen={() => goTo(message.replyTo!.id)} /> : null}
-                  {message.attachment ? <Attachment kind={message.attachment.kind} url={message.attachment.url} copy={copy} /> : null}
+                  {message.attachment ? <Attachment kind={message.attachment.kind} url={message.attachment.url} messages={messages} /> : null}
                   <Body body={message.body} messages={messages}>
                     {message.edited ? <span className="chat-edited">{copy.groupChat.editedLabel}</span> : null}
                     <time dir="auto" dateTime={message.createdAt}>{time.format(at)}</time>
@@ -295,14 +296,10 @@ export function QuoteText({ quoted, name, copy }: Readonly<{ quoted: QuotedMessa
   );
 }
 
-/** An image (opens full size in a new tab) or a voice recording; a notice when its link could not be made. */
-function Attachment({ kind, url, copy }: Readonly<{ kind: AttachmentKind; url: string | null; copy: Messages["communicationsPage"] }>) {
+/** An image (opens large over the page) or a voice recording; a notice when its link could not be made. */
+function Attachment({ kind, url, messages }: Readonly<{ kind: AttachmentKind; url: string | null; messages: Messages }>) {
+  const copy = messages.communicationsPage;
   if (!url) return <span className="communications-attachment-missing">{copy.attachmentUnavailable}</span>;
   if (kind === "voice") return <audio className="communications-message-audio" controls preload="metadata" src={url} aria-label={copy.voiceLabel} />;
-  return (
-    <a className="communications-message-image" href={url} target="_blank" rel="noopener noreferrer" aria-label={copy.openImage}>
-      {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed storage URL, not optimizable */}
-      <img src={url} alt={copy.imageLabel} loading="lazy" />
-    </a>
-  );
+  return <div className="communications-message-image"><PhotoPreview messages={messages} photos={[{ src: url, alt: copy.imageLabel }]} index={0} lazy /></div>;
 }

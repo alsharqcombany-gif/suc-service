@@ -83,7 +83,7 @@ type AppShellProps = Readonly<{
   activeProfile?: boolean;
   /** The Admin's Settings page is open. */
   activeSettings?: boolean;
-  /** The page that follows the agreements to the terms is open (Admin, Developer). */
+  /** The page that follows the agreements to the terms is open (Developer). */
   activeTerms?: boolean;
   /** Active page of the shared field-staff dashboard (Worker and Driver). */
   activeFieldPage?: FieldPageKey;
@@ -351,7 +351,7 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
     }
   }
 
-  /** Who has agreed to the terms (user request 2026-12-30): the Admin and the Developer. */
+  /** Who has agreed to the terms (user request 2026-12-30): the Developer only (2026-12-31). */
   const termsLink = (
     <Link className={activeTerms ? "active" : ""} href={getLocalizedPath(locale, "terms-approvals")} aria-current={activeTerms ? "page" : undefined} onClick={() => setMobileOpen(false)}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H6V3Z" /><path d="M14 3v5h5M9 13.5l2 2 4-4" /></svg>
@@ -464,7 +464,6 @@ function ShellFrame({ children, locale, messages, activeRole, activeAdminPage = 
               {adminNavCount(page)}
             </Link>
           ))}
-            {termsLink}
             {/* The system settings (moved here from the profile menu, user request 2026-12-23). */}
             <Link className={activeSettings ? "active" : ""} href={getLocalizedPath(locale, "account-settings")} aria-current={activeSettings ? "page" : undefined} onClick={() => setMobileOpen(false)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><SettingsIcon /></svg>

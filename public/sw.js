@@ -6,6 +6,9 @@
  *   the opened page asks once by itself, and says when the connection is back. A copy is kept only when the server marks the page as this
  *   account's (`X-Offline-Page: <account id>`), apart for each account, and is removed when the account signs out.
  * - The app's own files never change under their name: kept once.
+ * - The files that read ID cards (`/ocr`): kept once used. Plates need none of them, their reader is part of the app. They keep
+ *   their names: when `tesseract.js` is updated, STATIC needs a new name.
+ * - The example photos of the camera box (`/photo-guide`): kept the same way.
  * - Photos of the pages (signed addresses): kept by their path, without the signature.
  * Nothing that is sent goes through here: work done offline is stored and sent by the page (`features/offline`).
  */
@@ -26,6 +29,8 @@ const PAGE_WAIT_MS = 3000;
 /** Without a copy there is only the server to wait for. */
 const NO_COPY_WAIT_MS = 30_000;
 const NO_COPY_LOST_MS = 5000;
+/** The question whether the server is there at all: a busy one takes a few seconds even for that. */
+const PING_WAIT_MS = 8000;
 /** A lost connection is believed this long after it was last noticed: longer than the pages wait between two questions (`connection.ts`). */
 const LOST_MS = 90_000;
 /** Only late so far: until the page that was opened has asked. */
@@ -94,6 +99,19 @@ const within = (promise, ms) => Promise.race([promise, new Promise((resolve) => 
 
 /** The server is there, but what is behind it is not (`proxy.ts`). Closed for maintenance is an answer, not a failure. */
 const unavailable = (answer) => answer.status === 503 && !answer.headers.has("X-Suc-Closed");
+
+/** Whether the server is there, however long the page itself takes. */
+async function serverAnswers() {
+  const late = new AbortController();
+  const timer = setTimeout(() => late.abort(), PING_WAIT_MS);
+  try {
+    return (await fetch("/api/ping?service", { method: "HEAD", cache: "no-store", credentials: "omit", signal: late.signal })).status < 500;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** false: this browser says that nobody is signed in. Browsers that cannot say are checked by the page itself. */
 async function signedIn() {
@@ -222,10 +240,17 @@ async function pageFor(event) {
     return response;
   });
   const notHere = async () => (await caches.match(OFFLINE_PAGE)) || Response.error();
+  // Believed to be lost, and no copy to open: asked at once, so "no internet" is never said on a belief alone.
+  const there = lost && !copy ? serverAnswers() : null;
   try {
-    const answer = await within(network, copy && !round ? PAGE_WAIT_MS : lost && !round ? NO_COPY_LOST_MS : NO_COPY_WAIT_MS);
+    let answer = await within(network, copy && !round ? PAGE_WAIT_MS : lost && !round ? NO_COPY_LOST_MS : NO_COPY_WAIT_MS);
+    // Only slow (user report 2026-12-31: "no internet" over a page the server was still making): waited for, as without this worker.
+    if (!answer && !copy) {
+      if (!(await Promise.race([there || serverAnswers(), network.then(() => true)]))) return notHere();
+      await setLost(false);
+      answer = await network;
+    }
     if (!answer) {
-      if (!copy) return notHere();
       // Given up: a browser has few connections to one server, and one that hangs holds up the files of the copy itself.
       late.abort();
       // The next page does not wait as long again.
@@ -233,6 +258,9 @@ async function pageFor(event) {
       return openCopy("late");
     }
     if (unavailable(answer)) await setLost(true);
+    // The server made this page, so it is there: its files must come from it too. Still believed lost, a new page ran the
+    // older files kept here (2027-01-02, on a development server, whose files change under their name).
+    else if (lost && answer.status < 500) await setLost(false);
     return copy && answer.status >= 500 && !answer.headers.has("X-Suc-Closed") ? openCopy(unavailable(answer) ? "lost" : "late") : answer;
   } catch (error) {
     if (!left(event.request, error)) await setLost(true);
@@ -346,7 +374,7 @@ self.addEventListener("fetch", (event) => {
     return event.respondWith(pageFor(event));
   }
   if (request.headers.get("rsc") === "1") return event.respondWith(dataFor(event));
-  if (url.pathname.startsWith("/_next/static/") || url.pathname === "/_next/image" || /^\/(icons|flags)\//.test(url.pathname)) event.respondWith(fileFor(request));
+  if (url.pathname.startsWith("/_next/static/") || url.pathname === "/_next/image" || /^\/(icons|flags|ocr|photo-guide)\//.test(url.pathname)) event.respondWith(fileFor(request));
 });
 
 /** Prepares pages one after another, so the page in front of the person is never slowed down. */

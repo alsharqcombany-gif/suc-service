@@ -148,6 +148,20 @@ export function photoLimit(required: number | null): number {
 }
 export const PHOTO_PHASES = ["before", "after"] as const;
 export type PhotoPhase = (typeof PHOTO_PHASES)[number];
+/** What a stored photo is of: a side of the work, or the plate, the photo a task starts with (one, besides the number asked for; user request 2027-01-02). */
+export type PhotoKind = PhotoPhase | "plate";
+export const isPhotoKind = (value: unknown): value is PhotoKind => value === "plate" || (PHOTO_PHASES as readonly unknown[]).includes(value);
+/** The parts of the car, in the order it is walked around (user design 2027-01-02). */
+export const CAR_PARTS = ["front", "right", "back", "left", "inside"] as const;
+export type CarPart = (typeof CAR_PARTS)[number];
+/** What to photograph next, a suggestion only: nothing checks it. null: any photo, where fewer are asked than it takes to go around the car, or all parts are done. */
+export function nextCarPart(count: number, required: number): CarPart | null {
+  return required >= CAR_PARTS.length - 1 ? CAR_PARTS[count] ?? null : null;
+}
+/** The side to photograph now: "before" until it has its photos, then "after". */
+export function sideToPhotograph(counts: Readonly<Record<PhotoPhase, number>>, min: PhotoMinimums): PhotoPhase {
+  return counts.before < min.before ? "before" : "after";
+}
 /** Other Workers who took part in a task (same branch only). */
 export const MAX_PARTICIPANTS = 10;
 /** Car-wash staff who took part, by name (they have no accounts). */
@@ -479,6 +493,8 @@ export type WorkReport = Readonly<{
   /** Short-lived signed URLs, oldest first: before the work (taken at start) and after it. Older reports have one "after" photo. */
   beforePhotoUrls: string[];
   afterPhotoUrls: string[];
+  /** The photo of the plate the task started with (2027-01-02); none for tasks from before. */
+  platePhotoUrls?: string[];
   /** Photos recorded on each side; the files are deleted 90 days after upload, so there can be fewer addresses. */
   photoCounts?: Readonly<{ before: number; after: number }>;
   /** Names of the other Workers who took part. */

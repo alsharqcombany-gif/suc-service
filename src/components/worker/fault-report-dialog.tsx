@@ -52,7 +52,7 @@ async function postPhoto(faultId: string, photo: File): Promise<boolean> {
  * Supervisor's alert level), reason (required, written or recorded) and photos (optional). The report is sent
  * first, then the photos one by one. Only for a task on a vehicle.
  */
-export function FaultReportButton({ report, locale, messages, disabled, example, exampleText }: Readonly<{ report: WorkReport; locale: Locale; messages: Messages; disabled?: boolean; /** First-use tour: the form alone, open with this example. */ example?: FaultForm; exampleText?: string }>) {
+export function FaultReportButton({ report, locale, messages, disabled, onDone, example, exampleText }: Readonly<{ report: WorkReport; locale: Locale; messages: Messages; disabled?: boolean; /** The report was sent and its dialog closed. */ onDone?: () => void; /** First-use tour: the form alone, open with this example. */ example?: FaultForm; exampleText?: string }>) {
   const tx = useContentText();
   const copy = messages.faults;
   const text = copy.report;
@@ -122,7 +122,9 @@ export function FaultReportButton({ report, locale, messages, disabled, example,
     const sent = stage.kind === "sent";
     setStage({ kind: "closed" });
     // The task may have ended (transferred): the page shows what is current.
-    if (sent) refresh(record !== null);
+    if (!sent) return;
+    refresh(record !== null);
+    onDone?.();
   }
 
   /** Compressed on the device first (global image rule); photos still too large are left out. */

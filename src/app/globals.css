@@ -708,27 +708,47 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .suc-ds:has(.active-task-alone) > :is(.sidebar, .sidebar-toggle, .sidebar-backdrop, .mobile-topbar) { display: none; }
 .suc-ds.suc-ds:has(.active-task-alone) > .workspace { margin-inline: 0; transition: none; }
 .suc-ds .active-task-cards { display: grid; gap: var(--suc-layout-stack-gap); }
-/* The active task: the "Add new task" dialog's card, on the page. It grows with its content and the page scrolls:
-   `.task-modal` is in the selector so the dialog's height cap further down never applies here and cuts the last button. */
-.suc-ds .active-task-card.fleet-modal.task-modal { width: min(1120px, 100%); max-height: none; margin-inline: auto; overflow: hidden; border: 1px solid var(--suc-color-border-subtle); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-card); }
-.suc-ds .active-task-card .notice { margin-block-end: 14px; }
-/* The time left of the task, at the far end of its header. */
-.suc-ds .active-task-card .modal-head > div:not(.task-countdown) { min-width: 0; }
+/* The running task: the "Add new task" card itself, going on in the same size and the same spot over the same dimmed page (user design 2027-01-02). */
+.suc-ds:has(.task-stage) { background: linear-gradient(var(--suc-color-backdrop), var(--suc-color-backdrop)), var(--suc-color-page, var(--suc-color-surface)); }
+.suc-ds:has(.task-stage) > .workspace > main { width: 100%; max-width: none; padding: 0 12px; }
+.suc-ds .active-task-cards.task-stage { align-content: center; justify-items: center; min-height: 100dvh; padding-block: 12px; }
+/* Under the line about the connection the card is shorter, so its buttons stay in view. */
+.suc-ds:has(.offline-bar) .task-stage { min-height: 0; }
+.suc-ds:has(.offline-bar) .active-task-card.fleet-modal.task-start-modal { height: min(940px, calc(100dvh - 112px)); }
+.suc-ds .task-stage > * { min-width: 0; }
+.suc-ds .task-stage > :not(.active-task-card, .sr-only) { width: min(1120px, 100%); }
+.suc-ds .task-stage > .task-stage-out { width: auto; }
+@media (min-width: 1440px) { .suc-ds .task-stage > .task-stage-out { position: fixed; inset-block-start: 16px; inset-inline-end: 16px; } }
+.suc-ds .active-task-card.fleet-modal { margin-inline: auto; color: var(--suc-color-text); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-dialog, var(--suc-shadow-card)); }
+.suc-ds .active-task-card .task-scroll > :is(.notice, .fleet-note-box) { margin-block: 0 10px; }
+/* The time left of the task, at the far end of its header; before the start, its whole time. */
+.suc-ds .task-start-modal .modal-head > div:not(.task-countdown) { min-width: 0; }
 .suc-ds .task-countdown { display: grid; flex: none; justify-items: center; gap: 2px; margin-inline-start: auto; color: var(--suc-color-brand-deep); }
-.suc-ds .task-countdown small { color: var(--suc-color-text-secondary); font-size: 13px; }
-.suc-ds .task-countdown strong { font: var(--suc-weight-extrabold) 28px var(--suc-font-display); font-variant-numeric: tabular-nums; }
+.suc-ds .task-countdown small { color: var(--suc-color-text-secondary); font-size: 14px; line-height: 1.3; }
+.suc-ds .task-countdown strong { font: var(--suc-weight-extrabold) 34px/1.1 var(--suc-font-display); font-variant-numeric: tabular-nums; }
 .suc-ds .task-countdown.is-late { color: var(--suc-tone-danger-text); text-align: center; }
-.suc-ds .task-countdown .task-late { font: var(--suc-weight-extrabold) 20px var(--suc-font-display); }
-/* Larger than the dialog it comes from, where there is room (user request 2026-12-29). */
-@media (min-width: 641px) {
-  .suc-ds .active-task-card.fleet-modal .modal-head { padding: 28px 34px 26px; }
-  .suc-ds .active-task-card.fleet-modal .modal-head-icon { width: 68px; height: 68px; }
-  .suc-ds .active-task-card.fleet-modal .modal-head h2 { font-size: 28px; }
-  .suc-ds .active-task-card.fleet-modal .modal-head p { font-size: 17px; }
-  .suc-ds .active-task-card .task-countdown small { font-size: 15px; }
-  .suc-ds .active-task-card .task-countdown strong { font-size: 38px; }
-  .suc-ds .active-task-card .task-countdown .task-late { font-size: 24px; }
-  .suc-ds .active-task-card .task-step .has-photos .work-photo-grid > * { width: 116px; }
+.suc-ds .task-countdown.is-late strong { font-size: 24px; }
+.suc-ds .task-countdown .task-late { font: var(--suc-weight-extrabold) 20px/1.2 var(--suc-font-display); }
+@media (max-width: 640px) { .suc-ds .task-countdown strong { font-size: 27px; } }
+/* Who works on it, where the time stands later: a person, and under it a plus or how many. */
+.suc-ds .task-partners { display: inline-flex; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding-inline: 18px; border: 1px solid var(--suc-color-border); border-radius: 14px; color: var(--suc-color-brand-deep); font-size: 16px; font-weight: 700; }
+.suc-ds .task-partners > svg { flex: none; }
+.suc-ds .task-partners > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) { .suc-ds .task-partners { justify-content: center; padding-inline: 8px; font-size: 15px; } }
+.suc-ds .task-people-button { display: grid; flex: none; justify-items: center; gap: 1px; width: 64px; margin-inline-start: auto; padding: 3px 0; border: 1px solid var(--suc-color-border-accent-hover); border-radius: 14px; background: var(--suc-color-surface); color: var(--suc-color-brand); cursor: pointer; }
+.suc-ds .task-people-button > span { display: grid; place-items: center; min-width: 20px; height: 20px; border-radius: 10px; background: var(--suc-color-brand); color: #fff; font-size: 14px; font-weight: 700; line-height: 1; }
+.suc-ds .task-people-button.has-people > span { background: var(--suc-tone-success-text); }
+.suc-ds .task-people-button:focus-visible { outline: 2px solid var(--suc-color-focus-border); outline-offset: 2px; }
+.suc-ds .task-people-button:disabled { opacity: .55; cursor: not-allowed; }
+/* The running task's plate, in the middle of the heading (user request 2027-01-02). */
+.suc-ds .task-start-modal > .modal-head { position: relative; }
+.suc-ds .task-head-plate { position: absolute; left: 50%; color: var(--suc-color-brand-deep); font: var(--suc-weight-extrabold) 28px/1.3 var(--suc-font-display); white-space: nowrap; transform: translateX(-50%); }
+@media (max-width: 640px) {
+  /* Three in one line of a phone: the picture gives its place. */
+  .suc-ds .task-start-modal > .modal-head:has(.task-head-plate) { gap: 8px; }
+  .suc-ds .modal-head:has(.task-head-plate) > .modal-head-icon { display: none; }
+  .suc-ds .task-start-modal > .modal-head:has(.task-head-plate) h2 { font-size: 18px; }
+  .suc-ds .task-head-plate { position: static; flex: 1; font-size: 19px; text-align: center; transform: none; }
 }
 /* Nothing left to do: what happened and the next step, in the place of the task. */
 .suc-ds .active-task-done { display: grid; justify-items: center; gap: 12px; width: min(620px, 100%); margin-inline: auto; padding: 44px 24px; border: 1px solid var(--suc-color-border-subtle); border-radius: 22px; background: var(--suc-color-surface); box-shadow: var(--suc-shadow-card); text-align: center; }
@@ -876,7 +896,8 @@ button.notification-item { width: 100%; color: inherit; font: inherit; text-alig
 .communications-message.has-attachment p, .communications-message.has-attachment time { padding-inline: 6px; }
 .communications-message-image { display: block; border-radius: 10px; overflow: hidden; }
 .communications-message-image img { display: block; width: 100%; max-width: 320px; max-height: 320px; object-fit: cover; }
-.communications-message-image:focus-visible { outline: 2px solid var(--suc-color-focus-border); outline-offset: 2px; }
+/* Inside the picture: its box cuts off what is outside it. */
+.communications-message-image .photo-open:focus-visible { outline-offset: -2px; }
 .communications-message-audio { display: block; width: min(300px, 100%); max-width: 100%; height: 44px; }
 .communications-attachment-missing { padding: 6px; color: var(--suc-color-text-tertiary); font-size: 13px; font-style: italic; }
 /* Chat (user request 2026-12-21: it should feel like WhatsApp). The Communications page only; Support keeps
@@ -1180,8 +1201,6 @@ form.developer-toolbar { justify-content: flex-start; }
 .support-event { align-self: center; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 8px; margin: 0; padding: 4px 12px; border-radius: 999px; background: var(--suc-color-surface-sunken); color: var(--suc-color-text-secondary); font-size: 12px; text-align: center; }
 .support-event time { color: var(--suc-color-text-tertiary); }
 .support-attachments { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
-.support-attachments a { display: block; border-radius: 8px; }
-.support-attachments a:focus-visible { outline: 2px solid var(--suc-color-focus-border); outline-offset: 1px; }
 .support-attachments img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border: 1px solid var(--suc-color-border-subtle); border-radius: 8px; background: var(--suc-color-surface-sunken); }
 .support-attachment-missing { display: grid; place-items: center; aspect-ratio: 1; border: 1px dashed var(--suc-color-border-subtle); border-radius: 8px; color: var(--suc-color-text-tertiary); font-size: var(--suc-text-small); text-align: center; }
 .support-composer { flex: none; display: grid; gap: 8px; padding: var(--suc-layout-grid-gap); border-top: 1px solid var(--suc-color-border-subtle); }
@@ -1465,18 +1484,20 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .work-save-status { display: block; min-height: 1.5em; }
 .suc-ds .work-voice { max-width: 100%; height: 36px; }
 /* Worker "New task" form (user design, 2026-12-09): header icon, tinted cards, dropzone, WhatsApp-style description, centered actions. */
-.suc-ds .task-modal.fleet-modal-wide { width: min(1080px, 100%); max-height: calc(100dvh - 24px); }
+.suc-ds .task-modal.fleet-modal-wide { width: min(1120px, 100%); max-height: calc(100dvh - 24px); }
 .suc-ds .task-form { gap: 14px; margin-top: 0; }
 .suc-ds .task-form > .fleet-fieldset { display: grid; gap: 14px; }
-/* "New task" keeps one size whatever is inside (user request 2026-12-29): the steps scroll, the buttons stay in view. */
-.suc-ds .fleet-modal.task-start-modal[open] { display: flex; flex-direction: column; width: min(960px, 100%); height: min(830px, calc(100dvh - 24px)); overflow: hidden; }
-.suc-ds .fleet-modal.task-start-modal > .modal-head { flex: none; padding-block: 12px 10px; }
+/* "New task" and "New trip" keep one size whatever is inside (user request 2026-12-29; larger since 2027-01-02): the steps scroll, the buttons stay in view.
+   The running task (`article`) is the same card on the page. */
+.suc-ds .fleet-modal.task-start-modal:is([open], article) { display: flex; flex-direction: column; width: min(1120px, 100%); height: min(940px, calc(100dvh - 24px)); max-height: none; overflow: hidden; }
+.suc-ds .fleet-modal.task-start-modal > .modal-head { flex: none; min-height: 84px; padding-block: 12px 10px; }
 .suc-ds .task-start-modal > .modal-head .modal-head-icon { width: 48px; height: 48px; border-radius: 14px; }
 .suc-ds .task-start-modal > .modal-head .modal-head-icon svg { width: 26px; height: 26px; }
 .suc-ds .task-start-modal > .modal-head h2 { margin-bottom: 0; font-size: 22px; }
 .suc-ds .fleet-modal.task-start-modal > .modal-body { display: flex; flex: 1; min-height: 0; padding: 0; }
 .suc-ds .task-start-modal .task-form { display: flex; flex: 1; min-width: 0; min-height: 0; }
-.suc-ds .task-start-modal .task-form > .fleet-fieldset { display: flex; flex: 1; flex-direction: column; gap: 0; min-height: 0; }
+.suc-ds .task-start-modal .task-form > .fleet-fieldset { display: flex; flex: 1; flex-direction: column; gap: 0; min-width: 0; min-height: 0; }
+.suc-ds .active-task-card.fleet-modal > .modal-body { flex-direction: column; }
 .suc-ds .task-scroll { flex: 1; min-height: 0; padding: 10px 22px; overflow-y: auto; overscroll-behavior: contain; }
 /* Every row as tall as the tallest, even an empty one, and together they fill the dialog (user request 2026-12-29). */
 .suc-ds .task-rows { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: 1fr; gap: 8px; min-height: 100%; }
@@ -1499,7 +1520,8 @@ form.developer-toolbar { justify-content: flex-start; }
 }
 /* A phone on its side has no room for a fixed top and bottom: everything scrolls together. */
 @media (max-height: 560px) {
-  .suc-ds .fleet-modal.task-start-modal[open] { display: block; overflow-y: auto; }
+  .suc-ds .fleet-modal.task-start-modal:is([open], article) { display: block; overflow-y: auto; }
+  .suc-ds .active-task-card.fleet-modal.task-start-modal { height: auto; }
   .suc-ds .task-scroll { overflow: visible; }
 }
 /* The steps (`components/worker/start-task-steps.tsx`): large tiles, with the heading for screen readers only (user request 2026-12-30). */
@@ -1545,10 +1567,13 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .task-tile.is-action .task-tile-picture > svg { opacity: .45; }
 .suc-ds .task-tile.is-action .task-tile-picture > svg + i { z-index: 1; width: 30px; height: 30px; background: var(--suc-color-brand); color: var(--suc-color-text-on-brand); box-shadow: 0 0 0 3px var(--suc-color-surface); }
 .suc-ds .task-tile.is-action .task-tile-picture > svg + i svg { width: 20px; height: 20px; }
-.suc-ds .task-tile[aria-pressed="true"] { border-color: var(--suc-color-brand); }
-.suc-ds .task-tile[aria-pressed="true"] .task-tile-name { background: var(--suc-color-brand); color: var(--suc-color-text-on-brand); }
+.suc-ds .task-tile:is([aria-pressed="true"], .is-chosen) { border-color: var(--suc-color-brand); }
+.suc-ds .task-tile:is([aria-pressed="true"], .is-chosen) .task-tile-name { background: var(--suc-color-brand); color: var(--suc-color-text-on-brand); }
 .suc-ds .task-tile-tick { position: absolute; top: 6px; inset-inline-start: 6px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--suc-color-brand); color: #fff; }
 .suc-ds .task-tile:disabled { opacity: .55; cursor: not-allowed; }
+/* The task has started: its type stays as it was, and the others are not to be pressed. */
+.suc-ds #task-type-started .task-tile { cursor: default; }
+.suc-ds #task-type-started .task-tile[aria-pressed="true"] { opacity: 1; }
 .suc-ds .task-tiles-empty { display: flex; grid-column: 1 / -1; align-items: center; justify-content: center; gap: 10px; min-height: 72px; margin: 0; color: var(--suc-color-text-secondary); font-size: 15px; }
 /* The drawn pictures say what it is for; a phone has no room for them and shows the camera (below). */
 .suc-ds .task-step .task-drop { min-height: 0; }
@@ -1573,8 +1598,96 @@ form.developer-toolbar { justify-content: flex-start; }
   .suc-ds .modal-tab-panel .task-tiles { --tiles: 5; }
 }
 /* The active task's card has the same rows: the notes as tall as their box, with how they were saved under them; then the photos. */
-@media (min-width: 901px) { .suc-ds .active-task-card .task-rows { grid-template-rows: max-content; grid-auto-rows: minmax(178px, auto); } }
-.suc-ds .active-task-card .task-step-body { grid-template-rows: minmax(0, 1fr) auto; }
+/* ── The task's card (user design 2027-01-02): the type, the two sides of photos, and the photo to take now ── */
+.suc-ds .task-start-modal .task-card-rows { display: flex; flex-direction: column; gap: 12px; min-height: 100%; }
+.suc-ds .task-card-rows > * { flex: none; }
+/* What is photographed now takes all the height that is left. */
+.suc-ds .task-card-rows > .task-step:last-child:not(:first-child) { flex: 1 0 auto; min-height: 290px; overflow: visible; border: 0; border-radius: 0; background: none; }
+.suc-ds .task-card-rows > .task-step:last-child:not(:first-child) > .task-step-body { align-content: stretch; grid-template-rows: minmax(0, 1fr); gap: 12px; padding: 0; }
+.suc-ds .task-card-rows :is(.task-line, .task-tiles) { height: auto; }
+.suc-ds .task-card-rows .task-tile { min-height: 128px; }
+.suc-ds .task-chosen { display: flex; align-items: center; gap: 18px; min-width: 0; padding: 3px; }
+.suc-ds .task-chosen > .task-tile { flex: none; width: min(168px, 44%); cursor: default; }
+.suc-ds .task-said-place { display: grid; align-items: center; pointer-events: none; }
+.suc-ds .task-said { display: flex; align-items: center; justify-content: center; gap: 14px; min-height: 76px; margin: 0; padding: 10px 16px; border: 1px solid var(--suc-tone-success-border); border-radius: 14px; background: var(--suc-tone-success-bg); color: var(--suc-tone-success-text); font-size: 20px; text-align: center; pointer-events: auto; }
+.suc-ds .task-said > span { display: grid; flex: none; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--suc-tone-success-text); color: #fff; }
+.suc-ds .task-said > strong { flex: 0 1 auto; color: var(--suc-color-text); }
+.suc-ds .task-said > button { display: grid; flex: none; place-items: center; width: 44px; height: 44px; margin-inline-start: auto; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+.suc-ds .task-said > span { margin-inline-start: auto; }
+/* The photo to take now. */
+.suc-ds .task-other-side { justify-self: center; }
+.suc-ds .task-shot.is-complete { align-content: center; justify-items: center; gap: 12px; border: 2px solid var(--suc-tone-success-border); background: var(--suc-tone-success-bg); color: var(--suc-tone-success-text); font-size: 24px; }
+.suc-ds .task-shot { display: grid; min-width: 0; border: 2px dashed var(--suc-color-border-accent-hover); border-radius: 16px; background: var(--suc-color-accent-wash); }
+.suc-ds .task-shot-main { min-width: 0; color: var(--suc-color-brand-deep); cursor: pointer; }
+/* A real photo of what to photograph, and the words over it. A little paler than a photo that was taken. */
+.suc-ds .task-shot-main { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: 0; overflow: hidden; border-radius: 14px; }
+.suc-ds .task-shot-main > * { grid-area: 1 / 1; }
+.suc-ds .task-example { display: block; width: 100%; /* Takes the height that is left, and never asks for its own. */ height: 0; min-height: 100%; object-fit: cover; opacity: .8; }
+.suc-ds .task-example[src*="plate"] { object-position: top; }
+.suc-ds .task-ask { display: flex; align-items: center; justify-content: center; gap: 14px; min-width: 0; padding: 12px 16px; text-align: start; }
+.suc-ds .task-ask > span:last-child { display: grid; min-width: 0; }
+
+.suc-ds .task-shot-main strong { font: var(--suc-weight-extrabold) 30px/1.4 var(--suc-font-display); }
+.suc-ds .task-shot-main small { font-size: 19px; }
+.suc-ds .task-shot.is-dragging { background: var(--suc-color-accent-soft); }
+.suc-ds .task-shot.is-disabled > label { cursor: not-allowed; }
+.suc-ds .task-shot.is-disabled > label :is(.task-next-camera, strong) { opacity: .5; }
+.suc-ds .task-shot:has(> input:focus-visible) { outline: 2px solid var(--suc-color-focus-border); outline-offset: 2px; }
+.suc-ds :is(.task-next-camera, .task-next-tick) { display: grid; flex: none; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: var(--suc-color-brand); color: #fff; }
+.suc-ds .task-next-tick { background: var(--suc-tone-success-text); }
+.suc-ds .task-ask { margin: 0 0 8px; color: var(--suc-color-brand-deep); font-size: 17px; font-weight: 700; text-align: center; }
+/* In the middle of the photo (user request 2027-01-02). */
+.suc-ds .task-shot-main .task-ask { z-index: 1; place-self: center; max-width: calc(100% - 20px); margin: 0; padding: 10px 22px; border-radius: 16px; background: var(--suc-color-surface); box-shadow: 0 4px 16px rgb(0 0 0 / .22); }
+/* The readings leave the photo less height: under the plate, not over it. */
+.suc-ds .task-card-rows:has(#task-step-readings) .task-shot-main .task-ask { place-self: end center; margin-bottom: 14px; }
+/* The plate that was photographed, and the words beside it in the same box. */
+.suc-ds .task-shot-main.is-taken { grid-template: minmax(0, 1fr) / repeat(2, minmax(0, 1fr)); background: var(--suc-color-surface); }
+.suc-ds .task-shot-main.is-taken > * { grid-area: auto; }
+.suc-ds .task-taken-photo { display: block; width: 100%; height: 0; min-height: 100%; object-fit: contain; }
+.suc-ds .task-card-rows .task-shot-main.is-taken .task-ask { place-self: center; margin: 0; padding: 12px; box-shadow: none; }
+.suc-ds .task-shot-main.is-taken.is-disabled { cursor: progress; }
+.suc-ds .task-ask.is-refused { color: var(--suc-tone-danger-text); }
+@media (max-width: 640px) {
+  .suc-ds .task-card-rows > .task-step:last-child:not(:first-child):has(.is-taken) { min-height: 168px; }
+  .suc-ds .task-card-rows .task-shot-main.is-taken .task-ask { flex-direction: column; gap: 6px; padding: 8px; text-align: center; }
+  .suc-ds .task-shot-main.is-taken strong { font-size: 19px; }
+  .suc-ds .task-shot-main.is-taken small { font-size: 14px; }
+}
+.suc-ds .task-new-vehicle > .task-confirm-plate { grid-column: 1 / -1; justify-self: center; min-width: 220px; min-height: 52px; font-size: 18px; }
+/* The buttons: the same four places before the start and while working. */
+.suc-ds .fleet-modal.task-start-modal .task-card-actions { flex-wrap: nowrap; gap: 12px; }
+.suc-ds .fleet-modal .task-card-actions .btn { min-width: 0; padding-inline: 22px; }
+.suc-ds .task-mic { position: relative; display: grid; flex: none; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: var(--suc-color-brand); color: #fff; cursor: pointer; }
+.suc-ds .task-mic:focus-visible { outline: 2px solid var(--suc-color-focus-border); outline-offset: 3px; }
+.suc-ds .task-mic:disabled { opacity: .55; cursor: not-allowed; }
+.suc-ds .task-mic.has-notes::after { content: ""; position: absolute; top: 2px; inset-inline-end: 2px; width: 15px; height: 15px; border: 3px solid var(--suc-color-surface); border-radius: 50%; background: var(--suc-tone-success-text); }
+.suc-ds .fleet-modal.task-people-modal { width: min(820px, 100%); }
+.suc-ds .task-problem-choices { display: grid; gap: 14px; }
+.suc-ds .task-problem-choices > .btn { min-height: 72px; gap: 12px; border-radius: 14px; font-size: 20px; }
+.suc-ds .task-problem-choices > .btn svg { width: 28px; height: 28px; }
+/* Where the plate goes, over the camera's picture. */
+.plate-frame { position: absolute; top: 50%; left: 50%; width: var(--plate-width); height: var(--plate-height); border: 4px solid #fff; border-radius: 14px; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .45); transform: translate(-50%, -50%); pointer-events: none; }
+@media (max-width: 640px) {
+  /* A form is a sheet from the bottom of a phone: so is the task that takes its place. */
+  .suc-ds:has(.task-stage) > .workspace > main { padding: 0; }
+  .suc-ds .active-task-cards.task-stage { align-content: end; padding-block: 24px 0; }
+  .suc-ds .active-task-card.fleet-modal { border-radius: 22px 22px 0 0; }
+  .suc-ds .task-start-modal .task-scroll { padding: 12px; }
+  .suc-ds .task-start-modal .task-card-rows { gap: 10px; }
+  .suc-ds .task-card-rows > .task-step:last-child:not(:first-child) { min-height: 232px; }
+  .suc-ds .task-card-rows .task-tile { min-height: 100px; }
+  .suc-ds .task-said { font-size: 16px; }
+  .suc-ds .task-shot-main strong { font-size: 23px; }
+  .suc-ds .task-shot-main small { font-size: 16px; }
+  .suc-ds .task-ask { gap: 10px; padding: 8px 12px; }
+  .suc-ds .task-shot-main .task-ask { padding: 8px 14px; }
+  .suc-ds .fleet-modal.task-start-modal .task-card-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-inline: 12px; }
+  .suc-ds .fleet-modal.task-start-modal .task-card-actions > * { width: 100%; min-width: 0; }
+  .suc-ds .fleet-modal.task-start-modal .task-card-actions .btn { padding-inline: 8px; font-size: 15px; }
+  .suc-ds .fleet-modal.task-start-modal .task-card-actions > .task-mic { width: 48px; height: 48px; justify-self: center; }
+  /* Three or one: the first takes the whole line. */
+  .suc-ds .fleet-modal.task-start-modal .task-card-actions > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+}
 .suc-ds .task-step-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: 22px; padding: 2px 4px 0; }
 /* Fault reports «اكتشاف عطل» (`components/fleet/fault-reports-panel.tsx`, 2026-12-22): the report's facts and reason in its dialog. */
 .suc-ds .icon-tile.tone-danger { background: var(--suc-tone-danger-bg); color: var(--suc-tone-danger-text); }
@@ -1665,11 +1778,18 @@ form.developer-toolbar { justify-content: flex-start; }
 .photo-viewer-host { display: contents; }
 /* The frame keeps its height, so the buttons stay in place from photo to photo. */
 .suc-ds .photo-viewer-frame { display: grid; height: min(62dvh, 620px); overflow: auto; border-radius: var(--suc-radius-tile); background: #17243a; overscroll-behavior: contain; }
+/* On a phone the buttons of several photos take two rows: the photo leaves them room, so that none is below the screen. */
+@media (max-width: 640px) { .suc-ds .photo-viewer:has(.modal-footer .btn:nth-child(4)) .photo-viewer-frame { height: max(180px, min(62dvh, 100dvh - 380px)); } }
 .suc-ds .photo-viewer-frame p { place-self: center; margin: 0; padding: 20px; color: #fff; }
 .suc-ds .photo-viewer-image { display: block; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .suc-ds .photo-viewer-image.is-zoomed { width: 250%; height: 250%; cursor: zoom-out; }
+/* A turned photo fits the frame too: a quarter turn exchanges the sides it is given. */
+.suc-ds .photo-viewer-turn { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; container-type: size; }
 /* Stronger than the size any thumbnail grid around the dialog gives its pictures. */
 .suc-ds .fleet-modal.photo-viewer .photo-viewer-image img { display: block; width: 100%; height: 100%; max-width: none; max-height: none; aspect-ratio: auto; border: 0; border-radius: 0; background: none; object-fit: contain; }
+.suc-ds .fleet-modal.photo-viewer .photo-viewer-turn[data-turn="2"] img { transform: rotate(180deg); }
+.suc-ds .fleet-modal.photo-viewer .photo-viewer-turn:is([data-turn="1"], [data-turn="3"]) img { position: absolute; top: 50%; left: 50%; width: 100cqh; height: 100cqw; transform: translate(-50%, -50%) rotate(-90deg); }
+.suc-ds .fleet-modal.photo-viewer .photo-viewer-turn[data-turn="3"] img { transform: translate(-50%, -50%) rotate(90deg); }
 /* Photos taken in a row, under the camera preview: one line that scrolls sideways; its height is kept, so the buttons never move. */
 .suc-ds .camera-shots { display: grid; gap: 8px; margin-block: 10px; }
 .suc-ds .camera-shots p { margin: 0; color: var(--suc-color-text-secondary); font-size: var(--suc-text-row-meta); }
@@ -2406,14 +2526,20 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .excellence-leader[data-place="1"] { grid-column: 2; grid-row: 1; }
 .suc-ds .excellence-leader[data-place="2"] { grid-column: 1; grid-row: 1; }
 .suc-ds .excellence-leader[data-place="3"] { grid-column: 3; grid-row: 1; }
+/* Two people only: no empty third place. */
+.suc-ds .excellence-leaders.is-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+/* Equal firsts: equal cards in reading order, nobody in the middle. */
+.suc-ds .excellence-leaders.is-tied { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.suc-ds .excellence-leaders.is-tied .excellence-leader { grid-column: auto; }
 .suc-ds .excellence-leader { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 18px 14px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-lg); background: var(--suc-color-surface); box-shadow: var(--suc-shadow-tile); text-align: center; }
 .suc-ds .excellence-leader.is-top { padding: 24px 18px; border-color: var(--suc-tone-warning-border); background: var(--suc-tone-warning-bg); box-shadow: var(--suc-shadow-raised); }
 .suc-ds .excellence-leader.is-viewer:not(.is-top) { border-color: var(--suc-tone-brand-border); background: var(--suc-color-accent-wash); }
 .suc-ds .excellence-medal { display: inline-grid; width: 32px; height: 32px; place-items: center; border: 1px solid var(--suc-tone-neutral-border); border-radius: var(--suc-radius-round); background: var(--suc-tone-neutral-bg); color: var(--suc-tone-neutral-text); font-size: var(--suc-text-row-title); font-weight: var(--suc-weight-extrabold); font-variant-numeric: tabular-nums; }
-.suc-ds .excellence-leader.is-first .excellence-medal { border-color: var(--suc-tone-warning-border); background: var(--suc-tone-warning-text); color: var(--suc-color-surface); }
-.suc-ds .excellence-leader.is-top .excellence-medal { width: 40px; height: 40px; font-size: var(--suc-text-card-title); }
+.suc-ds .excellence-leader.is-top .excellence-medal { width: 40px; height: 40px; border-color: var(--suc-tone-warning-border); background: var(--suc-tone-warning-text); color: var(--suc-color-surface); font-size: var(--suc-text-card-title); }
 .suc-ds .excellence-leader-place { color: var(--suc-color-text-emphasis); font-size: var(--suc-text-row-title); font-weight: var(--suc-weight-bold); }
 .suc-ds .excellence-leader .avatar { margin-block: 4px; }
+.suc-ds .excellence-leader-count { color: var(--suc-color-text-secondary); font-size: var(--suc-text-strong-sm); }
+.suc-ds .excellence-leader-count b { color: var(--suc-color-text-emphasis); font-size: var(--suc-text-row-title); font-variant-numeric: tabular-nums; }
 .suc-ds .excellence-leader-name { display: grid; max-width: 100%; color: var(--suc-color-text-secondary); font-size: var(--suc-text-body); font-weight: var(--suc-weight-semibold); overflow-wrap: anywhere; }
 .suc-ds .excellence-leader-name small, .suc-ds .excellence-row-main strong small { color: var(--suc-color-brand); font-size: var(--suc-text-strong-sm); font-weight: var(--suc-weight-bold); }
 .suc-ds .excellence-leader.is-top .excellence-leader-name { color: var(--suc-color-text-emphasis); font-size: var(--suc-text-row-title); }
@@ -2546,7 +2672,8 @@ form.developer-toolbar { justify-content: flex-start; }
 .suc-ds .wallet-invoice { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .suc-ds .wallet-invoice .btn.is-disabled { opacity: .6; pointer-events: none; }
 .suc-ds .wallet-invoice-preview { display: block; width: 96px; height: 96px; border: 1px solid var(--suc-color-border-subtle); border-radius: var(--suc-radius-md); overflow: hidden; background: var(--suc-color-surface-muted, #f4f6f8); }
-.suc-ds .wallet-invoice-preview img { width: 100%; height: 100%; object-fit: cover; }
+.suc-ds .wallet-invoice-preview .photo-open { height: 100%; }
+.suc-ds .wallet-invoice-preview .photo-open img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .suc-ds .wallet-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-top: 10px; }
 .suc-ds .wallet-form .check-field { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-weight: var(--suc-weight-semibold); }
 .suc-ds .wallet-form .check-field input { width: 18px; height: 18px; accent-color: var(--suc-color-brand); }

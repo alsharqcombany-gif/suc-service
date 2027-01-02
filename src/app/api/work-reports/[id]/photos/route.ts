@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import { authorizeRequest } from "@/features/auth/session";
 import { isUuid } from "@/features/maintenance/model";
 import { PHOTO_MAX_BYTES } from "@/features/photos/model";
+import { isPhotoKind } from "@/features/work/model";
 import { addTaskPhoto, reportWorkError } from "@/features/work/server";
 import { isSameOriginRequest } from "@/lib/http/same-origin";
 
 const noStore = { "Cache-Control": "private, no-store" };
 
-/** Multipart: adds one photo (`photo`) to the "before" or "after" side (`phase`) of the Worker's own task in progress (`work:submit`). */
+/** Multipart: adds one photo (`photo`) to the "before" or "after" side, or as the "plate" photo (`phase`), of the Worker's own task in progress (`work:submit`). */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: "forbidden" }, { status: 403, headers: noStore });
   const auth = await authorizeRequest("work:submit", { duringTask: true });
@@ -24,7 +25,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "invalidFile" }, { status: 400, headers: noStore });
   }
   const phase = form.get("phase");
-  if (phase !== "before" && phase !== "after") return NextResponse.json({ error: "invalidFile" }, { status: 400, headers: noStore });
+  if (!isPhotoKind(phase)) return NextResponse.json({ error: "invalidFile" }, { status: 400, headers: noStore });
   const photo = form.get("photo");
   if (!(photo instanceof File)) return NextResponse.json({ error: "invalidFile" }, { status: 400, headers: noStore });
   if (photo.size > PHOTO_MAX_BYTES) return NextResponse.json({ error: "tooLarge" }, { status: 413, headers: noStore });

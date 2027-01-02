@@ -69,7 +69,7 @@ export function MyWork({ locale, messages, vehicles, participants, branches, tas
   const older = next === "work" ? tasks : tripList;
   const title = messages.navigation.fieldPages.work;
   const started = startedHere(items, tasks.items);
-  const lock = started.length > 0 ? messages.operations.lock : null;
+  const lock = started.length > 0;
 
   /** "3 tasks · 1 trip"; a kind there is none of is not named, unless there is nothing at all. */
   const counted = (taskCount: number, tripCount: number) => [
@@ -81,9 +81,9 @@ export function MyWork({ locale, messages, vehicles, participants, branches, tas
 
   return (
     <>
-      <DashboardHeader title={lock?.title ?? title} description={lock?.description ?? text.description} messages={messages} showControls={false} showHeaderImage={false} action={lock ? undefined : addTask.button} />
+      {lock ? null : <DashboardHeader title={title} description={text.description} messages={messages} showControls={false} showHeaderImage={false} action={addTask.button} />}
 
-      {lock ? <ActiveTaskAlone reports={started} locale={locale} messages={messages} actions={taskActions} /> : <Card as="article" kind="page" title={text.listTitle} description={text.listDescription} actions={reports ? <span className="status sm tone-neutral">{counted(taskTotal, tripTotal)}</span> : null}>
+      {lock ? <ActiveTaskAlone reports={started} locale={locale} messages={messages} actions={taskActions} taskTypes={taskTypes} /> : <Card as="article" kind="page" title={text.listTitle} description={text.listDescription} actions={reports ? <span className="status sm tone-neutral">{counted(taskTotal, tripTotal)}</span> : null}>
         {reports ? null : <p className="notice tone-warning" role="status">{messages.monitor.work.loadError}</p>}
         {serverTrips === null ? <p className="notice tone-warning" role="status">{messages.monitor.workerTrips.loadError}</p> : null}
         {days.length > 0 ? (
